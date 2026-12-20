@@ -1,10 +1,19 @@
 mod input;
+pub(crate) mod repository;
 pub mod runtime;
 pub mod workers;
 
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::domain::WorkspaceVersion;
 use input::{Command, command};
+pub use repository::RepositoryRequest;
+use repository::{RepositoryScan, RepositoryView};
 
 const PROMPT_LIMIT: usize = 120;
 pub(crate) const MIN_SIDE_WIDTH: u16 = 80;
@@ -40,17 +49,22 @@ pub enum Mode {
 pub enum Modal {
     Help,
     Prompt { text: String, unknown: bool },
+    Worktrees { selected: usize },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Update {
     Unchanged,
     Redraw,
     Quit,
+    Repository(RepositoryRequest),
 }
 
 pub struct App {
-    pub(crate) workspace: String,
+    pub(crate) workspace: PathBuf,
+    pub(crate) repository: Option<RepositoryView>,
+    pub(crate) repository_notice: Option<String>,
+    repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
     pub(crate) modal: Option<Modal>,
@@ -64,12 +78,12 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(workspace: &str, width: u16, height: u16) -> Self {
+    pub fn new(workspace: impl AsRef<Path>, width: u16, height: u16) -> Self {
         Self {
-            workspace: workspace
-                .chars()
-                .map(|ch| if ch.is_control() { '�' } else { ch })
-                .collect(),
+            workspace: workspace.as_ref().to_owned(),
+            repository: None,
+            repository_notice: None,
+            repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,
             modal: None,
@@ -80,6 +94,43 @@ impl App {
             drawer: false,
             width,
             height,
+        }
+    }
+
+    pub(crate) fn scan(
+        &mut self,
+        request: RepositoryRequest,
+    ) -> io::Result<(RepositoryScan, WorkspaceVersion)> {
+        let scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
+        if scan.directory() != self.workspace {
+            self.repository_version.session += 1;
+        }
+        self.repository_version.generation += 1;
+        self.repository_notice = Some("Reading workspace…".into());
+        Ok((scan, self.repository_version))
+    }
+
+    pub(crate) fn scanned(&mut self, result: io::Result<Option<RepositoryView>>) {
+        match result {
+            Ok(Some(view)) => {
+                self.workspace.clone_from(&view.comparison.workspace.root);
+                self.repository = Some(view);
+                self.repository_notice = None;
+            }
+            Ok(None) => {
+                self.repository = None;
+                self.repository_notice = Some("No Git worktree found".into());
+            }
+            Err(error) => {
+                self.repository_notice = Some(
+                    error
+                        .to_string()
+                        .lines()
+                        .map(str::trim)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
+            }
         }
     }
 
@@ -143,10 +194,29 @@ impl App {
                             self.modal = Some(Modal::Help);
                             Update::Redraw
                         }
-                        _ => {
-                            *unknown = true;
+                        "worktrees" => {
+                            let selected = self
+                                .repository
+                                .as_ref()
+                                .and_then(|view| {
+                                    view.worktrees.iter().position(|tree| {
+                                        tree.root == view.comparison.workspace.root
+                                    })
+                                })
+                                .unwrap_or(0);
+                            self.modal = Some(Modal::Worktrees { selected });
                             Update::Redraw
                         }
+                        value => match repository_request(value) {
+                            Some(request) => {
+                                self.modal = None;
+                                Update::Repository(request)
+                            }
+                            None => {
+                                *unknown = true;
+                                Update::Redraw
+                            }
+                        },
                     },
                     KeyCode::Backspace => {
                         text.pop();
@@ -164,8 +234,33 @@ impl App {
                     }
                     _ => Update::Unchanged,
                 },
-                Modal::Help if matches!(key.code, KeyCode::Esc | KeyCode::Char('q' | '?')) => {
+                Modal::Help | Modal::Worktrees { .. }
+                    if matches!(key.code, KeyCode::Esc | KeyCode::Char('q' | '?')) =>
+                {
                     self.modal = None;
+                    Update::Redraw
+                }
+                Modal::Worktrees { selected } => {
+                    let Some(view) = &self.repository else {
+                        return Update::Unchanged;
+                    };
+                    match key.code {
+                        KeyCode::Char('j') | KeyCode::Down => {
+                            *selected = (*selected + 1).min(view.worktrees.len().saturating_sub(1));
+                        }
+                        KeyCode::Char('k') | KeyCode::Up => *selected = selected.saturating_sub(1),
+                        KeyCode::Enter
+                            if view
+                                .worktrees
+                                .get(*selected)
+                                .is_some_and(|tree| tree.available) =>
+                        {
+                            let request = RepositoryRequest::Worktree(*selected + 1);
+                            self.modal = None;
+                            return Update::Repository(request);
+                        }
+                        _ => return Update::Unchanged,
+                    }
                     Update::Redraw
                 }
                 Modal::Help => Update::Unchanged,
@@ -195,6 +290,7 @@ impl App {
             Some(Command::Zoom) => self.zoom = !self.zoom,
             Some(Command::Toggle(pane)) => self.toggle(pane),
             Some(Command::Focus(pane)) if self.pane_visible(pane) => self.focus = pane,
+            Some(Command::Refresh) => return Update::Repository(RepositoryRequest::Refresh),
             // Comparison and source history resolve only when a feature owns
             // those capabilities. The shell still distinguishes their keys.
             _ if !prefix => return Update::Unchanged,
@@ -217,6 +313,19 @@ impl App {
         } else if *open && self.pane_visible(pane) {
             self.focus = pane;
         }
+    }
+}
+
+fn repository_request(value: &str) -> Option<RepositoryRequest> {
+    if value == "refresh" {
+        return Some(RepositoryRequest::Refresh);
+    }
+    let (command, argument) = value.split_once(char::is_whitespace)?;
+    let argument = argument.trim();
+    match command {
+        "base" if !argument.is_empty() => Some(RepositoryRequest::Base(argument.into())),
+        "worktree" => argument.parse().ok().map(RepositoryRequest::Worktree),
+        _ => None,
     }
 }
 

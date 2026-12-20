@@ -9,10 +9,11 @@ revised: 2026-12-20
 ## REQ-0002
 
 - class: functional
-- status: draft
+- status: approved
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/git_backend.rs, tests/pty.rs]
 
 Remeow MUST identify the backend, workspace and exact comparison endpoints represented by each review view.
 

@@ -14,6 +14,7 @@ pub(super) enum Command {
     Zoom,
     Compare,
     JumpForward,
+    Refresh,
     Interrupt,
 }
 
@@ -57,6 +58,7 @@ pub(super) fn command(key: KeyEvent, window_prefix: bool) -> Option<Command> {
         KeyCode::Char(':') => Some(Command::Prompt),
         KeyCode::Char('V') => Some(Command::Visual),
         KeyCode::Char('e') => Some(Command::Toggle(Pane::Sidebar)),
+        KeyCode::Char('r') => Some(Command::Refresh),
         KeyCode::Tab => Some(Command::Compare),
         _ => None,
     }

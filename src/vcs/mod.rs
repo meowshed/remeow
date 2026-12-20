@@ -1,0 +1,201 @@
+//! Read-only repository and working-copy models shared by VCS providers.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use tokio_util::sync::CancellationToken;
+
+pub mod git;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BackendId(pub String);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorkspaceId {
+    pub backend: BackendId,
+    pub identity: PathBuf,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Workspace {
+    pub id: WorkspaceId,
+    pub root: PathBuf,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorkspaceLocation {
+    pub root: PathBuf,
+    pub branch: Option<String>,
+    pub locked: bool,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Revision {
+    pub backend: BackendId,
+    /// Opaque, immutable ID issued by the selected backend.
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Baseline {
+    pub label: String,
+    /// None is the empty tree used by an unborn workspace.
+    pub revision: Option<Revision>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Capabilities {
+    Compare,
+    CompareWithIndex,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileMode {
+    Regular,
+    Executable,
+    Symlink,
+    Gitlink,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Unavailable {
+    Sparse,
+    Unsupported,
+    Obstructed,
+    Unreadable,
+    ChangedDuringScan,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Content {
+    Text(Arc<[u8]>),
+    Binary(Arc<[u8]>),
+    Symlink(PathBuf),
+    Gitlink { object_id: Option<String> },
+    Oversized { bytes: u64 },
+    Unavailable(Unavailable),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileVersion {
+    pub mode: Option<FileMode>,
+    pub content: Content,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChangeKind {
+    Added,
+    Deleted,
+    Modified,
+    Renamed,
+    Conflict,
+    Unavailable,
+    IndexOnly,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Provenance {
+    /// Index differs from the observed HEAD tree.
+    pub staged: bool,
+    /// Observed working bytes or mode differ from the index.
+    pub unstaged: bool,
+    pub untracked: bool,
+    /// At least one comparison against working bytes could not be decided.
+    pub incomplete: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Change {
+    pub path: PathBuf,
+    pub renamed_from: Option<PathBuf>,
+    pub kind: ChangeKind,
+    pub base: Option<FileVersion>,
+    pub index: Option<FileVersion>,
+    pub working: Option<FileVersion>,
+    pub provenance: Provenance,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Comparison {
+    pub workspace: Workspace,
+    pub base: Baseline,
+    pub head: Option<Revision>,
+    pub changes: Vec<Change>,
+    pub ignored: Vec<PathBuf>,
+}
+
+/// Backend-native metadata access and raw working-copy comparison.
+pub trait VcsBackend: Send + Sync {
+    fn id(&self) -> BackendId;
+    fn capabilities(&self) -> Capabilities;
+    fn discover(&self, directory: &Path) -> io::Result<Option<Workspace>>;
+    fn workspaces(&self, workspace: &Workspace) -> io::Result<Vec<WorkspaceLocation>>;
+    fn resolve_base(&self, workspace: &Workspace, selector: &str) -> io::Result<Baseline>;
+    fn read_revision_file(
+        &self,
+        workspace: &Workspace,
+        revision: &Revision,
+        path: &Path,
+    ) -> io::Result<Option<FileVersion>>;
+    fn compare(
+        &self,
+        workspace: &Workspace,
+        base: &Baseline,
+        cancel: &CancellationToken,
+    ) -> io::Result<Comparison>;
+}
+
+/// Terminal-safe presentation of a path. On Unix no path identity is lost
+/// when a name contains an invalid UTF-8 byte.
+pub fn display_path(path: &Path) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut bytes = path.as_os_str().as_bytes();
+        let mut result = String::new();
+        while let Err(error) = std::str::from_utf8(bytes) {
+            let (valid, rest) = bytes.split_at(error.valid_up_to());
+            append_display(
+                &mut result,
+                std::str::from_utf8(valid).expect("valid prefix"),
+            );
+            let (invalid, next) = rest.split_at(error.error_len().unwrap_or(rest.len()));
+            for byte in invalid {
+                use std::fmt::Write;
+                let _ = write!(result, "\\x{byte:02x}");
+            }
+            bytes = next;
+        }
+        append_display(
+            &mut result,
+            std::str::from_utf8(bytes).expect("valid suffix"),
+        );
+        result
+    }
+    #[cfg(not(unix))]
+    {
+        let mut result = String::new();
+        append_display(&mut result, &path.to_string_lossy());
+        result
+    }
+}
+
+fn append_display(out: &mut String, text: &str) {
+    for ch in text.chars() {
+        if ch.is_control() || ch == '\\' {
+            out.extend(ch.escape_default());
+        } else {
+            out.push(ch);
+        }
+    }
+}
+
+pub(crate) fn display_text(text: &str) -> String {
+    let mut result = String::new();
+    append_display(&mut result, text);
+    result
+}
