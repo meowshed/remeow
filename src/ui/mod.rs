@@ -3,12 +3,13 @@ pub mod terminal;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Style},
+    style::Style,
     text::Line,
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-use crate::app::{App, MIN_DRAWER_HEIGHT, MIN_SIDE_WIDTH, Modal, Mode, Pane};
+use crate::app::{App, Modal, Mode, Pane};
+use crate::config::Command;
 use crate::vcs::{ChangeKind, Content, Unavailable, display_path, display_text};
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
@@ -23,13 +24,19 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Mode::Normal => "NORMAL",
         Mode::Visual => "VISUAL",
     };
-    let hint = if app.window_prefix {
-        "Ctrl-w  h/j/k/l focus · v context · s drawer · z zoom"
+    let hint = if app.prefix.is_some() {
+        "Key prefix · Esc cancel".into()
     } else {
-        "? help"
+        app.settings
+            .keymap
+            .bindings()
+            .filter(|(_, command)| *command == Command::Help)
+            .min_by_key(|(key, _)| key.len())
+            .map_or_else(String::new, |(key, _)| format!("{key} help"))
     };
     frame.render_widget(
-        Paragraph::new(format!("{mode}  {}  {hint}", app.focus.label())),
+        Paragraph::new(format!("{mode}  {}  {hint}", app.focus.label()))
+            .style(Style::new().fg(app.settings.theme.status.resolve(app.truecolor))),
         status,
     );
     if let Some(modal) = &app.modal {
@@ -75,19 +82,36 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect) {
 }
 
 fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect) {
-    let mut block = Block::default().title(pane.label()).borders(Borders::ALL);
-    if pane == app.focus {
-        block = block.border_style(Style::new().fg(Color::Cyan));
-    }
+    let theme = &app.settings.theme;
+    let border = if pane == app.focus {
+        theme.active_border
+    } else {
+        theme.border
+    };
+    let block = Block::default()
+        .title(pane.label())
+        .borders(Borders::ALL)
+        .border_style(Style::new().fg(border.resolve(app.truecolor)));
     let lines = match pane {
         Pane::Main => workspace_lines(app, usize::from(area.height.saturating_sub(2))),
         Pane::Sidebar | Pane::Context | Pane::Drawer => Vec::new(),
     };
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .style(Style::new().fg(theme.text.resolve(app.truecolor)))
+            .block(block),
+        area,
+    );
 }
 
 fn workspace_lines(app: &App, height: usize) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(display_path(&app.workspace))];
+    if let Some(notice) = &app.config_notice {
+        lines.push(
+            Line::from(display_text(notice))
+                .style(Style::new().fg(app.settings.theme.muted.resolve(app.truecolor))),
+        );
+    }
     if let Some(view) = &app.repository {
         let comparison = &view.comparison;
         let label = display_text(&comparison.base.label);
@@ -144,39 +168,29 @@ fn workspace_lines(app: &App, height: usize) -> Vec<Line<'static>> {
     lines
 }
 
-fn help_lines(app: &App, area: Rect) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    if area.width >= MIN_SIDE_WIDTH {
-        lines.extend([
-            Line::from("e                  Toggle sidebar"),
-            Line::from("Ctrl-w v           Toggle context"),
-        ]);
+fn help_lines(app: &App) -> Vec<Line<'static>> {
+    let mut groups: Vec<(Command, Vec<String>)> = Vec::new();
+    for (key, command) in app
+        .settings
+        .keymap
+        .bindings()
+        .filter(|(_, command)| app.command_available(*command))
+    {
+        if let Some((_, keys)) = groups.iter_mut().find(|(existing, _)| *existing == command) {
+            keys.push(key);
+        } else {
+            groups.push((command, vec![key]));
+        }
     }
-    if area.height >= MIN_DRAWER_HEIGHT {
-        lines.push(Line::from("Ctrl-w s           Toggle drawer"));
-    }
-    let has_auxiliary = [Pane::Sidebar, Pane::Context, Pane::Drawer]
-        .into_iter()
-        .any(|pane| app.pane_visible(pane));
-    if app.zoom {
-        lines.push(Line::from("Ctrl-w z           Restore pane layout"));
-    } else if has_auxiliary {
-        lines.extend([
-            Line::from("Ctrl-w h/j/k/l     Focus an open pane"),
-            Line::from("Ctrl-w z           Zoom the focused pane"),
-        ]);
-    }
-    lines.extend([
-        Line::from("V / Esc            Enter / leave Visual mode"),
-        Line::from(":                  Command prompt"),
-        Line::from("q / Esc            Close help"),
-        Line::from(":quit / Ctrl-c     Quit"),
-    ]);
+    let mut lines = vec![Line::from("Esc close help · Ctrl-c quit · :reload config")];
+    lines.extend(groups.into_iter().map(|(command, keys)| {
+        Line::from(format!("{:<23} {}", keys.join(" / "), command.label()))
+    }));
     if app.repository.is_some() {
         lines.extend([
             Line::from(":base REV          Select a comparison base"),
             Line::from(":worktrees         List worktrees"),
-            Line::from("r / :refresh       Refresh comparison"),
+            Line::from(":refresh           Refresh comparison"),
         ]);
     }
     lines
@@ -184,7 +198,15 @@ fn help_lines(app: &App, area: Rect) -> Vec<Line<'static>> {
 
 fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
     let (title, lines) = match modal {
-        Modal::Help => ("Keys", help_lines(app, area)),
+        Modal::Help => ("Keys", help_lines(app)),
+        Modal::ConfigError { message } => {
+            let mut lines = message
+                .lines()
+                .map(|line| Line::from(display_text(line)))
+                .collect::<Vec<_>>();
+            lines.push(Line::from("Esc to close"));
+            ("Config error", lines)
+        }
         Modal::Prompt { text, unknown } => {
             let hint = if *unknown {
                 "Unknown command. Try :help or :quit."
@@ -242,10 +264,14 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
             ("Worktrees", lines)
         }
     };
-    let width = area.width.min(56);
-    let height = area
-        .height
-        .min(u16::try_from(lines.len() + 2).unwrap_or(u16::MAX));
+    let diagnostic = matches!(modal, Modal::ConfigError { .. });
+    let width = area.width.min(if diagnostic { 92 } else { 56 });
+    let desired_height = if diagnostic {
+        10
+    } else {
+        u16::try_from(lines.len() + 2).unwrap_or(u16::MAX)
+    };
+    let height = area.height.min(desired_height);
     let rect = Rect::new(
         area.x + (area.width - width) / 2,
         area.y + (area.height - height) / 2,
@@ -253,8 +279,22 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
         height,
     );
     frame.render_widget(Clear, rect);
+    let paragraph = Paragraph::new(lines)
+        .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
+        .block(
+            Block::default()
+                .title(title)
+                .borders(Borders::ALL)
+                .border_style(
+                    Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)),
+                ),
+        );
     frame.render_widget(
-        Paragraph::new(lines).block(Block::default().title(title).borders(Borders::ALL)),
+        if diagnostic {
+            paragraph.wrap(Wrap { trim: false })
+        } else {
+            paragraph
+        },
         rect,
     );
 }

@@ -31,16 +31,18 @@ through its typed result interface.
 - `?` opens key help. `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
   toggle the context pane and drawer. `Ctrl-w h/j/k/l` focuses a visible
   region and `Ctrl-w z` zooms it. `V` enters Visual mode. `:` opens the
-  command prompt and accepts `help`, `quit`, and the repository commands in
-  [SPC-0002](SPC-0002-git-comparison.md). `Esc` cancels a dialog or
+  command prompt and accepts `help`, `quit`, the repository commands in
+  [SPC-0002](SPC-0002-git-comparison.md), and the configuration reload in
+  [SPC-0003](SPC-0003-starlark-configuration.md). `Esc` cancels a dialog or
   leaves Visual mode. `q` closes a focused auxiliary pane or exits from Main.
   `Ctrl-c` exits. The reducer distinguishes Tab from an enhanced Ctrl-i and
   recognizes Alt-i as the legacy jump-forward binding for future source history.
 - Rendering occurs on invalidation at up to 60 frames per second. Blocking
-  reads run away from the terminal loop. Refresh and search each retain one
+  reads run away from the terminal loop. Refresh, search, and config reload each retain one
   running and one pending job. A replacement cancels the running request
-  cooperatively and replaces pending work. Workspace changes invalidate reads
-  from earlier sessions or generations.
+  cooperatively and replaces pending work. Workspace generation changes
+  invalidate refresh and search. Moving between worktrees invalidates config
+  reloads from the previous worktree.
 - Effects run in FIFO order in a bounded lane. Each accepted effect reports an
   outcome even if the workspace changed in the meantime. Draining cancels reads
   and returns the outstanding effect results.

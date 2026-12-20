@@ -42,6 +42,7 @@ struct Pty {
     baseline: Termios,
     child: Child,
     output: Vec<u8>,
+    _config_home: tempfile::TempDir,
 }
 
 impl Pty {
@@ -54,6 +55,7 @@ impl Pty {
             fcntl(descriptor, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
         }
         let baseline = tcgetattr(&opened.slave)?;
+        let config_home = tempfile::tempdir()?;
         let stderr = if capture_stderr {
             Stdio::piped()
         } else {
@@ -61,6 +63,8 @@ impl Pty {
         };
         let child = command
             .env("TERM", "xterm-256color")
+            .env("XDG_CONFIG_HOME", config_home.path())
+            .env_remove("COLORTERM")
             .stdin(opened.slave.try_clone()?)
             .stdout(opened.slave.try_clone()?)
             .stderr(stderr)
@@ -71,6 +75,7 @@ impl Pty {
             baseline,
             child,
             output: Vec::new(),
+            _config_home: config_home,
         })
     }
 
@@ -374,6 +379,54 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     terminal.restored()?;
     assert_eq!(git(&["rev-parse", "HEAD"])?, head);
     Ok(())
+}
+
+#[test]
+fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("config.star");
+    std::fs::write(
+        &source,
+        r#"settings = config(
+        keymap = keymap(bindings = {"x": "help", "?": None}),
+        theme = theme(active_border = "yellow"),
+        mouse_capture = True,
+    )"#,
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(temp.path())
+        .arg("--config")
+        .arg(&source);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"\x1b[?1000h", 0)?;
+    terminal.expect(b"\x1b[25;9HMain", 0)?;
+
+    std::fs::write(&source, "settings = config(version = 99)")?;
+    let after = terminal.output.len();
+    terminal.send(b":reload\r")?;
+    terminal.expect(b"unsupported", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"qx")?;
+    terminal.expect(b"Keys", after)?;
+
+    std::fs::write(
+        &source,
+        r#"settings = config(
+        keymap = keymap(bindings = {"y": "help", "?": None}),
+        mouse_capture = False,
+    )"#,
+    )?;
+    let after = terminal.output.len();
+    terminal.send(b"q:reload\r")?;
+    terminal.expect(b"\x1b[?1000l", after)?;
+    terminal.expect(b"reloaded", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"y")?;
+    terminal.expect(b"Keys", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
 }
 
 #[test]

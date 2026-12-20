@@ -9,10 +9,11 @@ revised: 2026-12-20
 ## REQ-0003
 
 - class: functional
-- status: draft
+- status: approved
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/config.rs, tests/pty.rs]
 
 Remeow MUST load themes, keymaps, pointer settings, language-server definitions and integration configuration from a validated Starlark configuration.
 

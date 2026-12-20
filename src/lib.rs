@@ -1,6 +1,7 @@
 //! Terminal runtime and application shell for Remeow.
 
 pub mod app;
+pub mod config;
 pub mod domain;
 pub mod ui;
 pub mod vcs;
@@ -12,25 +13,55 @@ use std::{
 
 use crossterm::event::EventStream;
 use futures_util::pin_mut;
+use tokio_util::sync::CancellationToken;
 
 use app::{
     App, RepositoryRequest, Update,
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
-    workers::Workers,
+    workers::{Lane, ReadKind, Workers},
 };
+use config::{Loaded, Options, Sources};
 use ui::terminal::TerminalSession;
 
 /// Run the interactive shell until the user quits or its terminal closes.
 pub async fn run() -> io::Result<()> {
+    run_with_config(Options::default()).await
+}
+
+enum ReadResult {
+    Repository(Option<Box<RepositoryView>>),
+    Config(Box<Loaded>),
+}
+
+/// Run the shell with explicit configuration discovery and CLI overrides.
+pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
+    let (sources, mut config_root, loaded) = tokio::task::spawn_blocking({
+        let workspace = workspace.clone();
+        move || {
+            let root = config::workspace_root(&workspace).unwrap_or(workspace);
+            let sources = Sources::new(options, &root).map_err(config_error)?;
+            let loaded = sources
+                .load_pair(&root, &CancellationToken::new())
+                .map_err(config_error)?;
+            Ok::<_, io::Error>((sources, root, loaded))
+        }
+    })
+    .await
+    .map_err(io::Error::other)??;
     let stop = stop_signal()?;
     pin_mut!(stop);
     let mut terminal = TerminalSession::enter()?;
     let mut input = EventStream::new();
     let size = terminal.size()?;
     let mut app = App::new(workspace, size.width, size.height);
-    let mut runtime = Runtime::new(Workers::<Option<RepositoryView>>::new(Default::default()));
+    let truecolor = std::env::var("COLORTERM")
+        .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
+    let mut user_settings = loaded.user;
+    terminal.mouse_capture(loaded.effective.mouse.capture)?;
+    app.configure(loaded.effective, truecolor);
+    let mut runtime = Runtime::new(Workers::<ReadResult>::new(Default::default()));
     request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
 
     let result = loop {
@@ -44,6 +75,9 @@ pub async fn run() -> io::Result<()> {
                 Update::Redraw => runtime.invalidate(),
                 Update::Quit => break Ok(()),
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
+                Update::ReloadConfig => {
+                    request_config(&mut app, &mut runtime, &sources, &config_root)
+                }
             },
             Ok(RuntimeEvent::Render) => {
                 if let Err(error) = terminal.draw(|frame| ui::draw(frame, &app)) {
@@ -56,7 +90,43 @@ pub async fn run() -> io::Result<()> {
             }
             Ok(RuntimeEvent::InputClosed) => break Ok(()),
             Ok(RuntimeEvent::Worker(completion)) => {
-                app.scanned(completion.result);
+                match (completion.lane, completion.result) {
+                    (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
+                        if let Some(view) = &view
+                            && view.comparison.workspace.root != config_root
+                        {
+                            config_root.clone_from(&view.comparison.workspace.root);
+                            runtime.workers.cancel_read(ReadKind::Config);
+                            terminal.mouse_capture(user_settings.mouse.capture)?;
+                            app.configure(user_settings.clone(), truecolor);
+                            app.config_notice = None;
+                            if sources.trusts(&config_root) {
+                                request_config(&mut app, &mut runtime, &sources, &config_root);
+                            }
+                        }
+                        app.scanned(Ok(view.map(|view| *view)));
+                    }
+                    (Lane::Read(ReadKind::Refresh), Err(error)) => app.scanned(Err(error)),
+                    (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded))) => {
+                        let lsp_changed =
+                            app.settings.language_servers != loaded.effective.language_servers;
+                        terminal.mouse_capture(loaded.effective.mouse.capture)?;
+                        user_settings = loaded.user;
+                        app.configure(loaded.effective, truecolor);
+                        app.config_notice = Some(if lsp_changed {
+                            "Configuration reloaded. LSP changes apply at next server start.".into()
+                        } else {
+                            "Configuration reloaded".into()
+                        });
+                    }
+                    (Lane::Read(ReadKind::Config), Err(error)) => {
+                        app.config_notice = Some("Previous configuration kept".into());
+                        app.modal = Some(app::Modal::ConfigError {
+                            message: error.to_string(),
+                        });
+                    }
+                    _ => {}
+                }
                 runtime.invalidate();
             }
             Err(_) if !io::stdin().is_terminal() => break Ok(()),
@@ -74,7 +144,7 @@ pub async fn run() -> io::Result<()> {
 
 fn request_repository(
     app: &mut App,
-    runtime: &mut Runtime<Option<RepositoryView>>,
+    runtime: &mut Runtime<ReadResult>,
     request: RepositoryRequest,
 ) {
     match app.scan(request) {
@@ -82,13 +152,38 @@ fn request_repository(
             runtime.workers.set_workspace(workspace);
             runtime
                 .workers
-                .read_blocking(app::workers::ReadKind::Refresh, move |cancel| {
+                .read_blocking(ReadKind::Refresh, move |cancel| {
                     scan.load(&cancel)
+                        .map(|view| ReadResult::Repository(view.map(Box::new)))
                 });
         }
         Err(error) => app.scanned(Err(error)),
     }
     runtime.invalidate();
+}
+
+fn request_config(
+    app: &mut App,
+    runtime: &mut Runtime<ReadResult>,
+    sources: &Sources,
+    root: &std::path::Path,
+) {
+    let sources = sources.clone();
+    let root = root.to_owned();
+    app.config_notice = Some("Reading configuration…".into());
+    runtime
+        .workers
+        .read_blocking(ReadKind::Config, move |cancel| {
+            sources
+                .load_pair(&root, &cancel)
+                .map(|loaded| ReadResult::Config(Box::new(loaded)))
+                .map_err(config_error)
+        });
+    runtime.invalidate();
+}
+
+fn config_error(error: anyhow::Error) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("{error:#}"))
 }
 
 #[cfg(unix)]

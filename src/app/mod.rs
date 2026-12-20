@@ -1,4 +1,3 @@
-mod input;
 pub(crate) mod repository;
 pub mod runtime;
 pub mod workers;
@@ -10,8 +9,13 @@ use std::{
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::domain::WorkspaceVersion;
-use input::{Command, command};
+use crate::{
+    config::{
+        Command, Settings,
+        keys::{Match, Stroke},
+    },
+    domain::WorkspaceVersion,
+};
 pub use repository::RepositoryRequest;
 use repository::{RepositoryScan, RepositoryView};
 
@@ -50,6 +54,7 @@ pub enum Modal {
     Help,
     Prompt { text: String, unknown: bool },
     Worktrees { selected: usize },
+    ConfigError { message: String },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -58,6 +63,7 @@ pub enum Update {
     Redraw,
     Quit,
     Repository(RepositoryRequest),
+    ReloadConfig,
 }
 
 pub struct App {
@@ -69,7 +75,10 @@ pub struct App {
     pub(crate) mode: Mode,
     pub(crate) modal: Option<Modal>,
     pub(crate) zoom: bool,
-    pub(crate) window_prefix: bool,
+    pub(crate) prefix: Option<Stroke>,
+    pub(crate) settings: Settings,
+    pub(crate) truecolor: bool,
+    pub(crate) config_notice: Option<String>,
     sidebar: bool,
     context: bool,
     drawer: bool,
@@ -88,12 +97,34 @@ impl App {
             mode: Mode::Normal,
             modal: None,
             zoom: false,
-            window_prefix: false,
+            prefix: None,
+            settings: Settings::default(),
+            truecolor: false,
+            config_notice: None,
             sidebar: false,
             context: false,
             drawer: false,
             width,
             height,
+        }
+    }
+
+    pub fn configure(&mut self, settings: Settings, truecolor: bool) {
+        self.settings = settings;
+        self.truecolor = truecolor;
+        self.prefix = None;
+    }
+
+    pub(crate) fn command_available(&self, command: Command) -> bool {
+        match command {
+            Command::FocusMain => self.pane_visible(Pane::Main),
+            Command::FocusSidebar => self.pane_visible(Pane::Sidebar),
+            Command::FocusContext => self.pane_visible(Pane::Context),
+            Command::FocusDrawer => self.pane_visible(Pane::Drawer),
+            Command::ToggleSidebar | Command::ToggleContext => self.width >= MIN_SIDE_WIDTH,
+            Command::ToggleDrawer => self.height >= MIN_DRAWER_HEIGHT,
+            Command::Compare | Command::JumpForward => false,
+            _ => true,
         }
     }
 
@@ -178,9 +209,13 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent) -> Update {
-        if command(key, false) == Some(Command::Interrupt) {
+        let Some(stroke) = Stroke::new(key) else {
+            return Update::Unchanged;
+        };
+        if stroke.interrupt() {
             return Update::Quit;
         }
+        let direct = self.settings.keymap.resolve(None, stroke);
         if let Some(modal) = &mut self.modal {
             return match modal {
                 Modal::Prompt { text, unknown } => match key.code {
@@ -193,6 +228,10 @@ impl App {
                         "help" => {
                             self.modal = Some(Modal::Help);
                             Update::Redraw
+                        }
+                        "reload" => {
+                            self.modal = None;
+                            Update::ReloadConfig
                         }
                         "worktrees" => {
                             let selected = self
@@ -234,8 +273,9 @@ impl App {
                     }
                     _ => Update::Unchanged,
                 },
-                Modal::Help | Modal::Worktrees { .. }
-                    if matches!(key.code, KeyCode::Esc | KeyCode::Char('q' | '?')) =>
+                Modal::Help | Modal::Worktrees { .. } | Modal::ConfigError { .. }
+                    if key.code == KeyCode::Esc
+                        || matches!(direct, Match::Command(Command::Close | Command::Help)) =>
                 {
                     self.modal = None;
                     Update::Redraw
@@ -263,38 +303,70 @@ impl App {
                     }
                     Update::Redraw
                 }
-                Modal::Help => Update::Unchanged,
+                Modal::Help | Modal::ConfigError { .. } => Update::Unchanged,
             };
         }
 
-        let prefix = std::mem::take(&mut self.window_prefix);
-        match command(key, prefix) {
-            Some(Command::Close) if self.mode == Mode::Visual => self.mode = Mode::Normal,
-            Some(Command::Close) if self.focus != Pane::Main => self.toggle(self.focus),
-            Some(Command::Close) if self.zoom => self.zoom = false,
-            Some(Command::Close) if key.code == KeyCode::Char('q') => return Update::Quit,
-            Some(Command::Help) => self.modal = Some(Modal::Help),
-            Some(Command::Prompt) => {
+        let prefix = self.prefix.take();
+        if key.code == KeyCode::Esc {
+            return if prefix.is_some() {
+                Update::Redraw
+            } else {
+                self.close(false)
+            };
+        }
+        let command = match self.settings.keymap.resolve(prefix, stroke) {
+            Match::Prefix => {
+                self.prefix = Some(stroke);
+                return Update::Redraw;
+            }
+            Match::Command(command) if self.command_available(command) => command,
+            _ if prefix.is_some() => return Update::Redraw,
+            _ => return Update::Unchanged,
+        };
+        match command {
+            Command::Close => return self.close(true),
+            Command::Help => self.modal = Some(Modal::Help),
+            Command::Prompt => {
                 self.modal = Some(Modal::Prompt {
                     text: String::new(),
                     unknown: false,
                 });
             }
-            Some(Command::Visual) => {
+            Command::Visual => {
                 self.mode = match self.mode {
                     Mode::Normal => Mode::Visual,
                     Mode::Visual => Mode::Normal,
                 };
             }
-            Some(Command::WindowPrefix) => self.window_prefix = true,
-            Some(Command::Zoom) => self.zoom = !self.zoom,
-            Some(Command::Toggle(pane)) => self.toggle(pane),
-            Some(Command::Focus(pane)) if self.pane_visible(pane) => self.focus = pane,
-            Some(Command::Refresh) => return Update::Repository(RepositoryRequest::Refresh),
-            // Comparison and source history resolve only when a feature owns
-            // those capabilities. The shell still distinguishes their keys.
-            _ if !prefix => return Update::Unchanged,
-            _ => {}
+            Command::Zoom => self.zoom = !self.zoom,
+            Command::ToggleSidebar => self.toggle(Pane::Sidebar),
+            Command::ToggleContext => self.toggle(Pane::Context),
+            Command::ToggleDrawer => self.toggle(Pane::Drawer),
+            Command::FocusMain => self.focus = Pane::Main,
+            Command::FocusSidebar => self.focus = Pane::Sidebar,
+            Command::FocusContext => self.focus = Pane::Context,
+            Command::FocusDrawer => self.focus = Pane::Drawer,
+            Command::Refresh => return Update::Repository(RepositoryRequest::Refresh),
+            Command::ReloadConfig => return Update::ReloadConfig,
+            Command::Compare | Command::JumpForward => return Update::Unchanged,
+        }
+        Update::Redraw
+    }
+
+    fn close(&mut self, quit: bool) -> Update {
+        if self.mode == Mode::Visual {
+            self.mode = Mode::Normal;
+        } else if self.focus != Pane::Main {
+            self.toggle(self.focus);
+        } else if self.zoom {
+            self.zoom = false;
+        } else {
+            return if quit {
+                Update::Quit
+            } else {
+                Update::Unchanged
+            };
         }
         Update::Redraw
     }

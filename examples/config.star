@@ -1,0 +1,37 @@
+settings = config(
+    version = 1,
+    theme = theme(
+        text = "reset",
+        active_border = ["#82C8FF", "cyan"],
+        modal_border = "lightcyan",
+        muted = "gray",
+    ),
+    keymap = keymap(
+        leader = "Space",
+        hint_delay_ms = 250,
+        bindings = {"<Leader> r": "reload_config"},
+    ),
+    mouse_capture = False,
+    mouse_scroll_lines = 3,
+    language_servers = [
+        language_server(
+            id = "rust-analyzer",
+            argv = ["rust-analyzer"],
+            filetypes = ["rust"],
+            globs = ["**/*.rs"],
+            root_markers = ["Cargo.toml", ".git"],
+            priority = 10,
+            initialization_options = {"checkOnSave": True},
+            settings = {"cargo": {"allFeatures": True}},
+            env_allow = ["PATH"],
+            workspace_opt_in = [],
+        ),
+    ],
+    command_profiles = [
+        command_profile(id = "review-output", purpose = "delivery", argv = ["cat"]),
+    ],
+    # Registration only. The delivery feature will evaluate the adapter module.
+    adapters = [
+        adapter(id = "review", module = "review.star", profiles = ["review-output"]),
+    ],
+)
