@@ -26,16 +26,15 @@ when scheduling the issue and list blocking issues in its metadata. Link the
 requirements it addresses or violates where known. [The roadmap](roadmap.md)
 records execution order for scheduled issues.
 
-Apply one label from each axis. The first set covers project setup and discovery.
-Extend it when the vision and initial research establish product areas and tracks.
+Apply one label from each axis.
 
 | Axis | Labels |
 | --- | --- |
 | Type | `type:feature`, `type:research`, `type:bug` |
-| Area | `area:project`, `area:tooling` |
+| Area | `area:project`, `area:tooling`, `area:git`, `area:review`, `area:explore`, `area:integration`, `area:config`, `area:state` |
 | Scope | `scope:single-area`, `scope:cross-cutting` |
 | Priority | `priority:critical`, `priority:high`, `priority:medium`, `priority:low` |
-| Track | `track:discovery`, `track:foundation`, `track:deferred` |
+| Track | `track:discovery`, `track:foundation`, `track:core-loop`, `track:semantic`, `track:ecosystem`, `track:hardening`, `track:deferred` |
 
 For cross-cutting work, select the primary area and use `scope:cross-cutting`.
 Synchronize labels with `bash .github/setup-labels.sh`.
