@@ -1,0 +1,59 @@
+---
+id: SPC-0002
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-0002]
+---
+
+# Git worktrees and comparisons
+
+## Scope
+
+Remeow discovers native Git worktrees, chooses an immutable baseline, and
+models the baseline, observed HEAD, index, and live filesystem independently.
+The installed Git executable supplies repository metadata and historical
+objects. Raw working-copy content is available on Unix.
+
+## Boundary
+
+The VCS interface exposes backend-scoped workspace and revision identities,
+workspace enumeration, base resolution, historical file lookup, comparison,
+and provenance capabilities. For Git the canonical per-worktree Git directory
+is the workspace identity. Object IDs have the repository's native Git object
+format. The content reader does not follow working-copy symlinks or traverse
+nested repositories.
+
+## Behaviour
+
+- The default base is HEAD's commit at selection time, or an explicitly
+  labeled empty tree for an unborn HEAD. `:base REV` resolves a new base.
+  `r` or `:refresh` keeps the selected base and reads the current state again.
+- `:worktrees` lists existing Git worktrees. Move with `j/k` and press
+  Enter to open an available worktree. `:worktree N` selects by number.
+  Switching opens a separate view with its own HEAD base and leaves both
+  worktrees as they were. The active view identifies known dirty state.
+  Inactive worktree status is unscanned.
+- A comparison reports baseline, index, and current versions of changed paths,
+  including staged differences when the working file equals the base.
+  Staged provenance compares the observed HEAD tree with the index. Working
+  provenance compares actual bytes and mode with the index. Git attributes
+  filters, external diffs and text conversion are outside raw comparison
+  semantics.
+- Nonignored new paths are marked untracked. Ignored paths are reported
+  separately. Unique byte-identical additions and deletions are paired as
+  renames. Conflict stages, sparse paths, symlinks, gitlinks, mode changes and
+  binary files have typed representations. Gitlinks retain stored IDs without
+  traversing submodule worktrees.
+- Discovery, enumeration and comparison run in a background read lane and use
+  read-only Git plumbing without optional index locks. Git path records use NUL
+  delimiters. Terminal presentation escapes controls and non-UTF-8 bytes.
+
+## Failure paths
+
+The active comparison stays visible if a requested base or worktree cannot be
+opened. A newer request supersedes a pending comparison. Unreadable, obstructed
+or unstable paths record their unavailable state. The file reader retains up to
+one MiB per file and the comparison retains up to 96 MiB of file contents.
+Large files carry size and incomplete provenance when exact bytes are outside
+the capture. A comparison that would exceed the total budget reports an error.

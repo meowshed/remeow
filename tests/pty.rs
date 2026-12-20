@@ -308,6 +308,75 @@ fn terminal_disconnect_exits_the_shell() -> io::Result<()> {
 }
 
 #[test]
+fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("primary");
+    let linked = temp.path().join("linked");
+    std::fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> io::Result<String> {
+        let output = Command::new("git")
+            .current_dir(&root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "user.name=Remeow Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "Git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    git(&["init", "--initial-branch=main"])?;
+    git(&["commit", "--allow-empty", "-m", "base"])?;
+    git(&["branch", "comparison"])?;
+    let earlier = git(&["rev-parse", "HEAD"])?;
+    git(&["commit", "--allow-empty", "-m", "new head"])?;
+    let head = git(&["rev-parse", "HEAD"])?;
+    git(&[
+        "worktree",
+        "add",
+        "-b",
+        "linked",
+        linked.to_str().unwrap(),
+        "HEAD",
+    ])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    let after = terminal.output.len();
+    terminal.send(b":base comparison\r")?;
+    terminal.expect(b"comparison (", after)?;
+    let after = terminal.output.len();
+    terminal.resize(98, 25)?;
+    terminal.expect(&earlier.as_bytes()[..12], after)?;
+    terminal.send(b":worktrees\r")?;
+    terminal.expect(b"Worktrees", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"j\r")?;
+    terminal.expect(b"HEAD (", after)?;
+    let after = terminal.output.len();
+    terminal.resize(100, 25)?;
+    terminal.expect(&head.as_bytes()[..12], after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+    assert_eq!(git(&["rev-parse", "HEAD"])?, head);
+    Ok(())
+}
+
+#[test]
 #[ignore = "subprocess fixture for the PTY integration tests"]
 fn pty_fixture() -> io::Result<()> {
     let mut terminal = TerminalSession::enter()?;

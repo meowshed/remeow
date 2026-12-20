@@ -3,6 +3,7 @@
 pub mod app;
 pub mod domain;
 pub mod ui;
+pub mod vcs;
 
 use std::{
     future::Future,
@@ -13,7 +14,8 @@ use crossterm::event::EventStream;
 use futures_util::pin_mut;
 
 use app::{
-    App, Update,
+    App, RepositoryRequest, Update,
+    repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
     workers::Workers,
 };
@@ -27,8 +29,9 @@ pub async fn run() -> io::Result<()> {
     let mut terminal = TerminalSession::enter()?;
     let mut input = EventStream::new();
     let size = terminal.size()?;
-    let mut app = App::new(&workspace.to_string_lossy(), size.width, size.height);
-    let mut runtime = Runtime::new(Workers::<()>::new(Default::default()));
+    let mut app = App::new(workspace, size.width, size.height);
+    let mut runtime = Runtime::new(Workers::<Option<RepositoryView>>::new(Default::default()));
+    request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
 
     let result = loop {
         let event = tokio::select! {
@@ -40,6 +43,7 @@ pub async fn run() -> io::Result<()> {
                 Update::Unchanged => {}
                 Update::Redraw => runtime.invalidate(),
                 Update::Quit => break Ok(()),
+                Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
             },
             Ok(RuntimeEvent::Render) => {
                 if let Err(error) = terminal.draw(|frame| ui::draw(frame, &app)) {
@@ -51,7 +55,10 @@ pub async fn run() -> io::Result<()> {
                 }
             }
             Ok(RuntimeEvent::InputClosed) => break Ok(()),
-            Ok(RuntimeEvent::Worker(_)) => {}
+            Ok(RuntimeEvent::Worker(completion)) => {
+                app.scanned(completion.result);
+                runtime.invalidate();
+            }
             Err(_) if !io::stdin().is_terminal() => break Ok(()),
             Err(error) => break Err(error),
         }
@@ -63,6 +70,25 @@ pub async fn run() -> io::Result<()> {
     // reconciliation of these completions before exiting.
     let _ = runtime.workers.shutdown().await;
     result
+}
+
+fn request_repository(
+    app: &mut App,
+    runtime: &mut Runtime<Option<RepositoryView>>,
+    request: RepositoryRequest,
+) {
+    match app.scan(request) {
+        Ok((scan, workspace)) => {
+            runtime.workers.set_workspace(workspace);
+            runtime
+                .workers
+                .read_blocking(app::workers::ReadKind::Refresh, move |cancel| {
+                    scan.load(&cancel)
+                });
+        }
+        Err(error) => app.scanned(Err(error)),
+    }
+    runtime.invalidate();
 }
 
 #[cfg(unix)]

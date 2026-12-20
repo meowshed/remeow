@@ -31,7 +31,8 @@ through its typed result interface.
 - `?` opens key help. `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
   toggle the context pane and drawer. `Ctrl-w h/j/k/l` focuses a visible
   region and `Ctrl-w z` zooms it. `V` enters Visual mode. `:` opens the
-  command prompt and accepts `help` and `quit`. `Esc` cancels a dialog or
+  command prompt and accepts `help`, `quit`, and the repository commands in
+  [SPC-0002](SPC-0002-git-comparison.md). `Esc` cancels a dialog or
   leaves Visual mode. `q` closes a focused auxiliary pane or exits from Main.
   `Ctrl-c` exits. The reducer distinguishes Tab from an enhanced Ctrl-i and
   recognizes Alt-i as the legacy jump-forward binding for future source history.
