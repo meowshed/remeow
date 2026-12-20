@@ -36,6 +36,10 @@ labels: "type:feature"
 
 <!-- Describe affected behavior, requirements, and follow-up work. -->
 
+## UX design
+
+<!-- Describe the user flow, feedback, and failure states. For an internal change, name the affected callers. -->
+
 ## Acceptance criteria
 
 <!-- List observable outcomes and how to verify them. -->

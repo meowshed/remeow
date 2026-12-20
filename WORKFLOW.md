@@ -16,8 +16,9 @@
    `project/specs/` and record the tests that verify each implemented requirement
    in the same pull request. Open the PR with the reason for the change, what it
    delivers, and the checks run. Use `Closes #N` when merging completes the issue.
-5. Review the change against the issue, requirements, and specification. Squash
-   merge after review and the checks appropriate to the change pass.
+5. Review the change against the issue, requirements, and specification. Run
+   the checks in [the testing guidelines](TESTING_GUIDELINES.md). Squash merge
+   after review and the required **Repository checks** job passes.
 
 ## Issues and roadmap
 
@@ -26,16 +27,15 @@ when scheduling the issue and list blocking issues in its metadata. Link the
 requirements it addresses or violates where known. [The roadmap](roadmap.md)
 records execution order for scheduled issues.
 
-Apply one label from each axis. The first set covers project setup and discovery.
-Extend it when the vision and initial research establish product areas and tracks.
+Apply one label from each axis.
 
 | Axis | Labels |
 | --- | --- |
 | Type | `type:feature`, `type:research`, `type:bug` |
-| Area | `area:project`, `area:tooling` |
+| Area | `area:project`, `area:tooling`, `area:vcs`, `area:review`, `area:explore`, `area:integration`, `area:config`, `area:state` |
 | Scope | `scope:single-area`, `scope:cross-cutting` |
 | Priority | `priority:critical`, `priority:high`, `priority:medium`, `priority:low` |
-| Track | `track:discovery`, `track:foundation`, `track:deferred` |
+| Track | `track:discovery`, `track:foundation`, `track:core-loop`, `track:semantic`, `track:ecosystem`, `track:hardening`, `track:deferred` |
 
 For cross-cutting work, select the primary area and use `scope:cross-cutting`.
 Synchronize labels with `bash .github/setup-labels.sh`.

@@ -1,0 +1,67 @@
+---
+artifact: requirements
+topic: integrations
+revised: 2026-12-20
+---
+
+# Integrations requirements
+
+## REQ-0003
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST load themes, keymaps, pointer settings, language-server definitions and integration configuration from a validated Starlark configuration.
+
+Verification and scope are specified in [#5](https://github.com/meowshed/remeow/issues/5).
+
+## REQ-0004
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST make the selected review context available as a versioned machine-readable packet.
+
+Verification and scope are specified in [#2](https://github.com/meowshed/remeow/issues/2).
+
+## REQ-0009
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST support a user-authored Starlark adapter that selects the recipient, formats the payload and produces a delivery plan for an authorized integration.
+
+Verification and scope are specified in [#8](https://github.com/meowshed/remeow/issues/8).
+
+## REQ-0010
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST make the same persisted handoff workflow available to the TUI and a headless client.
+
+Verification and scope are specified in [#14](https://github.com/meowshed/remeow/issues/14).
+
+## REQ-0019
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST report each transport outcome at the level of acknowledgement the receiver actually provides.
+
+Verification and scope are specified in [#17](https://github.com/meowshed/remeow/issues/17).

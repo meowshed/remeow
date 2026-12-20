@@ -1,0 +1,103 @@
+---
+artifact: requirements
+topic: review
+revised: 2026-12-20
+---
+
+# Review requirements
+
+## REQ-0002
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST identify the backend, workspace and exact comparison endpoints represented by each review view.
+
+Verification and scope are specified in [#4](https://github.com/meowshed/remeow/issues/4).
+
+## REQ-0006
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST preserve the logical review position across projections when its source location remains identifiable.
+
+Verification and scope are specified in [#6](https://github.com/meowshed/remeow/issues/6).
+
+## REQ-0008
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST surface an unresolved directive with a changed or ambiguous target for human reattachment.
+
+Verification and scope are specified in [#12](https://github.com/meowshed/remeow/issues/12).
+
+## REQ-0011
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST indicate invalidated worktree data before presenting a refreshed view.
+
+Verification and scope are specified in [#11](https://github.com/meowshed/remeow/issues/11).
+
+## REQ-0013
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+The Git backend MUST stage only explicitly selected accepted changes when the patch is compatible with its index.
+
+Verification and scope are specified in [#16](https://github.com/meowshed/remeow/issues/16).
+
+## REQ-0014
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST give the reviewer unified and side-by-side views of the same selected change in fixed semantic panes.
+
+Verification and scope are specified in [#9](https://github.com/meowshed/remeow/issues/9).
+
+## REQ-0018
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST show the evidence or availability behind each risk tag presented to the reviewer.
+
+Verification and scope are specified in [#20](https://github.com/meowshed/remeow/issues/20).
+
+## REQ-0021
+
+- class: functional
+- status: draft
+- revised: 2026-12-20
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+
+Remeow MUST expose context-appropriate commands through discoverable Leader hints and equivalent pointer actions where useful.
+
+Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22).
