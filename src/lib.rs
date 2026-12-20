@@ -3,6 +3,7 @@
 pub mod app;
 pub mod config;
 pub mod domain;
+pub mod packet;
 pub mod ui;
 pub mod vcs;
 

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "content": {
+    "packet_id": "packet-revision-002",
+    "session_id": "session-review",
+    "intent": "revision",
+    "workspace": {"backend": "example-vcs", "workspace_id": "workspace-demo"},
+    "comparison": {
+      "baseline": {"backend": "example-vcs", "id": "immutable:change/27"},
+      "previous_snapshot_id": "iteration-012",
+      "snapshot_id": "iteration-013"
+    },
+    "instruction": "Restore strict validation and keep the approved query behavior.",
+    "pins": [],
+    "directives": [
+      {
+        "id": "restore-assertion",
+        "kind": "fix",
+        "location": {
+          "path": [{"encoding": "utf8", "value": "tests"}, {"encoding": "utf8", "value": "query.rs"}],
+          "side": "baseline",
+          "range": {"start": 19, "end": 19},
+          "symbol": "strict_validation",
+          "source_generation": "baseline-27",
+          "excerpt": "assert!(results.is_empty());\n",
+          "provenance": {"index": null, "untracked": false, "incomplete": false}
+        },
+        "instruction": "Restore the deleted assertion in the current test."
+      }
+    ],
+    "accepted": [
+      {
+        "id": "hunk-query",
+        "location": {
+          "path": [{"encoding": "utf8", "value": "src"}, {"encoding": "unix_hex", "value": "71756572792dff2e7273"}],
+          "side": "current",
+          "range": {"start": 4, "end": 5},
+          "source_generation": "scan-47"
+        }
+      }
+    ],
+    "exclusions": [
+      {"scope": "section_disabled", "section": "pins", "omitted": 2},
+      {"scope": "item", "section": "directives", "reason": "stale", "id": "rename-argument", "path": null}
+    ]
+  }
+}

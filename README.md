@@ -12,6 +12,12 @@ For Starlark settings, start with [examples/config.star](examples/config.star).
 Use `remeow config check` to validate settings, `remeow config show` to inspect
 their redacted values, and `:reload` in the shell to apply changes.
 
+Use `remeow packet schema` to print the portable review packet schema.
+`remeow packet check [FILE]` validates a JSON packet and
+`remeow packet markdown [FILE]` renders it. Both read stdin if FILE is omitted.
+See the [packet specification](project/specs/SPC-0004-review-packet.md) for
+examples and integration details.
+
 - [Vision](project/vision.md)
 - [Project record](project/README.md)
 - [Development workflow](WORKFLOW.md)
