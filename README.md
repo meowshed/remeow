@@ -6,5 +6,6 @@ across version control systems and sending precise feedback through your own too
 - [Vision](project/vision.md)
 - [Project record](project/README.md)
 - [Development workflow](WORKFLOW.md)
+- [Testing guidelines](TESTING_GUIDELINES.md)
 - [Roadmap](roadmap.md)
 - [GitHub Issues](https://github.com/meowshed/remeow/issues)

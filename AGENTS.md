@@ -1,6 +1,7 @@
 # Working on Remeow
 
 Start with [the project record](project/README.md) and [the development workflow](WORKFLOW.md).
+Use [the testing guidelines](TESTING_GUIDELINES.md) for local and PR checks.
 Before changing behavior, read the linked GitHub issue, the relevant requirements,
 and any existing specification.
 

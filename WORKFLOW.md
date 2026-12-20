@@ -16,8 +16,9 @@
    `project/specs/` and record the tests that verify each implemented requirement
    in the same pull request. Open the PR with the reason for the change, what it
    delivers, and the checks run. Use `Closes #N` when merging completes the issue.
-5. Review the change against the issue, requirements, and specification. Squash
-   merge after review and the checks appropriate to the change pass.
+5. Review the change against the issue, requirements, and specification. Run
+   the checks in [the testing guidelines](TESTING_GUIDELINES.md). Squash merge
+   after review and the required **Repository checks** job passes.
 
 ## Issues and roadmap
 
