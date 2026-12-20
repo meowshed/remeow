@@ -14,7 +14,7 @@ revised: 2026-12-20
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 
-Remeow MUST identify the exact worktree and comparison endpoints represented by each review view.
+Remeow MUST identify the backend, workspace and exact comparison endpoints represented by each review view.
 
 Verification and scope are specified in [#4](https://github.com/meowshed/remeow/issues/4).
 
@@ -62,7 +62,7 @@ Verification and scope are specified in [#11](https://github.com/meowshed/remeow
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 
-Remeow MUST stage only explicitly selected accepted changes when the chosen patch is compatible with the index.
+The Git backend MUST stage only explicitly selected accepted changes when the patch is compatible with its index.
 
 Verification and scope are specified in [#16](https://github.com/meowshed/remeow/issues/16).
 

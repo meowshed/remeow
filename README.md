@@ -1,7 +1,7 @@
 # Remeow
 
 A local Vim-like terminal workbench for exploring code, reviewing agent changes
-and sending precise feedback through your own tools.
+across version control systems and sending precise feedback through your own tools.
 
 - [Vision](project/vision.md)
 - [Project record](project/README.md)

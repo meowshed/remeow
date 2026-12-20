@@ -26,14 +26,16 @@ and communicating what to do next.
 
 1. **Easy to embed.** A custom adapter can format a review packet, select a
    recipient and plan delivery using Starlark. The headless CLI supports the
-   same contracts as the TUI. Themes, keys and language servers are configured
-   in Starlark too.
+   same contracts as the TUI. Starlark configures themes, keys and language
+   servers and lets users extend the supported version control backends.
 2. **Continuous human review.** Start by reading the repository and pinning
    context. Return to the same session to triage the resulting diff, leave
    actionable directives and compare the following iteration.
 3. **Trustworthy working-tree operations.** Keep review acceptance distinct
-   from Git staging. Show the comparison endpoint before rejecting a change.
-   Preserve recovery data and surface conflicts and delivery uncertainty.
+   from staging where the version control system offers it. Keep the same
+   review workflow across systems and show each system's actual comparison
+   endpoint and available operations. Preserve recovery data and surface
+   conflicts and delivery uncertainty.
 4. **Discoverable terminal interaction.** Keep the logical position through
    view and pane changes. Use a configurable Leader key and show available
    continuations. Let pointer users focus, scroll and select directly through
@@ -48,7 +50,7 @@ response in a second iteration, and recover the same session after restart.
 
 The v1 boundary is the local, pre-push review loop. Source edits go through the
 user's editor. Branch management, rebases, cherry-picks and stash workflows
-belong in Git tools. Hosted pull-request operations, agent orchestration, and
+belong in dedicated VCS tools. Hosted pull-request operations, agent orchestration, and
 arbitrary window trees are outside the product scope.
 
 ## Risks

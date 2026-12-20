@@ -11,7 +11,7 @@ type:research|5319e7|Investigation and supporting evidence
 type:bug|d73a4a|Verified defect
 area:project|1d76db|Product direction, requirements, and project record
 area:tooling|0e8a16|Repository tooling, automation, and verification
-area:git|1d76db|Worktrees, comparison sources, and Git mutations
+area:vcs|1d76db|Version control backends, working copies, and guarded mutations
 area:review|0052cc|Review projections, triage, and risk signals
 area:explore|0e8a16|Read-only navigation, search, and semantic context
 area:integration|5319e7|Agent handoff, CLI contracts, and adapters

@@ -31,7 +31,7 @@ Apply one label from each axis.
 | Axis | Labels |
 | --- | --- |
 | Type | `type:feature`, `type:research`, `type:bug` |
-| Area | `area:project`, `area:tooling`, `area:git`, `area:review`, `area:explore`, `area:integration`, `area:config`, `area:state` |
+| Area | `area:project`, `area:tooling`, `area:vcs`, `area:review`, `area:explore`, `area:integration`, `area:config`, `area:state` |
 | Scope | `scope:single-area`, `scope:cross-cutting` |
 | Priority | `priority:critical`, `priority:high`, `priority:medium`, `priority:low` |
 | Track | `track:discovery`, `track:foundation`, `track:core-loop`, `track:semantic`, `track:ecosystem`, `track:hardening`, `track:deferred` |
