@@ -9,10 +9,11 @@ revised: 2026-12-20
 ## REQ-0001
 
 - class: performance
-- status: draft
+- status: approved
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/runtime.rs, tests/shell.rs, tests/pty.rs]
 
 Remeow MUST keep terminal input responsive while repository and integration workers are busy.
 

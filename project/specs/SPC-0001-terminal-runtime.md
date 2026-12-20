@@ -1,0 +1,59 @@
+---
+id: SPC-0001
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-0001]
+---
+
+# Terminal runtime
+
+## Scope
+
+The `remeow` binary opens an interactive terminal shell for the current
+directory. It uses the library application loop to read terminal events,
+reduce input into application state, and render with Ratatui.
+
+## Boundary
+
+The reducer owns pane focus, input mode and the active dialog. Terminal events,
+render deadlines and Tokio worker completions share the application event
+loop. Work carries a session identifier, a workspace generation and a request
+identifier. Repository and integration features can consume the scheduler
+through its typed result interface.
+
+## Behaviour
+
+- The main pane takes the available area. The sidebar, right context pane and
+  bottom drawer occupy fixed regions when opened. Narrow terminals collapse the
+  side panes and short terminals collapse the drawer. Focus returns to Main
+  when the focused region collapses.
+- `?` opens key help. `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
+  toggle the context pane and drawer. `Ctrl-w h/j/k/l` focuses a visible
+  region and `Ctrl-w z` zooms it. `V` enters Visual mode. `:` opens the
+  command prompt and accepts `help` and `quit`. `Esc` cancels a dialog or
+  leaves Visual mode. `q` closes a focused auxiliary pane or exits from Main.
+  `Ctrl-c` exits. The reducer distinguishes Tab from an enhanced Ctrl-i and
+  recognizes Alt-i as the legacy jump-forward binding for future source history.
+- Rendering occurs on invalidation at up to 60 frames per second. Blocking
+  reads run away from the terminal loop. Refresh and search each retain one
+  running and one pending job. A replacement cancels the running request
+  cooperatively and replaces pending work. Workspace changes invalidate reads
+  from earlier sessions or generations.
+- Effects run in FIFO order in a bounded lane. Each accepted effect reports an
+  outcome even if the workspace changed in the meantime. Draining cancels reads
+  and returns the outstanding effect results.
+- The terminal owner restores raw mode, the alternate screen, cursor, bracketed
+  paste and the keyboard protocol when it exits. A foreground operation can
+  temporarily release terminal modes and resume them on return.
+
+## Failure paths
+
+Non-interactive invocation reports that a terminal is required. EOF or a
+terminal hangup ends the loop. The UI thread's panic hook restores terminal
+modes before reporting the panic. A worker panic results in a failed completion.
+
+The scheduler rejects a new effect with `WouldBlock` when its lane is full.
+Jobs use cooperative cancellation. A directly owned subprocess started through
+the process helper is killed and reaped on cancellation or timeout. Consumers
+provide finite effect jobs and own reconciliation of reported outcomes.

@@ -1,0 +1,346 @@
+#![cfg(unix)]
+
+use std::{
+    io::{self, Read},
+    os::fd::{AsFd, AsRawFd, OwnedFd},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+
+use crossterm::{
+    event::{Event, KeyCode, KeyModifiers, read},
+    terminal::is_raw_mode_enabled,
+};
+use nix::{
+    errno::Errno,
+    fcntl::{FcntlArg, FdFlag, fcntl},
+    poll::{PollFd, PollFlags, PollTimeout, poll},
+    pty::{Winsize, openpty},
+    sys::{
+        signal::{Signal, kill},
+        termios::{LocalFlags, Termios, cfgetispeed, cfgetospeed, tcgetattr},
+    },
+    unistd::{Pid, read as read_fd, write},
+};
+use remeow::ui::terminal::TerminalSession;
+
+nix::ioctl_write_ptr_bad!(set_window_size, nix::libc::TIOCSWINSZ, Winsize);
+
+const WAIT: Duration = Duration::from_secs(5);
+const ENTER_SCREEN: &[u8] = b"\x1b[?1049h";
+const LEAVE_SCREEN: &[u8] = b"\x1b[?1049l";
+const ENABLE_PASTE: &[u8] = b"\x1b[?2004h";
+const DISABLE_PASTE: &[u8] = b"\x1b[?2004l";
+const SHOW_CURSOR: &[u8] = b"\x1b[?25h";
+static PTY_SPAWN: Mutex<()> = Mutex::new(());
+
+struct Pty {
+    master: Option<OwnedFd>,
+    slave: OwnedFd,
+    baseline: Termios,
+    child: Child,
+    output: Vec<u8>,
+}
+
+impl Pty {
+    fn spawn(command: &mut Command, capture_stderr: bool) -> io::Result<Self> {
+        // openpty does not set close-on-exec atomically. Keep other fixtures
+        // from starting a child while either original descriptor is inheritable.
+        let _spawn = PTY_SPAWN.lock().expect("PTY spawn lock");
+        let opened = openpty(&size(100, 25), None)?;
+        for descriptor in [&opened.master, &opened.slave] {
+            fcntl(descriptor, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
+        }
+        let baseline = tcgetattr(&opened.slave)?;
+        let stderr = if capture_stderr {
+            Stdio::piped()
+        } else {
+            Stdio::from(opened.slave.try_clone()?)
+        };
+        let child = command
+            .env("TERM", "xterm-256color")
+            .stdin(opened.slave.try_clone()?)
+            .stdout(opened.slave.try_clone()?)
+            .stderr(stderr)
+            .spawn()?;
+        Ok(Self {
+            master: Some(opened.master),
+            slave: opened.slave,
+            baseline,
+            child,
+            output: Vec::new(),
+        })
+    }
+
+    fn resize(&self, width: u16, height: u16) -> io::Result<()> {
+        // The slave is an open PTY and the ioctl borrows this initialized
+        // winsize only for the duration of the system call.
+        unsafe { set_window_size(self.slave.as_raw_fd(), &size(width, height))? };
+        self.signal(Signal::SIGWINCH)
+    }
+
+    fn signal(&self, signal: Signal) -> io::Result<()> {
+        let pid = Pid::from_raw(i32::try_from(self.child.id()).expect("Unix child PID fits pid_t"));
+        kill(pid, signal).map_err(Into::into)
+    }
+
+    fn send(&self, mut bytes: &[u8]) -> io::Result<()> {
+        let master = self.master.as_ref().expect("connected PTY");
+        while !bytes.is_empty() {
+            match write(master, bytes) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(written) => bytes = &bytes[written..],
+                Err(Errno::EINTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, timeout: Duration) -> io::Result<bool> {
+        let Some(master) = self.master.as_ref() else {
+            thread::sleep(timeout);
+            return Ok(false);
+        };
+        let mut fds = [PollFd::new(master.as_fd(), PollFlags::POLLIN)];
+        let timeout = PollTimeout::try_from(timeout).expect("short PTY polling timeout");
+        match poll(&mut fds, timeout) {
+            Ok(0) | Err(Errno::EINTR) => return Ok(false),
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
+        let mut buffer = [0; 4096];
+        match read_fd(master, &mut buffer) {
+            Ok(0) | Err(Errno::EIO | Errno::EINTR) => Ok(false),
+            Ok(read) => {
+                self.output.extend_from_slice(&buffer[..read]);
+                Ok(true)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn expect(&mut self, bytes: &[u8], after: usize) -> io::Result<()> {
+        let deadline = Instant::now() + WAIT;
+        while position(&self.output[after..], bytes).is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "PTY did not emit {:?}: {}",
+                String::from_utf8_lossy(bytes),
+                String::from_utf8_lossy(&self.output[after..])
+            );
+            self.receive(Duration::from_millis(20))?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, success: bool) -> io::Result<()> {
+        let deadline = Instant::now() + WAIT;
+        let status: ExitStatus = loop {
+            if let Some(status) = self.child.try_wait()? {
+                break status;
+            }
+            assert!(Instant::now() < deadline, "PTY child did not exit");
+            self.receive(Duration::from_millis(20))?;
+        };
+        while self.master.is_some() && self.receive(Duration::ZERO)? {}
+        let mut stderr = String::new();
+        if let Some(mut pipe) = self.child.stderr.take() {
+            pipe.read_to_string(&mut stderr)?;
+        }
+        assert_eq!(
+            status.success(),
+            success,
+            "child exited with {status}: {stderr}"
+        );
+        Ok(())
+    }
+
+    fn restored(&self) -> io::Result<()> {
+        let actual = tcgetattr(&self.slave)?;
+        assert_eq!(actual.input_flags, self.baseline.input_flags);
+        assert_eq!(actual.output_flags, self.baseline.output_flags);
+        assert_eq!(actual.control_flags, self.baseline.control_flags);
+        assert_eq!(
+            session_flags(actual.local_flags),
+            session_flags(self.baseline.local_flags)
+        );
+        assert_eq!(actual.control_chars, self.baseline.control_chars);
+        assert_eq!(cfgetispeed(&actual), cfgetispeed(&self.baseline));
+        assert_eq!(cfgetospeed(&actual), cfgetospeed(&self.baseline));
+        for marker in [
+            ENTER_SCREEN,
+            LEAVE_SCREEN,
+            ENABLE_PASTE,
+            DISABLE_PASTE,
+            SHOW_CURSOR,
+        ] {
+            assert!(
+                position(&self.output, marker).is_some(),
+                "PTY did not emit {marker:?}"
+            );
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn session_flags(flags: LocalFlags) -> LocalFlags {
+    // Darwin may mark input pending when it crosses canonical modes. This
+    // flag tracks kernel input state rather than a terminal mode setting.
+    #[cfg(target_os = "macos")]
+    let flags = flags & !LocalFlags::PENDIN;
+    flags
+}
+
+fn size(width: u16, height: u16) -> Winsize {
+    Winsize {
+        ws_row: height,
+        ws_col: width,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    }
+}
+
+fn position(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|slice| slice == needle)
+}
+
+fn fixture(mode: &str) -> io::Result<Pty> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["--exact", "pty_fixture", "--ignored", "--nocapture"])
+        .env("REMEOW_PTY_FIXTURE", mode);
+    Pty::spawn(&mut command, false)
+}
+
+#[test]
+fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
+    let mut terminal = Pty::spawn(&mut Command::new(env!("CARGO_BIN_EXE_remeow")), false)?;
+    terminal.expect(b"\x1b[25;9HMain", 0)?;
+    assert!(
+        !tcgetattr(&terminal.slave)?
+            .local_flags
+            .contains(LocalFlags::ICANON)
+    );
+    terminal.send(b"e")?;
+    terminal.expect(b"Sidebar", 0)?;
+    let after = terminal.output.len();
+    terminal.resize(42, 10)?;
+    terminal.expect(b"\x1b[10;9HMain", after)?;
+    terminal.send(b"?")?;
+    terminal.expect(b"Keys", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn legacy_tab_and_alt_i_arrive_as_distinct_keys() -> io::Result<()> {
+    let mut terminal = fixture("keys")?;
+    terminal.expect(b"KEYS_READY", 0)?;
+    terminal.send(b"\t\x1bi")?;
+    terminal.expect(b"KEYS_OK", 0)?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn editor_failure_resumes_the_shell_and_restores_modes_on_exit() -> io::Result<()> {
+    let mut terminal = fixture("suspend")?;
+    terminal.expect(b"RAW_RESTORED", 0)?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+    let cooked = position(&terminal.output, b"COOKED").expect("foreground operation ran");
+    let leave = position(&terminal.output, LEAVE_SCREEN).expect("alternate screen was released");
+    assert!(leave < cooked);
+    for marker in [ENTER_SCREEN, LEAVE_SCREEN] {
+        assert_eq!(
+            terminal
+                .output
+                .windows(marker.len())
+                .filter(|bytes| *bytes == marker)
+                .count(),
+            2
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn panic_restores_modes_before_reporting_the_error() -> io::Result<()> {
+    let mut terminal = fixture("panic")?;
+    terminal.finish(false)?;
+    terminal.restored()?;
+    let message =
+        position(&terminal.output, b"terminal panic fixture").expect("panic was reported");
+    let leave = position(&terminal.output, LEAVE_SCREEN).expect("alternate screen was released");
+    assert!(leave < message);
+    Ok(())
+}
+
+#[test]
+fn terminal_disconnect_exits_the_shell() -> io::Result<()> {
+    let mut terminal = Pty::spawn(&mut Command::new(env!("CARGO_BIN_EXE_remeow")), true)?;
+    terminal.expect(b"\x1b[25;9HMain", 0)?;
+    drop(terminal.master.take());
+    // This fixture does not install a controlling terminal. Deliver the
+    // hangup the kernel normally sends on disconnection.
+    if terminal.child.try_wait()?.is_none()
+        && let Err(error) = terminal.signal(Signal::SIGHUP)
+        && error.raw_os_error() != Some(Errno::ESRCH as i32)
+    {
+        return Err(error);
+    }
+    terminal.finish(true)
+}
+
+#[test]
+#[ignore = "subprocess fixture for the PTY integration tests"]
+fn pty_fixture() -> io::Result<()> {
+    let mut terminal = TerminalSession::enter()?;
+    let result = match std::env::var("REMEOW_PTY_FIXTURE").as_deref() {
+        Ok("keys") => {
+            println!("KEYS_READY");
+            let Event::Key(tab) = read()? else {
+                panic!("expected Tab");
+            };
+            assert_eq!(tab.code, KeyCode::Tab);
+            let Event::Key(fallback) = read()? else {
+                panic!("expected Alt-i");
+            };
+            assert_eq!(fallback.code, KeyCode::Char('i'));
+            assert_eq!(fallback.modifiers, KeyModifiers::ALT);
+            println!("KEYS_OK");
+            Ok(())
+        }
+        Ok("suspend") => {
+            assert!(is_raw_mode_enabled()?);
+            let failed = terminal.suspend(|| -> io::Result<()> {
+                assert!(!is_raw_mode_enabled()?);
+                println!("COOKED");
+                Err(io::Error::other("editor failure fixture"))
+            });
+            assert!(failed.is_err());
+            assert!(is_raw_mode_enabled()?);
+            println!("RAW_RESTORED");
+            Ok(())
+        }
+        Ok("panic") => panic!("terminal panic fixture"),
+        _ => Err(io::Error::other("missing PTY fixture mode")),
+    };
+    drop(terminal);
+    result
+}

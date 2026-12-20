@@ -1,0 +1,122 @@
+use std::{
+    cell::Cell,
+    io::{self, IsTerminal, stdout},
+    marker::PhantomData,
+    panic,
+    rc::Rc,
+    sync::{
+        Once,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+#[cfg(unix)]
+use crossterm::event::{
+    KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
+use crossterm::{
+    cursor::{Hide, Show},
+    event::{DisableBracketedPaste, EnableBracketedPaste},
+    execute,
+    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+};
+use ratatui::{DefaultTerminal, Frame, Terminal, backend::CrosstermBackend, layout::Size};
+
+static SESSION: AtomicBool = AtomicBool::new(false);
+static MODES: AtomicBool = AtomicBool::new(false);
+static PANIC_HOOK: Once = Once::new();
+thread_local! {
+    static OWNS_TERMINAL: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Exclusive owner of the application's terminal modes.
+pub struct TerminalSession {
+    terminal: DefaultTerminal,
+    // Drop and panic restoration belong to the thread that entered raw mode.
+    owner: PhantomData<Rc<()>>,
+}
+
+impl TerminalSession {
+    pub fn enter() -> io::Result<Self> {
+        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+            return Err(io::Error::other("Remeow requires an interactive terminal"));
+        }
+        if SESSION.swap(true, Ordering::AcqRel) {
+            return Err(io::Error::other("a terminal session is already active"));
+        }
+        OWNS_TERMINAL.set(true);
+        PANIC_HOOK.call_once(|| {
+            let previous = panic::take_hook();
+            panic::set_hook(Box::new(move |info| {
+                if OWNS_TERMINAL.try_with(Cell::get).unwrap_or(false) {
+                    let _ = leave_modes();
+                }
+                previous(info);
+            }));
+        });
+        let terminal = enter_modes().and_then(|()| Terminal::new(CrosstermBackend::new(stdout())));
+        match terminal {
+            Ok(terminal) => Ok(Self {
+                terminal,
+                owner: PhantomData,
+            }),
+            Err(error) => {
+                let _ = leave_modes();
+                OWNS_TERMINAL.set(false);
+                SESSION.store(false, Ordering::Release);
+                Err(error)
+            }
+        }
+    }
+
+    pub fn size(&self) -> io::Result<Size> {
+        self.terminal.size()
+    }
+
+    pub fn draw(&mut self, render: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
+        self.terminal.draw(render).map(|_| ())
+    }
+
+    /// Run a foreground operation in cooked mode. The caller must stop its
+    /// Crossterm event stream before handing input to an editor or child.
+    pub fn suspend<T>(&mut self, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        leave_modes()?;
+        let result = run();
+        enter_modes()?;
+        self.terminal.clear()?;
+        result
+    }
+}
+
+impl Drop for TerminalSession {
+    fn drop(&mut self) {
+        let _ = leave_modes();
+        OWNS_TERMINAL.set(false);
+        SESSION.store(false, Ordering::Release);
+    }
+}
+
+fn enter_modes() -> io::Result<()> {
+    enable_raw_mode()?;
+    MODES.store(true, Ordering::Release);
+    execute!(stdout(), EnterAlternateScreen, EnableBracketedPaste, Hide)?;
+    #[cfg(unix)]
+    execute!(
+        stdout(),
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    )?;
+    Ok(())
+}
+
+fn leave_modes() -> io::Result<()> {
+    if !MODES.swap(false, Ordering::AcqRel) {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    let keyboard = execute!(stdout(), PopKeyboardEnhancementFlags);
+    #[cfg(not(unix))]
+    let keyboard = Ok(());
+    let screen = execute!(stdout(), DisableBracketedPaste, Show, LeaveAlternateScreen);
+    let raw = disable_raw_mode();
+    keyboard.and(screen).and(raw)
+}
