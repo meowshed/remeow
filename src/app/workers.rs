@@ -25,15 +25,17 @@ const EFFECT_CAPACITY: usize = 8;
 pub enum ReadKind {
     Refresh,
     Search,
+    Config,
 }
 
 impl ReadKind {
-    const ALL: [Self; 2] = [Self::Refresh, Self::Search];
+    const ALL: [Self; 3] = [Self::Refresh, Self::Search, Self::Config];
 
     fn index(self) -> usize {
         match self {
             Self::Refresh => 0,
             Self::Search => 1,
+            Self::Config => 2,
         }
     }
 }
@@ -62,13 +64,13 @@ struct Running {
     cancel: CancellationToken,
 }
 
-/// Two coalescing read lanes and a FIFO lane for user effects. Submit work from
+/// Coalescing read lanes and a FIFO lane for user effects. Submit work from
 /// the application loop, inside a Tokio runtime.
 pub struct Workers<T: Send + 'static> {
     workspace: WorkspaceVersion,
     request: u64,
-    latest: [Option<Ticket>; 2],
-    pending: [Option<Work<T>>; 2],
+    latest: [Option<Ticket>; ReadKind::ALL.len()],
+    pending: [Option<Work<T>>; ReadKind::ALL.len()],
     effects: VecDeque<Work<T>>,
     tasks: JoinSet<io::Result<T>>,
     running: HashMap<Id, Running>,
@@ -79,8 +81,8 @@ impl<T: Send + 'static> Workers<T> {
         Self {
             workspace,
             request: 0,
-            latest: [None, None],
-            pending: [None, None],
+            latest: [None; ReadKind::ALL.len()],
+            pending: std::array::from_fn(|_| None),
             effects: VecDeque::new(),
             tasks: JoinSet::new(),
             running: HashMap::new(),
@@ -90,15 +92,16 @@ impl<T: Send + 'static> Workers<T> {
     pub fn set_workspace(&mut self, workspace: WorkspaceVersion) {
         if self.workspace != workspace {
             self.workspace = workspace;
-            self.cancel_reads();
+            self.cancel_read(ReadKind::Refresh);
+            self.cancel_read(ReadKind::Search);
         }
     }
 
-    fn cancel_reads(&mut self) {
-        self.pending = [None, None];
-        self.latest = [None, None];
+    pub fn cancel_read(&mut self, kind: ReadKind) {
+        self.pending[kind.index()] = None;
+        self.latest[kind.index()] = None;
         for running in self.running.values() {
-            if matches!(running.lane, Lane::Read(_)) {
+            if running.lane == Lane::Read(kind) {
                 running.cancel.cancel();
             }
         }
@@ -238,7 +241,9 @@ impl<T: Send + 'static> Workers<T> {
     /// Cancel obsolete reads and return each remaining accepted effect result.
     /// Effect jobs must have a finite lifetime so draining cannot hang.
     pub async fn shutdown(mut self) -> Vec<Completion<T>> {
-        self.cancel_reads();
+        for kind in ReadKind::ALL {
+            self.cancel_read(kind);
+        }
         let mut completed = Vec::new();
         while let Some(result) = self.next_completion().await {
             completed.push(result);

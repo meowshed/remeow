@@ -1,0 +1,439 @@
+//! Validated, declarative Starlark settings. Loading settings does not launch
+//! servers, command profiles, or extension modules.
+
+mod construct;
+pub(crate) mod keys;
+mod load;
+mod schema;
+
+use std::{
+    collections::BTreeMap,
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+pub use keys::{Command, Keymap};
+pub use schema::{
+    Adapter, Backend, CommandProfile, LanguageServer, Mouse, Purpose, SCHEMA_VERSION, Theme,
+    ThemeColor,
+};
+
+use crate::vcs::{VcsBackend, git::GitBackend};
+use schema::{Declaration, Layer};
+
+const OVERLAY: &str = ".remeow/config.star";
+
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub user_config: Option<PathBuf>,
+    pub trust_workspace_config: bool,
+    pub leader: Option<String>,
+    pub no_mouse: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Sources {
+    user: Option<PathBuf>,
+    explicit: bool,
+    trusted_workspace: Option<PathBuf>,
+    leader: Option<String>,
+    no_mouse: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Origin {
+    pub layer: &'static str,
+    pub source: Option<PathBuf>,
+    pub location: Option<String>,
+}
+
+impl Serialize for Origin {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Diagnostic<'a> {
+            layer: &'a str,
+            source: Option<String>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            location: Option<&'a str>,
+        }
+        Diagnostic {
+            layer: self.layer,
+            source: self.source.as_deref().map(crate::vcs::display_path),
+            location: self.location.as_deref(),
+        }
+        .serialize(serializer)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry<T> {
+    pub value: T,
+    pub origin: Origin,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    pub theme: Theme,
+    pub keymap: Keymap,
+    pub mouse: Mouse,
+    pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
+    pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
+    pub adapters: BTreeMap<String, Entry<Adapter>>,
+    pub backends: BTreeMap<String, Entry<Backend>>,
+    pub provenance: BTreeMap<String, Origin>,
+}
+
+pub(crate) struct Loaded {
+    pub user: Settings,
+    pub effective: Settings,
+}
+
+impl Sources {
+    pub fn new(options: Options, directory: &Path) -> Result<Self> {
+        let explicit = options.user_config.is_some();
+        let user = options.user_config.or_else(user_path);
+        let trusted_workspace = if options.trust_workspace_config {
+            Some(workspace_root(directory)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            user,
+            explicit,
+            trusted_workspace,
+            leader: options.leader,
+            no_mouse: options.no_mouse,
+        })
+    }
+
+    pub fn load(&self, workspace: &Path, cancel: &CancellationToken) -> Result<Settings> {
+        Ok(self.load_pair(workspace, cancel)?.effective)
+    }
+
+    pub(crate) fn load_pair(&self, workspace: &Path, cancel: &CancellationToken) -> Result<Loaded> {
+        let mut builder = self.user_layers(cancel)?;
+        let user = self.finalize(builder.clone())?;
+        if self.trusts(workspace) {
+            let entry = Path::new(OVERLAY);
+            let path = workspace.join(entry);
+            if let Some(layer) = load::evaluate(workspace, entry, cancel)
+                .with_context(|| format!("worktree config {}", path.display()))?
+            {
+                builder.apply(
+                    layer,
+                    Origin {
+                        layer: "worktree",
+                        source: Some(path),
+                        location: None,
+                    },
+                )?;
+                return Ok(Loaded {
+                    user,
+                    effective: self.finalize(builder)?,
+                });
+            }
+        }
+        Ok(Loaded {
+            effective: user.clone(),
+            user,
+        })
+    }
+
+    pub fn trusts(&self, workspace: &Path) -> bool {
+        self.trusted_workspace.as_deref() == Some(workspace)
+    }
+
+    fn user_layers(&self, cancel: &CancellationToken) -> Result<Builder> {
+        let mut builder = Builder::default();
+        if let Some(user) = &self.user {
+            let resolved = match fs::canonicalize(user) {
+                Ok(path) => Some(path),
+                Err(error) if !self.explicit && error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("open user config {}", user.display()));
+                }
+            };
+            if let Some(path) = resolved {
+                let root = path.parent().context("config path must have a parent")?;
+                let name = Path::new(path.file_name().context("expected a config file")?);
+                match load::evaluate(root, name, cancel)
+                    .with_context(|| format!("user config {}", path.display()))?
+                {
+                    Some(layer) => builder.apply(
+                        layer,
+                        Origin {
+                            layer: "user",
+                            source: Some(path),
+                            location: None,
+                        },
+                    )?,
+                    None if self.explicit => {
+                        anyhow::bail!("explicit config disappeared: {}", path.display())
+                    }
+                    None => {}
+                }
+            }
+        }
+        Ok(builder)
+    }
+
+    fn finalize(&self, mut builder: Builder) -> Result<Settings> {
+        if let Some(leader) = &self.leader {
+            builder.leader = leader.clone();
+            builder.origin("keymap.leader", &cli_origin());
+        }
+        if self.no_mouse {
+            builder.settings.mouse.capture = false;
+            builder.origin("mouse.capture", &cli_origin());
+        }
+        builder.finish()
+    }
+}
+
+pub fn workspace_root(directory: &Path) -> Result<PathBuf> {
+    match GitBackend.discover(directory) {
+        Ok(Some(workspace)) => Ok(workspace.root),
+        Ok(None) => directory.canonicalize().map_err(Into::into),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            directory.canonicalize().map_err(Into::into)
+        }
+        Err(error) => Err(error).context("discover the configuration workspace"),
+    }
+}
+
+fn user_path() -> Option<PathBuf> {
+    if let Some(root) = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        return Some(root.join("remeow/config.star"));
+    }
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|root| root.join(".config/remeow/config.star"))
+}
+
+fn cli_origin() -> Origin {
+    Origin {
+        layer: "cli",
+        source: None,
+        location: None,
+    }
+}
+
+#[derive(Clone)]
+struct Builder {
+    settings: Settings,
+    leader: String,
+    hint_delay_ms: u16,
+    bindings: BTreeMap<String, Option<String>>,
+}
+
+impl Default for Builder {
+    fn default() -> Self {
+        let mut settings = Settings::default();
+        for field in [
+            "theme.text",
+            "theme.muted",
+            "theme.border",
+            "theme.active_border",
+            "theme.modal_border",
+            "theme.status",
+            "keymap.leader",
+            "keymap.hint_delay_ms",
+            "mouse.capture",
+            "mouse.scroll_lines",
+        ] {
+            settings.provenance.insert(
+                field.into(),
+                Origin {
+                    layer: "built-in",
+                    source: None,
+                    location: None,
+                },
+            );
+        }
+        Self {
+            leader: settings.keymap.leader.clone(),
+            hint_delay_ms: settings.keymap.hint_delay_ms,
+            settings,
+            bindings: BTreeMap::new(),
+        }
+    }
+}
+
+impl Builder {
+    fn apply(&mut self, layer: Layer, origin: Origin) -> Result<()> {
+        if let Some(theme) = layer.theme {
+            theme.apply(&mut self.settings.theme)?;
+            for (field, _) in theme.values() {
+                self.origin(&format!("theme.{field}"), &origin);
+            }
+        }
+        if let Some(keymap) = layer.keymap {
+            let key_origin = Origin {
+                location: keymap.location,
+                ..origin.clone()
+            };
+            if let Some(leader) = keymap.leader {
+                self.leader = leader;
+                self.origin("keymap.leader", &key_origin);
+            }
+            if let Some(delay) = keymap.hint_delay_ms {
+                self.hint_delay_ms = delay;
+                self.origin("keymap.hint_delay_ms", &key_origin);
+            }
+            for (key, command) in keymap.bindings {
+                self.origin(&format!("keymap.bindings.{key}"), &key_origin);
+                self.bindings.insert(key, command);
+            }
+        }
+        if let Some(capture) = layer.mouse_capture {
+            self.settings.mouse.capture = capture;
+            self.origin("mouse.capture", &origin);
+        }
+        if let Some(lines) = layer.mouse_scroll_lines {
+            self.settings.mouse.scroll_lines = lines;
+            self.origin("mouse.scroll_lines", &origin);
+        }
+        merge(
+            &mut self.settings.language_servers,
+            layer.language_servers,
+            &origin,
+        );
+        merge(
+            &mut self.settings.command_profiles,
+            layer.command_profiles,
+            &origin,
+        );
+        merge(&mut self.settings.adapters, layer.adapters, &origin);
+        merge(&mut self.settings.backends, layer.backends, &origin);
+        Ok(())
+    }
+
+    fn origin(&mut self, field: &str, origin: &Origin) {
+        self.settings
+            .provenance
+            .insert(field.into(), origin.clone());
+    }
+
+    fn finish(mut self) -> Result<Settings> {
+        self.settings.keymap = Keymap::build(self.leader, self.hint_delay_ms, &self.bindings)
+            .with_context(|| {
+                let origins = self
+                    .settings
+                    .provenance
+                    .iter()
+                    .filter(|(field, _)| field.starts_with("keymap."))
+                    .filter_map(|(_, origin)| {
+                        origin.location.clone().or_else(|| {
+                            origin
+                                .source
+                                .as_ref()
+                                .map(|path| path.display().to_string())
+                        })
+                    })
+                    .collect::<std::collections::BTreeSet<_>>();
+                if origins.is_empty() {
+                    "resolve effective keymap".into()
+                } else {
+                    format!(
+                        "resolve effective keymap from {}",
+                        origins.into_iter().collect::<Vec<_>>().join(", ")
+                    )
+                }
+            })?;
+        self.settings.check_profiles()?;
+        Ok(self.settings)
+    }
+}
+
+fn merge<T>(map: &mut BTreeMap<String, Entry<T>>, items: Vec<Declaration<T>>, origin: &Origin) {
+    for Declaration { id, value } in items {
+        if let Some(value) = value {
+            map.insert(
+                id,
+                Entry {
+                    value,
+                    origin: origin.clone(),
+                },
+            );
+        } else {
+            map.remove(&id);
+        }
+    }
+}
+
+impl Settings {
+    fn check_profiles(&self) -> Result<()> {
+        for (id, entry) in &self.adapters {
+            self.check_profile_list(id, &entry.value.profiles, Purpose::Delivery, &entry.origin)?;
+        }
+        for (id, entry) in &self.backends {
+            self.check_profile_list(id, &entry.value.profiles, Purpose::VcsRead, &entry.origin)?;
+        }
+        Ok(())
+    }
+
+    fn check_profile_list(
+        &self,
+        id: &str,
+        profiles: &[String],
+        purpose: Purpose,
+        origin: &Origin,
+    ) -> Result<()> {
+        for profile in profiles {
+            ensure!(
+                self.command_profiles
+                    .get(profile)
+                    .is_some_and(|entry| entry.value.purpose == purpose),
+                "{} ({:?}): {id} needs a {purpose:?} command profile named {profile:?}",
+                origin.layer,
+                origin.source
+            );
+        }
+        Ok(())
+    }
+
+    /// Produce a diagnostic view of settings without process arguments,
+    /// environment declarations, LSP payloads or extension paths.
+    pub fn redacted(&self) -> Value {
+        let colors = |value: ThemeColor| json!({"color": value.color.to_string(), "fallback": value.fallback.to_string()});
+        json!({
+            "schema_version": SCHEMA_VERSION,
+            "theme": {
+                "text": colors(self.theme.text), "muted": colors(self.theme.muted),
+                "border": colors(self.theme.border), "active_border": colors(self.theme.active_border),
+                "modal_border": colors(self.theme.modal_border), "status": colors(self.theme.status),
+            },
+            "keymap": {
+                "leader": self.keymap.leader,
+                "hint_delay_ms": self.keymap.hint_delay_ms,
+                "bindings": self.keymap.bindings().map(|(key, command)| (key, command.name())).collect::<BTreeMap<_, _>>(),
+            },
+            "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
+            "language_servers": origins(&self.language_servers),
+            "command_profiles": origins(&self.command_profiles),
+            "adapters": origins(&self.adapters),
+            "backends": origins(&self.backends),
+            "provenance": self.provenance,
+        })
+    }
+}
+
+fn origins<T>(entries: &BTreeMap<String, Entry<T>>) -> BTreeMap<&str, &Origin> {
+    entries
+        .iter()
+        .map(|(id, entry)| (id.as_str(), &entry.origin))
+        .collect()
+}

@@ -1,0 +1,371 @@
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+};
+
+use anyhow::{Result, bail, ensure};
+use ratatui::style::Color;
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::keys::KeymapPatch;
+
+pub const SCHEMA_VERSION: i32 = 1;
+
+#[derive(Clone, Debug)]
+pub(super) struct Layer {
+    pub theme: Option<ThemePatch>,
+    pub keymap: Option<KeymapPatch>,
+    pub mouse_capture: Option<bool>,
+    pub mouse_scroll_lines: Option<u8>,
+    pub language_servers: Vec<Declaration<LanguageServer>>,
+    pub command_profiles: Vec<Declaration<CommandProfile>>,
+    pub adapters: Vec<Declaration<Adapter>>,
+    pub backends: Vec<Declaration<Backend>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct ThemePatch {
+    pub text: Option<ColorChoice>,
+    pub muted: Option<ColorChoice>,
+    pub border: Option<ColorChoice>,
+    pub active_border: Option<ColorChoice>,
+    pub modal_border: Option<ColorChoice>,
+    pub status: Option<ColorChoice>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub(super) enum ColorChoice {
+    Single(String),
+    WithFallback([String; 2]),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ThemeColor {
+    pub color: Color,
+    pub fallback: Color,
+}
+
+impl ThemeColor {
+    const fn plain(color: Color) -> Self {
+        Self {
+            color,
+            fallback: color,
+        }
+    }
+
+    pub fn resolve(self, rgb: bool) -> Color {
+        if matches!(self.color, Color::Rgb(..)) && !rgb {
+            self.fallback
+        } else {
+            self.color
+        }
+    }
+}
+
+impl ColorChoice {
+    fn resolve(&self) -> Result<ThemeColor> {
+        match self {
+            Self::Single(name) => {
+                let color = parse_color(name)?;
+                let fallback = if matches!(color, Color::Rgb(..)) {
+                    Color::Reset
+                } else {
+                    color
+                };
+                Ok(ThemeColor { color, fallback })
+            }
+            Self::WithFallback([name, fallback]) => {
+                let color = parse_color(name)?;
+                let fallback = parse_color(fallback)?;
+                ensure!(
+                    !matches!(fallback, Color::Rgb(..)),
+                    "theme fallback must use an ANSI color or reset"
+                );
+                Ok(ThemeColor { color, fallback })
+            }
+        }
+    }
+}
+
+fn parse_color(name: &str) -> Result<Color> {
+    name.parse()
+        .map_err(|_| anyhow::anyhow!("unknown terminal color {name:?}"))
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Theme {
+    pub text: ThemeColor,
+    pub muted: ThemeColor,
+    pub border: ThemeColor,
+    pub active_border: ThemeColor,
+    pub modal_border: ThemeColor,
+    pub status: ThemeColor,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            text: ThemeColor::plain(Color::Reset),
+            muted: ThemeColor::plain(Color::DarkGray),
+            border: ThemeColor::plain(Color::Reset),
+            active_border: ThemeColor::plain(Color::Cyan),
+            modal_border: ThemeColor::plain(Color::Cyan),
+            status: ThemeColor::plain(Color::Reset),
+        }
+    }
+}
+
+impl ThemePatch {
+    pub(super) fn values(&self) -> impl Iterator<Item = (&'static str, Result<ThemeColor>)> + '_ {
+        [
+            ("text", &self.text),
+            ("muted", &self.muted),
+            ("border", &self.border),
+            ("active_border", &self.active_border),
+            ("modal_border", &self.modal_border),
+            ("status", &self.status),
+        ]
+        .into_iter()
+        .filter_map(|(name, choice)| choice.as_ref().map(|choice| (name, choice.resolve())))
+    }
+
+    pub(super) fn apply(&self, theme: &mut Theme) -> Result<()> {
+        for (target, value) in [
+            (&mut theme.text, &self.text),
+            (&mut theme.muted, &self.muted),
+            (&mut theme.border, &self.border),
+            (&mut theme.active_border, &self.active_border),
+            (&mut theme.modal_border, &self.modal_border),
+            (&mut theme.status, &self.status),
+        ] {
+            if let Some(value) = value {
+                *target = value.resolve()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Mouse {
+    pub capture: bool,
+    pub scroll_lines: u8,
+}
+
+impl Default for Mouse {
+    fn default() -> Self {
+        Self {
+            capture: false,
+            scroll_lines: 3,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LanguageServer {
+    pub argv: Vec<String>,
+    #[serde(default)]
+    pub filetypes: Vec<String>,
+    #[serde(default)]
+    pub globs: Vec<String>,
+    #[serde(default)]
+    pub root_markers: Vec<String>,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub initialization_options: Value,
+    #[serde(default)]
+    pub settings: Value,
+    #[serde(default)]
+    pub env_allow: Vec<String>,
+    /// Roots eligible for a separately authorized server launch.
+    #[serde(default)]
+    pub workspace_opt_in: Vec<PathBuf>,
+}
+
+impl LanguageServer {
+    pub fn workspace_enabled(&self, root: &Path) -> bool {
+        self.workspace_opt_in.iter().any(|entry| entry == root)
+    }
+
+    pub(super) fn validate(&self) -> Result<()> {
+        validate_argv(&self.argv)?;
+        ensure!(
+            !self.filetypes.is_empty() || !self.globs.is_empty(),
+            "language_server requires filetypes or globs"
+        );
+        validate_strings(&self.filetypes, "filetype")?;
+        validate_strings(&self.globs, "glob")?;
+        validate_strings(&self.root_markers, "root marker")?;
+        for marker in &self.root_markers {
+            relative(Path::new(marker))?;
+        }
+        validate_environment(&self.env_allow)?;
+        for workspace in &self.workspace_opt_in {
+            ensure!(
+                workspace.is_absolute(),
+                "language-server workspace opt-ins must be absolute paths"
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    Delivery,
+    VcsRead,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandProfile {
+    pub argv: Vec<String>,
+    pub purpose: Purpose,
+    #[serde(default)]
+    pub env_allow: Vec<String>,
+}
+
+impl CommandProfile {
+    pub(super) fn validate(&self) -> Result<()> {
+        validate_argv(&self.argv)?;
+        validate_environment(&self.env_allow)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Adapter {
+    pub module: PathBuf,
+    #[serde(default = "prepare")]
+    pub entry: String,
+    #[serde(default)]
+    pub profiles: Vec<String>,
+}
+
+fn prepare() -> String {
+    "prepare".into()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Backend {
+    pub module: PathBuf,
+    #[serde(default)]
+    pub profiles: Vec<String>,
+}
+
+pub(super) fn validate_module(module: &Path, profiles: &[String]) -> Result<()> {
+    relative(module)?;
+    ensure!(
+        module.extension().is_some_and(|ext| ext == "star"),
+        "expected a .star module"
+    );
+    for profile in profiles {
+        identifier(profile)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Declaration<T> {
+    pub id: String,
+    pub value: Option<T>,
+}
+
+pub(super) fn split_declaration(
+    mut fields: serde_json::Map<String, Value>,
+) -> Result<(String, Option<Value>)> {
+    let id = fields
+        .remove("id")
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .ok_or_else(|| anyhow::anyhow!("declaration requires a string id"))?;
+    identifier(&id)?;
+    let enabled = match fields.remove("enabled") {
+        Some(Value::Bool(value)) => value,
+        None => true,
+        _ => bail!("enabled must be a boolean"),
+    };
+    if enabled {
+        Ok((id, Some(Value::Object(fields))))
+    } else {
+        ensure!(
+            fields.is_empty(),
+            "a disabled declaration takes only id and enabled"
+        );
+        Ok((id, None))
+    }
+}
+
+fn validate_argv(args: &[String]) -> Result<()> {
+    ensure!(
+        args.first().is_some_and(|name| !name.trim().is_empty()),
+        "argv requires an executable"
+    );
+    ensure!(
+        args.len() <= 128 && args.iter().all(|arg| !arg.contains('\0')),
+        "invalid argv"
+    );
+    Ok(())
+}
+
+fn validate_environment(names: &[String]) -> Result<()> {
+    for name in names {
+        ensure!(
+            name.as_bytes().iter().enumerate().all(|(index, ch)| {
+                *ch == b'_' || ch.is_ascii_alphabetic() || (index > 0 && ch.is_ascii_digit())
+            }) && !name.is_empty(),
+            "invalid environment variable name"
+        );
+    }
+    Ok(())
+}
+
+fn validate_strings(values: &[String], name: &str) -> Result<()> {
+    ensure!(
+        values
+            .iter()
+            .all(|value| !value.is_empty() && !value.chars().any(char::is_control)),
+        "invalid {name}"
+    );
+    Ok(())
+}
+
+fn identifier(id: &str) -> Result<()> {
+    ensure!(
+        id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && id
+                .bytes()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_')),
+        "id must contain letters, digits, underscores or hyphens and begin with a letter or digit"
+    );
+    Ok(())
+}
+
+pub(super) fn relative(path: &Path) -> Result<()> {
+    ensure!(
+        !path.as_os_str().is_empty()
+            && path
+                .components()
+                .all(|part| matches!(part, Component::Normal(_))),
+        "expected a relative path with no parent components"
+    );
+    Ok(())
+}
+
+pub(super) fn unique<T>(definitions: &[Declaration<T>]) -> Result<()> {
+    let mut ids = BTreeMap::new();
+    for definition in definitions {
+        ensure!(
+            ids.insert(&definition.id, ()).is_none(),
+            "duplicate declaration {:?}",
+            definition.id
+        );
+    }
+    Ok(())
+}

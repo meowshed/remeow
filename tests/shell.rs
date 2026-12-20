@@ -45,7 +45,7 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
     }
 
     normal(&mut app, '?');
-    assert!(render(&app, 100, 24).contains("Focus an open pane"));
+    assert!(render(&app, 100, 24).contains("Focus context pane"));
     key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
     assert!(render(&app, 100, 24).contains("NORMAL  Context"));
     window(&mut app, 'z');

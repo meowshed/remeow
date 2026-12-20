@@ -1,0 +1,70 @@
+---
+id: SPC-0003
+artifact: spec
+status: live
+revised: 2026-12-20
+states: [REQ-0003]
+---
+
+# Starlark configuration
+
+## Scope
+
+Remeow reads declarative `config.star` files through its Starlark evaluator.
+The CLI and terminal shell share validated settings. See
+[examples/config.star](../../examples/config.star) for a complete example.
+
+## Boundary
+
+A file exports `settings = config(...)`. The configuration schema is version
+1. The evaluator exposes ordinary Starlark operations plus typed constructors
+for themes, keymaps, language servers, command profiles, adapters, and VCS
+backends. A declaration records data for a future consumer. Loading it cannot
+launch the declared program or evaluate a registered adapter or backend module.
+
+Language server definitions include argument vectors, filetypes and globs,
+root markers, priority, JSON initialization options and settings, names of
+permitted environment variables, and absolute workspace opt-in paths.
+Opt-in determines eligibility for a separately authorized launch. Profiles
+declare an argument vector, environment allowance, and a delivery or VCS-read
+purpose. Adapter and backend declarations can reference profiles of the
+matching purpose.
+
+## Behaviour
+
+- Built-in defaults apply without any configuration file. The user file is
+  `$XDG_CONFIG_HOME/remeow/config.star` or `~/.config/remeow/config.star`.
+  `--config PATH` chooses an explicit user file. Use
+  `--trust-workspace-config` to opt in to `.remeow/config.star` for the
+  invocation's current workspace. Switching worktrees removes that overlay
+  until the trusted workspace is selected again.
+- User values override built-ins, the trusted overlay overrides user values,
+  and `--leader KEY` and `--no-mouse` apply last. Theme roles replace
+  individual colors. Keymap bindings are one or two key strokes and can use
+  `<Leader>`. Set a mapping to `None` to remove it. ID-based declarations
+  replace the entire lower-layer value. A declaration with `enabled = False`
+  and an ID removes that value.
+- The shell uses the configured colors and key bindings. RGB roles may specify
+  an ANSI fallback. The shell uses that fallback when `COLORTERM` does not
+  indicate true color. Mouse capture defaults off. The schema also defines
+  scroll step and Leader hint timing for pointer and prefix UI consumers.
+- `remeow config check` validates the effective settings. `remeow config show`
+  prints redacted JSON, including layer provenance and declaration IDs.
+  `:reload` reevaluates settings off the terminal loop. On success it updates
+  theme, bindings, capture, and registries as one configuration. A change to
+  language server settings is reported for the next server start.
+
+## Failure paths
+
+An untrusted worktree overlay is not evaluated. Relative `load()` imports
+stay under the defining source root. Parent paths, absolute imports and
+symlink escapes are rejected. Evaluation bounds source size, import depth,
+module count, evaluation ticks, and converted configuration data. These are
+limits for trusted scripts. Process execution permissions belong to the
+consuming host feature.
+
+Invalid versions, unknown fields and unresolved roles, unsupported keys,
+duplicate or ambiguous bindings, invalid declarations and missing profile
+references produce diagnostics. Evaluator errors include source spans.
+Invalid reload keeps the last valid settings and displays the failure.
+An invalid startup configuration reports the error before entering raw mode.

@@ -16,7 +16,7 @@ use crossterm::event::{
 };
 use crossterm::{
     cursor::{Hide, Show},
-    event::{DisableBracketedPaste, EnableBracketedPaste},
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -24,6 +24,7 @@ use ratatui::{DefaultTerminal, Frame, Terminal, backend::CrosstermBackend, layou
 
 static SESSION: AtomicBool = AtomicBool::new(false);
 static MODES: AtomicBool = AtomicBool::new(false);
+static MOUSE: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: Once = Once::new();
 thread_local! {
     static OWNS_TERMINAL: Cell<bool> = const { Cell::new(false) };
@@ -77,12 +78,26 @@ impl TerminalSession {
         self.terminal.draw(render).map(|_| ())
     }
 
+    pub fn mouse_capture(&mut self, enabled: bool) -> io::Result<()> {
+        let current = MOUSE.load(Ordering::Acquire);
+        if enabled && !current {
+            MOUSE.store(true, Ordering::Release);
+            execute!(stdout(), EnableMouseCapture)?;
+        } else if !enabled && current {
+            execute!(stdout(), DisableMouseCapture)?;
+            MOUSE.store(false, Ordering::Release);
+        }
+        Ok(())
+    }
+
     /// Run a foreground operation in cooked mode. The caller must stop its
     /// Crossterm event stream before handing input to an editor or child.
     pub fn suspend<T>(&mut self, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let mouse_capture = MOUSE.load(Ordering::Acquire);
         leave_modes()?;
         let result = run();
         enter_modes()?;
+        self.mouse_capture(mouse_capture)?;
         self.terminal.clear()?;
         result
     }
@@ -116,7 +131,12 @@ fn leave_modes() -> io::Result<()> {
     let keyboard = execute!(stdout(), PopKeyboardEnhancementFlags);
     #[cfg(not(unix))]
     let keyboard = Ok(());
+    let mouse = if MOUSE.swap(false, Ordering::AcqRel) {
+        execute!(stdout(), DisableMouseCapture)
+    } else {
+        Ok(())
+    };
     let screen = execute!(stdout(), DisableBracketedPaste, Show, LeaveAlternateScreen);
     let raw = disable_raw_mode();
-    keyboard.and(screen).and(raw)
+    keyboard.and(mouse).and(screen).and(raw)
 }

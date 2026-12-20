@@ -1,0 +1,320 @@
+use anyhow::{Result, bail, ensure};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Map, Value as Json};
+use starlark::{
+    collections::SmallMap,
+    environment::GlobalsBuilder,
+    eval::Evaluator,
+    starlark_module,
+    values::{
+        Heap, Value,
+        dict::{AllocDict, DictRef},
+        list::ListRef,
+        tuple::TupleRef,
+    },
+};
+
+use super::{
+    keys::KeymapPatch,
+    schema::{
+        Adapter, Backend, CommandProfile, Declaration, LanguageServer, Layer, SCHEMA_VERSION,
+        ThemePatch, split_declaration, unique, validate_module,
+    },
+};
+
+const MAX_NODES: usize = 8192;
+const MAX_STRING_BYTES: usize = 256 * 1024;
+const MAX_DEPTH: usize = 32;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tagged {
+    kind: String,
+    fields: Json,
+    #[serde(default)]
+    location: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct LayerFields {
+    version: Option<i32>,
+    theme: Option<Json>,
+    keymap: Option<Json>,
+    mouse_capture: Option<bool>,
+    mouse_scroll_lines: Option<u8>,
+    language_servers: Vec<Json>,
+    command_profiles: Vec<Json>,
+    adapters: Vec<Json>,
+    backends: Vec<Json>,
+}
+
+#[starlark_module]
+pub(super) fn constructors(builder: &mut GlobalsBuilder) {
+    fn config<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        decode_layer(json_fields(&fields)?)?;
+        Ok(tag(heap, "config", fields))
+    }
+
+    fn theme<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        theme_patch(json_fields(&fields)?)?;
+        Ok(tag(heap, "theme", fields))
+    }
+
+    fn keymap<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        keymap_patch(json_fields(&fields)?)?;
+        let heap = eval.heap();
+        let location = eval.call_stack_top_location().map(|span| span.to_string());
+        Ok(heap.alloc(AllocDict([
+            ("kind", heap.alloc("keymap")),
+            ("fields", heap.alloc(AllocDict(fields))),
+            (
+                "location",
+                location
+                    .as_deref()
+                    .map_or_else(Value::new_none, |span| heap.alloc(span)),
+            ),
+        ])))
+    }
+
+    fn language_server<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        declaration(json_fields(&fields)?, LanguageServer::validate)?;
+        Ok(tag(heap, "language_server", fields))
+    }
+
+    fn command_profile<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        declaration(json_fields(&fields)?, CommandProfile::validate)?;
+        Ok(tag(heap, "command_profile", fields))
+    }
+
+    fn adapter<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        declaration(json_fields(&fields)?, validate_adapter)?;
+        Ok(tag(heap, "adapter", fields))
+    }
+
+    fn backend<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        declaration(json_fields(&fields)?, validate_backend)?;
+        Ok(tag(heap, "backend", fields))
+    }
+}
+
+fn tag<'v>(heap: Heap<'v>, kind: &str, fields: SmallMap<String, Value<'v>>) -> Value<'v> {
+    heap.alloc(AllocDict([
+        ("kind", heap.alloc(kind)),
+        ("fields", heap.alloc(AllocDict(fields))),
+    ]))
+}
+
+fn theme_patch(value: Json) -> Result<ThemePatch> {
+    let patch: ThemePatch = serde_json::from_value(value)?;
+    for (role, color) in patch.values() {
+        color.map_err(|error| anyhow::anyhow!("theme role {role}: {error}"))?;
+    }
+    Ok(patch)
+}
+
+fn keymap_patch(value: Json) -> Result<KeymapPatch> {
+    let patch: KeymapPatch = serde_json::from_value(value)?;
+    patch.validate()?;
+    Ok(patch)
+}
+
+fn validate_adapter(adapter: &Adapter) -> Result<()> {
+    validate_module(&adapter.module, &adapter.profiles)?;
+    let mut name = adapter.entry.bytes();
+    ensure!(
+        name.next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+            && name.all(|ch| ch.is_ascii_alphanumeric() || ch == b'_'),
+        "invalid adapter entry point"
+    );
+    Ok(())
+}
+
+fn validate_backend(backend: &Backend) -> Result<()> {
+    validate_module(&backend.module, &backend.profiles)
+}
+
+fn declaration<T: DeserializeOwned>(
+    value: Json,
+    validate: fn(&T) -> Result<()>,
+) -> Result<Declaration<T>> {
+    let Json::Object(fields) = value else {
+        bail!("expected a declaration with named fields")
+    };
+    let (id, value) = split_declaration(fields)?;
+    let value = value.map(serde_json::from_value).transpose()?;
+    if let Some(value) = &value {
+        validate(value)?;
+    }
+    Ok(Declaration { id, value })
+}
+
+fn tagged(value: Json, kind: &str) -> Result<Json> {
+    Ok(envelope(value, kind)?.fields)
+}
+
+fn envelope(value: Json, kind: &str) -> Result<Tagged> {
+    let wrapped: Tagged = serde_json::from_value(value)
+        .map_err(|_| anyhow::anyhow!("expected a value from {kind}()"))?;
+    ensure!(
+        wrapped.kind == kind,
+        "expected a value from {kind}(), found {}",
+        wrapped.kind
+    );
+    Ok(wrapped)
+}
+
+fn declarations<T: DeserializeOwned>(
+    fields: Vec<Json>,
+    kind: &str,
+    validate: fn(&T) -> Result<()>,
+) -> Result<Vec<Declaration<T>>> {
+    let result = fields
+        .into_iter()
+        .map(|value| declaration(tagged(value, kind)?, validate))
+        .collect::<Result<Vec<_>>>()?;
+    unique(&result)?;
+    Ok(result)
+}
+
+pub(super) fn decode_settings(value: Value<'_>) -> Result<Layer> {
+    let json = Budget::default().value(value, 0)?;
+    decode_layer(tagged(json, "config")?)
+}
+
+fn decode_layer(value: Json) -> Result<Layer> {
+    let raw: LayerFields = serde_json::from_value(value)?;
+    ensure!(
+        raw.version.unwrap_or(SCHEMA_VERSION) == SCHEMA_VERSION,
+        "unsupported config schema version"
+    );
+    if let Some(scroll) = raw.mouse_scroll_lines {
+        ensure!(
+            (1..=20).contains(&scroll),
+            "mouse_scroll_lines must be between 1 and 20"
+        );
+    }
+    Ok(Layer {
+        theme: raw
+            .theme
+            .map(|value| theme_patch(tagged(value, "theme")?))
+            .transpose()?,
+        keymap: raw
+            .keymap
+            .map(|value| {
+                let encoded = envelope(value, "keymap")?;
+                let mut patch = keymap_patch(encoded.fields)?;
+                patch.location = encoded.location;
+                Ok::<_, anyhow::Error>(patch)
+            })
+            .transpose()?,
+        mouse_capture: raw.mouse_capture,
+        mouse_scroll_lines: raw.mouse_scroll_lines,
+        language_servers: declarations(
+            raw.language_servers,
+            "language_server",
+            LanguageServer::validate,
+        )?,
+        command_profiles: declarations(
+            raw.command_profiles,
+            "command_profile",
+            CommandProfile::validate,
+        )?,
+        adapters: declarations(raw.adapters, "adapter", validate_adapter)?,
+        backends: declarations(raw.backends, "backend", validate_backend)?,
+    })
+}
+
+fn json_fields(fields: &SmallMap<String, Value<'_>>) -> Result<Json> {
+    let mut budget = Budget::default();
+    let fields = fields
+        .iter()
+        .map(|(key, value)| {
+            budget.string(key)?;
+            Ok((key.clone(), budget.value(*value, 1)?))
+        })
+        .collect::<Result<Map<_, _>>>()?;
+    Ok(Json::Object(fields))
+}
+
+#[derive(Default)]
+struct Budget {
+    nodes: usize,
+    bytes: usize,
+}
+
+impl Budget {
+    fn string(&mut self, value: &str) -> Result<()> {
+        self.bytes += value.len();
+        ensure!(
+            self.bytes <= MAX_STRING_BYTES,
+            "config string budget exceeded"
+        );
+        Ok(())
+    }
+
+    fn value(&mut self, value: Value<'_>, depth: usize) -> Result<Json> {
+        self.nodes += 1;
+        ensure!(
+            depth <= MAX_DEPTH && self.nodes <= MAX_NODES,
+            "config nesting or value budget exceeded"
+        );
+        if let Some(text) = value.unpack_str() {
+            self.string(text)?;
+            return Ok(Json::String(text.to_owned()));
+        }
+        if let Some(dict) = DictRef::from_value(value) {
+            let fields = dict
+                .iter()
+                .map(|(key, value)| {
+                    let key = key
+                        .unpack_str()
+                        .ok_or_else(|| anyhow::anyhow!("config dict keys must be strings"))?;
+                    self.string(key)?;
+                    Ok((key.to_owned(), self.value(value, depth + 1)?))
+                })
+                .collect::<Result<Map<_, _>>>()?;
+            return Ok(Json::Object(fields));
+        }
+        if let Some(list) = ListRef::from_value(value) {
+            return list
+                .iter()
+                .map(|value| self.value(value, depth + 1))
+                .collect::<Result<Vec<_>>>()
+                .map(Json::Array);
+        }
+        if let Some(tuple) = TupleRef::from_value(value) {
+            return tuple
+                .iter()
+                .map(|value| self.value(value, depth + 1))
+                .collect::<Result<Vec<_>>>()
+                .map(Json::Array);
+        }
+        match value.get_type() {
+            "NoneType" | "bool" | "int" | "float" => value.to_json_value(),
+            _ => bail!("expected configuration data, found {}", value.get_type()),
+        }
+    }
+}
