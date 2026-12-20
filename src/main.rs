@@ -1,7 +1,13 @@
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    fs::File,
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use clap::{Parser, Subcommand};
 use remeow::config::{Options, Sources, workspace_root};
+use remeow::packet::{ReviewPacket, SCHEMA};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Parser)]
@@ -30,12 +36,27 @@ enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Inspect portable review packets without a terminal UI.
+    Packet {
+        #[command(subcommand)]
+        action: PacketAction,
+    },
 }
 
 #[derive(Subcommand)]
 enum ConfigAction {
     Check,
     Show,
+}
+
+#[derive(Subcommand)]
+enum PacketAction {
+    /// Print the supported JSON Schema to stdout.
+    Schema,
+    /// Validate a JSON packet read from a file or stdin.
+    Check { file: Option<PathBuf> },
+    /// Render a JSON packet read from a file or stdin as Markdown.
+    Markdown { file: Option<PathBuf> },
 }
 
 #[tokio::main]
@@ -49,6 +70,7 @@ async fn main() -> ExitCode {
     };
     let result = match cli.command {
         Some(Command::Config { action }) => config(options, action),
+        Some(Command::Packet { action }) => packet(action),
         None => remeow::run_with_config(options).await.map_err(Into::into),
     };
     match result {
@@ -58,6 +80,26 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn packet(action: PacketAction) -> anyhow::Result<()> {
+    let read = |file: Option<PathBuf>| match file {
+        Some(path) if path.as_os_str() != "-" => ReviewPacket::read_json(File::open(path)?),
+        _ => ReviewPacket::read_json(io::stdin().lock()),
+    };
+    let mut output = io::stdout().lock();
+    match action {
+        PacketAction::Schema => output.write_all(SCHEMA.as_bytes())?,
+        PacketAction::Check { file } => {
+            read(file)?;
+            writeln!(output, "Review packet is valid")?;
+        }
+        PacketAction::Markdown { file } => {
+            let packet = read(file)?;
+            output.write_all(packet.to_markdown().as_bytes())?;
+        }
+    }
+    Ok(())
 }
 
 fn config(options: Options, action: ConfigAction) -> anyhow::Result<()> {

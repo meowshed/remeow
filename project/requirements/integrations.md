@@ -22,10 +22,11 @@ Verification and scope are specified in [#5](https://github.com/meowshed/remeow/
 ## REQ-0004
 
 - class: functional
-- status: draft
+- status: approved
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/packet.rs]
 
 Remeow MUST make the selected review context available as a versioned machine-readable packet.
 

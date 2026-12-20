@@ -6,11 +6,13 @@ use std::{
     sync::Arc,
 };
 
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 pub mod git;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct BackendId(pub String);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,7 +35,8 @@ pub struct WorkspaceLocation {
     pub available: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Revision {
     pub backend: BackendId,
     /// Opaque, immutable ID issued by the selected backend.
@@ -155,26 +158,7 @@ pub fn display_path(path: &Path) -> String {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        let mut bytes = path.as_os_str().as_bytes();
-        let mut result = String::new();
-        while let Err(error) = std::str::from_utf8(bytes) {
-            let (valid, rest) = bytes.split_at(error.valid_up_to());
-            append_display(
-                &mut result,
-                std::str::from_utf8(valid).expect("valid prefix"),
-            );
-            let (invalid, next) = rest.split_at(error.error_len().unwrap_or(rest.len()));
-            for byte in invalid {
-                use std::fmt::Write;
-                let _ = write!(result, "\\x{byte:02x}");
-            }
-            bytes = next;
-        }
-        append_display(
-            &mut result,
-            std::str::from_utf8(bytes).expect("valid suffix"),
-        );
-        result
+        display_unix_path(path.as_os_str().as_bytes())
     }
     #[cfg(not(unix))]
     {
@@ -182,6 +166,28 @@ pub fn display_path(path: &Path) -> String {
         append_display(&mut result, &path.to_string_lossy());
         result
     }
+}
+
+pub(crate) fn display_unix_path(mut bytes: &[u8]) -> String {
+    let mut result = String::new();
+    while let Err(error) = std::str::from_utf8(bytes) {
+        let (valid, rest) = bytes.split_at(error.valid_up_to());
+        append_display(
+            &mut result,
+            std::str::from_utf8(valid).expect("valid prefix"),
+        );
+        let (invalid, next) = rest.split_at(error.error_len().unwrap_or(rest.len()));
+        for byte in invalid {
+            use std::fmt::Write;
+            let _ = write!(result, "\\x{byte:02x}");
+        }
+        bytes = next;
+    }
+    append_display(
+        &mut result,
+        std::str::from_utf8(bytes).expect("valid suffix"),
+    );
+    result
 }
 
 fn append_display(out: &mut String, text: &str) {

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "content": {
+    "packet_id": "packet-task-001",
+    "session_id": "session-demo",
+    "intent": "task",
+    "workspace": {"backend": "git", "workspace_id": "worktree-demo"},
+    "comparison": {
+      "baseline": {"backend": "git", "id": "0123456789abcdef0123456789abcdef01234567"},
+      "previous_snapshot_id": null,
+      "snapshot_id": "iteration-001"
+    },
+    "instruction": "Добавь поддержку архивных записей в поиск. Garder les résultats existants.",
+    "pins": [
+      {
+        "id": "pin-query",
+        "location": {
+          "path": [{"encoding": "utf8", "value": "src"}, {"encoding": "utf8", "value": "query.rs"}],
+          "side": "current",
+          "range": {"start": 10, "end": 12},
+          "symbol": "build_query",
+          "source_generation": "scan-41",
+          "excerpt": "fn build_query() -> Query {\n    Query::active_only()\n}",
+          "provenance": null
+        }
+      },
+      {
+        "id": "pin-localized-test",
+        "location": {
+          "path": [{"encoding": "utf8", "value": "tests"}, {"encoding": "utf8", "value": "résultats\t検索.rs"}],
+          "side": "current",
+          "source_generation": "scan-41",
+          "provenance": {"index": null, "untracked": true, "incomplete": false}
+        }
+      }
+    ],
+    "directives": [],
+    "accepted": [],
+    "exclusions": [
+      {"scope": "item", "section": "pins", "reason": "ignored", "id": "pin-cache", "path": [{"encoding": "utf8", "value": "cache"}]},
+      {"scope": "item", "section": "pins", "reason": "oversize", "id": "pin-fixture", "path": [{"encoding": "utf8", "value": "archive.jsonl"}]}
+    ]
+  }
+}
