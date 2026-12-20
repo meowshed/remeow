@@ -1,0 +1,33 @@
+[commits]
+subject_limit = 72
+trailers = ["Refs"]
+
+[commits.types]
+feat = "minor"
+fix = "patch"
+perf = "patch"
+docs = "patch"
+refactor = "none"
+test = "none"
+chore = "none"
+build = "none"
+ci = "none"
+
+[git]
+trunk = "main"
+require_signatures = true
+
+[record]
+root = "project"
+
+[tracker]
+kind = "github"
+
+[docs]
+style = "meow-prose"
+
+[markdown]
+target = "github"
+
+[prose]
+language = "en-US"
