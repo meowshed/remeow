@@ -213,7 +213,7 @@ fn append_display(out: &mut String, text: &str) {
     }
 }
 
-pub(crate) fn display_text(text: &str) -> String {
+pub fn display_text(text: &str) -> String {
     let mut result = String::new();
     append_display(&mut result, text);
     result

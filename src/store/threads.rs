@@ -62,7 +62,7 @@ pub struct PublishedMessage {
 
 const THREAD_COLUMNS: &str =
     "id, session_id, directive_id, state, original_anchor, confirmed_anchor";
-const MESSAGE_COLUMNS: &str =
+pub(super) const MESSAGE_COLUMNS: &str =
     "m.id, m.thread_id, m.session_id, m.agent_binding_id, m.reply_to, m.delivery_id, m.body";
 
 impl Store {
@@ -178,24 +178,7 @@ impl Store {
         let binding = self.verify_active_agent(session, binding_id, observed)?;
         let tx = transaction(&mut self.connection)?;
         require_active(&tx, session, binding.id)?;
-        read_thread(&tx, session, thread)?;
-        if thread != GENERAL_THREAD || draft.reply_to.is_some() {
-            let visible: bool = tx.query_row(
-                "SELECT EXISTS (
-                    SELECT 1 FROM thread_publication p JOIN thread_message m ON m.id = p.message_id
-                    WHERE p.session_id = ?1 AND p.binding_id = ?2 AND m.thread_id = ?3
-                      AND (?4 IS NULL OR p.message_id = ?4)
-                )",
-                params![session, binding.id, thread, draft.reply_to],
-                |row| row.get(0),
-            )?;
-            ensure!(
-                visible,
-                "thread or reply target is unavailable to this agent binding"
-            );
-        }
-        let id = insert_message(&tx, session, thread, Some(binding.id), draft, false)?;
-        publish(&tx, session, binding.id, id)?;
+        let id = post_agent_reply(&tx, session, binding.id, thread, draft)?;
         tx.commit()?;
         Ok(id)
     }
@@ -283,6 +266,45 @@ impl Store {
     }
 }
 
+pub(super) fn check_agent_thread(
+    tx: &Transaction<'_>,
+    session: &str,
+    binding: i64,
+    thread: i64,
+    reply: Option<i64>,
+) -> Result<()> {
+    if thread == GENERAL_THREAD && reply.is_none() {
+        return Ok(());
+    }
+    let visible: bool = tx.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM thread_publication p JOIN thread_message m ON m.id = p.message_id
+            WHERE p.session_id = ?1 AND p.binding_id = ?2 AND m.thread_id = ?3
+              AND (?4 IS NULL OR p.message_id = ?4)
+        )",
+        params![session, binding, thread, reply],
+        |row| row.get(0),
+    )?;
+    ensure!(
+        visible,
+        "thread or reply target is unavailable; run comments list for your binding"
+    );
+    Ok(())
+}
+
+pub(super) fn post_agent_reply(
+    tx: &Transaction<'_>,
+    session: &str,
+    binding: i64,
+    thread: i64,
+    draft: &MessageDraft,
+) -> Result<i64> {
+    check_agent_thread(tx, session, binding, thread, draft.reply_to)?;
+    let id = insert_message(tx, session, thread, Some(binding), draft, false)?;
+    publish(tx, session, binding, id)?;
+    Ok(id)
+}
+
 fn thread_row(row: &rusqlite::Row<'_>) -> Result<Thread> {
     let decode = |index| -> Result<_> {
         row.get::<_, Option<Vec<u8>>>(index)?
@@ -304,7 +326,7 @@ fn thread_row(row: &rusqlite::Row<'_>) -> Result<Thread> {
     })
 }
 
-fn message_row(row: &rusqlite::Row<'_>, start: usize) -> rusqlite::Result<Message> {
+pub(super) fn message_row(row: &rusqlite::Row<'_>, start: usize) -> rusqlite::Result<Message> {
     Ok(Message {
         id: row.get(start)?,
         thread_id: row.get(start + 1)?,
@@ -316,7 +338,7 @@ fn message_row(row: &rusqlite::Row<'_>, start: usize) -> rusqlite::Result<Messag
     })
 }
 
-fn read_thread(connection: &Connection, session: &str, id: i64) -> Result<Thread> {
+pub(super) fn read_thread(connection: &Connection, session: &str, id: i64) -> Result<Thread> {
     let mut query = connection.prepare(&format!(
         "SELECT {THREAD_COLUMNS} FROM review_thread
          WHERE id = ?1 AND (session_id IS NULL OR session_id = ?2)"
@@ -328,7 +350,7 @@ fn read_thread(connection: &Connection, session: &str, id: i64) -> Result<Thread
     )
 }
 
-fn require_active(tx: &Transaction<'_>, session: &str, binding: i64) -> Result<()> {
+pub(super) fn require_active(tx: &Transaction<'_>, session: &str, binding: i64) -> Result<()> {
     let active: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM active_agent WHERE session_id = ?1 AND binding_id = ?2)",
         params![session, binding],
@@ -338,7 +360,7 @@ fn require_active(tx: &Transaction<'_>, session: &str, binding: i64) -> Result<(
     Ok(())
 }
 
-fn insert_thread(
+pub(super) fn insert_thread(
     tx: &Transaction<'_>,
     session: &str,
     directive_id: Option<&str>,
@@ -362,7 +384,7 @@ fn insert_thread(
     Ok(tx.last_insert_rowid())
 }
 
-fn insert_message(
+pub(super) fn insert_message(
     tx: &Transaction<'_>,
     session: &str,
     thread: i64,
@@ -386,7 +408,12 @@ fn insert_message(
     Ok(tx.last_insert_rowid())
 }
 
-fn publish(tx: &Transaction<'_>, session: &str, binding: i64, message: i64) -> Result<()> {
+pub(super) fn publish(
+    tx: &Transaction<'_>,
+    session: &str,
+    binding: i64,
+    message: i64,
+) -> Result<()> {
     tx.execute(
         "INSERT INTO thread_publication (message_id, session_id, binding_id) VALUES (?1, ?2, ?3)
          ON CONFLICT(message_id, binding_id) DO NOTHING",

@@ -23,6 +23,9 @@ Use Leader `a` or `:agent_connect` to bind a running agent from a target
 document. Leader `g` shows the saved agent for the current worktree. The
 `remeow agent` CLI shares that state. See [agent binding](project/specs/SPC-0012-agent-binding.md).
 
+Bound agents can read incremental thread updates and post replies with
+`remeow comments`. See the [comments CLI](project/specs/SPC-0014-comments-cli.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

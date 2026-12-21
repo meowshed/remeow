@@ -94,3 +94,16 @@ Verification and scope are specified in [#38](https://github.com/meowshed/remeow
 Remeow MUST keep one persistent General thread per worktree and stable code threads for directives, with independent review decisions, source evidence, message publication and read positions.
 
 Verification and scope are specified in [#37](https://github.com/meowshed/remeow/issues/37).
+
+## REQ-0027
+
+- class: functional
+- status: approved
+- revised: 2026-12-21
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/store.rs]
+
+Remeow MUST expose a headless versioned agent CLI for worktree-scoped thread deltas, explicit reader checkpoints, and idempotent posts to General or source threads.
+
+Verification and scope are specified in [#36](https://github.com/meowshed/remeow/issues/36).

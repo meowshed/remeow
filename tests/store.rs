@@ -4,12 +4,13 @@ use std::{
     collections::BTreeSet,
     ffi::OsStr,
     fs,
+    io::Write,
     os::unix::{
         ffi::OsStrExt,
         fs::{PermissionsExt, symlink},
     },
     path::{Path, PathBuf},
-    process::{self, Command, Output},
+    process::{self, Command, Output, Stdio},
     sync::Arc,
 };
 
@@ -73,12 +74,16 @@ impl Fixture {
     }
 
     fn cli(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_remeow"))
+        self.command(args).output().unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
             .current_dir(&self.root)
             .env("XDG_STATE_HOME", self.area.path().join("cli-state"))
-            .args(args)
-            .output()
-            .unwrap()
+            .args(args);
+        command
     }
 }
 
@@ -375,7 +380,10 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE thread_read;
+        "DROP TABLE comment_consumer;
+         DROP TABLE comment_request;
+         DROP TABLE comment_event;
+         DROP TABLE thread_read;
          DROP TABLE thread_publication;
          DROP TABLE thread_message;
          DROP TABLE review_thread;
@@ -404,6 +412,290 @@ fn message(body: &str, reply_to: Option<i64>) -> MessageDraft {
         reply_to,
         delivery_id: None,
     }
+}
+
+fn json_response(output: Output) -> serde_json::Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["version"], 1);
+    response
+}
+
+#[test]
+fn comments_cli_consumes_deltas_and_keeps_reviewer_read_state_separate() {
+    let fixture = Fixture::new();
+    let mut store = Store::open_in(
+        &fixture.area.path().join("cli-state/remeow"),
+        &fixture.workspace,
+        Retention::default(),
+    )
+    .unwrap();
+    let mut session = store.open_session("review", &fixture.baseline()).unwrap();
+    let observed = observation(&fixture.root, "fixture-comments");
+    let binding = store.connect_agent("review", &observed).unwrap();
+    let target = fixture.area.path().join("target.json");
+    fs::write(&target, serde_json::to_vec(&observed).unwrap()).unwrap();
+    let binding_id = binding.id.to_string();
+    let cli = |args: &[&str]| {
+        let mut command = fixture.command(&[
+            "comments",
+            "--session",
+            "review",
+            "--binding",
+            &binding_id,
+            "--observed",
+            target.to_str().unwrap(),
+            "--json",
+        ]);
+        command.args(args);
+        command
+    };
+    let run = |args: &[&str]| json_response(cli(args).output().unwrap());
+    session.state.directives.push(saved_directive());
+    session.version = store.save_state(&session).unwrap();
+    let directive = session.state.directives[0].directive.id.clone();
+    let thread = store.directive_thread("review", &directive).unwrap();
+    let thread_id = thread.id.to_string();
+    let first_id = store.thread_messages("review", thread.id, 0, 20).unwrap()[0].id;
+    let general_id = store
+        .post_reviewer_message(
+            "review",
+            GENERAL_THREAD,
+            &message("General round-one context", None),
+        )
+        .unwrap();
+    let empty = run(&["list"]);
+    assert_eq!(empty["events"].as_array().unwrap().len(), 0);
+    store
+        .publish_messages("review", binding.id, &[general_id, first_id])
+        .unwrap();
+    let first_page = run(&["list", "--limit", "1"]);
+    assert_eq!(first_page["events"][0]["message"]["id"], general_id);
+    assert_eq!(first_page["more"], true);
+    let next_page = run(&[
+        "list",
+        "--after",
+        first_page["next_cursor"].as_str().unwrap(),
+    ]);
+    assert_eq!(next_page["events"][0]["message"]["id"], first_id);
+    let initial = run(&["show", "--thread", &thread_id]);
+    assert_eq!(initial["thread"]["id"], thread.id);
+    let checkpoint = initial["next_cursor"].as_str().unwrap();
+    let input = "The change uses \"quotes\".\nLiteral $(echo nothing) and `x`.";
+    let mut child = cli(&[
+        "post",
+        "--thread",
+        &thread_id,
+        "--id",
+        "stable-reply",
+        "--stdin",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let posted = json_response(child.wait_with_output().unwrap());
+    assert_eq!(posted["replayed"], false);
+    let delta = run(&["show", "--thread", &thread_id, "--after", checkpoint]);
+    assert_eq!(delta["events"][0]["message"]["body"], input);
+    assert_eq!(delta["events"][0]["message"]["id"], posted["message_id"]);
+    assert_eq!(
+        store.reviewer_read_position("review", thread.id).unwrap(),
+        None
+    );
+    assert_eq!(
+        store.thread("review", thread.id).unwrap().state,
+        ThreadState::Open
+    );
+
+    let cursor = delta["next_cursor"].as_str().unwrap();
+    assert_eq!(
+        run(&["show", "--thread", &thread_id, "--consumer", "fixture"])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    run(&[
+        "checkpoint",
+        "--thread",
+        &thread_id,
+        "--consumer",
+        "fixture",
+        "--cursor",
+        cursor,
+    ]);
+    assert_eq!(
+        run(&["show", "--thread", &thread_id, "--consumer", "fixture"])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        run(&["show", "--thread", &thread_id, "--after", checkpoint])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    for bad in [("general", cursor), (thread_id.as_str(), "v0.expired")] {
+        let error = cli(&["show", "--thread", bad.0, "--after", bad.1])
+            .output()
+            .unwrap();
+        assert_eq!(
+            error.status.code(),
+            Some(3),
+            "{}",
+            String::from_utf8_lossy(&error.stderr)
+        );
+        let envelope: serde_json::Value = serde_json::from_slice(&error.stdout).unwrap();
+        assert_eq!(envelope["code"], "cursor_reset");
+    }
+    let malformed = fixture.cli(&["comments", "list", "--json"]);
+    assert_eq!(malformed.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&malformed.stderr).contains("provide --binding ID"));
+
+    session.state.directives[0].directive.instruction = "Edited requirement".into();
+    session.version = store.save_state(&session).unwrap();
+    let draft = store
+        .latest_thread_messages("review", thread.id, 1)
+        .unwrap()[0]
+        .id;
+    assert_eq!(
+        run(&["show", "--thread", &thread_id, "--after", cursor])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    store
+        .publish_messages("review", binding.id, &[draft])
+        .unwrap();
+    session.state.directives[0].status = DirectiveStatus::Resolved;
+    store.save_state(&session).unwrap();
+    let changes = run(&["show", "--thread", &thread_id, "--after", cursor]);
+    assert_eq!(
+        changes["events"][0]["message"]["body"],
+        "Edited requirement"
+    );
+    assert_eq!(changes["events"][1]["state"], "resolved");
+    let last = changes["next_cursor"].as_str().unwrap();
+    assert_eq!(
+        run(&["show", "--thread", &thread_id, "--after", last])["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+
+    let new = observation(&fixture.root, "replacement");
+    let replacement = store.connect_agent("review", &new).unwrap();
+    fs::write(&target, serde_json::to_vec(&new).unwrap()).unwrap();
+    let replaced = fixture.cli(&[
+        "comments",
+        "list",
+        "--session",
+        "review",
+        "--json",
+        "--binding",
+        &replacement.id.to_string(),
+        "--observed",
+        target.to_str().unwrap(),
+        "--after",
+        next_page["next_cursor"].as_str().unwrap(),
+    ]);
+    assert_eq!(replaced.status.code(), Some(3));
+}
+
+#[test]
+fn comments_cli_concurrent_retry_creates_one_anchored_message() {
+    let fixture = Fixture::new();
+    fixture.write("context.md", b"# Spec\nPreserve the existing rule.\n");
+    fixture.commit_all();
+    let mut store = Store::open_in(
+        &fixture.area.path().join("cli-state/remeow"),
+        &fixture.workspace,
+        Retention::default(),
+    )
+    .unwrap();
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let observed = observation(&fixture.root, "fixture-comments");
+    let binding = store.connect_agent("review", &observed).unwrap();
+    let target = fixture.area.path().join("target.json");
+    fs::write(&target, serde_json::to_vec(&observed).unwrap()).unwrap();
+    let binding = binding.id.to_string();
+    let cli = |args: &[&str]| {
+        let mut command = fixture.command(&[
+            "comments",
+            "--session",
+            "review",
+            "--binding",
+            &binding,
+            "--observed",
+            target.to_str().unwrap(),
+            "--json",
+        ]);
+        command.args(args).output().unwrap()
+    };
+    let source = json_response(cli(&["source", "context.md"]));
+    let request = fixture.area.path().join("post.json");
+    let mut post = serde_json::json!({
+        "id": "request-14",
+        "target": {
+            "kind": "code",
+            "path": "context.md",
+            "start": 2,
+            "source_version": source["source_version"]
+        },
+        "body": "Is the existing rule mandatory?"
+    });
+    fs::write(&request, serde_json::to_vec(&post).unwrap()).unwrap();
+    let request_name = request.to_str().unwrap();
+    let results = std::thread::scope(|scope| {
+        let post = || json_response(cli(&["post", "--input", request_name]));
+        let first = scope.spawn(post);
+        let second = scope.spawn(post);
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(results.0["thread_id"], results.1["thread_id"]);
+    assert_eq!(results.0["message_id"], results.1["message_id"]);
+    assert_ne!(results.0["replayed"], results.1["replayed"]);
+    let thread = results.0["thread_id"].as_i64().unwrap();
+    fixture.write("context.md", b"# Rewritten\n");
+    assert_eq!(
+        json_response(cli(&["post", "--input", request_name]))["replayed"],
+        true
+    );
+    post["body"] = "A conflicting reuse".into();
+    fs::write(&request, serde_json::to_vec(&post).unwrap()).unwrap();
+    let conflict = cli(&["post", "--input", request_name]);
+    assert_eq!(conflict.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("different message"));
+    let view = json_response(cli(&["show", "--thread", &thread.to_string()]));
+    assert_eq!(view["events"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        view["events"][0]["anchor"]["excerpt"],
+        "Preserve the existing rule.\n"
+    );
+    assert_eq!(
+        store
+            .thread_messages("review", thread, 0, 20)
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 fn saved_directive() -> StoredDirective {
@@ -560,7 +852,10 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE thread_read;
+        "DROP TABLE comment_consumer;
+         DROP TABLE comment_request;
+         DROP TABLE comment_event;
+         DROP TABLE thread_read;
          DROP TABLE thread_publication;
          DROP TABLE thread_message;
          DROP TABLE review_thread;
