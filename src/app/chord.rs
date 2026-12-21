@@ -32,6 +32,9 @@ impl App {
         if matches!(self.modal, Some(Modal::Prompt(_))) {
             return self.prompt_input(key);
         }
+        if let Some(update) = self.explore_text(key) {
+            return update;
+        }
         if key.kind == KeyEventKind::Repeat && self.chord.is_some() {
             return Update::Unchanged;
         }

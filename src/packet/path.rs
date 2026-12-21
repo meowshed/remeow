@@ -1,4 +1,4 @@
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,37 @@ impl RepoPath {
         });
         let path = Self(parts.collect::<Result<_>>()?);
         path.validate()?;
+        Ok(path)
+    }
+
+    pub(crate) fn to_native(&self) -> Result<PathBuf> {
+        self.validate()?;
+        let mut path = PathBuf::new();
+        for part in &self.0 {
+            let name = match part {
+                PathComponent::Utf8(value) => std::ffi::OsString::from(value),
+                #[cfg(unix)]
+                PathComponent::UnixHex(value) => {
+                    use std::os::unix::ffi::OsStringExt as _;
+                    std::ffi::OsString::from_vec(decode_hex(value)?)
+                }
+                #[cfg(windows)]
+                PathComponent::WindowsUtf16Hex(value) => {
+                    use std::os::windows::ffi::OsStringExt as _;
+                    let bytes = decode_hex(value)?;
+                    let (pairs, _) = bytes.as_chunks::<2>();
+                    let units: Vec<_> = pairs.iter().copied().map(u16::from_be_bytes).collect();
+                    std::ffi::OsString::from_wide(&units)
+                }
+                _ => bail!("path uses another platform's native encoding"),
+            };
+            let mut components = Path::new(&name).components();
+            ensure!(
+                components.next() == Some(Component::Normal(&name)) && components.next().is_none(),
+                "invalid native path component"
+            );
+            path.push(name);
+        }
         Ok(path)
     }
 

@@ -63,6 +63,7 @@ fn review_app() -> App {
         comparison,
         review,
         refs: vec!["feature/one".into(), "feature/two".into()],
+        files: Vec::new(),
         worktrees: vec![
             worktree("/demo", true),
             worktree("/demo/other tree", true),

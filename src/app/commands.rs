@@ -38,6 +38,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(available) = self.explore_available(command) {
+            return available;
+        }
         if let Some(action) = review_motion(command) {
             let Some(view) = &self.repository else {
                 return false;
@@ -167,6 +170,9 @@ impl App {
                 _ => {}
             }
         }
+        if let Some(update) = self.explore_command(&action) {
+            return update;
+        }
         if let Some(motion) = review_motion(command) {
             let height = self.review_height();
             if let Some(view) = &self.repository {
@@ -270,6 +276,7 @@ impl App {
         }
         self.hits = HitMap::default();
         self.review.fit(self.review_height());
+        self.fit_explore();
         Update::Redraw
     }
 
@@ -320,6 +327,7 @@ impl App {
         if self.mode == Mode::Visual {
             self.mode = Mode::Normal;
             self.review.clear_selection();
+            self.explore.selection = None;
         } else if self.focus != Pane::Main {
             self.toggle(self.focus);
         } else if self.zoom {
@@ -353,7 +361,7 @@ impl App {
     }
 }
 
-fn review_motion(command: Command) -> Option<Motion> {
+pub(super) fn review_motion(command: Command) -> Option<Motion> {
     Some(match command {
         Command::ReviewUp => Motion::Up,
         Command::ReviewDown => Motion::Down,

@@ -1,3 +1,4 @@
+mod explore;
 mod review;
 pub mod terminal;
 
@@ -9,7 +10,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-use crate::app::{App, Hit, HitMap, Modal, Mode, Pane, Prompt};
+use crate::app::{App, Hit, HitMap, Modal, Mode, Pane, Prompt, explore::MajorMode};
 use crate::config::{
     Command,
     invocation::{Argument, Invocation},
@@ -47,6 +48,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let notice = app
         .repository_notice
         .as_deref()
+        .or(app.explore.notice.as_deref())
         .or(app.review.fallback)
         .or(app.config_notice.as_deref());
     let selected_notice = notice.filter(|_| app.chord_label().is_none());
@@ -135,7 +137,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         .title(pane.label())
         .borders(Borders::ALL)
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
-    if pane == Pane::Main {
+    if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         let rows = usize::from(area.height.saturating_sub(4));
         for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {
             if let Some(number) = app.review.row_number(cursor) {
@@ -166,6 +168,11 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         }
     }
     let lines = match pane {
+        Pane::Main if app.explore.mode == MajorMode::Explore => explore::lines(
+            app,
+            area.width.saturating_sub(2),
+            usize::from(area.height.saturating_sub(2)),
+        ),
         Pane::Main => review::lines(
             app,
             area.width.saturating_sub(2),
@@ -208,6 +215,69 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Config error", lines)
         }
         Modal::Prompt(_) => unreachable!("prompt rendered above"),
+        Modal::Files { query, selected } => {
+            let paths = app.file_choices();
+            let available = usize::from(area.height.saturating_sub(4));
+            let first = selected.saturating_sub(available.saturating_sub(1));
+            let mut lines = vec![Line::raw(format!("> {}", display_text(query)))];
+            lines.extend(
+                paths
+                    .into_iter()
+                    .enumerate()
+                    .skip(first)
+                    .take(available)
+                    .map(|(index, path)| {
+                        let marker = if index == *selected { "›" } else { " " };
+                        Line::raw(format!("{marker} {}", display_path(path)))
+                    }),
+            );
+            if lines.len() == 1 {
+                lines.push(Line::raw("No matching source files"));
+            }
+            lines.push(Line::raw("↑/↓ select · Enter open · Esc close"));
+            ("Repository files", lines)
+        }
+        Modal::Basket { selected, rows } => {
+            let available = usize::from(area.height.saturating_sub(3));
+            let first = selected.saturating_sub(available.saturating_sub(1));
+            let mut lines: Vec<_> = rows
+                .iter()
+                .enumerate()
+                .skip(first)
+                .take(available)
+                .map(|(index, row)| {
+                    let marker = if index == *selected { "›" } else { " " };
+                    let state = if row.active { "" } else { "[inactive] " };
+                    let location = &row.pin.location;
+                    let range = location.range.map_or_else(String::new, |range| {
+                        format!(":{}–{}", range.start, range.end)
+                    });
+                    Line::raw(format!(
+                        "{marker} {state}{}{range}",
+                        location.path.display()
+                    ))
+                })
+                .collect();
+            if lines.is_empty() {
+                lines.push(Line::raw("No context pins"));
+            }
+            lines.push(Line::raw("j/k select · Enter open · x unpin"));
+            ("Context Basket", lines)
+        }
+        Modal::SourceSearch { query } => (
+            "Find in source",
+            vec![
+                Line::raw(format!("/{}", display_text(query))),
+                Line::raw("Enter find · Esc cancel"),
+            ],
+        ),
+        Modal::HistoricalEditor { path, line } => (
+            "Open current counterpart",
+            vec![
+                Line::raw(format!("{}:{}", display_path(path), line.saturating_add(1))),
+                Line::raw("Historical line · Enter opens current source"),
+            ],
+        ),
         Modal::Worktrees { selected } => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {

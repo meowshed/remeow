@@ -222,6 +222,13 @@ impl ReviewView {
         self.projection.files.is_empty()
     }
 
+    pub(crate) fn restore_cursor(&mut self, cursor: Cursor, height: usize) {
+        if self.projection.position(cursor).is_some() && self.projection.accepts(cursor) {
+            self.cursor = cursor;
+            self.fit(height);
+        }
+    }
+
     pub(crate) fn cursor(&self) -> Cursor {
         self.cursor
     }
@@ -472,6 +479,11 @@ impl Projection {
             file: file.index,
             row: part,
         }
+    }
+
+    fn accepts(&self, cursor: Cursor) -> bool {
+        self.position(cursor)
+            .is_some_and(|position| self.at(position) == cursor)
     }
 
     fn position(&self, cursor: Cursor) -> Option<usize> {

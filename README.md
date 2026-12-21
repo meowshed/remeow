@@ -11,6 +11,10 @@ In the unified review stream, use `]c` / `[c` to move between hunks, `f` to
 focus the current file, and `za` to fold or unfold. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
 
+Press `R` to switch to Explore. Open a file with Leader `f` or `:open PATH`,
+pin it with `p`, or select lines with `V` and pin the selection. Leader `p`
+opens your saved pins. See the [Explore guide](project/specs/SPC-0009-explore-source.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

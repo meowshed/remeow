@@ -32,7 +32,7 @@ pub(crate) enum ArgumentKind {
 impl Command {
     pub(crate) fn argument(self) -> ArgumentKind {
         match self {
-            Self::Base | Self::Worktree => ArgumentKind::Text,
+            Self::Base | Self::Worktree | Self::OpenSource => ArgumentKind::Text,
             Self::Help => ArgumentKind::OptionalText,
             Self::ReviewRow | Self::ResizeSidebar | Self::ResizeContext | Self::ResizeDrawer => {
                 ArgumentKind::Number
@@ -47,6 +47,7 @@ impl Command {
         let suffix = match self.argument() {
             ArgumentKind::None => "",
             ArgumentKind::Text if self == Self::Base => " REV",
+            ArgumentKind::Text if self == Self::OpenSource => " PATH",
             ArgumentKind::Text => " NUMBER|PATH",
             ArgumentKind::OptionalText => " [QUERY]",
             ArgumentKind::Number if self == Self::ReviewRow => " ROW",

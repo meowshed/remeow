@@ -193,6 +193,19 @@ impl App {
                 .collect()
         } else if index == 1 {
             match Command::parse(&tokens.first()?.value).ok()? {
+                Command::OpenSource => self
+                    .repository
+                    .as_ref()?
+                    .files
+                    .iter()
+                    .filter_map(|path| path.to_str())
+                    .filter(|value| value.starts_with(&prefix))
+                    .take(MAX_SUGGESTIONS)
+                    .map(|value| Suggestion {
+                        value: value.into(),
+                        detail: "Repository source".into(),
+                    })
+                    .collect(),
                 Command::Base => {
                     let mut refs = vec!["HEAD".to_owned()];
                     if let Some(view) = &self.repository

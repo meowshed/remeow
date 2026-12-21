@@ -158,8 +158,16 @@ fn code_row(pointer: &str, marker: char, line: ReviewLine, source: &str, width: 
     };
     let terminated = source.ends_with('\n');
     let text = source.strip_suffix('\n').unwrap_or(source);
-    // Format only a bounded prefix. Ratatui clips by terminal cell width.
+    if append_source(&mut output, text, width) && !terminated {
+        output.push_str(" [no newline]");
+    }
+    output
+}
+
+/// Append terminal-safe source and report whether it fit the formatting budget.
+pub(super) fn append_source(output: &mut String, text: &str, width: u16) -> bool {
     let mut chars = text.chars();
+    // Ratatui clips by terminal cell width after formatting this bounded prefix.
     for ch in chars.by_ref().take(usize::from(width).saturating_mul(2)) {
         match ch {
             '\t' => output.push_str("    "),
@@ -174,10 +182,10 @@ fn code_row(pointer: &str, marker: char, line: ReviewLine, source: &str, width: 
     }
     if chars.next().is_some() {
         output.push('…');
-    } else if !terminated {
-        output.push_str(" [no newline]");
+        false
+    } else {
+        true
     }
-    output
 }
 
 #[cfg(test)]
@@ -253,6 +261,7 @@ mod tests {
             review,
             worktrees: Vec::new(),
             refs: Vec::new(),
+            files: Vec::new(),
         })));
     }
 

@@ -1,0 +1,703 @@
+mod source;
+
+use std::{io, path::PathBuf};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tokio_util::sync::CancellationToken;
+
+use super::{App, HitMap, Modal, Mode, Pane, RepositoryRequest, Update};
+use crate::{
+    config::{
+        Command,
+        invocation::{Argument, Invocation},
+    },
+    domain::{Ticket, WorkspaceVersion},
+    review::{Cursor, Motion, Row},
+};
+
+pub use source::{BasketRow, EditorRequest, Request, SourceRequest};
+pub(crate) use source::{ContextData, Response};
+
+const HISTORY_LIMIT: usize = 128;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum MajorMode {
+    #[default]
+    Review,
+    Explore,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Navigation {
+    New,
+    Back,
+    Forward,
+    Refresh,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Place {
+    Review {
+        cursor: Cursor,
+        generation: WorkspaceVersion,
+    },
+    Source {
+        path: PathBuf,
+        line: usize,
+    },
+    Explore,
+}
+
+#[derive(Default)]
+pub(crate) struct Explore {
+    pub mode: MajorMode,
+    pub document: Option<Box<source::Document>>,
+    pub line: usize,
+    pub top: usize,
+    pub notice: Option<String>,
+    pub editor_error: Option<String>,
+    pub read: Option<Ticket>,
+    pub read_navigation: Option<Navigation>,
+    pub basket_read: Option<Ticket>,
+    pub selection: Option<usize>,
+    query: String,
+    back: Vec<Place>,
+    forward: Vec<Place>,
+}
+
+impl Explore {
+    pub(crate) fn selection_range(&self) -> Option<(usize, usize)> {
+        self.selection
+            .map(|anchor| (anchor.min(self.line), anchor.max(self.line)))
+    }
+
+    fn set_line(&mut self, line: usize, height: usize) {
+        if let Some(doc) = &self.document {
+            self.line = line.min(doc.len() - 1);
+            let height = height.max(1);
+            self.top = self
+                .top
+                .min(self.line)
+                .max(self.line.saturating_sub(height - 1))
+                .min(doc.len().saturating_sub(height));
+        }
+    }
+
+    fn move_cursor(&mut self, motion: Motion, height: usize) {
+        let half = (height / 2).max(1);
+        let line = match motion {
+            Motion::Up => self.line.saturating_sub(1),
+            Motion::Down => self.line.saturating_add(1),
+            Motion::HalfUp => self.line.saturating_sub(half),
+            Motion::HalfDown => self.line.saturating_add(half),
+            Motion::First => 0,
+            Motion::Last => usize::MAX,
+            _ => return,
+        };
+        self.set_line(line, height);
+    }
+
+    fn search(&mut self, backwards: bool, height: usize) {
+        let Some(doc) = &self.document else {
+            return;
+        };
+        let len = doc.len();
+        if self.query.is_empty() {
+            return;
+        }
+        let found = (1..=len)
+            .map(|offset| {
+                if backwards {
+                    (self.line + len - offset) % len
+                } else {
+                    (self.line + offset) % len
+                }
+            })
+            .find(|line| doc.line(*line).contains(&self.query));
+        if let Some(line) = found {
+            self.notice = None;
+            self.set_line(line, height);
+        } else {
+            self.notice = Some("Text not found".into());
+        }
+    }
+}
+
+fn remember(list: &mut Vec<Place>, place: Place) {
+    if list.last() != Some(&place) {
+        if list.len() == HISTORY_LIMIT {
+            list.remove(0);
+        }
+        list.push(place);
+    }
+}
+
+impl App {
+    pub(crate) fn explore_context(&self) -> Option<ContextData> {
+        let view = self.repository.as_ref()?;
+        Some(ContextData {
+            workspace: view.comparison.workspace.clone(),
+            baseline: view.comparison.base.clone(),
+        })
+    }
+
+    pub(crate) fn run_explore(
+        request: Request,
+        context: ContextData,
+        cancel: &CancellationToken,
+    ) -> io::Result<Response> {
+        request.execute(context, cancel)
+    }
+
+    pub(crate) fn finish_explore(
+        &mut self,
+        ticket: Ticket,
+        is_effect: bool,
+        result: io::Result<Response>,
+    ) {
+        if ticket.workspace.session != self.repository_version.session
+            || (!is_effect && self.explore.read != Some(ticket))
+        {
+            return;
+        }
+        let navigation = if is_effect {
+            None
+        } else {
+            self.explore.read = None;
+            self.explore.read_navigation.take()
+        };
+        match result {
+            Ok(Response::Opened(request, document)) => {
+                let previous = self.current_place();
+                let destination = Place::Source {
+                    path: document.path.clone(),
+                    line: request.line,
+                };
+                self.record_navigation(request.navigation, previous, &destination);
+                let same = self
+                    .explore
+                    .document
+                    .as_ref()
+                    .is_some_and(|doc| doc.path == document.path);
+                if !same {
+                    self.explore.top = 0;
+                    self.explore.query.clear();
+                }
+                self.explore.document = Some(document);
+                self.explore.selection = None;
+                self.explore.mode = MajorMode::Explore;
+                self.explore.notice = self.explore.editor_error.take();
+                self.mode = Mode::Normal;
+                self.focus = Pane::Main;
+                self.zoom = false;
+                let height = self.explore_height();
+                self.explore.set_line(request.line, height);
+                self.hits = HitMap::default();
+            }
+            Ok(Response::Basket(rows)) => {
+                if self.explore.basket_read != Some(ticket) {
+                    return;
+                }
+                self.explore.basket_read = None;
+                self.modal = Some(Modal::Basket { selected: 0, rows });
+                self.hits = HitMap::default();
+                self.explore.notice = None;
+            }
+            Ok(Response::Saved(notice, rows)) => {
+                if let Some(rows) = rows
+                    && let Some(Modal::Basket {
+                        rows: previous,
+                        selected,
+                    }) = &mut self.modal
+                {
+                    *previous = rows;
+                    *selected = (*selected).min(previous.len().saturating_sub(1));
+                }
+                self.explore.notice = Some(notice.into());
+            }
+            Err(error) => {
+                if self.explore.basket_read == Some(ticket) {
+                    self.explore.basket_read = None;
+                }
+                match navigation {
+                    Some(Navigation::Back) => {
+                        self.explore.back.pop();
+                    }
+                    Some(Navigation::Forward) => {
+                        self.explore.forward.pop();
+                    }
+                    _ => {}
+                }
+                self.explore.notice = Some(error.to_string());
+            }
+        }
+    }
+
+    pub(crate) fn edit_finished(
+        &mut self,
+        request: EditorRequest,
+        result: io::Result<()>,
+    ) -> Update {
+        let error = result.err().map(|error| error.to_string());
+        self.explore.notice = error.clone();
+        if self.explore.mode == MajorMode::Explore {
+            self.explore.editor_error = error;
+            self.open_source(request.path, request.line, Navigation::Refresh)
+        } else {
+            self.explore.editor_error = error;
+            Update::Repository(RepositoryRequest::Refresh)
+        }
+    }
+
+    pub(super) fn explore_available(&self, command: Command) -> Option<bool> {
+        if let Some(Modal::Files { selected, .. }) = &self.modal {
+            return Some(match command {
+                Command::Choose => self.file_choices().get(*selected).is_some(),
+                Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => true,
+                _ => false,
+            });
+        }
+        if let Some(Modal::Basket { selected, rows }) = &self.modal {
+            return Some(match command {
+                Command::Choose => rows.get(*selected).is_some_and(|row| row.active),
+                Command::Unpin => rows.get(*selected).is_some(),
+                Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => true,
+                _ => false,
+            });
+        }
+        if let Some(Modal::HistoricalEditor { .. }) = &self.modal {
+            return Some(matches!(
+                command,
+                Command::Choose | Command::Close | Command::Help
+            ));
+        }
+        if matches!(self.modal, Some(Modal::SourceSearch { .. })) {
+            return Some(matches!(
+                command,
+                Command::Choose | Command::Close | Command::Help
+            ));
+        }
+        let explore = self.explore.mode == MajorMode::Explore;
+        let source = explore && self.explore.document.is_some() && self.focus == Pane::Main;
+        Some(match command {
+            Command::OpenSource | Command::FindFiles | Command::SwitchMode | Command::Basket => {
+                self.repository.is_some()
+            }
+            Command::JumpBack => !self.explore.back.is_empty(),
+            Command::JumpForward => !self.explore.forward.is_empty(),
+            Command::SourceSearch | Command::Pin => source,
+            Command::SearchNext | Command::SearchPrevious => {
+                source && !self.explore.query.is_empty()
+            }
+            Command::OpenEditor => self.editor_target().is_some(),
+            Command::Unpin => false,
+            Command::ReviewUp
+            | Command::ReviewDown
+            | Command::ReviewHalfUp
+            | Command::ReviewHalfDown
+            | Command::ReviewFirst
+            | Command::ReviewLast
+                if explore =>
+            {
+                source
+            }
+            Command::ReviewUp
+            | Command::ReviewDown
+            | Command::ReviewHalfUp
+            | Command::ReviewHalfDown
+            | Command::ReviewFirst
+            | Command::ReviewLast => return None,
+            Command::ReviewRow
+            | Command::ReviewRange
+            | Command::ReviewScroll
+            | Command::ReviewNextHunk
+            | Command::ReviewPreviousHunk
+            | Command::ReviewNextUnreviewed
+            | Command::ReviewPreviousUnreviewed
+            | Command::ReviewFileScope
+            | Command::ReviewToggleFold
+            | Command::ReviewFoldAll
+            | Command::ReviewUnfoldAll
+            | Command::ReviewAcceptFile
+            | Command::ReviewAcceptHunk
+                if explore =>
+            {
+                false
+            }
+            _ => return None,
+        })
+    }
+
+    pub(super) fn explore_command(&mut self, action: &Invocation) -> Option<Update> {
+        let height = self.explore_height();
+        if let Some(Modal::Files { selected, .. }) = &self.modal {
+            let count = self.file_choices().len();
+            if action.command == Command::Choose {
+                let path = self
+                    .file_choices()
+                    .get(*selected)
+                    .map(|path| (*path).to_owned())?;
+                self.modal = None;
+                return Some(self.open_source(path, 0, Navigation::New));
+            }
+            if let Some(step) = direction(action.command)
+                && let Some(Modal::Files { selected, .. }) = &mut self.modal
+            {
+                *selected = selected
+                    .saturating_add_signed(step)
+                    .min(count.saturating_sub(1));
+                return Some(Update::Redraw);
+            }
+        }
+        if let Some(Modal::Basket { rows, selected }) = &mut self.modal {
+            if let Some(step) = direction(action.command) {
+                *selected = selected
+                    .saturating_add_signed(step)
+                    .min(rows.len().saturating_sub(1));
+                return Some(Update::Redraw);
+            }
+            if let Some(row) = rows.get(*selected) {
+                if action.command == Command::Unpin {
+                    return Some(Update::Explore(Request::Unpin(row.pin.id.clone())));
+                }
+                if action.command == Command::Choose {
+                    let path = row.pin.location.path.to_native().ok()?;
+                    let line = row
+                        .pin
+                        .location
+                        .range
+                        .map_or(0, |range| range.start.saturating_sub(1) as usize);
+                    self.modal = None;
+                    return Some(self.open_source(path, line, Navigation::New));
+                }
+            }
+        }
+        if action.command == Command::Choose {
+            match &self.modal {
+                Some(Modal::SourceSearch { query }) => {
+                    self.explore.query.clone_from(query);
+                    self.modal = None;
+                    self.explore.search(false, height);
+                    return Some(Update::Redraw);
+                }
+                Some(Modal::HistoricalEditor { path, line }) => {
+                    let (path, line) = (path.clone(), *line);
+                    self.modal = None;
+                    return Some(self.open_source(path, line, Navigation::New));
+                }
+                _ => {}
+            }
+        }
+        let update = match action.command {
+            Command::SwitchMode => {
+                let target = if self.explore.mode == MajorMode::Explore {
+                    self.review_place()
+                } else {
+                    self.source_place()
+                };
+                self.navigate(target, Navigation::New)
+            }
+            Command::JumpBack | Command::JumpForward => {
+                let back = action.command == Command::JumpBack;
+                let list = if back {
+                    &self.explore.back
+                } else {
+                    &self.explore.forward
+                };
+                self.navigate(
+                    list.last()?.clone(),
+                    if back {
+                        Navigation::Back
+                    } else {
+                        Navigation::Forward
+                    },
+                )
+            }
+            Command::OpenSource => {
+                let Argument::Text(value) = &action.argument else {
+                    return None;
+                };
+                let Some(path) = self
+                    .repository
+                    .as_ref()?
+                    .files
+                    .iter()
+                    .find(|path| path.as_path() == std::path::Path::new(value))
+                    .cloned()
+                else {
+                    self.explore.notice =
+                        Some("File is outside the tracked or nonignored catalog".into());
+                    return Some(Update::Redraw);
+                };
+                self.open_source(path, 0, Navigation::New)
+            }
+            Command::FindFiles => {
+                self.modal = Some(Modal::Files {
+                    query: String::new(),
+                    selected: 0,
+                });
+                Update::Redraw
+            }
+            Command::Basket => Update::Explore(Request::Basket),
+            Command::Pin => {
+                let document = self.explore.document.as_ref()?;
+                let workspace = &self.repository.as_ref()?.comparison.workspace.id;
+                Update::Explore(Request::Toggle(
+                    document.location(workspace, self.explore.selection_range()),
+                ))
+            }
+            Command::OpenEditor => {
+                let (request, historical) = self.editor_target()?;
+                if historical {
+                    self.modal = Some(Modal::HistoricalEditor {
+                        path: request.path,
+                        line: request.line,
+                    });
+                    Update::Redraw
+                } else {
+                    Update::Editor(request)
+                }
+            }
+            Command::Refresh
+                if self.explore.mode == MajorMode::Explore && self.explore.document.is_some() =>
+            {
+                let path = self.explore.document.as_ref()?.path.clone();
+                self.open_source(path, self.explore.line, Navigation::Refresh)
+            }
+            Command::SourceSearch => {
+                self.modal = Some(Modal::SourceSearch {
+                    query: String::new(),
+                });
+                Update::Redraw
+            }
+            Command::SearchNext | Command::SearchPrevious => {
+                self.explore
+                    .search(action.command == Command::SearchPrevious, height);
+                Update::Redraw
+            }
+            Command::Visual
+                if self.explore.mode == MajorMode::Explore && self.focus == Pane::Main =>
+            {
+                if self.explore.selection.take().is_some() {
+                    self.mode = Mode::Normal;
+                } else if self.explore.document.is_some() {
+                    self.explore.selection = Some(self.explore.line);
+                    self.mode = Mode::Visual;
+                }
+                Update::Redraw
+            }
+            command if self.explore.mode == MajorMode::Explore => {
+                self.explore
+                    .move_cursor(super::commands::review_motion(command)?, height);
+                Update::Redraw
+            }
+            _ => return None,
+        };
+        self.hits = HitMap::default();
+        Some(update)
+    }
+
+    pub(crate) fn file_choices(&self) -> Vec<&PathBuf> {
+        let Some(Modal::Files { query, .. }) = &self.modal else {
+            return Vec::new();
+        };
+        let query = query.to_lowercase();
+        self.repository
+            .iter()
+            .flat_map(|view| view.files.iter())
+            .filter(|path| {
+                query.is_empty()
+                    || crate::vcs::display_path(path)
+                        .to_lowercase()
+                        .contains(&query)
+            })
+            .take(512)
+            .collect()
+    }
+
+    pub(crate) fn explore_height(&self) -> usize {
+        let body = self.height.saturating_sub(1);
+        usize::from(body.saturating_sub(self.drawer_height(body) + 4))
+    }
+
+    pub(super) fn fit_explore(&mut self) {
+        self.explore
+            .set_line(self.explore.line, self.explore_height());
+    }
+
+    pub(super) fn explore_text(&mut self, key: KeyEvent) -> Option<Update> {
+        if !matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
+            return None;
+        }
+        let text = match &mut self.modal {
+            Some(Modal::Files { query, selected }) => {
+                let character = match key.code {
+                    KeyCode::Char(ch) if !ch.is_control() => Some(ch),
+                    KeyCode::Backspace => None,
+                    _ => return None,
+                };
+                if let Some(ch) = character {
+                    if query.len() + ch.len_utf8() <= 256 {
+                        query.push(ch);
+                    }
+                } else {
+                    query.pop();
+                }
+                *selected = 0;
+                return Some(Update::Redraw);
+            }
+            Some(Modal::SourceSearch { query }) => query,
+            _ => return None,
+        };
+        match key.code {
+            KeyCode::Char(ch) if !ch.is_control() && text.len() + ch.len_utf8() <= 256 => {
+                text.push(ch)
+            }
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            _ => return None,
+        }
+        Some(Update::Redraw)
+    }
+
+    fn review_place(&self) -> Place {
+        Place::Review {
+            cursor: self.review.cursor(),
+            generation: self.repository_version,
+        }
+    }
+
+    fn source_place(&self) -> Place {
+        self.explore
+            .document
+            .as_ref()
+            .map_or(Place::Explore, |document| Place::Source {
+                path: document.path.clone(),
+                line: self.explore.line,
+            })
+    }
+
+    fn current_place(&self) -> Place {
+        match self.explore.mode {
+            MajorMode::Explore => self.source_place(),
+            MajorMode::Review => self.review_place(),
+        }
+    }
+
+    fn record_navigation(&mut self, motion: Navigation, place: Place, target: &Place) {
+        match motion {
+            Navigation::New if &place != target => {
+                remember(&mut self.explore.back, place);
+                self.explore.forward.clear();
+            }
+            Navigation::Back => {
+                self.explore.back.pop();
+                remember(&mut self.explore.forward, place);
+            }
+            Navigation::Forward => {
+                self.explore.forward.pop();
+                remember(&mut self.explore.back, place);
+            }
+            _ => {}
+        }
+    }
+
+    fn navigate(&mut self, target: Place, motion: Navigation) -> Update {
+        if let Place::Source { path, line } = &target
+            && self
+                .explore
+                .document
+                .as_ref()
+                .is_none_or(|document| document.path != *path)
+        {
+            return self.open_source(path.clone(), *line, motion);
+        }
+        let previous = self.current_place();
+        self.record_navigation(motion, previous, &target);
+        self.explore.read = None;
+        self.explore.basket_read = None;
+        self.explore.notice = None;
+        self.focus = Pane::Main;
+        self.zoom = false;
+        self.mode = Mode::Normal;
+        self.explore.selection = None;
+        self.explore.mode = match target {
+            Place::Review { cursor, generation } => {
+                if generation == self.repository_version {
+                    self.review.restore_cursor(cursor, self.review_height());
+                }
+                MajorMode::Review
+            }
+            Place::Source { line, .. } => {
+                self.explore.set_line(line, self.explore_height());
+                MajorMode::Explore
+            }
+            Place::Explore => {
+                // A history entry for the empty Explore viewport must not
+                // point at whichever document happens to be cached now.
+                self.explore.document = None;
+                self.explore.line = 0;
+                self.explore.top = 0;
+                self.explore.query.clear();
+                MajorMode::Explore
+            }
+        };
+        Update::Redraw
+    }
+
+    fn open_source(&mut self, path: PathBuf, line: usize, navigation: Navigation) -> Update {
+        self.explore.notice = Some("Reading source…".into());
+        Update::Explore(Request::Open(SourceRequest {
+            path,
+            line,
+            navigation,
+        }))
+    }
+
+    fn editor_target(&self) -> Option<(EditorRequest, bool)> {
+        if self.focus != Pane::Main {
+            return None;
+        }
+        let view = self.repository.as_ref()?;
+        let (path, line, historical) = match self.explore.mode {
+            MajorMode::Explore => (
+                &self.explore.document.as_ref()?.path,
+                self.explore.line,
+                false,
+            ),
+            MajorMode::Review => {
+                let cursor = self.review.cursor();
+                let file = view.review.files.get(cursor.file)?;
+                let (line, historical) = match cursor.row {
+                    Row::Line(hunk, line) => {
+                        let entry = file.hunks.get(hunk)?.lines.get(line)?;
+                        (
+                            entry.current.or(entry.base).unwrap_or_default() as usize,
+                            entry.current.is_none(),
+                        )
+                    }
+                    Row::Hunk(index) => (file.hunks.get(index)?.current.start as usize, false),
+                    _ => (0, false),
+                };
+                (&file.path, line, historical)
+            }
+        };
+        Some((
+            EditorRequest {
+                workspace: view.comparison.workspace.clone(),
+                path: path.clone(),
+                line,
+            },
+            historical,
+        ))
+    }
+}
+
+fn direction(command: Command) -> Option<isize> {
+    match command {
+        Command::ReviewDown => Some(1),
+        Command::ReviewUp => Some(-1),
+        _ => None,
+    }
+}

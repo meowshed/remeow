@@ -18,7 +18,10 @@ use crossterm::{
     cursor::{Hide, Show},
     event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+    terminal::{
+        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
+        enable_raw_mode,
+    },
 };
 use ratatui::{DefaultTerminal, Frame, Terminal, backend::CrosstermBackend, layout::Size};
 
@@ -98,7 +101,10 @@ impl TerminalSession {
         let result = run();
         enter_modes()?;
         self.mouse_capture(mouse_capture)?;
-        self.terminal.clear()?;
+        // A fresh fullscreen buffer redraws the surface without asking the
+        // terminal to report a cursor position during input handoff.
+        execute!(stdout(), Clear(ClearType::All))?;
+        self.terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
         result
     }
 }
