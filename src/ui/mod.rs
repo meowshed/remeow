@@ -1,3 +1,4 @@
+mod review;
 pub mod terminal;
 
 use ratatui::{
@@ -10,7 +11,7 @@ use ratatui::{
 
 use crate::app::{App, Modal, Mode, Pane};
 use crate::config::Command;
-use crate::vcs::{ChangeKind, Content, Unavailable, display_path, display_text};
+use crate::vcs::{ChangeKind, display_path, display_text};
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
@@ -34,8 +35,14 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
             .min_by_key(|(key, _)| key.len())
             .map_or_else(String::new, |(key, _)| format!("{key} help"))
     };
+    let notice = app
+        .repository_notice
+        .as_deref()
+        .or(app.review.fallback)
+        .or(app.config_notice.as_deref());
+    let extra = notice.map_or(hint, display_text);
     frame.render_widget(
-        Paragraph::new(format!("{mode}  {}  {hint}", app.focus.label()))
+        Paragraph::new(format!("{mode}  {}  {extra}", app.focus.label()))
             .style(Style::new().fg(app.settings.theme.status.resolve(app.truecolor))),
         status,
     );
@@ -45,11 +52,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 }
 
 fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect) {
-    let drawer_height = if app.pane_visible(Pane::Drawer) {
-        (body.height / 3).min(8)
-    } else {
-        0
-    };
+    let drawer_height = app.drawer_height(body.height);
     let [top, drawer] =
         Layout::vertical([Constraint::Fill(1), Constraint::Length(drawer_height)]).areas(body);
     let sidebar_width = if app.pane_visible(Pane::Sidebar) {
@@ -93,7 +96,11 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect) {
         .borders(Borders::ALL)
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
     let lines = match pane {
-        Pane::Main => workspace_lines(app, usize::from(area.height.saturating_sub(2))),
+        Pane::Main => review::lines(
+            app,
+            area.width.saturating_sub(2),
+            usize::from(area.height.saturating_sub(2)),
+        ),
         Pane::Sidebar | Pane::Context | Pane::Drawer => Vec::new(),
     };
     frame.render_widget(
@@ -104,101 +111,19 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect) {
     );
 }
 
-fn workspace_lines(app: &App, height: usize) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::from(display_path(&app.workspace))];
-    if let Some(notice) = &app.config_notice {
-        lines.push(
-            Line::from(display_text(notice))
-                .style(Style::new().fg(app.settings.theme.muted.resolve(app.truecolor))),
-        );
-    }
-    if let Some(view) = &app.repository {
-        let comparison = &view.comparison;
-        let label = display_text(&comparison.base.label);
-        let revision = comparison.base.revision.as_ref().map_or_else(
-            || "empty tree".into(),
-            |revision| revision.id.chars().take(12).collect::<String>(),
-        );
-        lines.push(Line::from(format!("Git  ·  Base {label} ({revision})")));
-        let (mut staged, mut unstaged, mut untracked, mut incomplete) = (0, 0, 0, 0);
-        for file in &comparison.changes {
-            staged += usize::from(file.provenance.staged);
-            unstaged += usize::from(file.provenance.unstaged);
-            untracked += usize::from(file.provenance.untracked);
-            incomplete += usize::from(file.provenance.incomplete);
-        }
-        lines.push(Line::from(format!(
-            "{staged} staged · {unstaged} unstaged · {untracked} untracked · {incomplete} incomplete"
-        )));
-        if !comparison.ignored.is_empty() {
-            lines.push(Line::from(format!(
-                "{} ignored paths",
-                comparison.ignored.len()
-            )));
-        }
-        let reserved = usize::from(app.repository_notice.is_some());
-        let slots = height.saturating_sub(lines.len() + reserved);
-        for change in comparison.changes.iter().take(slots) {
-            let state = match change.kind {
-                ChangeKind::Added if change.provenance.untracked => "untracked",
-                ChangeKind::Added => "added",
-                ChangeKind::Deleted => "deleted",
-                ChangeKind::Modified => "modified",
-                ChangeKind::Renamed => "renamed",
-                ChangeKind::Conflict => "conflict",
-                ChangeKind::IndexOnly => "index only",
-                ChangeKind::Unavailable => {
-                    match change.working.as_ref().map(|file| &file.content) {
-                        Some(Content::Unavailable(Unavailable::Sparse)) => "sparse",
-                        Some(Content::Unavailable(Unavailable::Obstructed)) => "obstructed",
-                        Some(Content::Oversized { .. }) => "oversized",
-                        _ => "unavailable",
-                    }
-                }
-            };
-            lines.push(Line::from(format!(
-                "{state:>12}  {}",
-                display_path(&change.path)
-            )));
-        }
-    }
-    if let Some(notice) = &app.repository_notice {
-        lines.push(Line::from(display_text(notice)));
-    }
-    lines
-}
-
-fn help_lines(app: &App) -> Vec<Line<'static>> {
-    let mut groups: Vec<(Command, Vec<String>)> = Vec::new();
-    for (key, command) in app
-        .settings
-        .keymap
-        .bindings()
-        .filter(|(_, command)| app.command_available(*command))
-    {
-        if let Some((_, keys)) = groups.iter_mut().find(|(existing, _)| *existing == command) {
-            keys.push(key);
-        } else {
-            groups.push((command, vec![key]));
-        }
-    }
-    let mut lines = vec![Line::from("Esc close help · Ctrl-c quit · :reload config")];
-    lines.extend(groups.into_iter().map(|(command, keys)| {
-        Line::from(format!("{:<23} {}", keys.join(" / "), command.label()))
-    }));
-    if app.repository.is_some() {
-        lines.extend([
-            Line::from(":base REV          Select a comparison base"),
-            Line::from(":worktrees         List worktrees"),
-            Line::from(":refresh           Refresh comparison"),
-        ]);
-    }
-    lines
-}
-
 fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
     let (title, lines) = match modal {
-        Modal::Help => ("Keys", help_lines(app)),
+        Modal::Help { offset, entries } => {
+            let visible = usize::from(area.height.saturating_sub(2));
+            let offset = (*offset).min(entries.len().saturating_sub(visible));
+            let lines = entries
+                .iter()
+                .skip(offset)
+                .take(visible)
+                .map(|entry| Line::from(entry.as_str()))
+                .collect();
+            ("Keys", lines)
+        }
         Modal::ConfigError { message } => {
             let mut lines = message
                 .lines()
@@ -209,7 +134,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
         }
         Modal::Prompt { text, unknown } => {
             let hint = if *unknown {
-                "Unknown command. Try :help or :quit."
+                "Command unavailable or unknown. Try :help."
             } else {
                 "Enter to run · Esc to cancel"
             };

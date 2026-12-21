@@ -1,0 +1,385 @@
+use std::{cmp::Reverse, io, ops::Range, path::PathBuf, sync::Arc};
+
+use imara_diff::{Algorithm, Diff, InternedInput};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    domain::WorkspaceVersion,
+    vcs::{
+        Change, ChangeKind, Comparison, Content, FileMode, FileVersion, Provenance, Unavailable,
+    },
+};
+
+const CONTEXT: u32 = 3;
+const MAX_INPUT_LINES: usize = 70_000;
+const REVIEW_LINE_BUDGET: usize = 300_000;
+
+type Digest = blake3::Hash;
+
+pub(crate) struct Review {
+    pub generation: WorkspaceVersion,
+    pub files: Vec<File>,
+}
+
+pub(crate) struct File {
+    pub path: PathBuf,
+    pub renamed_from: Option<PathBuf>,
+    pub kind: ChangeKind,
+    pub provenance: Provenance,
+    pub risk_priority: Option<u16>,
+    pub hunks: Vec<Hunk>,
+    pub added: u32,
+    pub removed: u32,
+    pub description: Option<String>,
+    /// A summary can be accepted only if its source was available.
+    pub summary_identity: Option<Digest>,
+    base: Option<Text>,
+    current: Option<Text>,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct HunkId {
+    pub fingerprint: Digest,
+    pub base_start: u32,
+    pub current_start: u32,
+}
+
+pub(crate) struct Hunk {
+    pub id: HunkId,
+    pub base: Range<u32>,
+    pub current: Range<u32>,
+    pub lines: Vec<ReviewLine>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ReviewLine {
+    pub base: Option<u32>,
+    pub current: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Side {
+    Base,
+    Current,
+}
+
+impl ReviewLine {
+    pub(super) fn location(self) -> (Side, u32) {
+        if let Some(line) = self.current {
+            (Side::Current, line)
+        } else {
+            (Side::Base, self.base.expect("diff line has a side"))
+        }
+    }
+
+    fn marker(self) -> u8 {
+        match (self.base, self.current) {
+            (Some(_), Some(_)) => b' ',
+            (Some(_), None) => b'-',
+            _ => b'+',
+        }
+    }
+}
+
+struct Text {
+    bytes: Arc<[u8]>,
+    starts: Vec<u32>,
+    identity: Digest,
+}
+
+impl Text {
+    fn new(bytes: Arc<[u8]>, max_lines: usize) -> Option<Self> {
+        let mut starts = Vec::new();
+        let mut offset = 0;
+        for line in imara_diff::sources::byte_lines(&bytes) {
+            if starts.len() == max_lines {
+                return None;
+            }
+            starts.push(offset);
+            offset += u32::try_from(line.len()).ok()?;
+        }
+        starts.push(offset);
+        let identity = blake3::hash(&bytes);
+        Some(Self {
+            bytes,
+            starts,
+            identity,
+        })
+    }
+
+    fn len(&self) -> usize {
+        self.starts.len() - 1
+    }
+
+    fn line(&self, index: u32) -> Option<&str> {
+        let index = index as usize;
+        let start = *self.starts.get(index)? as usize;
+        let end = *self.starts.get(index + 1)? as usize;
+        std::str::from_utf8(&self.bytes[start..end]).ok()
+    }
+}
+
+impl Review {
+    pub(crate) fn build(
+        comparison: &Comparison,
+        generation: WorkspaceVersion,
+        cancel: &CancellationToken,
+    ) -> io::Result<Self> {
+        if cancel.is_cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let mut remaining = REVIEW_LINE_BUDGET;
+        let mut changes: Vec<_> = comparison.changes.iter().collect();
+        changes.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        let mut files = Vec::with_capacity(changes.len());
+        for change in changes {
+            if cancel.is_cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let file = File::build(change, remaining);
+            remaining -= file.base.as_ref().map_or(0, Text::len)
+                + file.current.as_ref().map_or(0, Text::len);
+            files.push(file);
+        }
+        files.sort_by(|a, b| {
+            (Reverse(a.risk_priority), &a.path).cmp(&(Reverse(b.risk_priority), &b.path))
+        });
+        Ok(Self { generation, files })
+    }
+}
+
+impl File {
+    fn build(change: &Change, remaining: usize) -> Self {
+        let mut file = Self {
+            path: change.path.clone(),
+            renamed_from: change.renamed_from.clone(),
+            kind: change.kind,
+            provenance: change.provenance,
+            risk_priority: None,
+            hunks: Vec::new(),
+            added: 0,
+            removed: 0,
+            description: mode_change(change),
+            summary_identity: None,
+            base: None,
+            current: None,
+        };
+        match (
+            text_bytes(change.base.as_ref()),
+            text_bytes(change.working.as_ref()),
+        ) {
+            (Some(base), Some(current)) if base == current => {
+                if file.description.is_none() {
+                    let description = match change.kind {
+                        ChangeKind::Renamed => "Content unchanged",
+                        ChangeKind::IndexOnly => "No base-to-current text change · index differs",
+                        ChangeKind::Conflict => "No base-to-current text change · index conflict",
+                        _ => "No base-to-current text change",
+                    };
+                    file.description = Some(description.into());
+                }
+            }
+            (Some(base), Some(current)) => {
+                let base = Text::new(base, remaining.min(MAX_INPUT_LINES));
+                let current = base.as_ref().and_then(|base| {
+                    Text::new(
+                        current,
+                        remaining.saturating_sub(base.len()).min(MAX_INPUT_LINES),
+                    )
+                });
+                if let (Some(base), Some(current)) = (base, current) {
+                    let input = InternedInput::new(base.bytes.as_ref(), current.bytes.as_ref());
+                    let mut diff = Diff::compute(Algorithm::Histogram, &input);
+                    diff.postprocess_lines(&input);
+                    file.added = diff.count_additions();
+                    file.removed = diff.count_removals();
+                    file.hunks = context_hunks(diff.hunks(), &base, &current);
+                    file.base = Some(base);
+                    file.current = Some(current);
+                    return file;
+                }
+                file.description = Some("Text diff exceeds the review line budget".into());
+                return file;
+            }
+            _ => {
+                let base = describe(change.base.as_ref());
+                let current = describe(change.working.as_ref());
+                file.description = Some(format!("Base: {base} · Current: {current}"));
+            }
+        }
+        if !change.provenance.incomplete {
+            file.summary_identity = Some(summary_identity(change));
+        }
+        file
+    }
+
+    pub(crate) fn text(&self, line: ReviewLine) -> &str {
+        let (side, index) = line.location();
+        self.source_line(side, index)
+            .expect("line in review source")
+    }
+
+    pub(super) fn source_identity(&self, side: Side) -> Option<Digest> {
+        self.source(side).map(|source| source.identity)
+    }
+
+    pub(super) fn source_line(&self, side: Side, index: u32) -> Option<&str> {
+        self.source(side)?.line(index)
+    }
+
+    fn source(&self, side: Side) -> Option<&Text> {
+        match side {
+            Side::Base => self.base.as_ref(),
+            Side::Current => self.current.as_ref(),
+        }
+    }
+}
+
+fn context_hunks(
+    changes: impl Iterator<Item = imara_diff::Hunk>,
+    base: &Text,
+    current: &Text,
+) -> Vec<Hunk> {
+    let mut groups = Vec::new();
+    let mut hunk: Option<Hunk> = None;
+    for change in changes {
+        if let Some(group) = &hunk
+            && change.before.start - group.base.end > 2 * CONTEXT
+        {
+            groups.extend(hunk.take().map(|group| finish(group, base, current)));
+        }
+        let group = hunk.get_or_insert_with(|| {
+            let leading = CONTEXT.min(change.before.start).min(change.after.start);
+            let base_start = change.before.start - leading;
+            let current_start = change.after.start - leading;
+            Hunk {
+                id: HunkId {
+                    fingerprint: blake3::hash(&[]),
+                    base_start,
+                    current_start,
+                },
+                base: base_start..base_start,
+                current: current_start..current_start,
+                lines: Vec::new(),
+            }
+        });
+        extend_context(group, change.before.start - group.base.end);
+        group
+            .lines
+            .extend(change.before.clone().map(|line| ReviewLine {
+                base: Some(line),
+                current: None,
+            }));
+        group
+            .lines
+            .extend(change.after.clone().map(|line| ReviewLine {
+                base: None,
+                current: Some(line),
+            }));
+        group.base.end = change.before.end;
+        group.current.end = change.after.end;
+    }
+    groups.extend(hunk.map(|group| finish(group, base, current)));
+    groups
+}
+
+fn extend_context(group: &mut Hunk, count: u32) {
+    group.lines.extend((0..count).map(|offset| ReviewLine {
+        base: Some(group.base.end + offset),
+        current: Some(group.current.end + offset),
+    }));
+    group.base.end += count;
+    group.current.end += count;
+}
+
+fn finish(mut hunk: Hunk, base: &Text, current: &Text) -> Hunk {
+    let count = CONTEXT
+        .min(base.len() as u32 - hunk.base.end)
+        .min(current.len() as u32 - hunk.current.end);
+    extend_context(&mut hunk, count);
+    let mut fingerprint = blake3::Hasher::new();
+    for line in &hunk.lines {
+        let (side, index) = line.location();
+        let text = match side {
+            Side::Base => base,
+            Side::Current => current,
+        };
+        fingerprint.update(&[line.marker()]);
+        let bytes = text.line(index).expect("line in diff source").as_bytes();
+        fingerprint.update(&(bytes.len() as u32).to_le_bytes());
+        fingerprint.update(bytes);
+    }
+    hunk.id.fingerprint = fingerprint.finalize();
+    hunk
+}
+
+fn text_bytes(file: Option<&FileVersion>) -> Option<Arc<[u8]>> {
+    match file.map(|file| &file.content) {
+        None => Some(Arc::from([])),
+        Some(Content::Text(bytes)) if std::str::from_utf8(bytes).is_ok() => Some(bytes.clone()),
+        _ => None,
+    }
+}
+
+fn mode_change(change: &Change) -> Option<String> {
+    let before = change.base.as_ref()?.mode?;
+    let after = change.working.as_ref()?.mode?;
+    (before != after).then(|| format!("Mode: {} → {}", mode_label(before), mode_label(after)))
+}
+
+fn mode_label(mode: FileMode) -> &'static str {
+    match mode {
+        FileMode::Regular => "regular",
+        FileMode::Executable => "executable",
+        FileMode::Symlink => "symlink",
+        FileMode::Gitlink => "submodule",
+    }
+}
+
+fn describe(file: Option<&FileVersion>) -> String {
+    use crate::vcs::display_path;
+    match file.map(|file| &file.content) {
+        None => "absent".into(),
+        Some(Content::Text(bytes)) => format!("text ({} bytes)", bytes.len()),
+        Some(Content::Binary(bytes)) => format!("binary ({} bytes)", bytes.len()),
+        Some(Content::Symlink(path)) => format!("symlink → {}", display_path(path)),
+        Some(Content::Gitlink { object_id }) => object_id.as_ref().map_or_else(
+            || "submodule worktree".into(),
+            |id| format!("submodule {id}"),
+        ),
+        Some(Content::Oversized { bytes }) => format!("oversized ({bytes} bytes)"),
+        Some(Content::Unavailable(reason)) => match reason {
+            Unavailable::Sparse => "sparse path",
+            Unavailable::Unsupported => "unsupported entry",
+            Unavailable::Obstructed => "obstructed path",
+            Unavailable::Unreadable => "unreadable",
+            Unavailable::ChangedDuringScan => "changed during scan",
+        }
+        .into(),
+    }
+}
+
+fn summary_identity(change: &Change) -> Digest {
+    let mut hash = blake3::Hasher::new();
+    for file in [
+        change.base.as_ref(),
+        change.index.as_ref(),
+        change.working.as_ref(),
+    ] {
+        if let Some(file) = file {
+            if let Some(mode) = file.mode {
+                hash.update(mode_label(mode).as_bytes());
+            }
+            match &file.content {
+                Content::Text(bytes) | Content::Binary(bytes) => {
+                    hash.update(blake3::hash(bytes).as_bytes());
+                }
+                other => {
+                    hash.update(format!("{other:?}").as_bytes());
+                }
+            }
+        }
+        hash.update(&[0]);
+    }
+    hash.finalize()
+}

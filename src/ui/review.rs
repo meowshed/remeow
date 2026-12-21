@@ -1,0 +1,470 @@
+use std::{fmt::Write as _, ops::Range};
+
+use ratatui::{
+    style::{Modifier, Style},
+    text::Line,
+};
+
+use crate::{
+    app::App,
+    review::{Cursor, File, Hunk, ReviewLine, Row},
+    vcs::{ChangeKind, display_path, display_text},
+};
+
+pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> {
+    let Some(repository) = &app.repository else {
+        let mut lines = vec![Line::from(display_path(&app.workspace))];
+        if let Some(notice) = &app.config_notice {
+            let style = Style::new().fg(app.settings.theme.muted.resolve(app.truecolor));
+            lines.push(Line::from(display_text(notice)).style(style));
+        }
+        return lines;
+    };
+    let review = &repository.review;
+    let base = &repository.comparison.base;
+    let label = display_text(&base.label);
+    let revision = base.revision.as_ref().map_or_else(
+        || "empty tree".into(),
+        |revision| display_text(&revision.id.chars().take(12).collect::<String>()),
+    );
+    let backend = display_text(&repository.comparison.workspace.id.backend.0);
+    let scope = if app.review.single_file() {
+        "file"
+    } else {
+        "all"
+    };
+    let mut lines = vec![
+        Line::from(review.files.get(app.review.cursor().file).map_or_else(
+            || display_path(&app.workspace),
+            |file| {
+                format!(
+                    "{} · {}",
+                    display_path(&file.path),
+                    display_path(&app.workspace)
+                )
+            },
+        )),
+        Line::from(format!(
+            "{backend} · Base {label} ({revision}) → current · {scope}"
+        )),
+    ];
+    if review.files.is_empty() {
+        lines.push(Line::from("No changed files"));
+        return lines;
+    }
+    let body = height.saturating_sub(lines.len());
+    lines.extend(app.review.rows(body).map(|(cursor, selected)| {
+        let file = &review.files[cursor.file];
+        row_line(app, cursor, file, selected, width)
+    }));
+    lines
+}
+
+fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) -> Line<'static> {
+    let theme = &app.settings.theme;
+    let pointer = if selected { "›" } else { " " };
+    let accepted = app.review.accepted(cursor);
+    let folded = app.review.folded(cursor);
+    let icon = if folded { "▸" } else { "▾" };
+    let mut style = Style::new();
+    let value = match cursor.row {
+        Row::File => {
+            style = style.fg(theme.active_border.resolve(app.truecolor));
+            let kind = match file.kind {
+                ChangeKind::Added if file.provenance.untracked => "untracked",
+                ChangeKind::Added => "added",
+                ChangeKind::Deleted => "deleted",
+                ChangeKind::Modified => "modified",
+                ChangeKind::Renamed => "renamed",
+                ChangeKind::Conflict => "conflict",
+                ChangeKind::IndexOnly => "index only",
+                ChangeKind::Unavailable => "unavailable",
+            };
+            let state = if accepted { "[accepted] " } else { "" };
+            let endpoint = file.renamed_from.as_ref().map_or_else(
+                || display_path(&file.path),
+                |old| format!("{} ← {}", display_path(&file.path), display_path(old)),
+            );
+            let mut line = format!("{pointer}{icon} {state}{endpoint} · {kind}");
+            if file.added != 0 || file.removed != 0 {
+                write!(line, " +{} -{}", file.added, file.removed).unwrap();
+            }
+            if file.provenance.staged {
+                line.push_str(" · staged");
+            }
+            if file.provenance.unstaged {
+                line.push_str(" · unstaged");
+            }
+            if file.provenance.incomplete {
+                line.push_str(" · incomplete");
+            }
+            if let Some(priority) = file.risk_priority {
+                write!(line, " · risk {priority}").unwrap();
+            }
+            line
+        }
+        Row::Detail => {
+            style = style.fg(theme.muted.resolve(app.truecolor));
+            format!(
+                "{pointer}  {}",
+                file.description.as_deref().expect("projected detail")
+            )
+        }
+        Row::Hunk(index) => {
+            style = style.fg(theme.active_border.resolve(app.truecolor));
+            let state = if accepted { " [accepted]" } else { "" };
+            format!("{pointer}{icon} {}{state}", header(&file.hunks[index]))
+        }
+        Row::Line(index, line) => {
+            let line = file.hunks[index].lines[line];
+            let marker = match (line.base, line.current) {
+                (_, None) => {
+                    style = style.fg(theme.diff_removed.resolve(app.truecolor));
+                    '-'
+                }
+                (None, _) => {
+                    style = style.fg(theme.diff_added.resolve(app.truecolor));
+                    '+'
+                }
+                _ => ' ',
+            };
+            code_row(pointer, marker, line, file.text(line), width)
+        }
+    };
+    if selected {
+        style = style.add_modifier(Modifier::REVERSED);
+    }
+    Line::from(value).style(style)
+}
+
+fn header(hunk: &Hunk) -> String {
+    fn range(lines: &Range<u32>) -> (u32, usize) {
+        (lines.start + u32::from(!lines.is_empty()), lines.len())
+    }
+    let (base, removed) = range(&hunk.base);
+    let (current, added) = range(&hunk.current);
+    format!("@@ -{base},{removed} +{current},{added} @@")
+}
+
+fn code_row(pointer: &str, marker: char, line: ReviewLine, source: &str, width: u16) -> String {
+    let number = |value: Option<u32>| value.map_or_else(String::new, |line| (line + 1).to_string());
+    let before = number(line.base);
+    let current = number(line.current);
+    let mut output = if width >= 24 {
+        format!("{pointer}{marker} {before:>4} {current:>4} │ ")
+    } else {
+        let visible = line.current.or(line.base);
+        format!("{pointer}{marker} {} ", number(visible))
+    };
+    let terminated = source.ends_with('\n');
+    let text = source.strip_suffix('\n').unwrap_or(source);
+    // Format only a bounded prefix. Ratatui clips by terminal cell width.
+    let mut chars = text.chars();
+    for ch in chars.by_ref().take(usize::from(width).saturating_mul(2)) {
+        match ch {
+            '\t' => output.push_str("    "),
+            '\r' => output.push_str("\\r"),
+            _ if ch.is_control()
+                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') =>
+            {
+                output.extend(ch.escape_default());
+            }
+            _ => output.push(ch),
+        }
+    }
+    if chars.next().is_some() {
+        output.push('…');
+    } else if !terminated {
+        output.push_str(" [no newline]");
+    }
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::PathBuf, sync::Arc};
+
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    use ratatui::{Terminal, backend::TestBackend};
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::{
+        app::repository::RepositoryView,
+        domain::WorkspaceVersion,
+        review::Review,
+        vcs::{
+            BackendId, Baseline, Change, Comparison, Content, FileMode, FileVersion, Provenance,
+            Revision, Workspace, WorkspaceId,
+        },
+    };
+
+    fn version(text: &str) -> FileVersion {
+        FileVersion {
+            mode: Some(FileMode::Regular),
+            content: Content::Text(Arc::from(text.as_bytes())),
+        }
+    }
+
+    fn change(path: &str, before: &str, after: &str) -> Change {
+        Change {
+            path: path.into(),
+            renamed_from: None,
+            kind: ChangeKind::Modified,
+            base: Some(version(before)),
+            index: Some(version(before)),
+            working: Some(version(after)),
+            provenance: Provenance {
+                unstaged: true,
+                ..Provenance::default()
+            },
+        }
+    }
+
+    fn load(app: &mut App, changes: Vec<Change>) {
+        let backend = BackendId("git".into());
+        let comparison = Comparison {
+            workspace: Workspace {
+                id: WorkspaceId {
+                    backend: backend.clone(),
+                    identity: PathBuf::from("/demo/.git"),
+                },
+                root: PathBuf::from("/demo"),
+            },
+            base: Baseline {
+                label: "HEAD".into(),
+                revision: Some(Revision {
+                    backend,
+                    id: "0123456789abcdef".into(),
+                }),
+            },
+            head: None,
+            changes,
+            ignored: Vec::new(),
+        };
+        let review = Review::build(
+            &comparison,
+            WorkspaceVersion::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        app.scanned(Ok(Some(RepositoryView {
+            comparison,
+            review,
+            worktrees: Vec::new(),
+        })));
+    }
+
+    fn key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
+        app.handle(Event::Key(KeyEvent::new(code, modifiers)));
+    }
+
+    fn keys(app: &mut App, chars: &str) {
+        for ch in chars.chars() {
+            key(app, KeyCode::Char(ch), KeyModifiers::NONE);
+        }
+    }
+
+    fn named(app: &mut App, command: &str) {
+        keys(app, ":");
+        app.handle(Event::Paste(command.into()));
+        key(app, KeyCode::Enter, KeyModifiers::NONE);
+    }
+
+    fn render(app: &App, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..height)
+            .map(|row| {
+                (0..width)
+                    .map(|column| buffer[(column, row)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    }
+
+    fn sample() -> Vec<Change> {
+        let mut second = change("beta.bin", "", "");
+        second.working.as_mut().unwrap().content = Content::Binary(Arc::from([0, 7, 9]));
+        second.base = None;
+        second.kind = ChangeKind::Added;
+        second.provenance.untracked = true;
+        second.provenance.unstaged = false;
+        vec![
+            second,
+            change(
+                "alpha.rs",
+                "same\nold λ\nremove me\nend\n",
+                "same\nновая 東京\nend\n",
+            ),
+        ]
+    }
+
+    fn selected(app: &App) -> Option<&str> {
+        let cursor = app.review.cursor();
+        let file = &app.repository.as_ref()?.review.files[cursor.file];
+        match cursor.row {
+            Row::Line(hunk, line) => Some(file.text(file.hunks[hunk].lines[line])),
+            _ => None,
+        }
+    }
+
+    fn snapshot(actual: &str, expected: &str) {
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn golden_unified_folds_scope_and_compact_width() {
+        let mut app = App::new("/demo", 58, 14);
+        load(&mut app, sample());
+        snapshot(
+            &render(&app, 58, 14),
+            include_str!("../../tests/fixtures/review/unified.txt"),
+        );
+        keys(&mut app, "]cjj");
+        assert_eq!(selected(&app), Some("old λ\n"));
+        keys(&mut app, "fza");
+        assert_eq!(selected(&app), Some("old λ\n"));
+        snapshot(
+            &render(&app, 58, 14),
+            include_str!("../../tests/fixtures/review/scoped-folded.txt"),
+        );
+        named(&mut app, "review_toggle_fold");
+        assert_eq!(selected(&app), Some("old λ\n"));
+        app.handle(Event::Resize(20, 10));
+        snapshot(
+            &render(&app, 20, 10),
+            include_str!("../../tests/fixtures/review/narrow.txt"),
+        );
+        keys(&mut app, "fzm");
+        let folded = render(&app, 20, 10);
+        assert!(folded.contains("beta.bin"));
+        assert!(!folded.contains("old λ"));
+        keys(&mut app, "zR");
+        assert!(render(&app, 20, 10).contains("old λ"));
+    }
+
+    #[test]
+    fn stable_refresh_keeps_screen_row_and_contextual_relocation() {
+        let mut app = App::new("/demo", 96, 12);
+        let before = (0..20).map(|n| format!("line {n}\n")).collect::<String>();
+        let after = before.replace("line 11\n", "selected λ\n");
+        load(&mut app, vec![change("src.rs", &before, &after)]);
+        keys(&mut app, "]cjjjjj");
+        assert_eq!(selected(&app), Some("selected λ\n"));
+        let original = render(&app, 96, 12);
+        load(&mut app, vec![change("src.rs", &before, &after)]);
+        assert_eq!(render(&app, 96, 12), original);
+        keys(&mut app, "e");
+        assert_eq!(selected(&app), Some("selected λ\n"));
+        key(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+        let shifted = format!("intro a\nintro b\n{after}");
+        load(&mut app, vec![change("src.rs", &before, &shifted)]);
+        assert_eq!(selected(&app), Some("selected λ\n"));
+        assert_eq!(app.review.fallback, None);
+        let missing = shifted.replace("selected λ\n", "replacement\n");
+        load(&mut app, vec![change("src.rs", &before, &missing)]);
+        assert!(render(&app, 96, 12).contains("Line changed · nearest change"));
+        load(&mut app, vec![change("other.rs", "old\n", "new\n")]);
+        assert!(render(&app, 96, 12).contains("File changed · nearest file"));
+    }
+
+    #[test]
+    fn ambiguous_repeated_content_is_reported_as_a_fallback() {
+        let mut app = App::new("/demo", 96, 12);
+        let base = "above\nkeep-before\nold\nkeep-after\nlower\n";
+        let after = base.replace("old\n", "selected\n");
+        load(&mut app, vec![change("repeat.rs", base, &after)]);
+        keys(&mut app, "]cjjjj");
+        assert_eq!(selected(&app), Some("selected\n"));
+        let repeated = format!("{after}new divider\n{after}");
+        load(&mut app, vec![change("repeat.rs", base, &repeated)]);
+        assert_eq!(app.review.fallback, Some("Line changed · nearest change"));
+    }
+
+    #[test]
+    fn large_stream_projects_only_its_window_and_keeps_navigation_available() {
+        let mut app = App::new("/demo", 70, 10);
+        let changes = (0..2000)
+            .rev()
+            .map(|n| change(&format!("file-{n:04}.rs"), "old\n", "new\n"))
+            .collect();
+        load(&mut app, changes);
+        assert_eq!(app.review.rows(5).count(), 5);
+        assert!(render(&app, 70, 10).contains("file-0000.rs"));
+        keys(&mut app, "G");
+        assert!(render(&app, 70, 10).contains("file-1999.rs"));
+        assert_eq!(app.review.cursor().file, 1999);
+        key(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
+        assert_eq!(app.review.cursor().row, Row::Hunk(0));
+        named(&mut app, "review_first");
+        assert_eq!(app.review.cursor(), Cursor::default());
+    }
+
+    #[test]
+    fn acceptance_folds_and_reopens_a_changed_hunk() {
+        let mut app = App::new("/demo", 72, 12);
+        load(&mut app, sample());
+        keys(&mut app, "]ca]u");
+        assert_eq!(app.review.cursor().file, 1);
+        keys(&mut app, "gg");
+        assert!(render(&app, 72, 12).contains("[accepted]"));
+        keys(&mut app, "Aza]cza");
+        assert!(render(&app, 72, 12).contains("новая"));
+        load(&mut app, sample());
+        assert!(render(&app, 72, 12).contains("[accepted]"));
+        let mut changed = sample();
+        changed[1].working = Some(version("same\nnew replacement\nend\n"));
+        load(&mut app, changed);
+        let view = render(&app, 72, 12);
+        assert!(view.contains("new replacement"));
+        assert!(!view.contains("[accepted]"));
+    }
+
+    #[test]
+    fn cursor_follows_a_rename_and_hunk_motions_keep_source_positions() {
+        let mut app = App::new("/demo", 78, 13);
+        let before = (0..32).map(|n| format!("line {n}\n")).collect::<String>();
+        let after = before
+            .replace("line 4\n", "first replacement\n")
+            .replace("line 24\n", "second replacement\n");
+        load(&mut app, vec![change("before.rs", &before, &after)]);
+        keys(&mut app, "]c]cjjjj");
+        assert_eq!(selected(&app), Some("line 24\n"));
+        let mut renamed = change("after.rs", &before, &after);
+        renamed.kind = ChangeKind::Renamed;
+        renamed.renamed_from = Some("before.rs".into());
+        load(&mut app, vec![renamed]);
+        assert_eq!(selected(&app), Some("line 24\n"));
+        assert!(render(&app, 78, 13).contains("after.rs"));
+        assert_eq!(app.review.fallback, None);
+        keys(&mut app, "[c[c");
+        assert_eq!(app.review.cursor().row, Row::Hunk(0));
+    }
+
+    #[test]
+    fn uses_raw_line_endings_and_describes_unavailable_entries() {
+        let mut app = App::new("/demo", 82, 16);
+        let mut unavailable = change("sparse.rs", "", "");
+        unavailable.kind = ChangeKind::Unavailable;
+        unavailable.provenance.incomplete = true;
+        unavailable.working.as_mut().unwrap().content =
+            Content::Unavailable(crate::vcs::Unavailable::Sparse);
+        load(
+            &mut app,
+            vec![
+                unavailable,
+                change("endings.rs", "old\r\nfinish", "old\nfinish\n"),
+            ],
+        );
+        let text = render(&app, 82, 16);
+        assert!(text.contains("old\\r"));
+        assert!(text.contains("finish [no newline]"));
+        assert!(text.contains("sparse path"));
+    }
+}

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: review
-revised: 2026-12-20
+revised: 2026-12-21
 ---
 
 # Review requirements
@@ -22,10 +22,11 @@ Verification and scope are specified in [#4](https://github.com/meowshed/remeow/
 ## REQ-0006
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/ui/review.rs, tests/pty.rs]
 
 Remeow MUST preserve the logical review position across projections when its source location remains identifiable.
 

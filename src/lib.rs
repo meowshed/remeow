@@ -4,6 +4,7 @@ pub mod app;
 pub mod config;
 pub mod domain;
 pub mod packet;
+mod review;
 pub mod store;
 pub mod ui;
 pub mod vcs;
@@ -155,7 +156,7 @@ fn request_repository(
             runtime
                 .workers
                 .read_blocking(ReadKind::Refresh, move |cancel| {
-                    scan.load(&cancel)
+                    scan.load(workspace, &cancel)
                         .map(|view| ReadResult::Repository(view.map(Box::new)))
                 });
         }

@@ -1,0 +1,14 @@
+┌Main────────────────────────────────────────────────────┐
+│alpha.rs · /demo                                        │
+│git · Base HEAD (0123456789ab) → current · all          │
+│›▾ alpha.rs · modified +1 -2 · unstaged                 │
+│ ▾ @@ -1,4 +1,3 @@                                      │
+│      1    1 │ same                                     │
+│ -    2      │ old λ                                    │
+│ -    3      │ remove me                                │
+│ +         2 │ новая 東 京                                │
+│      4    3 │ end                                      │
+│ ▾ beta.bin · untracked                                 │
+│   Base: absent · Current: binary (3 bytes)             │
+└────────────────────────────────────────────────────────┘
+NORMAL  Main  ? help

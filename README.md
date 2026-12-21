@@ -7,6 +7,9 @@ Run `cargo run --locked` in an interactive terminal to open the shell.
 Press `?` for key help and `q` to exit from the main pane.
 In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
 comparison, and `:worktrees` to switch between existing worktrees.
+In the unified review stream, use `]c` / `[c` to move between hunks, `f` to
+focus the current file, and `za` to fold or unfold. See the
+[review keymap](project/specs/SPC-0006-unified-review.md).
 
 For Starlark settings, start with [examples/config.star](examples/config.star).
 Use `remeow config check` to validate settings, `remeow config show` to inspect

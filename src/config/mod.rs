@@ -250,6 +250,8 @@ impl Default for Builder {
             "theme.active_border",
             "theme.modal_border",
             "theme.status",
+            "theme.diff_added",
+            "theme.diff_removed",
             "keymap.leader",
             "keymap.hint_delay_ms",
             "mouse.capture",
@@ -421,6 +423,7 @@ impl Settings {
                 "text": colors(self.theme.text), "muted": colors(self.theme.muted),
                 "border": colors(self.theme.border), "active_border": colors(self.theme.active_border),
                 "modal_border": colors(self.theme.modal_border), "status": colors(self.theme.status),
+                "diff_added": colors(self.theme.diff_added), "diff_removed": colors(self.theme.diff_removed),
             },
             "keymap": {
                 "leader": self.keymap.leader,

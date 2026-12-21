@@ -1,0 +1,78 @@
+---
+id: SPC-0006
+artifact: spec
+status: live
+revised: 2026-12-21
+states: [REQ-0006]
+---
+
+# Unified review stream
+
+## Scope
+
+When a Git worktree opens, the main pane presents a continuous unified
+comparison from the selected base to the working tree. A sticky header shows
+the workspace, base and active path. The default order is by path. The review
+model has a priority slot for [#20](https://github.com/meowshed/remeow/issues/20).
+The split projection follows in [#9](https://github.com/meowshed/remeow/issues/9).
+
+## Boundary
+
+A repository read prepares one immutable generation of file, hunk and source
+line identities away from the terminal loop. Hunk identities include the raw
+old and new content, context and ranges. Added lines use the current side,
+removed lines use the base side, and unchanged context has both line numbers.
+The viewport has a separate row projection. It indexes file and hunk blocks
+and formats only visible rows. Folding and filtering change that projection.
+
+The diff uses a line histogram algorithm with three lines of nearby context.
+It preserves line endings and distinguishes an unterminated final line.
+The narrow gutter keeps the addition or deletion marker and one side's line
+number. The wider gutter shows both numbers when applicable. Tabs expand for
+display and control characters are escaped. Additions and deletions have
+Starlark theme roles `diff_added` and `diff_removed`.
+
+## Behaviour
+
+| Keys | Command | Action |
+| --- | --- | --- |
+| `j` / `k` | `:review_down` / `:review_up` | Move by a visible row |
+| `Ctrl-d` / `Ctrl-u` | `:review_half_down` / `:review_half_up` | Move by half a viewport |
+| `gg` / `G` | `:review_first` / `:review_last` | Go to the first or last visible row |
+| `]c` / `[c` | `:review_next_hunk` / `:review_previous_hunk` | Jump between visible changes |
+| `]u` / `[u` | `:review_next_unreviewed` / `:review_previous_unreviewed` | Jump between unreviewed changes |
+| `f` | `:review_file_scope` | Toggle between all files and the current file |
+| `za` | `:review_toggle_fold` | Toggle the active file or hunk fold |
+| `zm` / `zR` | `:review_fold_all` / `:review_unfold_all` | Collapse or expand the stream |
+| `a` / `A` | `:review_accept_hunk` / `:review_accept_file` | Mark and collapse the hunk or file |
+
+Pane zoom uses `Ctrl-w z`. The legacy alternative to `Ctrl-i` for jump-forward
+is `Alt-i`. Jump history is added in the Explore work. Use `j/k` to scroll
+the `?` help panel. The review commands share one dispatcher for the command
+prompt and Starlark key bindings.
+
+A collapsed file or a binary, mode, rename, index-only or unavailable entry
+has a navigation target in the stream. Accepted hunks and files have a text
+summary that can be unfolded. Marks in this view live in memory while review
+decisions are wired to persistence in [#12](https://github.com/meowshed/remeow/issues/12).
+Acceptance leaves the disk and index alone. An incomplete entry cannot be
+accepted. A changed or ambiguously matched hunk returns to unreviewed.
+
+Refresh restores the exact source position when its side and document are
+identifiable. Otherwise it checks the selected text and its neighboring lines
+for a unique contextual match. A path can also follow an unambiguous backend
+rename. Projection changes keep the logical selection, including while its
+row is collapsed. Refresh preserves the selected row's position in the window
+where space allows.
+
+## Failure paths
+
+When a source line or hunk disappears or has multiple equally good matches,
+the status line reports the fallback to the nearest visible change or file.
+When refresh fails, the current generation stays on screen and shows the
+failure. Changing worktrees opens a separate review state.
+
+Text diff input is bounded to 70,000 lines per side and 300,000 across all
+materialized files in a generation. A path that exceeds the budget stays
+selectable and gets a descriptive summary. Binary, sparse and other special
+entries retain their backend status and show the available side metadata.
