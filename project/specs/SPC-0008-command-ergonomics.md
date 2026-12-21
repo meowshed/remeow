@@ -44,8 +44,9 @@ defaults to 300 milliseconds and can be set to zero.
   complete and cycle command names or argument values. Completion replaces
   the active token and retains the rest of the line. Escape dismisses the
   suggestions before it closes the prompt. Enter validates and dispatches
-  the complete invocation. `:base` suggests HEAD and available Git refs from
-  the repository read. `:worktree` suggests available worktree numbers and
+  the complete invocation. `:base` suggests HEAD and Git refs from the open
+  worktree, including during a refresh. Git resolves the submitted revision.
+  `:worktree` suggests available worktree numbers and
   paths, quoting paths with spaces. Changing the workspace or its observed
   generation clears cached suggestions.
 - `?` opens help. `:help QUERY` searches names, labels and bindings.

@@ -264,6 +264,11 @@ fn command_completion_keeps_cursor_suffix_quoting_unicode_and_fresh_context() {
     app.scan(RepositoryRequest::Refresh).unwrap();
     assert!(prompt(&app).completion.is_none());
     input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert!(prompt(&app).completion.is_some());
+    assert_eq!(prompt(&app).text, "base feature/one");
+    app.scan(RepositoryRequest::Worktree(2)).unwrap();
+    assert!(prompt(&app).completion.is_none());
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
     assert!(prompt(&app).completion.is_none());
 }
 
