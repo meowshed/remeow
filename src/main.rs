@@ -1,5 +1,6 @@
 mod adapter_cli;
 mod agent_cli;
+mod comments_cli;
 mod state_cli;
 
 use std::{
@@ -39,6 +40,8 @@ enum Command {
     Adapter(adapter_cli::AdapterArgs),
     /// Inspect or connect a concrete agent instance.
     Agent(agent_cli::AgentArgs),
+    /// Read and post review thread messages for a bound agent.
+    Comments(comments_cli::CommentArgs),
     /// Capture and inspect durable worktree review state.
     State(state_cli::StateArgs),
     /// Validate or inspect the effective Starlark configuration.
@@ -81,6 +84,7 @@ async fn main() -> ExitCode {
     let result = match cli.command {
         Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
         Some(Command::Agent(args)) => agent_cli::run(args),
+        Some(Command::Comments(args)) => return comments_cli::run(args),
         Some(Command::State(args)) => state_cli::run(args, options),
         Some(Command::Config { action }) => config(options, action),
         Some(Command::Packet { action }) => packet(action),

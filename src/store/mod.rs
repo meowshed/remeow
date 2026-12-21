@@ -1,6 +1,7 @@
 //! Durable per-worktree review state and iteration history.
 
 mod bindings;
+mod comments;
 mod history;
 mod location;
 mod operations;
@@ -16,6 +17,10 @@ use serde::{Deserialize, Serialize};
 
 pub use self::{
     bindings::AgentBinding,
+    comments::{
+        CommentAccess, CommentCursorError, CommentEvent, CommentEventKind, CommentPage,
+        CommentPost, CommentQuery, CommentReceipt, CommentTarget, CommentThread,
+    },
     history::{CaptureOutcome, Snapshot, SnapshotInfo, StorageStats},
     operations::{
         Attempt, DeliveryOutcome, DeliveryState, Mutation, MutationGuard, MutationState,
@@ -30,7 +35,7 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -355,6 +360,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
                 .context("decode review state for thread migration")?;
             threads::sync_directives(&tx, session, &state.directives)?;
         }
+    }
+    if version < 4 {
+        tx.execute_batch(include_str!("comments.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

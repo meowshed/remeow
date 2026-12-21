@@ -112,7 +112,7 @@ pub(crate) fn run(args: AgentArgs) -> Result<()> {
     Ok(())
 }
 
-fn read_target(path: &Path) -> Result<Observation> {
+pub(crate) fn read_target(path: &Path) -> Result<Observation> {
     if path.as_os_str() == "-" {
         Observation::read(io::stdin().lock())
     } else {
