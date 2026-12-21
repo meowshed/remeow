@@ -407,6 +407,42 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
 }
 
 #[test]
+fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    fixture_git(root, &["init", "--initial-branch=main"])?;
+    let path = root.join("live.txt");
+    fs::write(&path, "ORIGINAL_VISIBLE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(root);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"ORIGINAL_VISIBLE", 0)?;
+
+    let after = terminal.output.len();
+    let writer = thread::spawn(move || {
+        let temporary = path.with_extension("tmp");
+        for index in 0..32 {
+            fs::write(&temporary, index.to_string())?;
+            fs::rename(&temporary, &path)?;
+        }
+        fs::write(&path, "RELOADED_ON_DEMAND\n")
+    });
+    terminal.send(&b"jk".repeat(128))?;
+    writer.join().expect("worktree writer")?;
+    terminal.expect(b"changed", after)?;
+    assert!(position(&terminal.output[after..], b"RELOADED").is_none());
+    terminal.send(b"r")?;
+    terminal.expect(b"RELOADED", after)?;
+    let after = terminal.output.len();
+    fs::remove_file(root.join("live.txt"))?;
+    terminal.send(b"r")?;
+    terminal.expect(b"\x1b[4;2HNo", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");

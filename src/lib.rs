@@ -75,6 +75,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             biased;
             signal = &mut stop => break signal,
             () = wait_input_deadline(app.input_deadline()) => Ok(RuntimeEvent::InputDeadline),
+            () = app.wait_worktree_change() => Ok(RuntimeEvent::WorktreeChanged),
             event = runtime.next(&mut input) => event,
         };
         match event {
@@ -100,15 +101,8 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     if let Ok(size) = terminal.size() {
                         app.handle(crossterm::event::Event::Resize(size.width, size.height));
                     }
-                    match app.edit_finished(request, edited) {
-                        Update::Explore(request) => {
-                            request_explore(&mut app, &mut runtime, request)
-                        }
-                        Update::Repository(request) => {
-                            request_repository(&mut app, &mut runtime, request)
-                        }
-                        _ => runtime.invalidate(),
-                    }
+                    app.edit_finished(edited);
+                    request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                 }
 
                 Update::ReloadConfig => {
@@ -127,6 +121,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
             }
             Ok(RuntimeEvent::InputClosed) => break Ok(()),
+            Ok(RuntimeEvent::WorktreeChanged) => runtime.invalidate(),
             Ok(RuntimeEvent::Worker(completion)) => {
                 match (completion.lane, completion.result) {
                     (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
@@ -143,6 +138,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             }
                         }
                         app.scanned(Ok(view.map(|view| *view)));
+                        if let Some(request) = app.refresh_source() {
+                            request_explore(&mut app, &mut runtime, request);
+                        }
                     }
                     (Lane::Read(ReadKind::Refresh), Err(error)) => app.scanned(Err(error)),
                     (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded))) => {

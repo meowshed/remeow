@@ -10,7 +10,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-use crate::app::{App, Hit, HitMap, Modal, Mode, Pane, Prompt, explore::MajorMode};
+use crate::app::{App, Hit, HitMap, Modal, Mode, Pane, Prompt, explore::MajorMode, watch};
 use crate::config::{
     Command,
     invocation::{Argument, Invocation},
@@ -52,7 +52,14 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .or(app.review.fallback)
         .or(app.config_notice.as_deref());
     let selected_notice = notice.filter(|_| app.chord_label().is_none());
-    if selected_notice.is_none() && app.chord_label().is_none() && !hint.is_empty() {
+    let fs = match app.watch_status() {
+        Some(watch::Status::Changed(count)) => Some(format!("FS changed (+{count} files)")),
+        Some(watch::Status::Unknown) => Some("FS changed (count unknown)".into()),
+        Some(watch::Status::Manual) => Some("FS watcher unavailable · manual refresh".into()),
+        _ => None,
+    };
+    if fs.is_none() && selected_notice.is_none() && app.chord_label().is_none() && !hint.is_empty()
+    {
         let start = u16::try_from(Line::raw(format!("{mode}  {}  ", app.focus.label())).width())
             .unwrap_or(u16::MAX);
         hits.insert(
@@ -68,7 +75,21 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             Hit::Action(Invocation::plain(Command::Help)),
         );
     }
-    let extra = selected_notice.map_or(hint, display_text);
+    let extra = match (fs, selected_notice, app.chord_label()) {
+        (Some(fs), Some(notice), _) => format!("{fs} · {}", display_text(notice)),
+        (Some(fs), _, Some(_)) => format!("{fs} · {hint}"),
+        (Some(fs), _, _) => {
+            let binding = app
+                .settings
+                .keymap
+                .bindings()
+                .filter(|(_, command)| *command == Command::Refresh)
+                .min_by_key(|(key, _)| key.len())
+                .map_or_else(|| ":refresh".into(), |(key, _)| format!("[{key}] refresh"));
+            format!("{fs} · {binding}")
+        }
+        _ => selected_notice.map_or(hint, display_text),
+    };
     frame.render_widget(
         Paragraph::new(format!("{mode}  {}  {extra}", app.focus.label()))
             .style(Style::new().fg(app.settings.theme.status.resolve(app.truecolor))),

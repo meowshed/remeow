@@ -1,0 +1,69 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+const SUBDIRECTORIES: [&str; 3] = ["refs", "info", "worktrees"];
+
+pub(crate) enum MetadataEvent {
+    Ignore,
+    Changed,
+    Reattach,
+}
+
+#[derive(Clone)]
+pub(crate) struct MetadataPaths {
+    git: PathBuf,
+    common: PathBuf,
+}
+
+impl MetadataPaths {
+    pub(crate) fn new(git: PathBuf, common: PathBuf) -> Self {
+        Self { git, common }
+    }
+
+    pub(crate) fn directories(&self) -> impl Iterator<Item = (PathBuf, bool)> + '_ {
+        [&self.git, &self.common].into_iter().flat_map(|directory| {
+            std::iter::once((directory.clone(), false)).chain(
+                SUBDIRECTORIES.into_iter().filter_map(|name| {
+                    let path = directory.join(name);
+                    fs::symlink_metadata(&path)
+                        .is_ok_and(|info| info.is_dir())
+                        .then_some((path, name == "refs"))
+                }),
+            )
+        })
+    }
+
+    pub(crate) fn classify(&self, path: &Path, structural: bool) -> Option<MetadataEvent> {
+        let relative = [&self.git, &self.common]
+            .into_iter()
+            .find_map(|dir| path.strip_prefix(dir).ok())?;
+        let topology = relative.as_os_str().is_empty()
+            || SUBDIRECTORIES
+                .into_iter()
+                .any(|name| relative == Path::new(name));
+        if structural && topology {
+            return Some(MetadataEvent::Reattach);
+        }
+        let current = [
+            "HEAD",
+            "index",
+            "config",
+            "config.worktree",
+            "commondir",
+            "packed-refs",
+            "info/exclude",
+            "info/sparse-checkout",
+        ]
+        .into_iter()
+        .any(|entry| relative == Path::new(entry));
+        let reference = (relative.starts_with("refs") || relative.starts_with("worktrees"))
+            && !relative.as_os_str().as_encoded_bytes().ends_with(b".lock");
+        Some(if current || (reference && !topology) {
+            MetadataEvent::Changed
+        } else {
+            MetadataEvent::Ignore
+        })
+    }
+}

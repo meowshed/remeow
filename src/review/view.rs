@@ -1,4 +1,7 @@
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 use super::model::{File, Hunk, HunkId, Review, ReviewLine, Side};
 
@@ -94,11 +97,24 @@ pub(crate) struct ReviewView {
 impl ReviewView {
     pub(crate) fn update(&mut self, old: Option<&Review>, next: &Review, height: usize) {
         let lines_above = self.position().unwrap_or_default().saturating_sub(self.top);
-        let mut marks: Vec<_> = next.files.iter().map(FileMarks::new).collect();
+        let mut marks: Vec<_> = next.files.iter().map(|file| FileMarks::new(file)).collect();
         self.fallback = None;
-        self.selection = None;
+        let previous_selection = self.selection.take();
+        let mut mapped_range = None;
         if let Some(old) = old {
-            let paths = FilePaths::new(next);
+            let paths = FilePaths::new(old, next);
+            mapped_range = previous_selection.as_ref().and_then(|selection| {
+                let anchor = |row| {
+                    let cursor = self.projection.at(row - 1);
+                    let (cursor, fallback) = remap(old, next, &paths, cursor);
+                    fallback.is_none().then_some(cursor)
+                };
+                Some((
+                    anchor(selection.start)?,
+                    anchor(selection.end)?,
+                    selection.side,
+                ))
+            });
             for (file, previous) in old.files.iter().zip(&self.marks) {
                 if !previous.file.folded
                     && !previous.file.accepted
@@ -120,6 +136,20 @@ impl ReviewView {
         }
         self.marks = marks;
         self.rebuild(next);
+        if let Some((start, end, side)) = mapped_range
+            && self.projection.accepts(start)
+            && self.projection.accepts(end)
+            && let (Some(start), Some(end)) = (self.row_number(start), self.row_number(end))
+            && self.selection_side(start, end, next) == Some(side)
+        {
+            self.selection = Some(SourceSelection {
+                start: start.min(end),
+                end: start.max(end),
+                side,
+            });
+        } else if previous_selection.is_some() && self.fallback.is_none() {
+            self.fallback = Some("Selection changed · range cleared");
+        }
         self.top = self
             .position()
             .unwrap_or_default()
@@ -510,10 +540,11 @@ impl Projection {
 struct FilePaths<'a> {
     current: HashMap<&'a Path, usize>,
     previous: HashMap<&'a Path, Option<usize>>,
+    renamed: HashMap<&'a Path, usize>,
 }
 
 impl<'a> FilePaths<'a> {
-    fn new(review: &'a Review) -> Self {
+    fn new(old: &'a Review, review: &'a Review) -> Self {
         let mut current = HashMap::new();
         let mut previous = HashMap::new();
         for (index, file) in review.files.iter().enumerate() {
@@ -525,7 +556,41 @@ impl<'a> FilePaths<'a> {
                     .or_insert(Some(index));
             }
         }
-        Self { current, previous }
+        let old_paths: HashSet<_> = old.files.iter().map(|file| file.path.as_path()).collect();
+        let mut removed = HashMap::new();
+        let mut added = HashMap::new();
+        for file in &old.files {
+            if !current.contains_key(file.path.as_path())
+                && !previous.contains_key(file.path.as_path())
+                && let Some(digest) = file.source_identity(Side::Current)
+            {
+                removed
+                    .entry(digest)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(file.path.as_path()));
+            }
+        }
+        for (index, file) in review.files.iter().enumerate() {
+            if !old_paths.contains(file.path.as_path())
+                && file.renamed_from.is_none()
+                && let Some(digest) = file.source_identity(Side::Current)
+                && removed.contains_key(&digest)
+            {
+                added
+                    .entry(digest)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(index));
+            }
+        }
+        let renamed = removed
+            .into_iter()
+            .filter_map(|(digest, old)| Some((old?, added.get(&digest).copied().flatten()?)))
+            .collect();
+        Self {
+            current,
+            previous,
+            renamed,
+        }
     }
 
     fn find(&self, file: &File) -> Option<usize> {
@@ -533,6 +598,7 @@ impl<'a> FilePaths<'a> {
             .get(file.path.as_path())
             .copied()
             .or_else(|| self.previous.get(file.path.as_path()).copied().flatten())
+            .or_else(|| self.renamed.get(file.path.as_path()).copied())
     }
 }
 

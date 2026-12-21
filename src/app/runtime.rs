@@ -12,6 +12,7 @@ pub enum RuntimeEvent<T> {
     Input(Event),
     InputClosed,
     InputDeadline,
+    WorktreeChanged,
     Worker(Completion<T>),
     Render,
 }
