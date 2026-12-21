@@ -2,11 +2,12 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    Store,
+    AgentBinding, Store, bindings,
     history::{insert_snapshot, read_manifest, snapshot_info},
     location, transaction, validate_id,
 };
 use crate::{
+    agent::Observation,
     packet::{ReviewPacket, WorkspaceScope},
     vcs::snapshot::{Manifest, SnapshotFile, delta},
 };
@@ -72,6 +73,7 @@ pub struct PendingPacket {
     pub snapshot_id: i64,
     pub packet: ReviewPacket,
     pub latest_attempt: Option<Attempt>,
+    pub binding: Option<AgentBinding>,
 }
 
 impl Store {
@@ -89,8 +91,33 @@ impl Store {
         manifest: &Manifest,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<PendingPacket> {
+        self.stage_handoff_for(session, manifest, None, make_packet)
+    }
+
+    pub fn stage_bound_handoff(
+        &mut self,
+        session: &str,
+        binding: &AgentBinding,
+        manifest: &Manifest,
+        make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
+    ) -> Result<PendingPacket> {
+        self.stage_handoff_for(session, manifest, Some(binding), make_packet)
+    }
+
+    fn stage_handoff_for(
+        &mut self,
+        session: &str,
+        manifest: &Manifest,
+        expected: Option<&AgentBinding>,
+        make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
+    ) -> Result<PendingPacket> {
         let scope = self.packet_workspace();
         let tx = transaction(&mut self.connection)?;
+        let binding = bindings::active(&tx, session, &scope.workspace_id)?;
+        ensure!(
+            binding.as_ref() == expected,
+            "active agent changed before staging the packet"
+        );
         let info = insert_snapshot(
             &tx,
             &self.workspace,
@@ -116,11 +143,18 @@ impl Store {
             "INSERT INTO outbox_packet (id, session_id, snapshot_id, packet) VALUES (?1, ?2, ?3, ?4)",
             params![content.packet_id, session, info.id, packet.to_json()?],
         )?;
+        if let Some(binding) = &binding {
+            tx.execute(
+                "INSERT INTO outbox_binding (packet_id, session_id, binding_id) VALUES (?1, ?2, ?3)",
+                params![content.packet_id, session, binding.id],
+            )?;
+        }
         tx.commit()?;
         Ok(PendingPacket {
             snapshot_id: info.id,
             packet,
             latest_attempt: None,
+            binding,
         })
     }
 
@@ -129,18 +163,26 @@ impl Store {
         let mut output = Vec::new();
         {
             let mut query = tx.prepare(
-                "SELECT id, snapshot_id, packet FROM outbox_packet p
-                 WHERE session_id = ?1 AND NOT EXISTS (
+                "SELECT p.id, p.snapshot_id, p.packet, b.binding_id FROM outbox_packet p
+                 LEFT JOIN outbox_binding b ON b.packet_id = p.id
+                 WHERE p.session_id = ?1 AND NOT EXISTS (
                      SELECT 1 FROM delivery_attempt WHERE packet_id = p.id AND state = 'succeeded'
                  ) ORDER BY snapshot_id",
             )?;
             let mut rows = query.query([session])?;
             while let Some(row) = rows.next()? {
                 let id = row.get_ref(0)?.as_str()?;
+                let binding = row
+                    .get::<_, Option<i64>>(3)?
+                    .map(|id| {
+                        bindings::read(&tx, session, id, &self.packet_workspace().workspace_id)
+                    })
+                    .transpose()?;
                 output.push(PendingPacket {
                     snapshot_id: row.get(1)?,
                     packet: ReviewPacket::read_json(row.get_ref(2)?.as_blob()?)?,
                     latest_attempt: read_attempt(&tx, id)?,
+                    binding,
                 });
             }
         }
@@ -149,14 +191,46 @@ impl Store {
     }
 
     pub fn begin_delivery(&mut self, session: &str, packet: &str, recipient: &str) -> Result<i64> {
+        self.begin_delivery_for(session, packet, recipient, None)
+    }
+
+    pub fn begin_bound_delivery(
+        &mut self,
+        session: &str,
+        packet: &str,
+        binding_id: i64,
+        observed: &Observation,
+    ) -> Result<i64> {
+        let binding = self.verified_agent(session, binding_id, observed)?;
+        self.begin_delivery_for(
+            session,
+            packet,
+            &binding.observation.target.id,
+            Some(binding_id),
+        )
+    }
+
+    fn begin_delivery_for(
+        &mut self,
+        session: &str,
+        packet: &str,
+        recipient: &str,
+        binding_id: Option<i64>,
+    ) -> Result<i64> {
         validate_id(recipient)?;
         let tx = transaction(&mut self.connection)?;
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM outbox_packet WHERE session_id = ?1 AND id = ?2)",
-            params![session, packet],
+            "SELECT EXISTS (
+                SELECT 1 FROM outbox_packet p LEFT JOIN outbox_binding b ON b.packet_id = p.id
+                WHERE p.session_id = ?1 AND p.id = ?2 AND b.binding_id IS ?3
+             )",
+            params![session, packet, binding_id],
             |row| row.get(0),
         )?;
-        ensure!(exists, "packet does not belong to this session");
+        ensure!(
+            exists,
+            "packet does not belong to this session and agent binding"
+        );
         let count: i64 = tx.query_row(
             "SELECT count(*) FROM delivery_attempt WHERE packet_id = ?1",
             [packet],
@@ -190,6 +264,28 @@ impl Store {
         id: i64,
         outcome: DeliveryOutcome,
     ) -> Result<()> {
+        self.finish_delivery_for(session, id, None, outcome)
+    }
+
+    pub fn finish_bound_delivery(
+        &mut self,
+        session: &str,
+        id: i64,
+        binding_id: i64,
+        observed: &Observation,
+        outcome: DeliveryOutcome,
+    ) -> Result<()> {
+        self.verified_agent(session, binding_id, observed)?;
+        self.finish_delivery_for(session, id, Some(binding_id), outcome)
+    }
+
+    fn finish_delivery_for(
+        &mut self,
+        session: &str,
+        id: i64,
+        binding_id: Option<i64>,
+        outcome: DeliveryOutcome,
+    ) -> Result<()> {
         let (state, detail) = match &outcome {
             DeliveryOutcome::Succeeded { detail } => ("succeeded", detail),
             DeliveryOutcome::Failed { detail } => ("failed", detail),
@@ -202,11 +298,15 @@ impl Store {
         let updated = self.connection.execute(
             "UPDATE delivery_attempt SET state = ?1, detail = ?2
              WHERE id = ?3 AND state = 'in_progress' AND packet_id IN (
-                 SELECT id FROM outbox_packet WHERE session_id = ?4
+                 SELECT p.id FROM outbox_packet p LEFT JOIN outbox_binding b ON b.packet_id = p.id
+                 WHERE p.session_id = ?4 AND b.binding_id IS ?5
              )",
-            params![state, detail, id, session],
+            params![state, detail, id, session, binding_id],
         )?;
-        ensure!(updated == 1, "attempt is no longer active in this session");
+        ensure!(
+            updated == 1,
+            "attempt is no longer active for this session and agent binding"
+        );
         Ok(())
     }
 

@@ -1,0 +1,121 @@
+use std::{
+    env,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand};
+use remeow::{
+    agent::Observation,
+    store::{DEFAULT_SESSION, Store},
+    vcs::{VcsBackend, git::GitBackend},
+};
+
+#[derive(Args)]
+pub(crate) struct AgentArgs {
+    /// Select a review session in this worktree.
+    #[arg(long, global = true, default_value = DEFAULT_SESSION)]
+    session: String,
+    /// Select an existing worktree of the current repository.
+    #[arg(long, global = true)]
+    worktree: Option<PathBuf>,
+    /// Print machine-readable results.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Connect a concrete running agent from a target document (or - for stdin).
+    Connect { target: PathBuf },
+    /// Print the saved agent identity and availability.
+    Status,
+    /// Compare a fresh provider observation with the active binding.
+    Verify {
+        binding: i64,
+        #[arg(long)]
+        observed: PathBuf,
+    },
+    /// Disconnect a binding after verifying its ID is still active.
+    Disconnect { binding: i64 },
+}
+
+pub(crate) fn run(args: AgentArgs) -> Result<()> {
+    let backend = GitBackend;
+    let current = backend
+        .discover(&env::current_dir()?)?
+        .context("no Git worktree found")?;
+    let workspace = if let Some(path) = args.worktree {
+        let root = path.canonicalize().context("resolve selected worktree")?;
+        ensure!(
+            backend
+                .workspaces(&current)?
+                .iter()
+                .any(|entry| entry.available && entry.root == root),
+            "select an available worktree from this repository"
+        );
+        backend
+            .discover(&root)?
+            .context("selected worktree is no longer available")?
+    } else {
+        current
+    };
+    let mut store = Store::open(&workspace)?;
+    let session = args.session.as_str();
+    let (binding, availability) = match args.action {
+        Action::Connect { target } => {
+            let observation = read_target(&target)?;
+            if store.session(session)?.is_none() {
+                let base = backend.resolve_base(&workspace, "HEAD")?;
+                store.open_session(session, &base)?;
+            }
+            (Some(store.connect_agent(session, &observation)?), "unknown")
+        }
+        Action::Status => {
+            let binding = store.active_agent(session)?;
+            let availability = if binding.is_some() {
+                "unknown"
+            } else {
+                "disconnected"
+            };
+            (binding, availability)
+        }
+        Action::Verify { binding, observed } => (
+            Some(store.verify_active_agent(session, binding, &read_target(&observed)?)?),
+            "matched",
+        ),
+        Action::Disconnect { binding } => {
+            store.disconnect_agent(session, binding)?;
+            (None, "disconnected")
+        }
+    };
+    let mut output = io::stdout().lock();
+    if args.json {
+        let response = serde_json::json!({
+            "version": 1,
+            "availability": availability,
+            "binding": binding
+        });
+        writeln!(output, "{response}")?;
+    } else if let Some(binding) = binding {
+        writeln!(
+            output,
+            "{} · binding {} · {availability}",
+            binding.observation.label, binding.id
+        )?;
+    } else {
+        writeln!(output, "No agent connected")?;
+    }
+    Ok(())
+}
+
+fn read_target(path: &Path) -> Result<Observation> {
+    if path.as_os_str() == "-" {
+        Observation::read(io::stdin().lock())
+    } else {
+        Observation::from_file(path)
+    }
+}

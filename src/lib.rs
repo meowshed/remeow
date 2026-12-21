@@ -1,6 +1,7 @@
 //! Terminal runtime and application shell for Remeow.
 
 pub mod adapter;
+pub mod agent;
 pub mod app;
 pub mod config;
 pub mod domain;
@@ -20,7 +21,7 @@ use futures_util::pin_mut;
 use tokio_util::sync::CancellationToken;
 
 use app::{
-    App, RepositoryRequest, Update, directives,
+    App, RepositoryRequest, Update, binding, directives,
     explore::{Request as ExploreRequest, Response as ExploreResponse},
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
@@ -39,6 +40,7 @@ enum ReadResult {
     Config(Box<Loaded>),
     Explore(Box<ExploreResponse>),
     Directive(Box<DirectiveCompletion>),
+    Binding(Box<io::Result<binding::Response>>),
 }
 
 struct DirectiveCompletion {
@@ -101,6 +103,21 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
                 Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
                 Update::Directive(request) => request_directive(&mut app, &mut runtime, request),
+                Update::Agent(request) => {
+                    match runtime.workers.effect(move |_| async move {
+                        let outcome = tokio::task::spawn_blocking(move || request.run())
+                            .await
+                            .map_err(io::Error::other)
+                            .and_then(|result| result.map_err(io::Error::other));
+                        Ok(ReadResult::Binding(Box::new(outcome)))
+                    }) {
+                        Ok(ticket) => app.binding_ticket = Some(ticket),
+                        Err(error) => {
+                            app.finish_binding(Err(error));
+                        }
+                    }
+                    runtime.invalidate();
+                }
                 Update::Editor(request) => {
                     drop(input);
                     let edited = terminal.suspend(|| request.run());
@@ -173,6 +190,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     (Lane::Effect, Ok(ReadResult::Directive(result))) => {
                         if app.finish_directive(completion.ticket, result.outcome, result.draft) {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
+                    }
+                    (Lane::Effect, result) if app.binding_ticket == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Binding(outcome) => *outcome,
+                            _ => Err(io::Error::other("unexpected agent binding completion")),
+                        });
+                        if app.finish_binding(outcome) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
                     }

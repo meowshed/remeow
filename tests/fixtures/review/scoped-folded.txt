@@ -11,4 +11,4 @@
 │                                                        │
 │                                                        │
 └────────────────────────────────────────────────────────┘
-NORMAL  Main  ? help
+NORMAL  Main  ? help                       [Connect agent]

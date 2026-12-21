@@ -350,7 +350,7 @@ impl ScriptStep {
     }
 }
 
-fn validate_targets(targets: &[Target]) -> Result<()> {
+pub(crate) fn validate_targets(targets: &[Target]) -> Result<()> {
     ensure!(targets.len() <= MAX_TARGETS, "too many candidate targets");
     let mut ids = BTreeSet::new();
     for target in targets {

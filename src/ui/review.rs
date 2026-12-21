@@ -278,6 +278,7 @@ mod tests {
             files: Vec::new(),
             watch: None,
             directives: None,
+            binding: None,
         })));
     }
 

@@ -14,6 +14,8 @@ use std::{
 };
 
 use remeow::{
+    adapter::Target,
+    agent::{Observation, TARGET_VERSION},
     packet::{PacketContent, ReviewPacket, Selection},
     store::{
         DeliveryOutcome, DeliveryState, DirectiveStatus, MutationState, Retention, ReviewMark,
@@ -150,6 +152,246 @@ fn pending_content(store: &Store, id: &str, previous: Option<i64>) -> PacketCont
 fn make_packet(mut content: PacketContent, snapshot_id: i64) -> anyhow::Result<ReviewPacket> {
     content.comparison.snapshot_id = Some(snapshot_id.to_string());
     ReviewPacket::build(content, Selection::default())
+}
+
+fn observation(root: &Path, instance: &str) -> Observation {
+    Observation {
+        version: TARGET_VERSION,
+        adapter: "fixture".into(),
+        provider: "tmux".into(),
+        instance: instance.into(),
+        label: "Agent pane".into(),
+        workspace: root.into(),
+        target: Target {
+            id: "agent-pane".into(),
+            kind: "pane".into(),
+            fields: [
+                ("server".into(), "fixture".into()),
+                ("pane".into(), "%2".into()),
+            ]
+            .into(),
+        },
+    }
+}
+
+#[test]
+fn agent_replacement_preserves_queued_recipients_and_scopes_acknowledgements() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let first_observation = observation(&fixture.root, "agent-1");
+    let replacement_observation = observation(&fixture.root, "agent-2");
+    let first = store.connect_agent("review", &first_observation).unwrap();
+    assert_eq!(
+        store.connect_agent("review", &first_observation).unwrap(),
+        first
+    );
+    let content = pending_content(&store, "pkt-first", None);
+    let first_packet = store
+        .stage_bound_handoff("review", &first, &manifest(b"first"), |id| {
+            make_packet(content, id)
+        })
+        .unwrap();
+    assert_eq!(first_packet.binding.as_ref(), Some(&first));
+    let latest = store
+        .connect_agent("review", &replacement_observation)
+        .unwrap();
+    assert_ne!(first.id, latest.id);
+    assert!(store.disconnect_agent("review", first.id).is_err());
+    assert!(
+        store
+            .verify_active_agent("review", first.id, &first_observation)
+            .is_err()
+    );
+    assert!(
+        store
+            .verify_active_agent("review", latest.id, &first_observation)
+            .is_err()
+    );
+    assert!(
+        store
+            .stage_bound_handoff("review", &first, &manifest(b"stale"), |_| unreachable!())
+            .is_err()
+    );
+    assert!(
+        store
+            .stage_handoff("review", &manifest(b"unaddressed"), |_| unreachable!())
+            .is_err()
+    );
+    let content = pending_content(&store, "pkt-latest", None);
+    store
+        .stage_bound_handoff("review", &latest, &manifest(b"latest"), |id| {
+            make_packet(content, id)
+        })
+        .unwrap();
+    drop(store);
+
+    let mut store = fixture.store(Retention::default());
+    assert_eq!(store.active_agent("review").unwrap(), Some(latest.clone()));
+    assert_eq!(
+        store.pending_packets("review").unwrap()[0].binding.as_ref(),
+        Some(&first)
+    );
+    assert!(
+        store
+            .begin_delivery("review", "pkt-first", "agent-pane")
+            .is_err()
+    );
+    assert!(
+        store
+            .begin_bound_delivery("review", "pkt-first", latest.id, &replacement_observation)
+            .is_err()
+    );
+    let old = store
+        .begin_bound_delivery("review", "pkt-first", first.id, &first_observation)
+        .unwrap();
+    let current = store
+        .begin_bound_delivery("review", "pkt-latest", latest.id, &replacement_observation)
+        .unwrap();
+    let success = DeliveryOutcome::Succeeded {
+        detail: "observed receiver".into(),
+    };
+    assert!(
+        store
+            .finish_bound_delivery(
+                "review",
+                current,
+                first.id,
+                &first_observation,
+                success.clone()
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .finish_delivery("review", current, success.clone())
+            .is_err()
+    );
+    store
+        .finish_bound_delivery("review", old, first.id, &first_observation, success.clone())
+        .unwrap();
+    store
+        .finish_bound_delivery(
+            "review",
+            current,
+            latest.id,
+            &replacement_observation,
+            success,
+        )
+        .unwrap();
+    assert!(store.pending_packets("review").unwrap().is_empty());
+}
+
+#[test]
+fn agent_cli_scopes_saved_targets_to_existing_worktrees() {
+    let fixture = Fixture::new();
+    fixture.write("base", b"baseline");
+    fixture.commit_all();
+    let linked = fixture.area.path().canonicalize().unwrap().join("linked");
+    fixture.git(&[
+        "worktree",
+        "add",
+        "-b",
+        "agent-branch",
+        linked.to_str().unwrap(),
+    ]);
+    let first = fixture.area.path().join("main-target.json");
+    let second = fixture.area.path().join("linked-target.json");
+    fs::write(
+        &first,
+        serde_json::to_vec(&observation(&fixture.root, "main-agent")).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        &second,
+        serde_json::to_vec(&observation(&linked, "linked-agent")).unwrap(),
+    )
+    .unwrap();
+    let linked_arg = linked.to_str().unwrap();
+    let first = first.to_str().unwrap();
+    let second = second.to_str().unwrap();
+    let output = fixture.cli(&["agent", "connect", second]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("another worktree"));
+    let output = fixture.cli(&["agent", "connect", first]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = fixture.cli(&["agent", "connect", second, "--worktree", linked_arg]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for (args, instance) in [
+        (vec!["agent", "status", "--json"], "main-agent"),
+        (
+            vec!["agent", "status", "--json", "--worktree", linked_arg],
+            "linked-agent",
+        ),
+    ] {
+        let output = fixture.cli(&args);
+        assert!(output.status.success());
+        let reply: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(reply["availability"], "unknown");
+        assert_eq!(reply["binding"]["observation"]["instance"], instance);
+    }
+    let output = fixture.cli(&["agent", "verify", "1", "--observed", second]);
+    assert!(!output.status.success());
+    let output = fixture.cli(&[
+        "agent",
+        "verify",
+        "1",
+        "--observed",
+        second,
+        "--worktree",
+        linked_arg,
+        "--json",
+    ]);
+    assert!(output.status.success());
+    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["availability"], "matched");
+}
+
+#[test]
+fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let content = pending_content(&store, "pkt-legacy", None);
+    let legacy = store
+        .stage_handoff("review", &manifest(b"legacy"), |id| {
+            make_packet(content, id)
+        })
+        .unwrap();
+    let database = fixture
+        .area
+        .path()
+        .join("state")
+        .join(store.packet_workspace().workspace_id)
+        .join("state.sqlite3");
+    drop(store);
+    let old = rusqlite::Connection::open(database).unwrap();
+    old.execute_batch(
+        "DROP TABLE outbox_binding;
+         DROP TABLE active_agent;
+         DROP TABLE agent_binding;
+         PRAGMA user_version = 1;",
+    )
+    .unwrap();
+    drop(old);
+
+    let mut store = fixture.store(Retention::default());
+    let binding = store
+        .connect_agent("review", &observation(&fixture.root, "new-agent"))
+        .unwrap();
+    assert_eq!(store.active_agent("review").unwrap(), Some(binding));
+    assert_eq!(store.pending_packets("review").unwrap(), vec![legacy]);
+    store
+        .begin_delivery("review", "pkt-legacy", "original-target")
+        .unwrap();
 }
 
 #[test]

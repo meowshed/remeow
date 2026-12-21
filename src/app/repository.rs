@@ -1,4 +1,4 @@
-use super::{directives, watch::Monitor};
+use super::{binding, directives, watch::Monitor};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     domain::WorkspaceVersion,
     review::Review,
+    store::AgentBinding,
     vcs::{Baseline, Comparison, VcsBackend, WorkspaceLocation, git::GitBackend},
 };
 
@@ -28,6 +29,7 @@ pub(crate) struct RepositoryView {
     pub files: Vec<PathBuf>,
     pub watch: Option<WatchRead>,
     pub directives: Option<directives::State>,
+    pub binding: Option<AgentBinding>,
 }
 
 pub(crate) struct WatchRead {
@@ -134,7 +136,16 @@ impl RepositoryScan {
         let review = Review::refresh(&comparison, generation, cancel, prior)?;
         let refs = backend.completion_refs(&workspace).unwrap_or_default();
         let files = backend.source_paths(&workspace).unwrap_or_default();
-        let directives = Some(directives::State::load(&comparison, cancel));
+        let mut directives = directives::State::load(&comparison, cancel);
+        let binding = match binding::saved_agent(&workspace) {
+            Ok(binding) => binding,
+            Err(error) => {
+                directives
+                    .notice
+                    .get_or_insert_with(|| format!("Agent binding: {error:#}"));
+                None
+            }
+        };
         Ok(Some(RepositoryView {
             comparison: Arc::new(comparison),
             review: Arc::new(review),
@@ -142,7 +153,8 @@ impl RepositoryScan {
             refs,
             files,
             watch: Some(WatchRead { monitor, sequence }),
-            directives,
+            directives: Some(directives),
+            binding,
         }))
     }
 }
