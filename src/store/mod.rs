@@ -4,6 +4,7 @@ mod bindings;
 mod history;
 mod location;
 mod operations;
+mod threads;
 
 use std::{fs, io, path::Path, time::Duration};
 
@@ -20,13 +21,16 @@ pub use self::{
         Attempt, DeliveryOutcome, DeliveryState, Mutation, MutationGuard, MutationState,
         PendingPacket,
     },
+    threads::{
+        GENERAL_THREAD, Message, MessageDraft, PublishedMessage, Thread, ThreadAnchor, ThreadState,
+    },
 };
 use crate::{
     packet::{Directive, Location, Pin},
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -188,48 +192,12 @@ impl Store {
         connection.pragma_update(None, "trusted_schema", false)?;
         connection.pragma_update(None, "synchronous", "FULL")?;
 
-        let transaction = transaction(&mut connection)?;
-        let version: i64 =
-            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        let application: i64 =
-            transaction.pragma_query_value(None, "application_id", |row| row.get(0))?;
-        let identity = location::encode(workspace.id.identity.as_os_str());
-        let root = location::encode(workspace.root.as_os_str());
-        match (application, version) {
-            (0, 0) => {
-                let objects: i64 =
-                    transaction
-                        .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
-                ensure!(objects == 0, "unidentified database is not empty");
-                transaction.execute_batch(include_str!("schema.sql"))?;
-                transaction.execute_batch(include_str!("bindings.sql"))?;
-                transaction.execute(
-                    "INSERT INTO workspace VALUES (1, ?1, ?2, ?3)",
-                    params![workspace.id.backend.0, identity, root],
-                )?;
-                transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
-                transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            }
-            (APPLICATION_ID, 1 | SCHEMA_VERSION) => {
-                let stored: (String, Vec<u8>, Vec<u8>) = transaction.query_row(
-                    "SELECT backend, identity, root FROM workspace WHERE singleton = 1",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )?;
-                ensure!(
-                    stored == (workspace.id.backend.0.clone(), identity, root),
-                    "state database workspace identity changed"
-                );
-                if version == 1 {
-                    transaction.execute_batch(include_str!("bindings.sql"))?;
-                    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-                }
-            }
-            _ => bail!(
-                "unsupported state database application or schema version ({application}, {version})"
-            ),
+        open_schema(&mut connection, workspace)?;
+        let journal: String =
+            connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+        if journal != "wal" {
+            connection.pragma_update(None, "journal_mode", "WAL")?;
         }
-        transaction.commit()?;
         Ok(Self {
             connection,
             worktree_lock: location::worktree_lock(&file, workspace)?,
@@ -311,7 +279,8 @@ impl Store {
             backend_matches,
             "session baseline belongs to another backend"
         );
-        let updated = self.connection.execute(
+        let transaction = transaction(&mut self.connection)?;
+        let updated = transaction.execute(
             "UPDATE session SET state = ?1, version = ?2 WHERE id = ?3 AND version = ?4 AND baseline_revision IS ?5",
             params![json, version, session.id, session.version, revision_id(&session.baseline)],
         )?;
@@ -319,8 +288,77 @@ impl Store {
             updated == 1,
             "session is unavailable or changed in another process; reopen before writing"
         );
+        threads::sync_directives(&transaction, &session.id, &session.state.directives)?;
+        transaction.commit()?;
         Ok(version)
     }
+}
+
+fn schema(connection: &Connection) -> Result<(i64, i64)> {
+    let application = connection.pragma_query_value(None, "application_id", |row| row.get(0))?;
+    let version = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    Ok((application, version))
+}
+
+fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()> {
+    let verify = |connection: &Connection| -> Result<()> {
+        let stored: (String, Vec<u8>, Vec<u8>) = connection.query_row(
+            "SELECT backend, identity, root FROM workspace WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let identity = location::encode(workspace.id.identity.as_os_str());
+        let root = location::encode(workspace.root.as_os_str());
+        ensure!(
+            stored == (workspace.id.backend.0.clone(), identity, root),
+            "state database workspace identity changed"
+        );
+        Ok(())
+    };
+    if schema(connection)? == (APPLICATION_ID, SCHEMA_VERSION) {
+        return verify(connection);
+    }
+
+    let tx = transaction(connection)?;
+    let (application, version) = schema(&tx)?;
+    match (application, version) {
+        (0, 0) => {
+            let objects: i64 =
+                tx.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
+            ensure!(objects == 0, "unidentified database is not empty");
+            tx.execute_batch(include_str!("schema.sql"))?;
+            tx.execute(
+                "INSERT INTO workspace VALUES (1, ?1, ?2, ?3)",
+                params![
+                    workspace.id.backend.0,
+                    location::encode(workspace.id.identity.as_os_str()),
+                    location::encode(workspace.root.as_os_str())
+                ],
+            )?;
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
+        (APPLICATION_ID, 1..=SCHEMA_VERSION) => verify(&tx)?,
+        _ => bail!(
+            "unsupported state database application or schema version ({application}, {version})"
+        ),
+    }
+    if version < 2 {
+        tx.execute_batch(include_str!("bindings.sql"))?;
+    }
+    if version < 3 {
+        tx.execute_batch(include_str!("threads.sql"))?;
+        let mut query = tx.prepare("SELECT id, state FROM session ORDER BY id")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            let session = row.get_ref(0)?.as_str()?;
+            let state: SessionState = serde_json::from_str(row.get_ref(1)?.as_str()?)
+                .context("decode review state for thread migration")?;
+            threads::sync_directives(&tx, session, &state.directives)?;
+        }
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    Ok(())
 }
 
 fn read_session(

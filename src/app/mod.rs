@@ -96,6 +96,11 @@ pub enum Modal {
         selected: usize,
         matching: Option<Box<directives::Capture>>,
     },
+    DirectiveHistoryLoading(String),
+    DirectiveHistory {
+        history: Box<directives::History>,
+        offset: usize,
+    },
     AcceptFile {
         ids: Vec<String>,
         skipped: usize,

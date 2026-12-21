@@ -7,8 +7,8 @@ use crate::{
     store::{ReviewMark, ReviewState},
 };
 use anyhow::{Context, Result};
-pub use storage::{Capture, Draft, Request};
-pub(crate) use storage::{Entry, State};
+pub use storage::{Capture, Draft, History, Request};
+pub(crate) use storage::{Entry, Response, State};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -94,21 +94,37 @@ impl App {
     pub(crate) fn finish_directive(
         &mut self,
         ticket: Ticket,
-        outcome: io::Result<State>,
+        outcome: io::Result<Response>,
         draft: Option<Box<Draft>>,
     ) -> bool {
         if ticket.workspace.session != self.repository_version.session {
             return false;
         }
         match outcome {
-            Ok(state) if ticket.workspace == self.repository_version => {
+            Ok(Response::State(state)) if ticket.workspace == self.repository_version => {
                 if let Some(view) = &self.repository {
                     let review = Arc::clone(&view.review);
                     self.install_directives(state, &review);
                 }
             }
+            Ok(Response::History(history)) => {
+                if matches!(&self.modal, Some(Modal::DirectiveHistoryLoading(id)) if history.thread.directive_id.as_ref() == Some(id))
+                {
+                    if ticket.workspace == self.repository_version {
+                        self.modal = Some(Modal::DirectiveHistory { history, offset: 0 });
+                    } else {
+                        self.modal = None;
+                        self.directives.notice = Some("Review changed; reopen the thread".into());
+                    }
+                }
+            }
             Ok(_) => return true,
-            Err(error) => self.directive_write_failed(error, draft),
+            Err(error) => {
+                if matches!(&self.modal, Some(Modal::DirectiveHistoryLoading(_))) {
+                    self.modal = None;
+                }
+                self.directive_write_failed(error, draft);
+            }
         }
         false
     }
@@ -179,7 +195,10 @@ impl App {
                     Command::Choose => {
                         matching.is_some() || self.selected_directive(&Argument::None).is_some()
                     }
-                    Command::Directive | Command::DirectiveResolve | Command::DirectiveReattach => {
+                    Command::Directive
+                    | Command::DirectiveResolve
+                    | Command::DirectiveReattach
+                    | Command::DirectiveThread => {
                         self.selected_directive(&Argument::None).is_some()
                     }
                     Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => {
@@ -195,13 +214,22 @@ impl App {
                     _ => false,
                 });
             }
+            Some(Modal::DirectiveHistoryLoading(_)) => {
+                return Some(matches!(command, Command::Close | Command::Help));
+            }
+            Some(Modal::DirectiveHistory { .. }) => {
+                return Some(matches!(
+                    command,
+                    Command::Close | Command::Help | Command::ReviewUp | Command::ReviewDown
+                ));
+            }
             Some(Modal::Prompt(_)) | None => {}
             _ => return None,
         }
         match command {
             Command::Directive => Some(self.repository.is_some() && self.focus == Pane::Main),
             Command::Directives => Some(self.repository.is_some()),
-            Command::DirectiveResolve | Command::DirectiveReattach => {
+            Command::DirectiveResolve | Command::DirectiveReattach | Command::DirectiveThread => {
                 Some(!self.directives.entries.is_empty())
             }
             Command::DirectiveKindNext => Some(false),
@@ -276,6 +304,16 @@ impl App {
     pub(super) fn directive_action(&mut self, action: &Invocation) -> Option<Update> {
         let command = action.command;
         let update = match command {
+            Command::DirectiveThread => {
+                let id = self
+                    .selected_directive(&action.argument)?
+                    .saved
+                    .directive
+                    .id
+                    .clone();
+                self.modal = Some(Modal::DirectiveHistoryLoading(id.clone()));
+                Update::Directive(Request::ReadThread(id))
+            }
             Command::Directive => {
                 if matches!(action.argument, Argument::None)
                     && let Some(draft) = self.draft_retry.take()
@@ -418,6 +456,23 @@ impl App {
                         Update::Redraw
                     }
                 }
+            }
+            Command::ReviewUp | Command::ReviewDown
+                if matches!(self.modal, Some(Modal::DirectiveHistory { .. })) =>
+            {
+                if let Some(Modal::DirectiveHistory { history, offset }) = &mut self.modal {
+                    let lines = history
+                        .messages
+                        .iter()
+                        .map(|message| 1 + message.body.lines().count())
+                        .sum::<usize>();
+                    *offset = if command == Command::ReviewDown {
+                        offset.saturating_add(1).min(lines.saturating_sub(1))
+                    } else {
+                        offset.saturating_sub(1)
+                    };
+                }
+                Update::Redraw
             }
             Command::ReviewUp | Command::ReviewDown
                 if matches!(self.modal, Some(Modal::Directives { .. })) =>

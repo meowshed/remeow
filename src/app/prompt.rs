@@ -193,7 +193,10 @@ impl App {
                 .collect()
         } else if index == 1 {
             match Command::parse(&tokens.first()?.value).ok()? {
-                Command::Directive | Command::DirectiveResolve | Command::DirectiveReattach => self
+                Command::Directive
+                | Command::DirectiveResolve
+                | Command::DirectiveReattach
+                | Command::DirectiveThread => self
                     .directives
                     .entries
                     .iter()

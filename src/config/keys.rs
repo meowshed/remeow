@@ -63,6 +63,7 @@ pub enum Command {
     Directives,
     DirectiveResolve,
     DirectiveReattach,
+    DirectiveThread,
     DirectiveKindNext,
     ReviewReopen,
     Pin,
@@ -200,6 +201,11 @@ impl Command {
             "Reattach a directive",
         ),
         (
+            Self::DirectiveThread,
+            "directive_thread",
+            "Open directive thread",
+        ),
+        (
             Self::DirectiveKindNext,
             "directive_kind_next",
             "Change directive kind",
@@ -320,6 +326,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("Alt-x", Command::AgentDisconnect),
     ("Alt-r", Command::DirectiveResolve),
     ("Alt-t", Command::DirectiveReattach),
+    ("Alt-h", Command::DirectiveThread),
     ("Alt-k", Command::DirectiveKindNext),
     ("Alt-a", Command::ReviewReopen),
     ("p", Command::Pin),

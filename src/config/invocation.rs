@@ -37,6 +37,7 @@ impl Command {
             | Self::Directive
             | Self::DirectiveResolve
             | Self::DirectiveReattach
+            | Self::DirectiveThread
             | Self::AgentConnect => ArgumentKind::OptionalText,
             Self::ReviewRow | Self::ResizeSidebar | Self::ResizeContext | Self::ResizeDrawer => {
                 ArgumentKind::Number

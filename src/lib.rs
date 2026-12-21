@@ -44,7 +44,7 @@ enum ReadResult {
 }
 
 struct DirectiveCompletion {
-    outcome: io::Result<directives::State>,
+    outcome: io::Result<directives::Response>,
     draft: Option<Box<directives::Draft>>,
 }
 
