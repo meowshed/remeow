@@ -34,7 +34,7 @@ pub struct Mutation {
 /// Keep this guard alive across the corresponding filesystem writes.
 #[must_use = "hold the guard until the filesystem writes have stopped"]
 pub struct MutationGuard {
-    _file: std::fs::File,
+    _lock: location::WorktreeLock,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -266,7 +266,7 @@ impl Store {
             params![id, session, before, after],
         )?;
         tx.commit()?;
-        Ok(MutationGuard { _file: lock })
+        Ok(MutationGuard { _lock: lock })
     }
 
     pub fn mutations(&self, session: &str) -> Result<Vec<Mutation>> {

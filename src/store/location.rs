@@ -168,7 +168,17 @@ pub(super) fn worktree_lock(database: &Path, workspace: &Workspace) -> Result<Pa
     Ok(home.join(format!("worktree-{}.lock", key.to_hex())))
 }
 
-pub(super) fn lock_file(path: &Path) -> Result<fs::File> {
+pub(super) struct WorktreeLock(fs::File);
+
+impl Drop for WorktreeLock {
+    fn drop(&mut self) {
+        // A child created concurrently can still hold the descriptor until
+        // exec. Release the lock here without waiting for its last close.
+        let _ = self.0.unlock();
+    }
+}
+
+pub(super) fn lock_file(path: &Path) -> Result<WorktreeLock> {
     #[cfg(unix)]
     let file = {
         use rustix::fs::{Mode, OFlags, open};
@@ -193,5 +203,23 @@ pub(super) fn lock_file(path: &Path) -> Result<fs::File> {
     );
     file.try_lock()
         .context("worktree is locked by another Remeow operation")?;
-    Ok(file)
+    Ok(WorktreeLock(file))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_the_guard_unlocks_even_when_a_descriptor_is_inherited() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("lock");
+        let guard = lock_file(&path).unwrap();
+        // A fork can retain an open file description until close-on-exec.
+        let inherited = guard.0.try_clone().unwrap();
+        assert!(lock_file(&path).is_err());
+        drop(guard);
+        assert!(lock_file(&path).is_ok());
+        drop(inherited);
+    }
 }
