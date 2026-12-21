@@ -9,24 +9,33 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-use crate::app::{App, Modal, Mode, Pane};
-use crate::config::Command;
+use crate::app::{App, Hit, HitMap, Modal, Mode, Pane, Prompt};
+use crate::config::{
+    Command,
+    invocation::{Argument, Invocation},
+};
+use crate::review::Row;
 use crate::vcs::{ChangeKind, display_path, display_text};
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    draw_with_hits(frame, app);
+}
+
+pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
+    let mut hits = HitMap::default();
     let area = frame.area();
     let [body, status] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
     if app.zoom {
-        draw_pane(frame, app, app.focus, body);
+        draw_pane(frame, app, app.focus, body, &mut hits);
     } else {
-        draw_panes(frame, app, body);
+        draw_panes(frame, app, body, &mut hits);
     }
     let mode = match app.mode {
         Mode::Normal => "NORMAL",
         Mode::Visual => "VISUAL",
     };
-    let hint = if app.prefix.is_some() {
-        "Key prefix · Esc cancel".into()
+    let hint = if let Some(prefix) = app.chord_label() {
+        format!("{prefix} … · Esc cancel")
     } else {
         app.settings
             .keymap
@@ -40,31 +49,43 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         .as_deref()
         .or(app.review.fallback)
         .or(app.config_notice.as_deref());
-    let extra = notice.map_or(hint, display_text);
+    let selected_notice = notice.filter(|_| app.chord_label().is_none());
+    if selected_notice.is_none() && app.chord_label().is_none() && !hint.is_empty() {
+        let start = u16::try_from(Line::raw(format!("{mode}  {}  ", app.focus.label())).width())
+            .unwrap_or(u16::MAX);
+        hits.insert(
+            Rect::new(
+                status.x.saturating_add(start),
+                status.y,
+                status
+                    .width
+                    .saturating_sub(start)
+                    .min(u16::try_from(Line::raw(hint.as_str()).width()).unwrap_or(u16::MAX)),
+                status.height,
+            ),
+            Hit::Action(Invocation::plain(Command::Help)),
+        );
+    }
+    let extra = selected_notice.map_or(hint, display_text);
     frame.render_widget(
         Paragraph::new(format!("{mode}  {}  {extra}", app.focus.label()))
             .style(Style::new().fg(app.settings.theme.status.resolve(app.truecolor))),
         status,
     );
     if let Some(modal) = &app.modal {
-        draw_modal(frame, app, modal, area);
+        hits = HitMap::default();
+        draw_modal(frame, app, modal, area, &mut hits);
     }
+    draw_chord(frame, app, body, &mut hits);
+    hits
 }
 
-fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect) {
+fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
     let drawer_height = app.drawer_height(body.height);
     let [top, drawer] =
         Layout::vertical([Constraint::Fill(1), Constraint::Length(drawer_height)]).areas(body);
-    let sidebar_width = if app.pane_visible(Pane::Sidebar) {
-        (top.width / 4).min(26)
-    } else {
-        0
-    };
-    let context_width = if app.pane_visible(Pane::Context) {
-        top.width / 3
-    } else {
-        0
-    };
+    let sidebar_width = app.side_width(Pane::Sidebar, top.width);
+    let context_width = app.side_width(Pane::Context, top.width);
     let [sidebar, main, context] = Layout::horizontal([
         Constraint::Length(sidebar_width),
         Constraint::Fill(1),
@@ -79,12 +100,31 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect) {
         (Pane::Drawer, drawer),
     ] {
         if rect.width != 0 && rect.height != 0 {
-            draw_pane(frame, app, pane, rect);
+            draw_pane(frame, app, pane, rect, hits);
         }
+    }
+    if sidebar.width > 0 {
+        hits.insert(
+            Rect::new(sidebar.right() - 1, sidebar.y, 1, sidebar.height),
+            Hit::Divider(Pane::Sidebar, top),
+        );
+    }
+    if context.width > 0 {
+        hits.insert(
+            Rect::new(context.x, context.y, 1, context.height),
+            Hit::Divider(Pane::Context, top),
+        );
+    }
+    if drawer.height > 0 {
+        hits.insert(
+            Rect::new(drawer.x, drawer.y, drawer.width, 1),
+            Hit::Divider(Pane::Drawer, body),
+        );
     }
 }
 
-fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect) {
+fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mut HitMap) {
+    hits.insert(area, Hit::Pane(pane));
     let theme = &app.settings.theme;
     let border = if pane == app.focus {
         theme.active_border
@@ -95,6 +135,36 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect) {
         .title(pane.label())
         .borders(Borders::ALL)
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
+    if pane == Pane::Main {
+        let rows = usize::from(area.height.saturating_sub(4));
+        for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {
+            if let Some(number) = app.review.row_number(cursor) {
+                let y = area
+                    .y
+                    .saturating_add(3)
+                    .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
+                let x = area.x.saturating_add(1);
+                hits.insert(
+                    Rect::new(x, y, area.width.saturating_sub(2), 1),
+                    Hit::Review {
+                        row: number,
+                        is_code: matches!(cursor.row, Row::Line(_, _)),
+                        fold: false,
+                    },
+                );
+                if area.width >= 4 && matches!(cursor.row, Row::File | Row::Hunk(_)) {
+                    hits.insert(
+                        Rect::new(x + 1, y, 1, 1),
+                        Hit::Review {
+                            row: number,
+                            is_code: false,
+                            fold: true,
+                        },
+                    );
+                }
+            }
+        }
+    }
     let lines = match pane {
         Pane::Main => review::lines(
             app,
@@ -111,7 +181,12 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect) {
     );
 }
 
-fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
+fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits: &mut HitMap) {
+    if let Modal::Prompt(prompt) = modal {
+        draw_prompt(frame, app, prompt, area);
+        return;
+    }
+    let mut worktree_rows = Vec::new();
     let (title, lines) = match modal {
         Modal::Help { offset, entries } => {
             let visible = usize::from(area.height.saturating_sub(2));
@@ -132,17 +207,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
             lines.push(Line::from("Esc to close"));
             ("Config error", lines)
         }
-        Modal::Prompt { text, unknown } => {
-            let hint = if *unknown {
-                "Command unavailable or unknown. Try :help."
-            } else {
-                "Enter to run · Esc to cancel"
-            };
-            (
-                "Command",
-                vec![Line::from(format!(":{text}")), Line::from(hint)],
-            )
-        }
+        Modal::Prompt(_) => unreachable!("prompt rendered above"),
         Modal::Worktrees { selected } => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
@@ -175,6 +240,9 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
                         || "detached".into(),
                         |branch| display_text(branch.strip_prefix("refs/heads/").unwrap_or(branch)),
                     );
+                    if workspace.available {
+                        worktree_rows.push((lines.len(), index + 1));
+                    }
                     lines.push(Line::from(format!(
                         "{} {}  {} ({branch}){state}",
                         if index == *selected { ">" } else { " " },
@@ -182,7 +250,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
                         display_path(&workspace.root)
                     )));
                 }
-                lines.push(Line::from("j/k move · Enter switch · Esc close"));
+                lines.push(Line::from("j/k move · Enter or click switch · Esc close"));
             } else {
                 lines.push(Line::from("No Git worktree found"));
             }
@@ -203,6 +271,21 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
         width,
         height,
     );
+    for (offset, number) in worktree_rows {
+        let y = rect
+            .y
+            .saturating_add(1)
+            .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
+        if y < rect.bottom().saturating_sub(1) {
+            hits.insert(
+                Rect::new(rect.x + 1, y, rect.width.saturating_sub(2), 1),
+                Hit::Action(Invocation {
+                    command: Command::Worktree,
+                    argument: Argument::Text(number.to_string()),
+                }),
+            );
+        }
+    }
     frame.render_widget(Clear, rect);
     let paragraph = Paragraph::new(lines)
         .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
@@ -220,6 +303,115 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect) {
         } else {
             paragraph
         },
+        rect,
+    );
+}
+
+fn draw_prompt(frame: &mut Frame<'_>, app: &App, prompt: &Prompt, area: Rect) {
+    let width = area.width.min(78);
+    let slots = usize::from(area.height.saturating_sub(4)).min(8);
+    let mut lines = vec![Line::raw(match &prompt.error {
+        Some(error) => display_text(error),
+        None => "Tab complete · Enter run · Esc cancel".into(),
+    })];
+    if let Some(menu) = &prompt.completion {
+        let first = menu.selected.saturating_sub(slots.saturating_sub(1));
+        lines.extend(
+            menu.items
+                .iter()
+                .enumerate()
+                .skip(first)
+                .take(slots)
+                .map(|(index, item)| {
+                    let text = if index == menu.selected { "›" } else { " " };
+                    Line::raw(format!(
+                        "{text} {}  ·  {}",
+                        display_text(&item.value),
+                        item.detail
+                    ))
+                }),
+        );
+    }
+    let height = area
+        .height
+        .min(u16::try_from(lines.len() + 3).unwrap_or(u16::MAX));
+    let rect = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, rect);
+    popup(frame, app, "Command", rect, Vec::new());
+    let inner = rect.inner(ratatui::layout::Margin {
+        horizontal: 1,
+        vertical: 1,
+    });
+    if inner.is_empty() {
+        return;
+    }
+    let [input, hints] =
+        Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    let position =
+        u16::try_from(Line::raw(&prompt.text[..prompt.cursor]).width() + 1).unwrap_or(u16::MAX);
+    let offset = position.saturating_sub(input.width.saturating_sub(1));
+    frame.render_widget(
+        Paragraph::new(format!(":{}", prompt.text)).scroll((0, offset)),
+        input,
+    );
+    frame.set_cursor_position((input.x + position - offset, input.y));
+    frame.render_widget(Paragraph::new(lines), hints);
+}
+
+fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
+    let hints = app.chord_hints();
+    if hints.is_empty() || body.height < 3 || body.width < 5 {
+        return;
+    }
+    let lines: Vec<_> = hints
+        .iter()
+        .map(|(key, text, _)| Line::raw(format!("{key}  {text}")))
+        .collect();
+    let width = lines.iter().map(Line::width).max().unwrap_or(0) + 2;
+    let width = body
+        .width
+        .min(u16::try_from(width).unwrap_or(u16::MAX))
+        .max(5);
+    let height = body
+        .height
+        .min(u16::try_from(lines.len() + 2).unwrap_or(u16::MAX));
+    let rect = Rect::new(body.right() - width, body.bottom() - height, width, height);
+    hits.insert(rect, Hit::Occluded);
+    for (index, (_, _, action)) in hints.into_iter().take(usize::from(height - 2)).enumerate() {
+        if let Some(action) = action {
+            hits.insert(
+                Rect::new(rect.x + 1, rect.y + 1 + index as u16, width - 2, 1),
+                Hit::Action(action),
+            );
+        }
+    }
+    frame.render_widget(Clear, rect);
+    popup(
+        frame,
+        app,
+        app.chord_label().unwrap_or_default(),
+        rect,
+        lines,
+    );
+}
+
+fn popup(frame: &mut Frame<'_>, app: &App, title: &str, rect: Rect, lines: Vec<Line<'_>>) {
+    frame.render_widget(
+        Paragraph::new(lines)
+            .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
+            .block(
+                Block::default()
+                    .title(title)
+                    .borders(Borders::ALL)
+                    .border_style(
+                        Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)),
+                    ),
+            ),
         rect,
     );
 }

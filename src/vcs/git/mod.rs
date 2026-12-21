@@ -262,6 +262,19 @@ fn verify_revision(workspace: &Workspace, revision: &Revision) -> io::Result<()>
 }
 
 impl GitBackend {
+    pub(crate) fn completion_refs(&self, workspace: &Workspace) -> io::Result<Vec<String>> {
+        let output = checked(run(
+            &workspace.root,
+            ["for-each-ref", "--count=512", "--format=%(refname:short)"],
+        )?)?;
+        Ok(output
+            .split(|byte| *byte == b'\n')
+            .filter_map(|line| std::str::from_utf8(line).ok())
+            .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
+            .map(str::to_owned)
+            .collect())
+    }
+
     fn verify_workspace(&self, workspace: &Workspace) -> io::Result<()> {
         if workspace.id.backend != self.id()
             || self.discover(&workspace.root)?.as_ref() != Some(workspace)

@@ -34,7 +34,9 @@ through its typed result interface.
   command prompt and accepts `help`, `quit`, the repository commands in
   [SPC-0002](SPC-0002-git-comparison.md), and the configuration reload in
   [SPC-0003](SPC-0003-starlark-configuration.md), and named review commands in
-  [SPC-0006](SPC-0006-unified-review.md). `Esc` cancels a dialog or
+  [SPC-0006](SPC-0006-unified-review.md). See
+  [SPC-0008](SPC-0008-command-ergonomics.md) for chords, completion and mouse input.
+  `Esc` cancels a dialog or
   leaves Visual mode. `q` closes a focused auxiliary pane or exits from Main.
   `Ctrl-c` exits. The reducer distinguishes Tab from an enhanced Ctrl-i and
   recognizes Alt-i as the legacy jump-forward binding for future source history.

@@ -1,0 +1,160 @@
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::{Position, Rect};
+
+use super::{App, Pane, Update};
+use crate::config::{
+    Command,
+    invocation::{Argument, Invocation},
+};
+
+#[derive(Clone, Debug)]
+pub(crate) enum Hit {
+    Pane(Pane),
+    Divider(Pane, Rect),
+    Review {
+        row: usize,
+        is_code: bool,
+        fold: bool,
+    },
+    Action(Invocation),
+    Occluded,
+}
+
+#[derive(Default)]
+pub(crate) struct HitMap {
+    targets: Vec<(Rect, Hit)>,
+}
+
+impl HitMap {
+    pub(crate) fn insert(&mut self, area: Rect, hit: Hit) {
+        if area.width > 0 && area.height > 0 {
+            self.targets.push((area, hit));
+        }
+    }
+
+    fn at(&self, x: u16, y: u16) -> Option<Hit> {
+        let point = Position::new(x, y);
+        self.targets
+            .iter()
+            .rev()
+            .find_map(|(area, hit)| area.contains(point).then(|| hit.clone()))
+    }
+
+    pub(super) fn clear_review_rows(&mut self) {
+        self.targets
+            .retain(|(_, hit)| !matches!(hit, Hit::Review { .. }));
+    }
+}
+
+pub(super) enum Drag {
+    Source(usize),
+    Divider(Pane, Rect),
+}
+
+impl App {
+    pub(crate) fn set_hit_map(&mut self, hits: HitMap) {
+        self.hits = hits;
+    }
+
+    pub(super) fn pointer(&mut self, event: MouseEvent) -> Update {
+        if event.modifiers.contains(KeyModifiers::SHIFT) {
+            self.drag = None;
+            return Update::Unchanged;
+        }
+        let MouseEvent {
+            kind, column, row, ..
+        } = event;
+        let hit = self.hits.at(column, row);
+        match kind {
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.drag = None;
+                Update::Unchanged
+            }
+            MouseEventKind::Drag(MouseButton::Left) => match self.drag {
+                Some(Drag::Source(start)) => {
+                    if let Some(Hit::Review {
+                        row: end,
+                        is_code: true,
+                        ..
+                    }) = hit
+                    {
+                        self.invoke(Invocation {
+                            command: Command::ReviewRange,
+                            argument: Argument::Range(start, end),
+                        })
+                    } else {
+                        Update::Unchanged
+                    }
+                }
+                Some(Drag::Divider(pane, area)) => {
+                    let (command, size) = match pane {
+                        Pane::Sidebar => {
+                            (Command::ResizeSidebar, column.saturating_sub(area.x) + 1)
+                        }
+                        Pane::Context => {
+                            (Command::ResizeContext, area.right().saturating_sub(column))
+                        }
+                        Pane::Drawer => (Command::ResizeDrawer, area.bottom().saturating_sub(row)),
+                        Pane::Main => return Update::Unchanged,
+                    };
+                    self.invoke(Invocation {
+                        command,
+                        argument: Argument::Number(usize::from(size.max(1))),
+                    })
+                }
+                None => Update::Unchanged,
+            },
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.drag = None;
+                match hit {
+                    Some(Hit::Action(action)) => self.invoke(action),
+                    Some(Hit::Pane(pane)) => self.invoke(Invocation::plain(match pane {
+                        Pane::Main => Command::FocusMain,
+                        Pane::Sidebar => Command::FocusSidebar,
+                        Pane::Context => Command::FocusContext,
+                        Pane::Drawer => Command::FocusDrawer,
+                    })),
+                    Some(Hit::Divider(pane, area)) => {
+                        self.drag = Some(Drag::Divider(pane, area));
+                        Update::Unchanged
+                    }
+                    Some(Hit::Review { row, is_code, fold }) => {
+                        let selected = self.invoke(Invocation {
+                            command: Command::ReviewRow,
+                            argument: Argument::Number(row),
+                        });
+                        if selected == Update::Unchanged {
+                            return selected;
+                        }
+                        if is_code {
+                            self.drag = Some(Drag::Source(row));
+                        }
+                        if fold {
+                            self.invoke(Invocation::plain(Command::ReviewToggleFold))
+                        } else {
+                            selected
+                        }
+                    }
+                    None | Some(Hit::Occluded) => Update::Unchanged,
+                }
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                if matches!(hit, Some(Hit::Review { .. } | Hit::Pane(Pane::Main))) =>
+            {
+                let direction = if kind == MouseEventKind::ScrollUp {
+                    -1
+                } else {
+                    1
+                };
+                self.drag = None;
+                self.invoke(Invocation {
+                    command: Command::ReviewScroll,
+                    argument: Argument::Signed(
+                        isize::from(self.settings.mouse.scroll_lines) * direction,
+                    ),
+                })
+            }
+            _ => Update::Unchanged,
+        }
+    }
+}

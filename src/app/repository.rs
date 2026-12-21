@@ -22,6 +22,7 @@ pub(crate) struct RepositoryView {
     pub comparison: Comparison,
     pub review: Review,
     pub worktrees: Vec<WorkspaceLocation>,
+    pub refs: Vec<String>,
 }
 
 pub(crate) struct RepositoryScan {
@@ -96,10 +97,12 @@ impl RepositoryScan {
         let comparison = backend.compare(&workspace, &base, cancel)?;
         let worktrees = backend.workspaces(&workspace)?;
         let review = Review::build(&comparison, generation, cancel)?;
+        let refs = backend.completion_refs(&workspace).unwrap_or_default();
         Ok(Some(RepositoryView {
             comparison,
             review,
             worktrees,
+            refs,
         }))
     }
 }

@@ -74,6 +74,12 @@ impl FileMarks {
     }
 }
 
+struct SourceSelection {
+    start: usize,
+    end: usize,
+    side: Side,
+}
+
 #[derive(Default)]
 pub(crate) struct ReviewView {
     cursor: Cursor,
@@ -82,6 +88,7 @@ pub(crate) struct ReviewView {
     marks: Vec<FileMarks>,
     projection: Projection,
     pub fallback: Option<&'static str>,
+    selection: Option<SourceSelection>,
 }
 
 impl ReviewView {
@@ -89,6 +96,7 @@ impl ReviewView {
         let lines_above = self.position().unwrap_or_default().saturating_sub(self.top);
         let mut marks: Vec<_> = next.files.iter().map(FileMarks::new).collect();
         self.fallback = None;
+        self.selection = None;
         if let Some(old) = old {
             let paths = FilePaths::new(next);
             for (file, previous) in old.files.iter().zip(&self.marks) {
@@ -117,6 +125,97 @@ impl ReviewView {
             .unwrap_or_default()
             .saturating_sub(lines_above);
         self.fit(height);
+    }
+
+    pub(crate) fn row_number(&self, cursor: Cursor) -> Option<usize> {
+        self.projection.position(cursor).map(|row| row + 1)
+    }
+
+    pub(crate) fn contains_row(&self, row: usize) -> bool {
+        row != 0 && row <= self.projection.len
+    }
+
+    pub(crate) fn can_select(&self, start: usize, end: usize, review: &Review) -> bool {
+        self.selection_side(start, end, review).is_some()
+    }
+
+    fn selection_side(&self, start: usize, end: usize, review: &Review) -> Option<Side> {
+        if !self.contains_row(start) || !self.contains_row(end) {
+            return None;
+        }
+        let start = self.projection.at(start - 1);
+        let end = self.projection.at(end - 1);
+        if start.file != end.file {
+            return None;
+        }
+        let (Row::Line(left, a), Row::Line(right, b)) = (start.row, end.row) else {
+            return None;
+        };
+        let file = &review.files[start.file];
+        let first = file.hunks[left].lines[a];
+        let last = file.hunks[right].lines[b];
+        if first.current.is_some() && last.current.is_some() {
+            Some(Side::Current)
+        } else if first.base.is_some() && last.base.is_some() {
+            Some(Side::Base)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn select_row(&mut self, row: usize) {
+        self.cursor = self.projection.at(row - 1);
+        self.selection = None;
+        self.fallback = None;
+    }
+
+    pub(crate) fn select_range(&mut self, start: usize, end: usize, review: &Review) {
+        if let Some(side) = self.selection_side(start, end, review) {
+            self.select_row(end);
+            self.selection = Some(SourceSelection {
+                start: start.min(end),
+                end: start.max(end),
+                side,
+            });
+        }
+    }
+
+    pub(crate) fn in_selection(&self, cursor: Cursor, file: &File) -> bool {
+        let (Some(selection), Row::Line(hunk, line)) = (&self.selection, cursor.row) else {
+            return false;
+        };
+        let line = file.hunks[hunk].lines[line];
+        let matches_side = match selection.side {
+            Side::Base => line.base.is_some(),
+            Side::Current => line.current.is_some(),
+        };
+        matches_side
+            && self
+                .row_number(cursor)
+                .is_some_and(|row| (selection.start..=selection.end).contains(&row))
+    }
+
+    pub(crate) fn clear_selection(&mut self) {
+        self.selection = None;
+    }
+
+    pub(crate) fn scroll(&mut self, delta: isize, height: usize) {
+        let height = height.max(1);
+        let Some(position) = self.position() else {
+            return;
+        };
+        self.top = self
+            .window(height)
+            .0
+            .saturating_add_signed(delta)
+            .min(self.projection.len.saturating_sub(height));
+        let bottom = self
+            .top
+            .saturating_add(height - 1)
+            .min(self.projection.len - 1);
+        if position < self.top || position > bottom {
+            self.cursor = self.projection.at(position.clamp(self.top, bottom));
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -170,6 +269,7 @@ impl ReviewView {
             return;
         };
         self.fallback = None;
+        self.selection = None;
         let half = (height / 2).max(1);
         let row = match action {
             Motion::Up => position.saturating_sub(1),

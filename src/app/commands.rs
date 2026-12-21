@@ -1,0 +1,380 @@
+use std::path::Path;
+
+use super::{
+    App, HitMap, MIN_DRAWER_HEIGHT, MIN_SIDE_WIDTH, Modal, Mode, Pane, Prompt, RepositoryRequest,
+    Update,
+};
+use crate::{
+    config::{
+        Command,
+        invocation::{Argument, Invocation},
+    },
+    review::Motion,
+};
+
+impl App {
+    pub(crate) fn command_available(&self, command: Command) -> bool {
+        if command == Command::Quit || command == Command::Cancel {
+            return true;
+        }
+        let dialog_motion = matches!(
+            command,
+            Command::ReviewUp
+                | Command::ReviewDown
+                | Command::ReviewHalfUp
+                | Command::ReviewHalfDown
+        );
+        match &self.modal {
+            Some(Modal::Worktrees { selected }) => {
+                return dialog_motion
+                    || matches!(command, Command::Close | Command::Help | Command::Worktree)
+                    || (command == Command::Choose && self.available_worktree(*selected + 1));
+            }
+            Some(Modal::Help { .. }) => {
+                return dialog_motion || matches!(command, Command::Close | Command::Help);
+            }
+            Some(Modal::ConfigError { .. }) => {
+                return matches!(command, Command::Close | Command::Help);
+            }
+            _ => {}
+        }
+        if let Some(action) = review_motion(command) {
+            let Some(view) = &self.repository else {
+                return false;
+            };
+            return self.focus == Pane::Main
+                && !self.review.is_empty()
+                && (!matches!(action, Motion::AcceptHunk | Motion::AcceptFile)
+                    || self.review.can_accept(&view.review, action));
+        }
+        match command {
+            Command::FocusMain => self.pane_visible(Pane::Main),
+            Command::FocusSidebar => self.pane_visible(Pane::Sidebar),
+            Command::FocusContext => self.pane_visible(Pane::Context),
+            Command::FocusDrawer => self.pane_visible(Pane::Drawer),
+            Command::ToggleSidebar | Command::ToggleContext => self.width >= MIN_SIDE_WIDTH,
+            Command::ToggleDrawer => self.height >= MIN_DRAWER_HEIGHT,
+            Command::ResizeSidebar => !self.zoom && self.pane_visible(Pane::Sidebar),
+            Command::ResizeContext => !self.zoom && self.pane_visible(Pane::Context),
+            Command::ResizeDrawer => !self.zoom && self.pane_visible(Pane::Drawer),
+            Command::Choose
+            | Command::Compare
+            | Command::JumpForward
+            | Command::FindFiles
+            | Command::SearchText
+            | Command::FindSymbols
+            | Command::Directive
+            | Command::Pin
+            | Command::SwitchMode
+            | Command::OpenEditor
+            | Command::Send => false,
+            Command::Worktree | Command::Worktrees => self.repository.is_some(),
+            Command::ReviewRow | Command::ReviewRange | Command::ReviewScroll => {
+                self.pane_visible(Pane::Main) && !self.review.is_empty()
+            }
+            _ => true,
+        }
+    }
+
+    fn available_worktree(&self, number: usize) -> bool {
+        number
+            .checked_sub(1)
+            .and_then(|index| self.repository.as_ref()?.worktrees.get(index))
+            .is_some_and(|entry| entry.available)
+    }
+
+    fn worktree_number(&self, value: &str) -> Option<usize> {
+        if let Ok(number) = value.parse() {
+            return self.available_worktree(number).then_some(number);
+        }
+        self.repository
+            .as_ref()?
+            .worktrees
+            .iter()
+            .position(|entry| entry.available && entry.root == Path::new(value))
+            .map(|index| index + 1)
+    }
+
+    pub(super) fn action_available(&self, action: &Invocation) -> bool {
+        self.command_available(action.command)
+            && match (&action.command, &action.argument) {
+                (Command::Worktree, Argument::Text(value)) => self.worktree_number(value).is_some(),
+                (Command::ReviewRow, Argument::Number(row)) => self.review.contains_row(*row),
+                (Command::ReviewRange, Argument::Range(start, end)) => self.review.can_select(
+                    *start,
+                    *end,
+                    &self.repository.as_ref().expect("review exists").review,
+                ),
+                _ => true,
+            }
+    }
+
+    pub(super) fn invoke(&mut self, action: Invocation) -> Update {
+        if !self.action_available(&action) {
+            return Update::Unchanged;
+        }
+        let command = action.command;
+        if command == Command::Quit {
+            return Update::Quit;
+        }
+        if command == Command::Cancel && self.chord.take().is_some() {
+            self.hits = HitMap::default();
+            return Update::Redraw;
+        }
+        self.chord = None;
+        if let Some(Modal::Prompt(prompt)) = &mut self.modal
+            && command == Command::Cancel
+            && prompt.completion.take().is_some()
+        {
+            return Update::Redraw;
+        }
+        if self.modal.is_some()
+            && matches!(command, Command::Cancel | Command::Close | Command::Help)
+        {
+            self.modal = None;
+            self.hits = HitMap::default();
+            return Update::Redraw;
+        }
+        let half = isize::try_from((self.height.saturating_sub(2) / 2).max(1)).unwrap_or(1);
+        let step = match command {
+            Command::ReviewUp => Some(-1),
+            Command::ReviewDown => Some(1),
+            Command::ReviewHalfUp => Some(-half),
+            Command::ReviewHalfDown => Some(half),
+            _ => None,
+        };
+        if let Some(step) = step {
+            match &mut self.modal {
+                Some(Modal::Help { offset, entries }) => {
+                    *offset = offset.saturating_add_signed(step).min(
+                        entries
+                            .len()
+                            .saturating_sub(usize::from(self.height.saturating_sub(2))),
+                    );
+                    return Update::Redraw;
+                }
+                Some(Modal::Worktrees { selected }) => {
+                    let count = self
+                        .repository
+                        .as_ref()
+                        .map_or(0, |view| view.worktrees.len());
+                    *selected = selected
+                        .saturating_add_signed(step)
+                        .min(count.saturating_sub(1));
+                    self.hits = HitMap::default();
+                    return Update::Redraw;
+                }
+                _ => {}
+            }
+        }
+        if let Some(motion) = review_motion(command) {
+            let height = self.review_height();
+            if let Some(view) = &self.repository {
+                self.review.apply(&view.review, motion, height);
+            }
+            self.hits = HitMap::default();
+            return Update::Redraw;
+        }
+        match (command, action.argument) {
+            (Command::Close | Command::Cancel, _) => return self.close(command == Command::Close),
+            (Command::Help, query) => {
+                let query = if let Argument::Text(query) = &query {
+                    query.as_str()
+                } else {
+                    ""
+                };
+                self.modal = Some(Modal::Help {
+                    offset: 0,
+                    entries: self.binding_help(query),
+                });
+            }
+            (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
+            (Command::Worktrees, _) => {
+                let selected = self
+                    .repository
+                    .as_ref()
+                    .and_then(|view| {
+                        view.worktrees
+                            .iter()
+                            .position(|tree| tree.root == view.comparison.workspace.root)
+                    })
+                    .unwrap_or(0);
+                self.modal = Some(Modal::Worktrees { selected });
+            }
+            (Command::Choose, _) => {
+                if let Some(Modal::Worktrees { selected }) = self.modal.take() {
+                    return Update::Repository(RepositoryRequest::Worktree(selected + 1));
+                }
+            }
+            (Command::Worktree, Argument::Text(value)) => {
+                self.modal = None;
+                return Update::Repository(RepositoryRequest::Worktree(
+                    self.worktree_number(&value).expect("available worktree"),
+                ));
+            }
+            (Command::Base, Argument::Text(value)) => {
+                return Update::Repository(RepositoryRequest::Base(value));
+            }
+            (Command::Visual, _) => {
+                self.mode = match self.mode {
+                    Mode::Normal => Mode::Visual,
+                    Mode::Visual => Mode::Normal,
+                };
+                self.review.clear_selection();
+            }
+            (Command::Zoom, _) => self.zoom = !self.zoom,
+            (Command::ToggleSidebar, _) => self.toggle(Pane::Sidebar),
+            (Command::ToggleContext, _) => self.toggle(Pane::Context),
+            (Command::ToggleDrawer, _) => self.toggle(Pane::Drawer),
+            (Command::FocusMain, _) => self.focus = Pane::Main,
+            (Command::FocusSidebar, _) => self.focus = Pane::Sidebar,
+            (Command::FocusContext, _) => self.focus = Pane::Context,
+            (Command::FocusDrawer, _) => self.focus = Pane::Drawer,
+            (Command::Refresh, _) => return Update::Repository(RepositoryRequest::Refresh),
+            (Command::MouseToggle, _) => {
+                self.settings.mouse.capture = !self.settings.mouse.capture;
+                self.hits = HitMap::default();
+                self.drag = None;
+                return Update::MouseCapture(self.settings.mouse.capture);
+            }
+            (Command::ReloadConfig, _) => return Update::ReloadConfig,
+            (Command::ReviewRow, Argument::Number(row)) => {
+                self.focus = Pane::Main;
+                self.review.select_row(row);
+                self.mode = Mode::Normal;
+                return Update::Redraw;
+            }
+            (Command::ReviewRange, Argument::Range(start, end)) => {
+                self.focus = Pane::Main;
+                if let Some(view) = &self.repository {
+                    self.review.select_range(start, end, &view.review);
+                }
+                self.mode = Mode::Visual;
+                return Update::Redraw;
+            }
+            (Command::ReviewScroll, Argument::Signed(delta)) => {
+                self.review.scroll(delta, self.review_height());
+                self.hits.clear_review_rows();
+                return Update::Redraw;
+            }
+            (Command::ResizeSidebar, Argument::Number(width)) => {
+                self.sidebar_size = Some(cell_size(width))
+            }
+            (Command::ResizeContext, Argument::Number(width)) => {
+                self.context_size = Some(cell_size(width))
+            }
+            (Command::ResizeDrawer, Argument::Number(height)) => {
+                self.drawer_size = Some(cell_size(height))
+            }
+            _ => return Update::Unchanged,
+        }
+        self.hits = HitMap::default();
+        self.review.fit(self.review_height());
+        Update::Redraw
+    }
+
+    fn binding_help(&self, query: &str) -> Vec<String> {
+        let mut groups: Vec<(Invocation, Vec<String>)> = Vec::new();
+        for (key, action) in self
+            .settings
+            .keymap
+            .invocations()
+            .filter(|(_, action)| self.action_available(action))
+        {
+            if let Some((_, keys)) = groups.iter_mut().find(|(existing, _)| existing == action) {
+                keys.push(key);
+            } else {
+                groups.push((action.clone(), vec![key]));
+            }
+        }
+        let mut entries = vec!["j/k scroll · Esc close · :help QUERY searches".into()];
+        let query = query.to_lowercase();
+        entries.extend(groups.into_iter().filter_map(|(action, keys)| {
+            let label = if action.argument == Argument::None {
+                action.command.label().into()
+            } else {
+                action.to_string()
+            };
+            let keys = keys.join(" / ");
+            (query.is_empty()
+                || format!("{keys} {label} {action}")
+                    .to_lowercase()
+                    .contains(&query))
+            .then(|| format!("{keys:<23} {label}"))
+        }));
+        entries.extend(
+            Command::all()
+                .filter(|command| self.command_available(*command))
+                .filter(|command| {
+                    query.is_empty()
+                        || format!("{} {}", command.name(), command.label())
+                            .to_lowercase()
+                            .contains(&query)
+                })
+                .map(|command| format!(":{}", command.usage())),
+        );
+        entries
+    }
+
+    fn close(&mut self, quit: bool) -> Update {
+        if self.mode == Mode::Visual {
+            self.mode = Mode::Normal;
+            self.review.clear_selection();
+        } else if self.focus != Pane::Main {
+            self.toggle(self.focus);
+        } else if self.zoom {
+            self.zoom = false;
+        } else {
+            return if quit {
+                Update::Quit
+            } else {
+                Update::Unchanged
+            };
+        }
+        self.hits = HitMap::default();
+        self.drag = None;
+        Update::Redraw
+    }
+
+    fn toggle(&mut self, pane: Pane) {
+        let open = match pane {
+            Pane::Main => return,
+            Pane::Sidebar => &mut self.sidebar,
+            Pane::Context => &mut self.context,
+            Pane::Drawer => &mut self.drawer,
+        };
+        *open = !*open;
+        if self.focus == pane && !*open {
+            self.focus = Pane::Main;
+            self.zoom = false;
+        } else if *open && self.pane_visible(pane) {
+            self.focus = pane;
+        }
+    }
+}
+
+fn review_motion(command: Command) -> Option<Motion> {
+    Some(match command {
+        Command::ReviewUp => Motion::Up,
+        Command::ReviewDown => Motion::Down,
+        Command::ReviewHalfUp => Motion::HalfUp,
+        Command::ReviewHalfDown => Motion::HalfDown,
+        Command::ReviewFirst => Motion::First,
+        Command::ReviewLast => Motion::Last,
+        Command::ReviewPreviousHunk => Motion::PreviousHunk,
+        Command::ReviewNextHunk => Motion::NextHunk,
+        Command::ReviewPreviousUnreviewed => Motion::PreviousUnreviewed,
+        Command::ReviewNextUnreviewed => Motion::NextUnreviewed,
+        Command::ReviewFileScope => Motion::FileScope,
+        Command::ReviewToggleFold => Motion::ToggleFold,
+        Command::ReviewFoldAll => Motion::FoldAll,
+        Command::ReviewUnfoldAll => Motion::UnfoldAll,
+        Command::ReviewAcceptHunk => Motion::AcceptHunk,
+        Command::ReviewAcceptFile => Motion::AcceptFile,
+        _ => return None,
+    })
+}
+
+fn cell_size(value: usize) -> u16 {
+    u16::try_from(value).unwrap_or(u16::MAX)
+}
