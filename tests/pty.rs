@@ -526,7 +526,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     fs::remove_file(&path)?;
     let after = terminal.output.len();
     terminal.send(b"r")?;
-    terminal.expect(b"source file", after)?;
+    terminal.expect(b"draft.txt:", after)?;
     terminal.send(b":basket\r")?;
     terminal.expect(b"inactive", after)?;
     let after = terminal.output.len();
