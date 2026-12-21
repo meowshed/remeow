@@ -224,7 +224,7 @@ impl App {
                 Command::Base => {
                     let mut refs = vec!["HEAD".to_owned()];
                     if let Some(view) = &self.repository
-                        && view.review.generation == self.repository_version
+                        && view.review.generation.session == self.repository_version.session
                     {
                         refs.extend(view.refs.iter().cloned());
                     }
