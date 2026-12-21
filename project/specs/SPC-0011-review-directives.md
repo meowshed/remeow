@@ -40,6 +40,8 @@ source defers that retirement.
   range and press `c`. Named commands can take an explicit directive ID,
   with argument completion. The checklist and anchor stay available after
   restart.
+- Use `Alt-h` in the checklist or `:directive_thread ID` to open the
+  directive's [thread](SPC-0013-review-threads.md).
 - The source range can follow a unique exact excerpt after line shifts or a
   backend-identified rename. Multiple candidates require unique context
   evidence for automatic attachment. An open Fix labels its file or hunk

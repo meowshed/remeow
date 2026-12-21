@@ -586,6 +586,10 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.send(b":directives\r")?;
     terminal.expect(b"Stale", 0)?;
     let after = terminal.output.len();
+    terminal.send(format!("q:directive_thread {id}\r").as_bytes())?;
+    terminal.expect(b"Reviewer", after)?;
+    terminal.send(b"q:directives\r")?;
+    let after = terminal.output.len();
     terminal.send(b"\x1br")?;
     terminal.expect(b"Resolved", after)?;
     terminal.send(b"q:open design.md\r")?;

@@ -399,9 +399,66 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 lines.push(Line::raw("No directives"));
             }
             lines.push(Line::raw(
-                "Enter edit · Alt-r resolve/reopen · Alt-t attach",
+                "Enter edit · Alt-h thread · Alt-r resolve · Alt-t attach",
             ));
             ("Directive checklist", lines)
+        }
+        Modal::DirectiveHistoryLoading(_) => ("Thread", vec![Line::raw("Reading thread…")]),
+        Modal::DirectiveHistory { history, offset } => {
+            let id = history.thread.directive_id.as_deref().unwrap_or_default();
+            let entry = app
+                .directives
+                .entries
+                .iter()
+                .find(|entry| entry.saved.directive.id == id);
+            let mut lines = vec![Line::raw(format!(
+                "{} · {:?} · {}",
+                history.thread.id,
+                history.thread.state,
+                display_text(id)
+            ))];
+            if let Some(anchor) = entry.and_then(|entry| entry.attached.as_ref()) {
+                let start = anchor.range.map_or(0, |range| range.start);
+                lines.push(Line::raw(format!("{}:{start}", anchor.path.display())));
+            } else if let Some(anchor) = &history.thread.confirmed_anchor {
+                let start = anchor.location.range.map_or(0, |range| range.start);
+                lines.push(Line::raw(format!(
+                    "Stale · last confirmed {}:{start}",
+                    anchor.location.path.display()
+                )));
+                if !history.candidates.is_empty() {
+                    let candidates = history
+                        .candidates
+                        .iter()
+                        .map(|(path, range)| format!("{}:{}", path.display(), range.start))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    lines.push(Line::raw(format!("Candidates · {candidates}")));
+                }
+            }
+            let visible = usize::from(area.height)
+                .saturating_sub(lines.len() + 3)
+                .max(1);
+            lines.extend(
+                history
+                    .messages
+                    .iter()
+                    .flat_map(|message| {
+                        let author = message
+                            .agent_binding_id
+                            .map_or_else(|| "Reviewer".to_owned(), |id| format!("Agent {id}"));
+                        std::iter::once(Line::raw(format!("{author} · {}", message.id))).chain(
+                            message
+                                .body
+                                .lines()
+                                .map(|line| Line::raw(display_text(line))),
+                        )
+                    })
+                    .skip(*offset)
+                    .take(visible),
+            );
+            lines.push(Line::raw("j/k scroll · Esc close"));
+            ("Directive thread", lines)
         }
         Modal::AcceptFile {
             ids, skipped, path, ..
@@ -539,7 +596,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let diagnostic = matches!(modal, Modal::ConfigError { .. });
     let binding = matches!(
         modal,
-        Modal::AgentTarget { .. } | Modal::AgentStatus | Modal::AgentPreview(_)
+        Modal::AgentTarget { .. }
+            | Modal::AgentStatus
+            | Modal::AgentPreview(_)
+            | Modal::DirectiveHistory { .. }
     );
     let width = area.width.min(if diagnostic {
         92

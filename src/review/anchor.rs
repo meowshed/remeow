@@ -62,19 +62,7 @@ impl<'a> SourceLines<'a> {
         {
             return Attachment::Exact(original);
         }
-        let mut matches =
-            self.starts
-                .iter()
-                .copied()
-                .enumerate()
-                .filter_map(|(start_line, start)| {
-                    let end = start.checked_add(excerpt.len())?;
-                    if self.text.get(start..end) != Some(excerpt) {
-                        return None;
-                    }
-                    let end_line = self.starts.binary_search(&end).ok()?;
-                    Some(start_line..end_line)
-                });
+        let mut matches = self.matching(excerpt);
         let Some(first) = matches.next() else {
             return Attachment::Unbound;
         };
@@ -92,6 +80,29 @@ impl<'a> SourceLines<'a> {
             (Some(range), None) => to_attachment(range),
             _ => Attachment::Unbound,
         }
+    }
+
+    pub(crate) fn candidates<'s>(
+        &'s self,
+        excerpt: &'s str,
+    ) -> impl Iterator<Item = LineRange> + 's {
+        self.matching(excerpt).filter_map(as_range)
+    }
+
+    fn matching<'s>(&'s self, excerpt: &'s str) -> impl Iterator<Item = Range<usize>> + 's {
+        let len = excerpt.len();
+        self.starts
+            .iter()
+            .copied()
+            .enumerate()
+            .filter_map(move |(start_line, start)| {
+                let end = start.checked_add(len)?;
+                if len == 0 || self.text.get(start..end)? != excerpt {
+                    return None;
+                }
+                let end_line = self.starts.binary_search(&end).ok()?;
+                Some(start_line..end_line)
+            })
     }
 
     fn context(&self, lines: Range<usize>) -> (String, String) {
@@ -117,9 +128,13 @@ fn as_indices(range: LineRange) -> Option<Range<usize>> {
 }
 
 fn to_attachment(range: Range<usize>) -> Attachment {
+    as_range(range).map_or(Attachment::Unbound, Attachment::Exact)
+}
+
+fn as_range(range: Range<usize>) -> Option<LineRange> {
     match (u32::try_from(range.start + 1), u32::try_from(range.end)) {
-        (Ok(start), Ok(end)) => Attachment::Exact(LineRange { start, end }),
-        _ => Attachment::Unbound,
+        (Ok(start), Ok(end)) => Some(LineRange { start, end }),
+        _ => None,
     }
 }
 

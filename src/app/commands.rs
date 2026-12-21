@@ -110,7 +110,10 @@ impl App {
         self.command_available(action.command)
             && match (&action.command, &action.argument) {
                 (
-                    Command::Directive | Command::DirectiveResolve | Command::DirectiveReattach,
+                    Command::Directive
+                    | Command::DirectiveResolve
+                    | Command::DirectiveReattach
+                    | Command::DirectiveThread,
                     Argument::Text(id),
                 ) => self
                     .directives

@@ -18,8 +18,8 @@ use remeow::{
     agent::{Observation, TARGET_VERSION},
     packet::{PacketContent, ReviewPacket, Selection},
     store::{
-        DeliveryOutcome, DeliveryState, DirectiveStatus, MutationState, Retention, ReviewMark,
-        ReviewState, Store, StoredDirective,
+        DeliveryOutcome, DeliveryState, DirectiveStatus, GENERAL_THREAD, MessageDraft,
+        MutationState, Retention, ReviewMark, ReviewState, Store, StoredDirective, ThreadState,
     },
     vcs::{
         BackendId, Baseline, VcsBackend, Workspace,
@@ -375,7 +375,11 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE outbox_binding;
+        "DROP TABLE thread_read;
+         DROP TABLE thread_publication;
+         DROP TABLE thread_message;
+         DROP TABLE review_thread;
+         DROP TABLE outbox_binding;
          DROP TABLE active_agent;
          DROP TABLE agent_binding;
          PRAGMA user_version = 1;",
@@ -392,6 +396,302 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     store
         .begin_delivery("review", "pkt-legacy", "original-target")
         .unwrap();
+}
+
+fn message(body: &str, reply_to: Option<i64>) -> MessageDraft {
+    MessageDraft {
+        body: body.into(),
+        reply_to,
+        delivery_id: None,
+    }
+}
+
+fn saved_directive() -> StoredDirective {
+    let packet =
+        ReviewPacket::read_json(include_bytes!("../examples/packets/revision.json").as_slice())
+            .unwrap();
+    StoredDirective {
+        directive: packet.content().directives[0].clone(),
+        status: DirectiveStatus::Open,
+        evidence: None,
+        original_location: None,
+        delivery_version: 0,
+    }
+}
+
+#[test]
+fn shared_threads_preserve_drafts_publication_and_history_across_rewrites() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    let mut session = store.open_session("review", &fixture.baseline()).unwrap();
+    store
+        .open_session("follow-up", &fixture.baseline())
+        .unwrap();
+    let target = observation(&fixture.root, "thread-agent");
+    let binding = store.connect_agent("review", &target).unwrap();
+    let directive = saved_directive();
+    let directive_id = directive.directive.id.clone();
+    let original = directive.directive.location.clone();
+    session.state.directives.push(directive);
+    session.version = store.save_state(&session).unwrap();
+    store
+        .post_reviewer_message("review", GENERAL_THREAD, &message("General draft", None))
+        .unwrap();
+    assert_eq!(
+        store.thread("follow-up", GENERAL_THREAD).unwrap().session,
+        None
+    );
+    assert_eq!(
+        store
+            .thread_messages("follow-up", GENERAL_THREAD, 0, 20)
+            .unwrap()[0]
+            .body,
+        "General draft"
+    );
+
+    let thread = store.directive_thread("review", &directive_id).unwrap();
+    let draft = store
+        .thread_messages("review", thread.id, 0, 20)
+        .unwrap()
+        .remove(0);
+    assert!(store.thread("follow-up", thread.id).is_err());
+    assert!(
+        store
+            .published_messages("review", binding.id, &target, 0, 20)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        store
+            .post_agent_message(
+                "review",
+                binding.id,
+                &target,
+                thread.id,
+                &message("Hidden", None)
+            )
+            .is_err()
+    );
+    store
+        .publish_messages("review", binding.id, &[draft.id, draft.id])
+        .unwrap();
+    let published = store
+        .published_messages("review", binding.id, &target, 0, 20)
+        .unwrap();
+    assert_eq!(published.len(), 1);
+    assert_eq!(published[0].message, draft);
+    assert_eq!(
+        store.reviewer_read_position("review", thread.id).unwrap(),
+        None
+    );
+
+    let reply = store
+        .post_agent_message(
+            "review",
+            binding.id,
+            &target,
+            thread.id,
+            &message("Agent reply", Some(draft.id)),
+        )
+        .unwrap();
+    assert_eq!(
+        store.thread("review", thread.id).unwrap().state,
+        ThreadState::Open
+    );
+    store.mark_thread_read("review", thread.id, reply).unwrap();
+    store
+        .mark_thread_read("review", thread.id, draft.id)
+        .unwrap();
+    assert_eq!(
+        store.reviewer_read_position("review", thread.id).unwrap(),
+        Some(reply)
+    );
+    let after = store
+        .published_messages("review", binding.id, &target, published[0].sequence, 20)
+        .unwrap();
+    assert_eq!(
+        after
+            .iter()
+            .map(|message| message.message.id)
+            .collect::<Vec<_>>(),
+        vec![reply]
+    );
+
+    let entry = &mut session.state.directives[0];
+    entry.status = DirectiveStatus::Resolved;
+    entry.directive.instruction = "Revised directive".into();
+    entry.directive.location.excerpt = Some("Rewritten section\n".into());
+    let current = entry.directive.location.clone();
+    store.save_state(&session).unwrap();
+    drop(store);
+
+    let store = fixture.store(Retention::default());
+    let reopened = store.directive_thread("review", &directive_id).unwrap();
+    assert_eq!(reopened.id, thread.id);
+    assert_eq!(reopened.state, ThreadState::Resolved);
+    assert_eq!(reopened.original_anchor.unwrap().location, original);
+    assert_eq!(reopened.confirmed_anchor.unwrap().location, current);
+    let messages = store.thread_messages("review", thread.id, 0, 20).unwrap();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0], draft);
+    assert_eq!(messages[1].body, "Agent reply");
+    assert_eq!(messages[2].body, "Revised directive");
+}
+
+#[test]
+fn migrating_review_state_creates_one_thread_per_existing_directive() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    let mut session = store.open_session("review", &fixture.baseline()).unwrap();
+    let mut directive = saved_directive();
+    let original = directive.directive.location.clone();
+    directive.original_location = Some(original.clone());
+    directive.directive.location.excerpt = Some("New contents\n".into());
+    directive.status = DirectiveStatus::Resolved;
+    let id = directive.directive.id.clone();
+    session.state.directives.push(directive);
+    store.save_state(&session).unwrap();
+    let database = fixture
+        .area
+        .path()
+        .join("state")
+        .join(store.packet_workspace().workspace_id)
+        .join("state.sqlite3");
+    drop(store);
+    let old = rusqlite::Connection::open(database).unwrap();
+    old.execute_batch(
+        "DROP TABLE thread_read;
+         DROP TABLE thread_publication;
+         DROP TABLE thread_message;
+         DROP TABLE review_thread;
+         PRAGMA user_version = 2;",
+    )
+    .unwrap();
+    drop(old);
+    let store = fixture.store(Retention::default());
+    let migrated = store.directive_thread("review", &id).unwrap();
+    assert_eq!(migrated.original_anchor.unwrap().location, original);
+    assert_eq!(migrated.state, ThreadState::Resolved);
+    assert_eq!(
+        store
+            .thread_messages("review", migrated.id, 0, 20)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(store.threads("review", 0, 20).unwrap().len(), 2);
+}
+
+#[test]
+fn shared_threads_publish_atomically_across_processes_with_wal() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let observed = observation(&fixture.root, "thread-agent");
+    let binding = store.connect_agent("review", &observed).unwrap();
+    let message = store
+        .post_reviewer_message("review", GENERAL_THREAD, &message("Published draft", None))
+        .unwrap();
+    store
+        .publish_messages("review", binding.id, &[message])
+        .unwrap();
+    let data = fixture.area.path().join("state");
+    let database = data
+        .join(store.packet_workspace().workspace_id)
+        .join("state.sqlite3");
+    let mut writer = rusqlite::Connection::open(&database).unwrap();
+    let journal: String = writer
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .unwrap();
+    assert_eq!(journal, "wal");
+    let pending = writer.transaction().unwrap();
+    pending.execute(
+        "INSERT INTO thread_message (thread_id, session_id, body) VALUES (1, 'review', 'Uncommitted')",
+        [],
+    ).unwrap();
+    let child = |mode: &str| {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "thread_process_fixture"])
+            .env("REMEOW_THREAD_MODE", mode)
+            .env("REMEOW_THREAD_ROOT", &fixture.root)
+            .env("REMEOW_THREAD_DATA", &data)
+            .env("REMEOW_THREAD_DATABASE", &database)
+            .output()
+            .unwrap()
+    };
+    let reader = child("read");
+    assert!(
+        reader.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reader.stdout)
+    );
+    drop(pending);
+
+    for mode in ["before", "after"] {
+        let output = child(mode);
+        assert_eq!(
+            output.status.code(),
+            Some(73),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let restarted = fixture.store(Retention::default());
+        let visible = restarted
+            .thread_messages("review", GENERAL_THREAD, 0, 20)
+            .unwrap();
+        assert_eq!(visible.len(), if mode == "before" { 1 } else { 2 });
+        if mode == "after" {
+            assert_eq!(visible[1].body, "Committed agent reply");
+        }
+    }
+}
+
+#[test]
+#[ignore = "subprocess fixture for concurrent thread access"]
+fn thread_process_fixture() {
+    let mode = std::env::var("REMEOW_THREAD_MODE").unwrap();
+    let root = PathBuf::from(std::env::var_os("REMEOW_THREAD_ROOT").unwrap());
+    let data = PathBuf::from(std::env::var_os("REMEOW_THREAD_DATA").unwrap());
+    let workspace = GitBackend.discover(&root).unwrap().unwrap();
+    let mut store = Store::open_in(&data, &workspace, Retention::default()).unwrap();
+    let observed = observation(&workspace.root, "thread-agent");
+    let binding = store.active_agent("review").unwrap().unwrap();
+    match mode.as_str() {
+        "read" => {
+            let visible = store
+                .thread_messages("review", GENERAL_THREAD, 0, 20)
+                .unwrap();
+            assert_eq!(visible.len(), 1);
+            assert_eq!(visible[0].body, "Published draft");
+            let messages = store
+                .published_messages("review", binding.id, &observed, 0, 20)
+                .unwrap();
+            assert_eq!(messages.len(), 1);
+        }
+        "before" => {
+            let path = PathBuf::from(std::env::var_os("REMEOW_THREAD_DATABASE").unwrap());
+            let mut connection = rusqlite::Connection::open(path).unwrap();
+            let pending = connection.transaction().unwrap();
+            pending.execute(
+                "INSERT INTO thread_message (thread_id, session_id, body) VALUES (1, 'review', 'Uncommitted')",
+                [],
+            ).unwrap();
+            process::exit(73);
+        }
+        "after" => {
+            store
+                .post_agent_message(
+                    "review",
+                    binding.id,
+                    &observed,
+                    GENERAL_THREAD,
+                    &message("Committed agent reply", None),
+                )
+                .unwrap();
+            process::exit(73);
+        }
+        _ => unreachable!("fixture mode"),
+    }
 }
 
 #[test]

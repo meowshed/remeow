@@ -14,8 +14,8 @@ use crate::{
     },
     review::anchor::{Attachment, SourceLines},
     store::{
-        DEFAULT_SESSION, DirectiveEvidence, DirectiveStatus, ReviewMark, ReviewState, Session,
-        Store, StoredDirective,
+        DEFAULT_SESSION, DirectiveEvidence, DirectiveStatus, Message, ReviewMark, ReviewState,
+        Session, Store, StoredDirective, Thread,
     },
     vcs::{Comparison, Content, FileVersion, VcsBackend, git::GitBackend},
 };
@@ -151,7 +151,44 @@ fn attach(
     saved: &StoredDirective,
     sources: &mut HashMap<(PathBuf, Side), Option<Arc<[u8]>>>,
 ) -> Option<Location> {
-    let mut location = saved.directive.location.clone();
+    let AnchorProjection::Exact(location) = project_anchor(
+        comparison,
+        &saved.directive.location,
+        saved.evidence.as_ref(),
+        sources,
+        false,
+    )?
+    else {
+        return None;
+    };
+    Some(location)
+}
+
+fn find_candidates(
+    comparison: &Comparison,
+    location: &Location,
+    evidence: Option<&DirectiveEvidence>,
+) -> Vec<(RepoPath, LineRange)> {
+    if let Some(AnchorProjection::Unbound(candidates)) =
+        project_anchor(comparison, location, evidence, &mut HashMap::new(), true)
+    {
+        return candidates;
+    }
+    Vec::new()
+}
+
+enum AnchorProjection {
+    Exact(Location),
+    Unbound(Vec<(RepoPath, LineRange)>),
+}
+
+fn project_anchor(
+    comparison: &Comparison,
+    location: &Location,
+    evidence: Option<&DirectiveEvidence>,
+    sources: &mut HashMap<(PathBuf, Side), Option<Arc<[u8]>>>,
+    include_candidates: bool,
+) -> Option<AnchorProjection> {
     let original = location.range?;
     let mut path = location.path.to_native().ok()?;
     let side = location.side;
@@ -182,18 +219,26 @@ fn attach(
         .or_insert_with(|| read(comparison, &path, side))
         .as_ref()?;
     let source = SourceLines::new(std::str::from_utf8(bytes).ok()?);
-    let Attachment::Exact(range) = source.locate(
-        original,
-        location.excerpt.as_deref()?,
-        saved.evidence.as_ref(),
-    ) else {
-        return None;
+    let excerpt = location.excerpt.as_deref()?;
+    let repo_path = RepoPath::from_relative(&path).ok()?;
+    let Attachment::Exact(range) = source.locate(original, excerpt, evidence) else {
+        let candidates = if include_candidates {
+            source
+                .candidates(excerpt)
+                .take(16)
+                .map(|range| (repo_path.clone(), range))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        return Some(AnchorProjection::Unbound(candidates));
     };
     let evidence = source.capture(range)?;
-    location.path = RepoPath::from_relative(&path).ok()?;
+    let mut location = location.clone();
+    location.path = repo_path;
     location.range = Some(range);
     location.source_generation = format!("{revision}:{}", evidence.document);
-    Some(location)
+    Some(AnchorProjection::Exact(location))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -242,6 +287,7 @@ impl Draft {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Request {
     Save(Box<Draft>),
+    ReadThread(String),
     Resolution {
         id: String,
         version: u64,
@@ -262,15 +308,41 @@ pub enum Request {
     },
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub struct History {
+    pub thread: Thread,
+    pub messages: Vec<Message>,
+    pub candidates: Vec<(RepoPath, LineRange)>,
+}
+
+pub(crate) enum Response {
+    State(State),
+    History(Box<History>),
+}
+
 impl Request {
     pub(crate) fn run(
         self,
         comparison: &Comparison,
         cancel: &CancellationToken,
-    ) -> io::Result<State> {
-        let result = (|| -> Result<State> {
+    ) -> io::Result<Response> {
+        let result = (|| -> Result<Response> {
             ensure!(!cancel.is_cancelled(), "review edit cancelled");
             let mut store = Store::open(&comparison.workspace)?;
+            if let Self::ReadThread(id) = self {
+                let thread = store.directive_thread(DEFAULT_SESSION, &id)?;
+                let messages = store.latest_thread_messages(DEFAULT_SESSION, thread.id, 128)?;
+                let candidates = if let Some(anchor) = &thread.confirmed_anchor {
+                    find_candidates(comparison, &anchor.location, anchor.evidence.as_ref())
+                } else {
+                    Vec::new()
+                };
+                return Ok(Response::History(Box::new(History {
+                    thread,
+                    messages,
+                    candidates,
+                })));
+            }
             let (session, retired) = store.edit_default(&comparison.base, |session| {
                 let count = session.state.marks.len();
                 self.apply(session)?;
@@ -287,10 +359,10 @@ impl Request {
                 Self::Expire { .. } if retired => {
                     Some("Changed accepted content returned to review")
                 }
-                Self::Expire { .. } => None,
+                Self::Expire { .. } | Self::ReadThread(_) => None,
             }
             .map(str::to_owned);
-            Ok(state)
+            Ok(Response::State(state))
         })();
         result.map_err(|error| io::Error::other(format!("{error:#}")))
     }
@@ -309,6 +381,7 @@ impl Request {
             Ok(index)
         };
         match self {
+            Self::ReadThread(_) => unreachable!("read threads before editing review state"),
             Self::Save(draft) => {
                 let instruction = draft.instruction.trim();
                 ensure!(

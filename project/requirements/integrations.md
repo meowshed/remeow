@@ -81,3 +81,16 @@ Verification and scope are specified in [#17](https://github.com/meowshed/remeow
 Remeow MUST persist an explicit agent instance binding for each worktree review session and preserve the original recipient of each staged delivery across replacement or disconnect.
 
 Verification and scope are specified in [#38](https://github.com/meowshed/remeow/issues/38).
+
+## REQ-0026
+
+- class: functional
+- status: approved
+- revised: 2026-12-21
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/store.rs, tests/pty.rs]
+
+Remeow MUST keep one persistent General thread per worktree and stable code threads for directives, with independent review decisions, source evidence, message publication and read positions.
+
+Verification and scope are specified in [#37](https://github.com/meowshed/remeow/issues/37).
