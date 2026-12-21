@@ -131,7 +131,7 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
             code_row(pointer, marker, line, file.text(line), width)
         }
     };
-    if selected {
+    if selected || app.review.in_selection(cursor, file) {
         style = style.add_modifier(Modifier::REVERSED);
     }
     Line::from(value).style(style)
@@ -252,6 +252,7 @@ mod tests {
             comparison,
             review,
             worktrees: Vec::new(),
+            refs: Vec::new(),
         })));
     }
 

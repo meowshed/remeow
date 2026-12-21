@@ -11,6 +11,10 @@ In the unified review stream, use `]c` / `[c` to move between hunks, `f` to
 focus the current file, and `za` to fold or unfold. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
 
+Wait after any chord prefix to see its available continuations. Press Tab
+in `:` for command and argument completion, or use `:help QUERY` to search.
+See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).
+
 For Starlark settings, start with [examples/config.star](examples/config.star).
 Use `remeow config check` to validate settings, `remeow config show` to inspect
 their redacted values, and `:reload` in the shell to apply changes.

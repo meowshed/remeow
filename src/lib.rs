@@ -70,21 +70,34 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
 
     let result = loop {
         let event = tokio::select! {
-            event = runtime.next(&mut input) => event,
+            biased;
             signal = &mut stop => break signal,
+            () = wait_input_deadline(app.input_deadline()) => Ok(RuntimeEvent::InputDeadline),
+            event = runtime.next(&mut input) => event,
         };
         match event {
-            Ok(RuntimeEvent::Input(event)) => match app.handle(event) {
+            Ok(event @ (RuntimeEvent::Input(_) | RuntimeEvent::InputDeadline)) => match match event
+            {
+                RuntimeEvent::Input(event) => app.handle(event),
+                RuntimeEvent::InputDeadline => app.input_tick(tokio::time::Instant::now()),
+                _ => unreachable!(),
+            } {
                 Update::Unchanged => {}
                 Update::Redraw => runtime.invalidate(),
                 Update::Quit => break Ok(()),
+                Update::MouseCapture(enabled) => {
+                    terminal.mouse_capture(enabled)?;
+                    runtime.invalidate();
+                }
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
                 Update::ReloadConfig => {
                     request_config(&mut app, &mut runtime, &sources, &config_root)
                 }
             },
             Ok(RuntimeEvent::Render) => {
-                if let Err(error) = terminal.draw(|frame| ui::draw(frame, &app)) {
+                if let Err(error) =
+                    terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
+                {
                     break if io::stdout().is_terminal() {
                         Err(error)
                     } else {
@@ -144,6 +157,14 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     // reconciliation of these completions before exiting.
     let _ = runtime.workers.shutdown().await;
     result
+}
+
+async fn wait_input_deadline(deadline: Option<tokio::time::Instant>) {
+    if let Some(deadline) = deadline {
+        tokio::time::sleep_until(deadline).await;
+    } else {
+        std::future::pending::<()>().await;
+    }
 }
 
 fn request_repository(

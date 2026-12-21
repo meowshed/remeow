@@ -95,11 +95,12 @@ Verification and scope are specified in [#20](https://github.com/meowshed/remeow
 ## REQ-0021
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/app/tests.rs, tests/pty.rs]
 
-Remeow MUST expose context-appropriate commands through discoverable Leader hints and equivalent pointer actions where useful.
+Remeow MUST expose context-appropriate commands through command and argument completion, hints for all incomplete chords, and equivalent pointer actions where useful.
 
 Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22).

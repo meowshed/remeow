@@ -364,6 +364,11 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     terminal.expect(&head.as_bytes()[..12], 0)?;
     terminal.expect(b"review sample line", 0)?;
     let after = terminal.output.len();
+    terminal.send(b"z")?;
+    terminal.expect(b"Unfold", after)?;
+    terminal.send(b"R")?;
+
+    let after = terminal.output.len();
     terminal.send(b"]ca")?;
     terminal.expect(b"[accepted]", after)?;
     std::fs::write(&changed, "replacement diff content\n")?;
@@ -371,7 +376,7 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     terminal.send(b"r")?;
     terminal.expect(b"replacement diff content", after)?;
     let after = terminal.output.len();
-    terminal.send(b":base comparison\r")?;
+    terminal.send(b":base comp\t\r")?;
     terminal.expect(b"comparison (", after)?;
     let after = terminal.output.len();
     terminal.resize(98, 25)?;

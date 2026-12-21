@@ -1,0 +1,81 @@
+---
+id: SPC-0008
+artifact: spec
+status: live
+revised: 2026-12-21
+states: [REQ-0021]
+---
+
+# TUI commands, completion and input
+
+## Scope
+
+The terminal shell uses named commands for the command prompt, key bindings,
+help, chord hints and pointer actions. Context determines which commands
+are available. The picker, symbol search and live grep supply their own
+actions and pointer targets in their feature issues.
+
+## Boundary
+
+The command registry defines stable names, descriptions and argument kinds.
+The command prompt and Starlark key bindings parse the same invocation text.
+Use single or double quotes for an argument with spaces. Backslash escapes
+the next character outside single quotes. Command arguments for pointer
+actions use the same types and check availability before dispatch.
+
+The key trie resolves sequences of one to eight strokes. Exact duplicate
+bindings after Leader expansion are rejected. A short binding that is also
+a prefix is accepted when `keymap(chord_timeout_ms = ...)` is configured.
+The hint delay is independent of the short-binding deadline. Floor and ceiling
+for the short-binding deadline are 1 and 5,000 milliseconds. The hint delay
+defaults to 300 milliseconds and can be set to zero.
+
+## Behaviour
+
+- Every active incomplete chord can open a continuation popup. This includes
+  Leader, `g`, `z`, `[`, `]`, `Ctrl-w` and configured sequences at any depth.
+  The popup lists the continuations available in the active pane or modal.
+  Fast chords run before the popup delay. Repeated key events can repeat a
+  direct action, while an active chord waits for a new key press. Escape
+  cancels the chord. An invalid continuation may still act as an independent
+  binding from the root of the trie. An ambiguous short binding runs at its
+  configured deadline if a continuation has yet to select a longer one.
+- `:` edits text at the cursor with UTF-8-safe boundaries. Tab and Shift-Tab
+  complete and cycle command names or argument values. Completion replaces
+  the active token and retains the rest of the line. Escape dismisses the
+  suggestions before it closes the prompt. Enter validates and dispatches
+  the complete invocation. `:base` suggests HEAD and available Git refs from
+  the repository read. `:worktree` suggests available worktree numbers and
+  paths, quoting paths with spaces. Changing the workspace or its observed
+  generation clears cached suggestions.
+- `?` opens help. `:help QUERY` searches names, labels and bindings.
+  `j/k` and `Ctrl-d/u` scroll help. The default Leader is Space.
+  Leader `f`, `/` and `s` are reserved for files, grep and symbols and
+  appear when their command providers are available. The same availability
+  rule applies to `c`, `p`, `R`, `E` and `S`. `Ctrl-w z` zooms
+  the focused pane. Use `Ctrl-w h` for leftward focus where `Ctrl-h`
+  is encoded as Backspace and `Ctrl-w j` for the drawer where `Ctrl-j`
+  becomes Enter. Jump-forward retains enhanced `Ctrl-i` and
+  has `Alt-i` and `g i` alternatives for terminals that encode Tab or
+  lose the Alt modifier.
+- A click focuses a pane or selects a visible review row. Click a file's
+  or hunk's fold glyph to toggle its fold. Drag inside the diff to select
+  source lines within one file and on one comparison side. The wheel
+  scrolls the review viewport under the pointer and preserves pane focus.
+  The current cursor stays selected while it remains visible. Dragging a
+  divider adjusts a pane within its size bounds. A worktree row and a
+  visible executable chord hint use the same command as keyboard input.
+- `:mouse_toggle` switches terminal mouse capture for the current run.
+  Use `--no-mouse` to start with native terminal selection. Starlark
+  settings control the default capture and wheel step. The popup uses
+  the existing text, status and modal border theme roles.
+
+## Failure paths
+
+An unavailable or malformed command keeps the prompt open with a diagnostic.
+A context or layout change clears the active prefix or rendered hit targets
+as applicable. A stale hit from a resized or regenerated viewport cannot
+invoke an action until a new frame publishes its hit map. No review operation
+can be selected from a deleted or hidden rendered row. Narrow terminals
+retain the prefix in the status line and clip the popup to the available
+area. Help lists the discoverable command set.

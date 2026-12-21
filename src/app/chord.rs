@@ -1,0 +1,182 @@
+use std::time::Duration;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use tokio::time::Instant;
+
+use super::{App, Modal, Update};
+use crate::config::{
+    Command,
+    invocation::{Argument, Invocation},
+    keys::Stroke,
+};
+
+pub(super) struct Chord {
+    node: usize,
+    label: String,
+    hint_at: Instant,
+    execute_at: Option<Instant>,
+    visible: bool,
+}
+
+impl App {
+    pub(super) fn key(&mut self, key: KeyEvent, now: Instant) -> Update {
+        let Some(stroke) = Stroke::new(key) else {
+            return Update::Unchanged;
+        };
+        if stroke.interrupt() {
+            return self.invoke(Invocation::plain(Command::Quit));
+        }
+        if key.code == KeyCode::Esc {
+            return self.invoke(Invocation::plain(Command::Cancel));
+        }
+        if matches!(self.modal, Some(Modal::Prompt(_))) {
+            return self.prompt_input(key);
+        }
+        if key.kind == KeyEventKind::Repeat && self.chord.is_some() {
+            return Update::Unchanged;
+        }
+        let prior = self.chord.take();
+        // An invalid continuation may still be a valid independent stroke.
+        let advanced = prior.as_ref().and_then(|chord| {
+            self.settings
+                .keymap
+                .child(chord.node, stroke)
+                .filter(|(_, node)| self.reachable(*node))
+        });
+        let (key_label, node) = if let Some((key_label, node)) = advanced {
+            (
+                format!(
+                    "{} {key_label}",
+                    prior.as_ref().expect("continuation has a prefix").label
+                ),
+                node,
+            )
+        } else if let Some((key_label, node)) = self.settings.keymap.child(0, stroke)
+            && self.reachable(node)
+        {
+            (key_label.to_owned(), node)
+        } else {
+            return if prior.is_some() {
+                Update::Redraw
+            } else {
+                Update::Unchanged
+            };
+        };
+        let direct = self
+            .settings
+            .keymap
+            .invocation(node)
+            .filter(|action| self.action_available(action))
+            .cloned();
+        if self
+            .settings
+            .keymap
+            .children(node)
+            .any(|(_, child)| self.reachable(child))
+        {
+            if key.kind == KeyEventKind::Repeat {
+                return Update::Unchanged;
+            }
+            let delay = self.settings.keymap.hint_delay_ms;
+            let execute_at = direct
+                .and(self.settings.keymap.chord_timeout_ms)
+                .map(|ms| now + Duration::from_millis(u64::from(ms)));
+            self.chord = Some(Chord {
+                node,
+                label: key_label,
+                hint_at: now + Duration::from_millis(u64::from(delay)),
+                execute_at,
+                visible: delay == 0,
+            });
+            Update::Redraw
+        } else {
+            direct.map_or(Update::Redraw, |action| self.invoke(action))
+        }
+    }
+
+    fn reachable(&self, node: usize) -> bool {
+        self.settings
+            .keymap
+            .invocation(node)
+            .is_some_and(|action| self.action_available(action))
+            || self
+                .settings
+                .keymap
+                .children(node)
+                .any(|(_, child)| self.reachable(child))
+    }
+
+    pub(crate) fn chord_label(&self) -> Option<&str> {
+        self.chord.as_ref().map(|chord| chord.label.as_str())
+    }
+
+    pub(crate) fn chord_hints(&self) -> Vec<(&str, String, Option<Invocation>)> {
+        let Some(chord) = self.chord.as_ref().filter(|chord| chord.visible) else {
+            return Vec::new();
+        };
+        self.settings
+            .keymap
+            .children(chord.node)
+            .filter_map(|(label, child)| {
+                if !self.reachable(child) {
+                    return None;
+                }
+                let action = self
+                    .settings
+                    .keymap
+                    .invocation(child)
+                    .filter(|action| self.action_available(action));
+                let more = self
+                    .settings
+                    .keymap
+                    .children(child)
+                    .any(|(_, node)| self.reachable(node));
+                let text = if let Some(action) = action {
+                    if action.argument == Argument::None {
+                        action.command.label().into()
+                    } else {
+                        action.to_string()
+                    }
+                } else {
+                    "More keys".into()
+                };
+                Some((
+                    label,
+                    if more && action.is_some() {
+                        format!("{text} …")
+                    } else {
+                        text
+                    },
+                    if more { None } else { action.cloned() },
+                ))
+            })
+            .collect()
+    }
+
+    pub(crate) fn input_deadline(&self) -> Option<Instant> {
+        let chord = self.chord.as_ref()?;
+        match (chord.visible, chord.execute_at) {
+            (true, deadline) => deadline,
+            (false, deadline) => {
+                Some(deadline.map_or(chord.hint_at, |deadline| deadline.min(chord.hint_at)))
+            }
+        }
+    }
+
+    pub(crate) fn input_tick(&mut self, now: Instant) -> Update {
+        let Some(chord) = &mut self.chord else {
+            return Update::Unchanged;
+        };
+        if chord.execute_at.is_some_and(|deadline| now >= deadline) {
+            let node = chord.node;
+            self.chord = None;
+            let action = self.settings.keymap.invocation(node).cloned();
+            return action.map_or(Update::Redraw, |action| self.invoke(action));
+        }
+        if !chord.visible && now >= chord.hint_at {
+            chord.visible = true;
+            return Update::Redraw;
+        }
+        Update::Unchanged
+    }
+}

@@ -11,6 +11,7 @@ const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
 pub enum RuntimeEvent<T> {
     Input(Event),
     InputClosed,
+    InputDeadline,
     Worker(Completion<T>),
     Render,
 }

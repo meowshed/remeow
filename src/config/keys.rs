@@ -4,6 +4,8 @@ use anyhow::{Result, bail, ensure};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde::Deserialize;
 
+use super::invocation::Invocation;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
     Close,
@@ -38,6 +40,27 @@ pub enum Command {
     ReviewUnfoldAll,
     ReviewAcceptHunk,
     ReviewAcceptFile,
+    Quit,
+    Cancel,
+    Choose,
+    Worktrees,
+    Worktree,
+    Base,
+    ReviewRow,
+    ReviewRange,
+    ReviewScroll,
+    ResizeSidebar,
+    ResizeContext,
+    ResizeDrawer,
+    FindFiles,
+    SearchText,
+    FindSymbols,
+    MouseToggle,
+    Directive,
+    Pin,
+    SwitchMode,
+    OpenEditor,
+    Send,
 }
 
 impl Command {
@@ -110,14 +133,60 @@ impl Command {
             "review_accept_file",
             "Accept current file",
         ),
+        (Self::Quit, "quit", "Quit"),
+        (Self::Cancel, "cancel", "Cancel innermost interaction"),
+        (Self::Choose, "choose", "Open selected worktree"),
+        (Self::Worktrees, "worktrees", "List worktrees"),
+        (Self::Worktree, "worktree", "Switch worktree"),
+        (Self::Base, "base", "Select comparison base"),
+        (Self::ReviewRow, "review_row", "Select a review row"),
+        (
+            Self::ReviewRange,
+            "review_range",
+            "Select a source line range",
+        ),
+        (
+            Self::ReviewScroll,
+            "review_scroll",
+            "Scroll the review viewport",
+        ),
+        (Self::ResizeSidebar, "resize_sidebar", "Set sidebar width"),
+        (Self::ResizeContext, "resize_context", "Set context width"),
+        (Self::ResizeDrawer, "resize_drawer", "Set drawer height"),
+        (Self::FindFiles, "find_files", "Find files"),
+        (Self::SearchText, "search_text", "Search text"),
+        (Self::FindSymbols, "find_symbols", "Find symbols"),
+        (
+            Self::MouseToggle,
+            "mouse_toggle",
+            "Toggle terminal mouse capture",
+        ),
+        (Self::Directive, "directive", "Create or edit a directive"),
+        (Self::Pin, "pin", "Toggle a context pin"),
+        (Self::SwitchMode, "switch_mode", "Switch Review and Explore"),
+        (
+            Self::OpenEditor,
+            "open_editor",
+            "Open selected source in editor",
+        ),
+        (Self::Send, "send", "Preview send to agent"),
     ];
 
     pub(crate) fn parse(name: &str) -> Result<Self> {
+        let name = match name {
+            "q" => "quit",
+            "reload" => "reload_config",
+            other => other,
+        };
         Self::ALL
             .iter()
             .find(|(_, id, _)| *id == name)
             .map(|(command, _, _)| *command)
             .ok_or_else(|| anyhow::anyhow!("unknown command {name:?}"))
+    }
+
+    pub(crate) fn all() -> impl Iterator<Item = Self> {
+        Self::ALL.iter().map(|(command, _, _)| *command)
     }
 
     pub fn name(self) -> &'static str {
@@ -141,6 +210,12 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("q", Command::Close),
     ("?", Command::Help),
     ("<Leader> ?", Command::Help),
+    ("<Leader> f", Command::FindFiles),
+    ("<Leader> /", Command::SearchText),
+    ("<Leader> s", Command::FindSymbols),
+    ("Enter", Command::Choose),
+    ("Up", Command::ReviewUp),
+    ("Down", Command::ReviewDown),
     (":", Command::Prompt),
     ("V", Command::Visual),
     ("Ctrl-h", Command::FocusSidebar),
@@ -158,6 +233,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("Tab", Command::Compare),
     ("Ctrl-i", Command::JumpForward),
     ("Alt-i", Command::JumpForward),
+    ("g i", Command::JumpForward),
     ("r", Command::Refresh),
     ("k", Command::ReviewUp),
     ("j", Command::ReviewDown),
@@ -175,6 +251,11 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("z R", Command::ReviewUnfoldAll),
     ("a", Command::ReviewAcceptHunk),
     ("A", Command::ReviewAcceptFile),
+    ("c", Command::Directive),
+    ("p", Command::Pin),
+    ("R", Command::SwitchMode),
+    ("E", Command::OpenEditor),
+    ("S", Command::Send),
 ];
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -182,6 +263,7 @@ const DEFAULTS: &[(&str, Command)] = &[
 pub(super) struct KeymapPatch {
     pub leader: Option<String>,
     pub hint_delay_ms: Option<u16>,
+    pub chord_timeout_ms: Option<u16>,
     pub bindings: BTreeMap<String, Option<String>>,
     #[serde(skip)]
     pub location: Option<String>,
@@ -198,6 +280,12 @@ impl KeymapPatch {
         if let Some(delay) = self.hint_delay_ms {
             ensure!(delay <= 3000, "hint_delay_ms must be between 0 and 3000");
         }
+        if let Some(timeout) = self.chord_timeout_ms {
+            ensure!(
+                (1..=5000).contains(&timeout),
+                "chord_timeout_ms must be between 1 and 5000"
+            );
+        }
         let mut seen: Vec<(&str, Vec<Stroke>)> = Vec::new();
         for (binding, command) in &self.bindings {
             let chord = parse_chord(binding, leader)?;
@@ -212,10 +300,10 @@ impl KeymapPatch {
                     {
                         continue;
                     }
-                    validate_chords(other, keys, binding, &chord)?;
+                    validate_chords(other, keys, binding, &chord, true)?;
                 }
                 seen.push((binding, chord));
-                Command::parse(command)?;
+                Invocation::parse(command)?;
             }
         }
         Ok(())
@@ -257,43 +345,45 @@ impl Stroke {
 struct Binding {
     spelling: String,
     keys: Vec<Stroke>,
-    command: Command,
+    invocation: Invocation,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Keymap {
     pub leader: String,
     pub hint_delay_ms: u16,
+    pub chord_timeout_ms: Option<u16>,
     bindings: Vec<Binding>,
+    trie: Vec<Node>,
 }
 
 impl Default for Keymap {
     fn default() -> Self {
-        Self::build("Space".into(), 300, &BTreeMap::new()).expect("valid default keymap")
+        Self::build("Space".into(), 300, None, &BTreeMap::new()).expect("valid default keymap")
     }
 }
 
-#[derive(Debug, Eq, PartialEq)]
-pub(crate) enum Match {
-    Command(Command),
-    Prefix,
-    Missing,
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct Node {
+    children: Vec<(Stroke, String, usize)>,
+    invocation: Option<Invocation>,
 }
 
 impl Keymap {
     pub(super) fn build(
         leader: String,
         hint_delay_ms: u16,
+        chord_timeout_ms: Option<u16>,
         overrides: &BTreeMap<String, Option<String>>,
     ) -> Result<Self> {
         let leader_key = parse_leader(&leader)?;
         let mut bindings = BTreeMap::new();
         for (spelling, command) in DEFAULTS {
-            bindings.insert((*spelling).to_owned(), *command);
+            bindings.insert((*spelling).to_owned(), Invocation::plain(*command));
         }
         for (spelling, command) in overrides {
             if let Some(command) = command {
-                bindings.insert(spelling.clone(), Command::parse(command)?);
+                bindings.insert(spelling.clone(), Invocation::parse(command)?);
             } else {
                 let keys = parse_chord(spelling, leader_key)?;
                 bindings
@@ -301,49 +391,90 @@ impl Keymap {
             }
         }
         let mut resolved: Vec<Binding> = Vec::new();
-        for (spelling, command) in bindings {
+        for (spelling, invocation) in bindings {
             let keys = parse_chord(&spelling, leader_key)?;
             ensure!(
                 !keys.iter().any(|key| key.reserved()),
                 "reserved key in {spelling:?}"
             );
             for existing in &resolved {
-                validate_chords(&existing.spelling, &existing.keys, &spelling, &keys)?;
+                validate_chords(
+                    &existing.spelling,
+                    &existing.keys,
+                    &spelling,
+                    &keys,
+                    chord_timeout_ms.is_some(),
+                )?;
             }
             resolved.push(Binding {
                 spelling,
-                command,
+                invocation,
                 keys,
             });
+        }
+        let mut trie = vec![Node::default()];
+        for binding in &resolved {
+            let tokens = binding.spelling.split_whitespace();
+            let mut parent = 0;
+            for (key, token) in binding.keys.iter().zip(tokens) {
+                parent = if let Some(child) = trie[parent]
+                    .children
+                    .iter()
+                    .find(|(stroke, _, _)| stroke == key)
+                {
+                    child.2
+                } else {
+                    let child = trie.len();
+                    trie.push(Node::default());
+                    let label = if token == "<Leader>" { &leader } else { token };
+                    trie[parent].children.push((*key, label.into(), child));
+                    child
+                };
+            }
+            trie[parent].invocation = Some(binding.invocation.clone());
+        }
+        for node in &mut trie {
+            node.children.sort_by(|left, right| left.1.cmp(&right.1));
         }
         Ok(Self {
             leader,
             hint_delay_ms,
+            chord_timeout_ms,
             bindings: resolved,
+            trie,
         })
     }
 
     pub fn bindings(&self) -> impl Iterator<Item = (String, Command)> + '_ {
+        self.invocations()
+            .map(|(keys, invocation)| (keys, invocation.command))
+    }
+
+    pub(crate) fn invocations(&self) -> impl Iterator<Item = (String, &Invocation)> + '_ {
         self.bindings.iter().map(|binding| {
             (
                 binding.spelling.replace("<Leader>", &self.leader),
-                binding.command,
+                &binding.invocation,
             )
         })
     }
 
-    pub(crate) fn resolve(&self, prefix: Option<Stroke>, key: Stroke) -> Match {
-        for binding in &self.bindings {
-            match (prefix, binding.keys.as_slice()) {
-                (Some(first), [left, right]) if first == *left && key == *right => {
-                    return Match::Command(binding.command);
-                }
-                (None, [only]) if key == *only => return Match::Command(binding.command),
-                (None, [left, _]) if key == *left => return Match::Prefix,
-                _ => {}
-            }
-        }
-        Match::Missing
+    pub(crate) fn child(&self, node: usize, key: Stroke) -> Option<(&str, usize)> {
+        self.trie[node]
+            .children
+            .iter()
+            .find_map(|(stroke, label, next)| (*stroke == key).then_some((label.as_str(), *next)))
+    }
+
+    pub(crate) fn invocation(&self, node: usize) -> Option<&Invocation> {
+        self.trie[node].invocation.as_ref()
+    }
+
+    pub(crate) fn children(&self, node: usize) -> impl Iterator<Item = (&str, usize)> + '_ {
+        self.trie[node]
+            .children
+            .iter()
+            .map(|(_, label, next)| (label.as_str(), *next))
     }
 }
 
@@ -354,9 +485,15 @@ fn default_leader() -> Stroke {
     }
 }
 
-fn validate_chords(left: &str, a: &[Stroke], right: &str, b: &[Stroke]) -> Result<()> {
+fn validate_chords(
+    left: &str,
+    a: &[Stroke],
+    right: &str,
+    b: &[Stroke],
+    ambiguity: bool,
+) -> Result<()> {
     ensure!(
-        !a.starts_with(b) && !b.starts_with(a),
+        a != b && (ambiguity || (!a.starts_with(b) && !b.starts_with(a))),
         "duplicate or ambiguous bindings {left:?} and {right:?}"
     );
     Ok(())
@@ -380,8 +517,8 @@ fn parse_chord(label: &str, leader: Stroke) -> Result<Vec<Stroke>> {
         })
         .collect::<Result<Vec<_>>>()?;
     ensure!(
-        (1..=2).contains(&keys.len()),
-        "expected one or two key strokes in {label:?}"
+        (1..=8).contains(&keys.len()),
+        "expected one to eight key strokes in {label:?}"
     );
     Ok(keys)
 }
@@ -437,29 +574,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terminal_aliases_and_window_zoom_keep_their_default_bindings() {
+    fn terminal_aliases_keep_tab_zoom_and_fold_distinct() {
         let keys = Keymap::default();
-        let tab = Stroke::new(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)).unwrap();
-        assert_eq!(keys.resolve(None, tab), Match::Command(Command::Compare));
-        for modifier in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
-            let forward = Stroke::new(KeyEvent::new(KeyCode::Char('i'), modifier)).unwrap();
-            assert_eq!(
-                keys.resolve(None, forward),
-                Match::Command(Command::JumpForward)
-            );
+        for (binding, command) in [
+            ("Tab", Command::Compare),
+            ("Ctrl-i", Command::JumpForward),
+            ("Alt-i", Command::JumpForward),
+            ("g i", Command::JumpForward),
+            ("Ctrl-w z", Command::Zoom),
+            ("z a", Command::ReviewToggleFold),
+            ("z R", Command::ReviewUnfoldAll),
+        ] {
+            let node = binding.split_whitespace().fold(0, |node, key| {
+                keys.child(node, parse_stroke(key).unwrap()).unwrap().1
+            });
+            assert_eq!(keys.invocation(node).unwrap().command, command);
         }
-        let z = parse_stroke("z").unwrap();
-        let window = parse_stroke("Ctrl-w").unwrap();
-        assert_eq!(keys.resolve(None, z), Match::Prefix);
-        assert_eq!(
-            keys.resolve(Some(z), parse_stroke("a").unwrap()),
-            Match::Command(Command::ReviewToggleFold)
-        );
-        assert_eq!(
-            keys.resolve(Some(z), parse_stroke("R").unwrap()),
-            Match::Command(Command::ReviewUnfoldAll)
-        );
-        assert_eq!(keys.resolve(None, window), Match::Prefix);
-        assert_eq!(keys.resolve(Some(window), z), Match::Command(Command::Zoom));
     }
 }

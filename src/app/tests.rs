@@ -1,0 +1,342 @@
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::{Terminal, backend::TestBackend};
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use crate::{
+    config::{Options, Sources},
+    review::Review,
+    vcs::{
+        BackendId, Baseline, Change, ChangeKind, Comparison, Content, FileMode, FileVersion,
+        Provenance, Workspace, WorkspaceId, WorkspaceLocation,
+    },
+};
+
+fn review_app() -> App {
+    let mut app = App::new("/demo", 100, 19);
+    let version = |text: &str| FileVersion {
+        mode: Some(FileMode::Regular),
+        content: Content::Text(Arc::from(text.as_bytes())),
+    };
+    let changes = (0..20)
+        .map(|index| Change {
+            path: format!("code-{index:02}.rs").into(),
+            renamed_from: None,
+            kind: ChangeKind::Modified,
+            base: Some(version("shared\nold\ncontext\n")),
+            index: None,
+            working: Some(version("shared\n東京\ncontext\n")),
+            provenance: Provenance::default(),
+        })
+        .collect();
+    let comparison = Comparison {
+        workspace: Workspace {
+            id: WorkspaceId {
+                backend: BackendId("git".into()),
+                identity: "/demo/.git".into(),
+            },
+            root: "/demo".into(),
+        },
+        base: Baseline {
+            label: "HEAD".into(),
+            revision: None,
+        },
+        head: None,
+        changes,
+        ignored: Vec::new(),
+    };
+    let review = Review::build(
+        &comparison,
+        WorkspaceVersion::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let worktree = |path: &str, available| WorkspaceLocation {
+        root: PathBuf::from(path),
+        branch: None,
+        available,
+        locked: false,
+    };
+    app.scanned(Ok(Some(RepositoryView {
+        comparison,
+        review,
+        refs: vec!["feature/one".into(), "feature/two".into()],
+        worktrees: vec![
+            worktree("/demo", true),
+            worktree("/demo/other tree", true),
+            worktree("/demo/unavailable", false),
+        ],
+    })));
+    app
+}
+
+fn input(app: &mut App, code: KeyCode, modifiers: KeyModifiers, now: Instant) -> Update {
+    app.handle_at(Event::Key(KeyEvent::new(code, modifiers)), now)
+}
+
+fn press(app: &mut App, ch: char) -> Update {
+    input(app, KeyCode::Char(ch), KeyModifiers::NONE, Instant::now())
+}
+
+fn named(app: &mut App, command: &str) -> Update {
+    press(app, ':');
+    app.handle(Event::Paste(command.into()));
+    input(app, KeyCode::Enter, KeyModifiers::NONE, Instant::now())
+}
+
+fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) -> Update {
+    app.handle(Event::Mouse(MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }))
+}
+
+fn render(app: &mut App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(app.width, app.height)).unwrap();
+    terminal
+        .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, app)))
+        .unwrap();
+    terminal
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect()
+}
+
+fn prompt(app: &App) -> &Prompt {
+    let Some(Modal::Prompt(prompt)) = &app.modal else {
+        panic!("expected prompt")
+    };
+    prompt
+}
+
+fn user_config(app: &mut App, text: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.star");
+    fs::write(&path, text).unwrap();
+    let options = Options {
+        user_config: Some(path),
+        ..Options::default()
+    };
+    let settings = Sources::new(options, &app.workspace)
+        .unwrap()
+        .load(&app.workspace, &CancellationToken::new())
+        .unwrap();
+    app.configure(settings, false);
+}
+
+#[test]
+fn delay_and_popup_cover_every_prefix_with_contextual_hints() {
+    let mut app = review_app();
+    let now = Instant::now();
+    for (prefix, mods, continuation) in [
+        (' ', KeyModifiers::NONE, "?"),
+        ('g', KeyModifiers::NONE, "g"),
+        ('z', KeyModifiers::NONE, "a"),
+        ('[', KeyModifiers::NONE, "c"),
+        (']', KeyModifiers::NONE, "c"),
+        ('w', KeyModifiers::CONTROL, "v"),
+    ] {
+        input(&mut app, KeyCode::Char(prefix), mods, now);
+        assert!(app.chord_label().is_some(), "{prefix}");
+        assert!(app.chord_hints().is_empty());
+        assert_eq!(
+            app.input_tick(now + Duration::from_millis(299)),
+            Update::Unchanged
+        );
+        assert_eq!(
+            app.input_tick(now + Duration::from_millis(300)),
+            Update::Redraw
+        );
+        let hints = app.chord_hints();
+        assert!(
+            hints.iter().any(|(label, _, _)| *label == continuation),
+            "{prefix}"
+        );
+        assert!(!hints.iter().any(|(label, _, _)| *label == "/"));
+        let screen = render(&mut app);
+        assert!(screen.contains(app.chord_label().unwrap()));
+        input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+        assert!(app.chord_label().is_none());
+    }
+    input(&mut app, KeyCode::Char('z'), KeyModifiers::NONE, now);
+    input(
+        &mut app,
+        KeyCode::Char('m'),
+        KeyModifiers::NONE,
+        now + Duration::from_millis(10),
+    );
+    assert!(app.chord_hints().is_empty());
+    assert!(app.review.folded(app.review.cursor()));
+}
+
+#[test]
+fn custom_multistroke_chords_and_short_command_use_distinct_deadlines() {
+    let mut app = review_app();
+    user_config(
+        &mut app,
+        r#"
+settings = config(keymap=keymap(
+    hint_delay_ms=75,
+    chord_timeout_ms=200,
+    bindings={"F2": "help", "F2 x y": "worktree 2", "F3": "base feature/one"},
+))
+"#,
+    );
+    let now = Instant::now();
+    input(&mut app, KeyCode::F(2), KeyModifiers::NONE, now);
+    assert_eq!(app.input_deadline(), Some(now + Duration::from_millis(75)));
+    app.input_tick(now + Duration::from_millis(75));
+    assert_eq!(app.chord_hints()[0].0, "x");
+    assert_eq!(app.input_deadline(), Some(now + Duration::from_millis(200)));
+    app.handle_at(
+        Event::Key(KeyEvent::new_with_kind(
+            KeyCode::F(2),
+            KeyModifiers::NONE,
+            KeyEventKind::Repeat,
+        )),
+        now,
+    );
+    assert!(app.chord_label().is_some());
+    app.input_tick(now + Duration::from_millis(200));
+    assert!(matches!(app.modal, Some(Modal::Help { .. })));
+    press(&mut app, 'q');
+    input(&mut app, KeyCode::F(2), KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Char('x'), KeyModifiers::NONE, now);
+    app.input_tick(now + Duration::from_millis(75));
+    assert_eq!(app.chord_hints()[0].1, "worktree 2");
+    let from_key = input(&mut app, KeyCode::Char('y'), KeyModifiers::NONE, now);
+    assert_eq!(from_key, named(&mut app, "worktree 2"));
+    assert_eq!(from_key, Update::Repository(RepositoryRequest::Worktree(2)));
+    assert_eq!(
+        input(&mut app, KeyCode::F(3), KeyModifiers::NONE, now),
+        named(&mut app, "base feature/one")
+    );
+}
+
+#[test]
+fn command_completion_keeps_cursor_suffix_quoting_unicode_and_fresh_context() {
+    let mut app = review_app();
+    let now = Instant::now();
+    press(&mut app, ':');
+    app.handle(Event::Paste("ba feature/one".into()));
+    input(&mut app, KeyCode::Home, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Right, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Right, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert_eq!(prompt(&app).text, "base feature/one");
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    assert!(matches!(app.modal, Some(Modal::Prompt(_))));
+    assert!(prompt(&app).completion.is_none());
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    press(&mut app, ':');
+    app.handle(Event::Paste("worktree \"/demo/o".into()));
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert_eq!(prompt(&app).text, "worktree \"/demo/other tree\"");
+    assert_eq!(
+        input(&mut app, KeyCode::Enter, KeyModifiers::NONE, now),
+        Update::Repository(RepositoryRequest::Worktree(2))
+    );
+
+    press(&mut app, ':');
+    app.handle(Event::Paste("help \"東x京\"".into()));
+    for _ in 0..2 {
+        input(&mut app, KeyCode::Left, KeyModifiers::NONE, now);
+    }
+    input(&mut app, KeyCode::Backspace, KeyModifiers::NONE, now);
+    assert_eq!(prompt(&app).text, "help \"東京\"");
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+
+    press(&mut app, ':');
+    app.handle(Event::Paste("base feature/".into()));
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert!(prompt(&app).completion.is_some());
+    app.scan(RepositoryRequest::Refresh).unwrap();
+    assert!(prompt(&app).completion.is_none());
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert!(prompt(&app).completion.is_none());
+}
+
+#[test]
+fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
+    let mut app = review_app();
+    assert_eq!(named(&mut app, "mouse_toggle"), Update::MouseCapture(true));
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 2, 4);
+    assert!(app.review.folded(app.review.cursor()));
+    named(&mut app, "review_toggle_fold");
+    assert!(!app.review.folded(app.review.cursor()));
+
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 23, 5);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 16, 7);
+    assert_eq!(app.mode, Mode::Visual);
+    let cursor = app.review.cursor();
+    let file = &app.repository.as_ref().unwrap().review.files[cursor.file];
+    assert!(app.review.in_selection(cursor, file));
+    let deletion = crate::review::Cursor {
+        file: 0,
+        row: crate::review::Row::Line(0, 1),
+    };
+    assert!(!app.review.in_selection(deletion, file));
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 16, 7);
+    named(&mut app, "mouse_toggle");
+    // Toggling capture does not mutate the source selection.
+    assert_eq!(app.mode, Mode::Visual);
+    named(&mut app, "mouse_toggle");
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+
+    press(&mut app, 'e');
+    assert_eq!(app.focus, Pane::Sidebar);
+    render(&mut app);
+    let old = app.review.cursor();
+    let before = app.review.rows(app.review_height()).next().unwrap().0;
+    mouse(&mut app, MouseEventKind::ScrollDown, 54, 6);
+    assert_eq!(app.focus, Pane::Sidebar);
+    assert_ne!(
+        before,
+        app.review.rows(app.review_height()).next().unwrap().0
+    );
+    assert_eq!(old, app.review.cursor());
+
+    render(&mut app);
+    let sidebar = app.side_width(Pane::Sidebar, app.width);
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        sidebar - 1,
+        6,
+    );
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 6);
+    assert_eq!(app.side_width(Pane::Sidebar, app.width), app.width / 3);
+    render(&mut app);
+    app.handle(Event::Resize(40, 10));
+    assert_eq!(
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 30, 5),
+        Update::Unchanged
+    );
+    assert_eq!(app.focus, Pane::Main);
+}
+
+#[test]
+fn named_and_pointer_worktree_actions_use_the_same_availability() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    assert_eq!(named(&mut app, "worktree 3"), Update::Redraw);
+    assert!(prompt(&app).error.is_some());
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    named(&mut app, "worktrees");
+    render(&mut app);
+    assert_eq!(
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 9),
+        Update::Unchanged
+    );
+    let action = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 8);
+    assert_eq!(action, Update::Repository(RepositoryRequest::Worktree(2)));
+}

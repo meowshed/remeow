@@ -41,14 +41,15 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   until the trusted workspace is selected again.
 - User values override built-ins, the trusted overlay overrides user values,
   and `--leader KEY` and `--no-mouse` apply last. Theme roles replace
-  individual colors. Keymap bindings are one or two key strokes and can use
-  `<Leader>`. Set a mapping to `None` to remove it. ID-based declarations
+  individual colors. Keymap bindings use one to eight strokes and can use
+  `<Leader>`. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
   and an ID removes that value.
 - The shell uses the configured colors and key bindings. RGB roles may specify
   an ANSI fallback. The shell uses that fallback when `COLORTERM` does not
   indicate true color. Mouse capture defaults off. The schema also defines
-  scroll step and Leader hint timing for pointer and prefix UI consumers.
+  scroll step, chord hint delay and optional ambiguity timeout. See
+  [SPC-0008](SPC-0008-command-ergonomics.md) for input behavior.
 - `remeow config check` validates the effective settings. `remeow config show`
   prints redacted JSON, including layer provenance and declaration IDs.
   `:reload` reevaluates settings off the terminal loop. On success it updates

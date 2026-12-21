@@ -2,6 +2,7 @@
 //! servers, command profiles, or extension modules.
 
 mod construct;
+pub(crate) mod invocation;
 pub(crate) mod keys;
 pub(crate) mod load;
 mod schema;
@@ -237,6 +238,7 @@ struct Builder {
     settings: Settings,
     leader: String,
     hint_delay_ms: u16,
+    chord_timeout_ms: Option<u16>,
     bindings: BTreeMap<String, Option<String>>,
 }
 
@@ -254,6 +256,7 @@ impl Default for Builder {
             "theme.diff_removed",
             "keymap.leader",
             "keymap.hint_delay_ms",
+            "keymap.chord_timeout_ms",
             "mouse.capture",
             "mouse.scroll_lines",
             "storage",
@@ -270,6 +273,7 @@ impl Default for Builder {
         Self {
             leader: settings.keymap.leader.clone(),
             hint_delay_ms: settings.keymap.hint_delay_ms,
+            chord_timeout_ms: settings.keymap.chord_timeout_ms,
             settings,
             bindings: BTreeMap::new(),
         }
@@ -296,6 +300,10 @@ impl Builder {
             if let Some(delay) = keymap.hint_delay_ms {
                 self.hint_delay_ms = delay;
                 self.origin("keymap.hint_delay_ms", &key_origin);
+            }
+            if let Some(timeout) = keymap.chord_timeout_ms {
+                self.chord_timeout_ms = Some(timeout);
+                self.origin("keymap.chord_timeout_ms", &key_origin);
             }
             for (key, command) in keymap.bindings {
                 self.origin(&format!("keymap.bindings.{key}"), &key_origin);
@@ -336,31 +344,36 @@ impl Builder {
     }
 
     fn finish(mut self) -> Result<Settings> {
-        self.settings.keymap = Keymap::build(self.leader, self.hint_delay_ms, &self.bindings)
-            .with_context(|| {
-                let origins = self
-                    .settings
-                    .provenance
-                    .iter()
-                    .filter(|(field, _)| field.starts_with("keymap."))
-                    .filter_map(|(_, origin)| {
-                        origin.location.clone().or_else(|| {
-                            origin
-                                .source
-                                .as_ref()
-                                .map(|path| path.display().to_string())
-                        })
+        self.settings.keymap = Keymap::build(
+            self.leader,
+            self.hint_delay_ms,
+            self.chord_timeout_ms,
+            &self.bindings,
+        )
+        .with_context(|| {
+            let origins = self
+                .settings
+                .provenance
+                .iter()
+                .filter(|(field, _)| field.starts_with("keymap."))
+                .filter_map(|(_, origin)| {
+                    origin.location.clone().or_else(|| {
+                        origin
+                            .source
+                            .as_ref()
+                            .map(|path| path.display().to_string())
                     })
-                    .collect::<std::collections::BTreeSet<_>>();
-                if origins.is_empty() {
-                    "resolve effective keymap".into()
-                } else {
-                    format!(
-                        "resolve effective keymap from {}",
-                        origins.into_iter().collect::<Vec<_>>().join(", ")
-                    )
-                }
-            })?;
+                })
+                .collect::<std::collections::BTreeSet<_>>();
+            if origins.is_empty() {
+                "resolve effective keymap".into()
+            } else {
+                format!(
+                    "resolve effective keymap from {}",
+                    origins.into_iter().collect::<Vec<_>>().join(", ")
+                )
+            }
+        })?;
         self.settings.check_profiles()?;
         Ok(self.settings)
     }
@@ -428,7 +441,8 @@ impl Settings {
             "keymap": {
                 "leader": self.keymap.leader,
                 "hint_delay_ms": self.keymap.hint_delay_ms,
-                "bindings": self.keymap.bindings().map(|(key, command)| (key, command.name())).collect::<BTreeMap<_, _>>(),
+                "chord_timeout_ms": self.keymap.chord_timeout_ms,
+                "bindings": self.keymap.invocations().map(|(key, command)| (key, command.to_string())).collect::<BTreeMap<_, _>>(),
             },
             "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
             "storage": {
