@@ -99,7 +99,11 @@ impl State {
         }
     }
 
-    fn from_session(comparison: &Comparison, session: Session, cancel: &CancellationToken) -> Self {
+    pub(crate) fn from_session(
+        comparison: &Comparison,
+        session: Session,
+        cancel: &CancellationToken,
+    ) -> Self {
         let mut sources = HashMap::new();
         let mut entries = Vec::new();
         for saved in session.state.directives {

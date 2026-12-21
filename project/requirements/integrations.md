@@ -48,10 +48,11 @@ Verification and scope are specified in [#8](https://github.com/meowshed/remeow/
 ## REQ-0010
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/store.rs, tests/pty.rs]
 
 Remeow MUST make the same persisted handoff workflow available to the TUI and a headless client.
 

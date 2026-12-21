@@ -3,6 +3,7 @@ mod chord;
 mod commands;
 pub(crate) mod directives;
 pub(crate) mod explore;
+pub(crate) mod handoff;
 mod pointer;
 mod prompt;
 pub(crate) mod repository;
@@ -76,6 +77,7 @@ pub enum Modal {
     AgentStatus,
     AgentPending,
     AgentPreview(Box<binding::Preview>),
+    Handoff(handoff::Dialog),
     Files {
         query: String,
         selected: usize,
@@ -124,6 +126,7 @@ pub enum Update {
     Editor(explore::EditorRequest),
     Directive(directives::Request),
     Agent(Box<binding::Request>),
+    Handoff(Box<handoff::Request>),
 }
 
 pub struct App {
@@ -134,6 +137,8 @@ pub struct App {
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) binding_notice: Option<String>,
+    pub(crate) handoff_ticket: Option<Ticket>,
+    pub(crate) handoff_notice: Option<String>,
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
@@ -168,6 +173,8 @@ impl App {
             directives: directives::State::default(),
             binding_ticket: None,
             binding_notice: None,
+            handoff_ticket: None,
+            handoff_notice: None,
             reattach_directive: None,
             draft_retry: None,
             repository_notice: None,
@@ -234,6 +241,7 @@ impl App {
                     self.directives = directives::State::default();
                     self.reattach_directive = None;
                     self.draft_retry = None;
+                    self.handoff_notice = None;
                     self.mode = Mode::Normal;
                 } else if self.explore.mode == explore::MajorMode::Review
                     && let Some(error) = self.explore.editor_error.take()
@@ -374,6 +382,10 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if let Some(Modal::Handoff(handoff::Dialog::Draft(draft))) = &mut self.modal {
+                    handoff::paste(draft, &value);
+                    return Update::Redraw;
+                }
                 if let Some(Modal::Prompt(prompt)) = &mut self.modal {
                     prompt.paste(&value);
                     return Update::Redraw;

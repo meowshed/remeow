@@ -380,7 +380,8 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE comment_consumer;
+        "DROP TABLE queued_handoff;
+         DROP TABLE comment_consumer;
          DROP TABLE comment_request;
          DROP TABLE comment_event;
          DROP TABLE thread_read;
@@ -423,6 +424,179 @@ fn json_response(output: Output) -> serde_json::Value {
     let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(response["version"], 1);
     response
+}
+
+#[test]
+fn handoff_cli_queues_once_and_acknowledges_original_binding_out_of_order() {
+    let fixture = Fixture::new();
+    fixture.write("review.txt", b"before delivery\n");
+    fixture.commit_all();
+    let mut store = Store::open_in(
+        &fixture.area.path().join("cli-state/remeow"),
+        &fixture.workspace,
+        Retention::default(),
+    )
+    .unwrap();
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let original = observation(&fixture.root, "old-receiver");
+    let first = store.connect_agent("review", &original).unwrap();
+    let plan = json_response(fixture.cli(&[
+        "handoff",
+        "--session",
+        "review",
+        "preview",
+        "--goal",
+        "Preserve the existing rule",
+        "--json",
+    ]));
+    let approve = plan["approval"].as_str().unwrap();
+    assert!(store.snapshots("review").unwrap().is_empty());
+    assert!(store.queued_handoffs("review").unwrap().is_empty());
+    let changed = fixture.cli(&[
+        "handoff",
+        "--session",
+        "review",
+        "send",
+        "--goal",
+        "A different task",
+        "--approve",
+        approve,
+        "--json",
+    ]);
+    assert!(!changed.status.success());
+    assert!(store.snapshots("review").unwrap().is_empty());
+    let send = [
+        "handoff",
+        "--session",
+        "review",
+        "send",
+        "--goal",
+        "Preserve the existing rule",
+        "--approve",
+        approve,
+        "--json",
+    ];
+    let first_result = json_response(fixture.cli(&send));
+    let replayed = json_response(fixture.cli(&send));
+    assert_eq!(first_result, replayed);
+    let first_receipt = &first_result["receipt"];
+    assert_eq!(first_receipt["iteration"], 1);
+    assert_eq!(
+        store.previous_iteration("review").unwrap(),
+        first_receipt["snapshot_id"].as_i64()
+    );
+    let packet = first_receipt["packet_id"].as_str().unwrap();
+    assert_eq!(
+        store
+            .receiver_queue("review", first.id, &original)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    fixture.write("review.txt", b"after delivery\n");
+    fixture.commit_all();
+    let delta = fixture.cli(&["state", "--session", "review", "diff"]);
+    assert!(delta.status.success());
+    assert_eq!(delta.stdout, b"M review.txt\n");
+
+    let replacement = observation(&fixture.root, "new-receiver");
+    let second = store.connect_agent("review", &replacement).unwrap();
+    assert!(
+        store
+            .receiver_queue("review", second.id, &replacement)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        store
+            .claim_handoff("review", second.id, &replacement, packet, "runner")
+            .is_err()
+    );
+    assert!(
+        store
+            .acknowledge_handoff("review", first.id, &original, packet, "runner")
+            .is_err()
+    );
+    let new_plan = json_response(fixture.cli(&[
+        "handoff",
+        "--session",
+        "review",
+        "preview",
+        "--goal",
+        "Verify current text",
+        "--json",
+    ]));
+    let second_result = json_response(fixture.cli(&[
+        "handoff",
+        "--session",
+        "review",
+        "send",
+        "--goal",
+        "Verify current text",
+        "--approve",
+        new_plan["approval"].as_str().unwrap(),
+        "--json",
+    ]));
+    assert_eq!(second_result["receipt"]["iteration"], 2);
+    let new_packet = second_result["receipt"]["packet_id"].as_str().unwrap();
+    store
+        .claim_handoff("review", second.id, &replacement, new_packet, "new-runner")
+        .unwrap();
+    store
+        .acknowledge_handoff("review", second.id, &replacement, new_packet, "new-runner")
+        .unwrap();
+
+    let contenders = std::thread::scope(|scope| {
+        let claim = |reader: &str| {
+            let mut store = Store::open_in(
+                &fixture.area.path().join("cli-state/remeow"),
+                &fixture.workspace,
+                Retention::default(),
+            )
+            .unwrap();
+            store.claim_handoff("review", first.id, &original, packet, reader)
+        };
+        let one = scope.spawn(move || claim("running-wrapper"));
+        let two = scope.spawn(move || claim("second-wrapper"));
+        [one.join().unwrap(), two.join().unwrap()]
+    });
+    let [claim] = contenders
+        .into_iter()
+        .filter_map(Result::ok)
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("exactly one distinct consumer wins");
+    let consumer = claim.receipt.consumer.as_deref().unwrap();
+    assert!(!claim.replayed);
+    assert_eq!(
+        claim.packet.content().instruction.as_deref(),
+        Some("Preserve the existing rule")
+    );
+    let again = store
+        .claim_handoff("review", first.id, &original, packet, consumer)
+        .unwrap();
+    assert!(again.replayed);
+    assert_eq!(again.packet, claim.packet);
+    assert!(
+        store
+            .claim_handoff("review", first.id, &original, packet, "another-wrapper")
+            .is_err()
+    );
+    let ack = store
+        .acknowledge_handoff("review", first.id, &original, packet, consumer)
+        .unwrap();
+    assert!(ack.acknowledged);
+    assert_eq!(
+        store
+            .acknowledge_handoff("review", first.id, &original, packet, consumer)
+            .unwrap(),
+        ack
+    );
+    assert_eq!(
+        store.previous_iteration("review").unwrap(),
+        second_result["receipt"]["snapshot_id"].as_i64()
+    );
 }
 
 #[test]
@@ -852,7 +1026,8 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE comment_consumer;
+        "DROP TABLE queued_handoff;
+         DROP TABLE comment_consumer;
          DROP TABLE comment_request;
          DROP TABLE comment_event;
          DROP TABLE thread_read;

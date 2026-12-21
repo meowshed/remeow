@@ -47,6 +47,9 @@ impl App {
         if let Some(available) = self.binding_available(command) {
             return available;
         }
+        if let Some(available) = self.handoff_available(command) {
+            return available;
+        }
         if let Some(available) = self.explore_available(command) {
             return available;
         }
@@ -200,6 +203,10 @@ impl App {
             return update;
         }
         if let Some(update) = self.binding_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.handoff_action(&action) {
             self.hits = HitMap::default();
             return update;
         }

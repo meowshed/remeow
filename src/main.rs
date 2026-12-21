@@ -1,6 +1,7 @@
 mod adapter_cli;
 mod agent_cli;
 mod comments_cli;
+mod handoff_cli;
 mod state_cli;
 
 use std::{
@@ -42,6 +43,8 @@ enum Command {
     Agent(agent_cli::AgentArgs),
     /// Read and post review thread messages for a bound agent.
     Comments(comments_cli::CommentArgs),
+    /// Preview, publish or consume a durable review handoff.
+    Handoff(handoff_cli::HandoffArgs),
     /// Capture and inspect durable worktree review state.
     State(state_cli::StateArgs),
     /// Validate or inspect the effective Starlark configuration.
@@ -85,6 +88,7 @@ async fn main() -> ExitCode {
         Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
         Some(Command::Agent(args)) => agent_cli::run(args),
         Some(Command::Comments(args)) => return comments_cli::run(args),
+        Some(Command::Handoff(args)) => return handoff_cli::run(args, options),
         Some(Command::State(args)) => state_cli::run(args, options),
         Some(Command::Config { action }) => config(options, action),
         Some(Command::Packet { action }) => packet(action),

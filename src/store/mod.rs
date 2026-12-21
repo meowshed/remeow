@@ -2,6 +2,7 @@
 
 mod bindings;
 mod comments;
+mod handoff;
 mod history;
 mod location;
 mod operations;
@@ -21,6 +22,7 @@ pub use self::{
         CommentAccess, CommentCursorError, CommentEvent, CommentEventKind, CommentPage,
         CommentPost, CommentQuery, CommentReceipt, CommentTarget, CommentThread,
     },
+    handoff::{QueueClaim, QueueReceipt},
     history::{CaptureOutcome, Snapshot, SnapshotInfo, StorageStats},
     operations::{
         Attempt, DeliveryOutcome, DeliveryState, Mutation, MutationGuard, MutationState,
@@ -35,7 +37,7 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -363,6 +365,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 4 {
         tx.execute_batch(include_str!("comments.sql"))?;
+    }
+    if version < 5 {
+        tx.execute_batch(include_str!("handoff.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
