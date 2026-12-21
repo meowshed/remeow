@@ -485,7 +485,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     terminal.expect(b"changed", after)?;
     let after = terminal.output.len();
     terminal.send(b"\x0f")?;
-    terminal.expect(b"2/3", after)?;
+    terminal.expect(b"PIN_SOURCE_SECOND", after)?;
     let after = terminal.output.len();
     terminal.send(b"E")?;
     terminal.expect(b"exited", after)?;
