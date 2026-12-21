@@ -1,7 +1,8 @@
-# Remeow
+# ReMeow
 
-A local Vim-like terminal workbench for exploring code, reviewing agent changes
-across version control systems and sending precise feedback through your own tools.
+A local Vim-like terminal workbench for verifying changes made by coding agents.
+Read source, review worktree changes and send precise feedback through tools you
+choose.
 
 Run `cargo run --locked` in an interactive terminal to open the shell.
 Press `?` for key help and `q` to exit from the main pane.
