@@ -1,5 +1,6 @@
 mod chord;
 mod commands;
+pub(crate) mod explore;
 mod pointer;
 mod prompt;
 pub(crate) mod repository;
@@ -16,6 +17,7 @@ use tokio::time::Instant;
 
 use crate::{config::Settings, domain::WorkspaceVersion, review::ReviewView};
 use chord::Chord;
+use explore::Explore;
 pub use repository::RepositoryRequest;
 use repository::{RepositoryScan, RepositoryView};
 
@@ -52,10 +54,32 @@ pub enum Mode {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Modal {
-    Help { offset: usize, entries: Vec<String> },
+    Help {
+        offset: usize,
+        entries: Vec<String>,
+    },
     Prompt(Prompt),
-    Worktrees { selected: usize },
-    ConfigError { message: String },
+    Worktrees {
+        selected: usize,
+    },
+    Files {
+        query: String,
+        selected: usize,
+    },
+    SourceSearch {
+        query: String,
+    },
+    Basket {
+        selected: usize,
+        rows: Vec<explore::BasketRow>,
+    },
+    HistoricalEditor {
+        path: PathBuf,
+        line: usize,
+    },
+    ConfigError {
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,12 +90,15 @@ pub enum Update {
     Repository(RepositoryRequest),
     ReloadConfig,
     MouseCapture(bool),
+    Explore(explore::Request),
+    Editor(explore::EditorRequest),
 }
 
 pub struct App {
     pub(crate) workspace: PathBuf,
     pub(crate) repository: Option<RepositoryView>,
     pub(crate) review: ReviewView,
+    pub(crate) explore: Explore,
     pub(crate) repository_notice: Option<String>,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
@@ -100,6 +127,7 @@ impl App {
             workspace: workspace.as_ref().to_owned(),
             repository: None,
             review: ReviewView::default(),
+            explore: Explore::default(),
             repository_notice: None,
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
@@ -138,6 +166,7 @@ impl App {
             self.repository_version.session += 1;
         }
         self.repository_version.generation += 1;
+        self.explore.read = None;
         self.invalidate_context();
         self.repository_notice = Some("Reading workspace…".into());
         Ok((scan, self.repository_version))
@@ -149,6 +178,16 @@ impl App {
             Ok(Some(view)) => {
                 if view.review.generation != self.repository_version {
                     return;
+                }
+                let same_workspace = self
+                    .repository
+                    .as_ref()
+                    .is_some_and(|old| old.comparison.workspace.id == view.comparison.workspace.id);
+                if !same_workspace {
+                    self.explore = Explore::default();
+                    self.mode = Mode::Normal;
+                } else if let Some(error) = self.explore.editor_error.take() {
+                    self.explore.notice = Some(error);
                 }
                 let old = self
                     .repository
@@ -167,6 +206,7 @@ impl App {
             Ok(None) => {
                 self.repository = None;
                 self.review = ReviewView::default();
+                self.explore = Explore::default();
                 self.repository_notice = Some("No Git worktree found".into());
             }
             Err(error) => {
@@ -249,12 +289,30 @@ impl App {
                     self.focus = Pane::Main;
                 }
                 self.review.fit(self.review_height());
+                self.fit_explore();
                 Update::Redraw
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
                 if let Some(Modal::Prompt(prompt)) = &mut self.modal {
                     prompt.paste(&value);
+                    return Update::Redraw;
+                }
+                let destination = match &mut self.modal {
+                    Some(Modal::Files { query, selected }) => {
+                        *selected = 0;
+                        Some(query)
+                    }
+                    Some(Modal::SourceSearch { query }) => Some(query),
+                    _ => None,
+                };
+                if let Some(text) = destination {
+                    for ch in value.chars().filter(|ch| !ch.is_control()) {
+                        if text.len() + ch.len_utf8() > 256 {
+                            break;
+                        }
+                        text.push(ch);
+                    }
                     return Update::Redraw;
                 }
                 Update::Unchanged

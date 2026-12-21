@@ -61,6 +61,13 @@ pub enum Command {
     SwitchMode,
     OpenEditor,
     Send,
+    OpenSource,
+    JumpBack,
+    Basket,
+    Unpin,
+    SourceSearch,
+    SearchNext,
+    SearchPrevious,
 }
 
 impl Command {
@@ -170,6 +177,21 @@ impl Command {
             "Open selected source in editor",
         ),
         (Self::Send, "send", "Preview send to agent"),
+        (Self::OpenSource, "open", "Open repository source"),
+        (Self::JumpBack, "jump_back", "Jump back"),
+        (Self::Basket, "basket", "Open Context Basket"),
+        (Self::Unpin, "unpin", "Remove selected context pin"),
+        (
+            Self::SourceSearch,
+            "source_search",
+            "Search the current source file",
+        ),
+        (Self::SearchNext, "search_next", "Next source match"),
+        (
+            Self::SearchPrevious,
+            "search_previous",
+            "Previous source match",
+        ),
     ];
 
     pub(crate) fn parse(name: &str) -> Result<Self> {
@@ -256,6 +278,12 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("R", Command::SwitchMode),
     ("E", Command::OpenEditor),
     ("S", Command::Send),
+    ("Ctrl-o", Command::JumpBack),
+    ("<Leader> p", Command::Basket),
+    ("x", Command::Unpin),
+    ("/", Command::SourceSearch),
+    ("n", Command::SearchNext),
+    ("N", Command::SearchPrevious),
 ];
 
 #[derive(Clone, Debug, Default, Deserialize)]

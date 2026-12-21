@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: explore
-revised: 2026-12-20
+revised: 2026-12-21
 ---
 
 # Explore requirements
@@ -9,10 +9,11 @@ revised: 2026-12-20
 ## REQ-0007
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/pty.rs]
 
 Remeow MUST let the reviewer pin a repository source location from a read-only Explore view.
 

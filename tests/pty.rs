@@ -1,8 +1,11 @@
 #![cfg(unix)]
 
 use std::{
+    fs,
     io::{self, Read},
     os::fd::{AsFd, AsRawFd, OwnedFd},
+    os::unix::fs::PermissionsExt,
+    path::Path,
     process::{Child, Command, ExitStatus, Stdio},
     sync::Mutex,
     thread,
@@ -24,7 +27,12 @@ use nix::{
     },
     unistd::{Pid, read as read_fd, write},
 };
-use remeow::ui::terminal::TerminalSession;
+use remeow::{
+    packet::LineRange,
+    store::{Retention, Store},
+    ui::terminal::TerminalSession,
+    vcs::{VcsBackend, git::GitBackend},
+};
 
 nix::ioctl_write_ptr_bad!(set_window_size, nix::libc::TIOCSWINSZ, Winsize);
 
@@ -312,36 +320,38 @@ fn terminal_disconnect_exits_the_shell() -> io::Result<()> {
     terminal.finish(true)
 }
 
+fn fixture_git(root: &Path, args: &[&str]) -> io::Result<String> {
+    let output = Command::new("git")
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args([
+            "-c",
+            "user.name=Remeow Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .output()?;
+    assert!(
+        output.status.success(),
+        "Git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
 #[test]
 fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("primary");
     let linked = temp.path().join("linked");
-    std::fs::create_dir(&root)?;
-    let git = |args: &[&str]| -> io::Result<String> {
-        let output = Command::new("git")
-            .current_dir(&root)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .args([
-                "-c",
-                "user.name=Remeow Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-            ])
-            .args(args)
-            .output()?;
-        assert!(
-            output.status.success(),
-            "Git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-    };
+    fs::create_dir(&root)?;
+    let git = |args: &[&str]| fixture_git(&root, args);
     git(&["init", "--initial-branch=main"])?;
     git(&["commit", "--allow-empty", "-m", "base"])?;
     git(&["branch", "comparison"])?;
@@ -393,6 +403,104 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     terminal.finish(true)?;
     terminal.restored()?;
     assert_eq!(git(&["rev-parse", "HEAD"])?, head);
+    Ok(())
+}
+
+#[test]
+fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("repo");
+    let state_home = temp.path().join("state");
+    fs::create_dir(&root)?;
+    let root = root.canonicalize()?;
+    let path = root.join("notes draft.txt");
+    fs::write(&path, "PIN_SOURCE_FIRST\nPIN_SOURCE_SECOND\nLAST_LINE\n")?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(&root, &["add", "--", "notes draft.txt"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+
+    let editor = temp.path().join("fixture editor");
+    let editor_args = temp.path().join("editor-arguments");
+    fs::write(
+        &editor,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$REMEOW_TEST_EDITOR_ARGS\"\nexit 7\n",
+    )?;
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o700))?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home)
+        .env(
+            "VISUAL",
+            format!("\"{}\" \"one argument\"", editor.display()),
+        )
+        .env("REMEOW_TEST_EDITOR_ARGS", &editor_args);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"changed", 0)?;
+    terminal.send(b"R fnotes\r")?;
+    terminal.expect(b"PIN_SOURCE_FIRST", 0)?;
+
+    let after = terminal.output.len();
+    terminal.send(b"Vjp:basket\r")?;
+    terminal.expect("draft.txt:1–2".as_bytes(), after)?;
+    terminal.send(b"q")?;
+    let after = terminal.output.len();
+    terminal.send(b"R")?;
+    terminal.expect(b"changed", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"\x0f")?;
+    terminal.expect(b"2/3", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"E")?;
+    terminal.expect(b"exited", after)?;
+    assert_eq!(
+        fs::read_to_string(&editor_args)?
+            .lines()
+            .collect::<Vec<_>>(),
+        ["one argument", "+2", path.to_str().unwrap()]
+    );
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let session = store.session("default").map_err(io::Error::other)?.unwrap();
+    let [pin] = session.state.pins.as_slice() else {
+        panic!("one saved pin expected");
+    };
+    assert_eq!(pin.location.range, Some(LineRange { start: 1, end: 2 }));
+    assert_eq!(
+        pin.location.excerpt.as_deref(),
+        Some("PIN_SOURCE_FIRST\nPIN_SOURCE_SECOND\n")
+    );
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    assert_eq!(
+        pin.location.source_generation.split_once(':').unwrap().0,
+        head
+    );
+
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"changed", 0)?;
+    terminal.send(b":basket\r")?;
+    terminal.expect("draft.txt:1–2".as_bytes(), 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"PIN_SOURCE_FIRST", 0)?;
+    fs::remove_file(&path)?;
+    let after = terminal.output.len();
+    terminal.send(b"r")?;
+    terminal.expect(b"missing", after)?;
+    terminal.send(b":basket\r")?;
+    terminal.expect(b"inactive", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"x")?;
+    terminal.expect(b"No context", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+    let session = store.session("default").map_err(io::Error::other)?.unwrap();
+    assert!(session.state.pins.is_empty());
     Ok(())
 }
 
@@ -470,7 +578,7 @@ fn pty_fixture() -> io::Result<()> {
                 println!("COOKED");
                 Err(io::Error::other("editor failure fixture"))
             });
-            assert!(failed.is_err());
+            assert_eq!(failed.unwrap_err().to_string(), "editor failure fixture");
             assert!(is_raw_mode_enabled()?);
             println!("RAW_RESTORED");
             Ok(())

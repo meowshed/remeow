@@ -262,6 +262,46 @@ fn verify_revision(workspace: &Workspace, revision: &Revision) -> io::Result<()>
 }
 
 impl GitBackend {
+    pub(crate) fn source_paths(&self, workspace: &Workspace) -> io::Result<Vec<PathBuf>> {
+        let bytes = checked(run(
+            &workspace.root,
+            [
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ],
+        )?)?;
+        let mut paths = plumbing::paths(&bytes)?;
+        paths.retain(|path| !path.as_os_str().as_encoded_bytes().ends_with(b"/"));
+        paths.sort_unstable();
+        paths.dedup();
+        Ok(paths)
+    }
+
+    pub(crate) fn source_text(&self, workspace: &Workspace, path: &Path) -> io::Result<Arc<[u8]>> {
+        self.verify_workspace(workspace)?;
+        plumbing::validate_path(path)?;
+        let file = WorkingTree::open(&workspace.root)?
+            .read(path, None, false, true)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "source file is missing"))?;
+        match file.content {
+            Content::Text(bytes) => Ok(bytes),
+            Content::Oversized { .. } => Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "source exceeds the 1 MiB reader limit",
+            )),
+            Content::Binary(_) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "source is binary or is not UTF-8",
+            )),
+            _ => Err(io::Error::other(
+                "source is unavailable or is not a regular file",
+            )),
+        }
+    }
+
     pub(crate) fn completion_refs(&self, workspace: &Workspace) -> io::Result<Vec<String>> {
         let output = checked(run(
             &workspace.root,

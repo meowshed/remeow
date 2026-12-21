@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use app::{
     App, RepositoryRequest, Update,
+    explore::{Request as ExploreRequest, Response as ExploreResponse},
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
     workers::{Lane, ReadKind, Workers},
@@ -36,6 +37,7 @@ pub async fn run() -> io::Result<()> {
 enum ReadResult {
     Repository(Option<Box<RepositoryView>>),
     Config(Box<Loaded>),
+    Explore(Box<ExploreResponse>),
 }
 
 /// Run the shell with explicit configuration discovery and CLI overrides.
@@ -90,6 +92,25 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     runtime.invalidate();
                 }
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
+                Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
+                Update::Editor(request) => {
+                    drop(input);
+                    let edited = terminal.suspend(|| request.run());
+                    input = EventStream::new();
+                    if let Ok(size) = terminal.size() {
+                        app.handle(crossterm::event::Event::Resize(size.width, size.height));
+                    }
+                    match app.edit_finished(request, edited) {
+                        Update::Explore(request) => {
+                            request_explore(&mut app, &mut runtime, request)
+                        }
+                        Update::Repository(request) => {
+                            request_repository(&mut app, &mut runtime, request)
+                        }
+                        _ => runtime.invalidate(),
+                    }
+                }
+
                 Update::ReloadConfig => {
                     request_config(&mut app, &mut runtime, &sources, &config_root)
                 }
@@ -142,6 +163,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             message: error.to_string(),
                         });
                     }
+                    (lane @ (Lane::Read(ReadKind::Search) | Lane::Effect), result) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Explore(response) => Ok(*response),
+                            _ => Err(io::Error::other("unexpected Explore completion")),
+                        });
+                        app.finish_explore(completion.ticket, lane == Lane::Effect, outcome);
+                    }
                     _ => {}
                 }
                 runtime.invalidate();
@@ -153,8 +181,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
 
     drop(input);
     drop(terminal);
-    // The shell does not submit effects yet. Once a client does, it owns
-    // reconciliation of these completions before exiting.
+    // Finish accepted pin writes even if their view is no longer visible.
     let _ = runtime.workers.shutdown().await;
     result
 }
@@ -165,6 +192,37 @@ async fn wait_input_deadline(deadline: Option<tokio::time::Instant>) {
     } else {
         std::future::pending::<()>().await;
     }
+}
+
+fn request_explore(app: &mut App, runtime: &mut Runtime<ReadResult>, request: ExploreRequest) {
+    let Some(context) = app.explore_context() else {
+        return;
+    };
+    let run = move |request, cancel: CancellationToken| {
+        App::run_explore(request, context, &cancel)
+            .map(|response| ReadResult::Explore(Box::new(response)))
+    };
+    if request.is_ordered() {
+        // A basket read observes every pin action already queued by the UI.
+        let basket = matches!(request, ExploreRequest::Basket);
+        match runtime.workers.effect(move |cancel| async move {
+            tokio::task::spawn_blocking(move || run(request, cancel))
+                .await
+                .map_err(io::Error::other)?
+        }) {
+            Ok(ticket) if basket => app.explore.basket_read = Some(ticket),
+            Ok(_) => {}
+            Err(error) => app.explore.notice = Some(error.to_string()),
+        }
+    } else {
+        app.explore.read_navigation = request.navigation();
+        app.explore.read = Some(
+            runtime
+                .workers
+                .read_blocking(ReadKind::Search, move |cancel| run(request, cancel)),
+        );
+    }
+    runtime.invalidate();
 }
 
 fn request_repository(

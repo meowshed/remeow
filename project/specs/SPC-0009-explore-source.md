@@ -1,0 +1,62 @@
+---
+id: SPC-0009
+artifact: spec
+status: live
+revised: 2026-12-21
+states: [REQ-0007]
+---
+
+# Explore source and context pins
+
+## Scope
+
+Explore reads source in the current Git worktree. It covers file discovery,
+line navigation, local text search, jumps between source and review, context
+pins, and access to an external editor.
+
+## Boundary
+
+The file picker lists tracked files and untracked files allowed by Git's
+ignore rules. The reader opens regular UTF-8 files up to 1 MiB and checks
+that paths stay inside the worktree without following links.
+
+Each source document carries the observed HEAD revision and a fingerprint
+of its working contents. A source location identifies the worktree, relative
+path, comparison side and optional byte and line ranges. The location can
+also carry a symbol when a language-aware provider supplies one.
+
+The default worktree session stores pins in SQLite. A path and optional
+line range identify a pin within its worktree. Each pin records the observed
+revision and content fingerprint. Range pins carry an exact excerpt when it
+fits the packet excerpt budget. A worktree can hold up to 256 context pins.
+
+## Behaviour
+
+- `R` switches between Review and Explore. Leader `f` filters repository
+  paths by text and opens the selected file. `:open PATH` takes a repository
+  path and completes textual paths. Quote a path with spaces. Use `j/k`,
+  `gg/G`, or `Ctrl-d/u` to move through a file. `/` searches for a literal
+  string, with `n/N` to repeat the search forwards or backwards.
+- `Ctrl-o` and `Ctrl-i` traverse jump history across Review and Explore.
+  `Alt-i` and `g i` are alternatives for forward jumps. A new jump from
+  an older entry starts a new branch of history. A worktree switch resets
+  the jump history.
+- `p` toggles a whole-file pin in Normal mode. `V` starts a linewise
+  selection and `p` toggles a pin for those lines. Leader `p` or `:basket`
+  opens the saved basket. Use `j/k` to select, Enter to open an active pin,
+  and `x` to remove it. Pins survive a restart and stay isolated by worktree.
+- `E` opens the current source location in `VISUAL`, `EDITOR`, or `vi`
+  in that order. The editor receives the configured arguments, a `+LINE`
+  argument and the absolute file path. The TUI resumes and rereads the
+  working source or comparison when the editor exits. From a historical
+  review line, `E` asks to open the corresponding current source first.
+
+## Failure paths
+
+A missing, unreadable, unsupported, or oversized file produces a status
+message and leaves the current view usable. A pin becomes inactive if its
+source is unavailable or its contents differ from the captured document.
+Inactive pins remain visible and can be removed. When the disk contents
+changed after the current view loaded, refresh the source before pinning
+it. An editor launch or exit error appears in the status line when the
+terminal restores its previous interaction mode.
