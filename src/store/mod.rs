@@ -1,5 +1,6 @@
 //! Durable per-worktree review state and iteration history.
 
+mod bindings;
 mod history;
 mod location;
 mod operations;
@@ -13,6 +14,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 
 pub use self::{
+    bindings::AgentBinding,
     history::{CaptureOutcome, Snapshot, SnapshotInfo, StorageStats},
     operations::{
         Attempt, DeliveryOutcome, DeliveryState, Mutation, MutationGuard, MutationState,
@@ -24,11 +26,11 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
-pub(crate) const DEFAULT_SESSION: &str = "default";
+pub const DEFAULT_SESSION: &str = "default";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Retention {
@@ -200,6 +202,7 @@ impl Store {
                         .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
                 ensure!(objects == 0, "unidentified database is not empty");
                 transaction.execute_batch(include_str!("schema.sql"))?;
+                transaction.execute_batch(include_str!("bindings.sql"))?;
                 transaction.execute(
                     "INSERT INTO workspace VALUES (1, ?1, ?2, ?3)",
                     params![workspace.id.backend.0, identity, root],
@@ -207,7 +210,7 @@ impl Store {
                 transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
                 transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            (APPLICATION_ID, SCHEMA_VERSION) => {
+            (APPLICATION_ID, 1 | SCHEMA_VERSION) => {
                 let stored: (String, Vec<u8>, Vec<u8>) = transaction.query_row(
                     "SELECT backend, identity, root FROM workspace WHERE singleton = 1",
                     [],
@@ -217,6 +220,10 @@ impl Store {
                     stored == (workspace.id.backend.0.clone(), identity, root),
                     "state database workspace identity changed"
                 );
+                if version == 1 {
+                    transaction.execute_batch(include_str!("bindings.sql"))?;
+                    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+                }
             }
             _ => bail!(
                 "unsupported state database application or schema version ({application}, {version})"

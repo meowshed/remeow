@@ -11,4 +11,4 @@
 │ ▾ beta.bin · untracked                                 │
 │   Base: absent · Current: binary (3 bytes)             │
 └────────────────────────────────────────────────────────┘
-NORMAL  Main  ? help
+NORMAL  Main  ? help                       [Connect agent]

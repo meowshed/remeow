@@ -35,6 +35,9 @@ impl App {
         if let Some(update) = self.directive_text(key) {
             return update;
         }
+        if let Some(update) = self.binding_text(key) {
+            return update;
+        }
         if let Some(update) = self.explore_text(key) {
             return update;
         }

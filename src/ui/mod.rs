@@ -48,6 +48,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let notice = app
         .repository_notice
         .as_deref()
+        .or(app.binding_notice.as_deref())
         .or(app.explore.notice.as_deref())
         .or(app.directives.notice.as_deref())
         .or(app.review.fallback)
@@ -91,11 +92,33 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         }
         _ => selected_notice.map_or(hint, display_text),
     };
-    frame.render_widget(
-        Paragraph::new(format!("{mode}  {}  {extra}", app.focus.label()))
-            .style(Style::new().fg(app.settings.theme.status.resolve(app.truecolor))),
-        status,
-    );
+    let style = Style::new().fg(app.settings.theme.status.resolve(app.truecolor));
+    let status_text = format!("{mode}  {}  {extra}", app.focus.label());
+    frame.render_widget(Paragraph::new(status_text.as_str()).style(style), status);
+    if app.repository.is_some() && app.chord_label().is_none() {
+        let label = app.current_agent().map_or_else(
+            || "[Connect agent]".into(),
+            |binding| {
+                format!(
+                    "[{} · status unknown]",
+                    display_text(&binding.observation.label)
+                )
+            },
+        );
+        let width = u16::try_from(Line::raw(label.as_str()).width()).unwrap_or(u16::MAX);
+        if Line::raw(status_text.as_str()).width() + usize::from(width) + 2
+            <= usize::from(status.width)
+        {
+            let rect = Rect::new(status.right() - width, status.y, width, status.height);
+            frame.render_widget(Paragraph::new(label).style(style), rect);
+            let command = if app.current_agent().is_some() {
+                Command::AgentStatus
+            } else {
+                Command::AgentConnect
+            };
+            hits.insert(rect, Hit::Action(Invocation::plain(command)));
+        }
+    }
     if let Some(modal) = &app.modal {
         hits = HitMap::default();
         draw_modal(frame, app, modal, area, &mut hits);
@@ -393,6 +416,66 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 Line::raw("Enter accept · Esc cancel"),
             ],
         ),
+        Modal::AgentTarget { selected, path } => {
+            modal_actions.push((2, Invocation::plain(Command::Choose)));
+            let mut lines = vec![
+                Line::raw(
+                    selected
+                        .as_deref()
+                        .map_or_else(|| "Worktree from target document".into(), display_path),
+                ),
+                Line::raw(format!("Target JSON › {}", display_text(path))),
+                Line::raw("Enter preview · Esc cancel"),
+            ];
+            if selected.is_none() {
+                modal_actions.push((lines.len(), Invocation::plain(Command::Worktrees)));
+                lines.push(Line::raw("Choose worktree · Ctrl-w"));
+            }
+            ("Connect agent", lines)
+        }
+        Modal::AgentPending => ("Agent binding", vec![Line::raw("Reading agent binding…")]),
+        Modal::AgentPreview(preview) => {
+            let observation = &preview.observation;
+            let mut lines = vec![
+                Line::raw(format!("Worktree {}", display_path(&observation.workspace))),
+                Line::raw(format!("{} · {}", observation.provider, observation.label)),
+                Line::raw(format!("Instance {}", observation.instance)),
+                Line::raw(format!(
+                    "{} · target {}",
+                    observation.adapter, observation.target.id
+                )),
+            ];
+            if let Some(previous) = &preview.previous {
+                lines.push(Line::raw(format!(
+                    "Current binding {} · {}",
+                    previous.id, previous.observation.label
+                )));
+            }
+            modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+            lines.push(Line::raw("Enter confirm binding · Esc cancel"));
+            ("Confirm agent binding", lines)
+        }
+        Modal::AgentStatus => {
+            let mut lines = if let Some(binding) = app.current_agent() {
+                vec![
+                    Line::raw(display_path(&binding.observation.workspace)),
+                    Line::raw(format!("{} · status unknown", binding.observation.label)),
+                    Line::raw(format!(
+                        "{} · binding {} · {}",
+                        binding.observation.provider, binding.id, binding.observation.instance
+                    )),
+                ]
+            } else {
+                vec![Line::raw("No agent connected")]
+            };
+            modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
+            lines.push(Line::raw("Change agent · Leader a"));
+            if app.current_agent().is_some() {
+                modal_actions.push((lines.len(), Invocation::plain(Command::AgentDisconnect)));
+                lines.push(Line::raw("Disconnect · Alt-x"));
+            }
+            ("Worktree agent", lines)
+        }
         Modal::Worktrees { selected } => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
@@ -441,7 +524,12 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                         display_path(&workspace.root)
                     )));
                 }
-                lines.push(Line::from("j/k move · Enter or click switch · Esc close"));
+                if app.command_available(Command::AgentConnect) {
+                    modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
+                    lines.push(Line::raw("Connect agent to selected worktree"));
+                } else {
+                    lines.push(Line::from("j/k move · Enter or click switch · Esc close"));
+                }
             } else {
                 lines.push(Line::from("No Git worktree found"));
             }
@@ -449,7 +537,17 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         }
     };
     let diagnostic = matches!(modal, Modal::ConfigError { .. });
-    let width = area.width.min(if diagnostic { 92 } else { 56 });
+    let binding = matches!(
+        modal,
+        Modal::AgentTarget { .. } | Modal::AgentStatus | Modal::AgentPreview(_)
+    );
+    let width = area.width.min(if diagnostic {
+        92
+    } else if binding {
+        86
+    } else {
+        56
+    });
     let desired_height = if diagnostic {
         10
     } else {

@@ -1,3 +1,4 @@
+pub(crate) mod binding;
 mod chord;
 mod commands;
 pub(crate) mod directives;
@@ -17,7 +18,11 @@ use std::{
 use crossterm::event::{Event, KeyEventKind};
 use tokio::time::Instant;
 
-use crate::{config::Settings, domain::WorkspaceVersion, review::ReviewView};
+use crate::{
+    config::Settings,
+    domain::{Ticket, WorkspaceVersion},
+    review::ReviewView,
+};
 use chord::Chord;
 use explore::Explore;
 pub use repository::RepositoryRequest;
@@ -64,6 +69,13 @@ pub enum Modal {
     Worktrees {
         selected: usize,
     },
+    AgentTarget {
+        selected: Option<PathBuf>,
+        path: String,
+    },
+    AgentStatus,
+    AgentPending,
+    AgentPreview(Box<binding::Preview>),
     Files {
         query: String,
         selected: usize,
@@ -106,6 +118,7 @@ pub enum Update {
     Explore(explore::Request),
     Editor(explore::EditorRequest),
     Directive(directives::Request),
+    Agent(Box<binding::Request>),
 }
 
 pub struct App {
@@ -114,6 +127,8 @@ pub struct App {
     pub(crate) review: ReviewView,
     pub(crate) explore: Explore,
     pub(crate) directives: directives::State,
+    pub(crate) binding_ticket: Option<Ticket>,
+    pub(crate) binding_notice: Option<String>,
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
@@ -146,6 +161,8 @@ impl App {
             review: ReviewView::default(),
             explore: Explore::default(),
             directives: directives::State::default(),
+            binding_ticket: None,
+            binding_notice: None,
             reattach_directive: None,
             draft_retry: None,
             repository_notice: None,
@@ -358,6 +375,15 @@ impl App {
                 }
                 if let Some(Modal::DirectiveDraft(draft)) = &mut self.modal {
                     draft.paste(&value);
+                    return Update::Redraw;
+                }
+                if let Some(Modal::AgentTarget { path, .. }) = &mut self.modal {
+                    for ch in value.chars().filter(|ch| !ch.is_control()) {
+                        if path.len() + ch.len_utf8() > 4096 {
+                            break;
+                        }
+                        path.push(ch);
+                    }
                     return Update::Redraw;
                 }
                 let destination = match &mut self.modal {

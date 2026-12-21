@@ -66,6 +66,7 @@ fn review_app() -> App {
         files: Vec::new(),
         watch: None,
         directives: None,
+        binding: None,
         worktrees: vec![
             worktree("/demo", true),
             worktree("/demo/other tree", true),
@@ -342,4 +343,31 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
     );
     let action = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 8);
     assert_eq!(action, Update::Repository(RepositoryRequest::Worktree(2)));
+}
+
+#[test]
+fn agent_worktree_picker_reuses_named_and_pointer_actions() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 18);
+    assert!(matches!(
+        app.modal,
+        Some(Modal::AgentTarget { selected: None, .. })
+    ));
+    input(
+        &mut app,
+        KeyCode::Char('w'),
+        KeyModifiers::CONTROL,
+        Instant::now(),
+    );
+    assert!(matches!(app.modal, Some(Modal::Worktrees { selected: 0 })));
+    press(&mut app, 'j');
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 30, 10);
+    assert!(matches!(
+        app.modal,
+        Some(Modal::AgentTarget { selected: Some(ref root), .. })
+            if root == Path::new("/demo/other tree")
+    ));
 }

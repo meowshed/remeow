@@ -68,3 +68,16 @@ Verification and scope are specified in [#14](https://github.com/meowshed/remeow
 Remeow MUST report each transport outcome at the level of acknowledgement the receiver actually provides.
 
 Verification and scope are specified in [#17](https://github.com/meowshed/remeow/issues/17).
+
+## REQ-0025
+
+- class: functional
+- status: approved
+- revised: 2026-12-21
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/store.rs, tests/pty.rs]
+
+Remeow MUST persist an explicit agent instance binding for each worktree review session and preserve the original recipient of each staged delivery across replacement or disconnect.
+
+Verification and scope are specified in [#38](https://github.com/meowshed/remeow/issues/38).

@@ -443,6 +443,96 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
 }
 
 #[test]
+fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let area = temp.path().canonicalize()?;
+    let root = area.join("repo");
+    let linked = area.join("linked");
+    let state_home = area.join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("base"), "fixture base\n")?;
+    fixture_git(&root, &["add", "base"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fixture_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "agent-branch",
+            linked.to_str().unwrap(),
+        ],
+    )?;
+    fs::write(root.join("main.txt"), "MAIN_WORKTREE_SOURCE\n")?;
+    fs::write(linked.join("linked.txt"), "LINKED_WORKTREE_SOURCE\n")?;
+    for (worktree, name) in [(&root, "MAIN_AGENT"), (&linked, "SECOND_REVIEWER")] {
+        fs::write(
+            area.join(format!("{name}.json")),
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1,
+                "adapter": "fixture",
+                "provider": "tmux",
+                "instance": name,
+                "label": name,
+                "workspace": worktree,
+                "target": {"id": "pane-1", "kind": "pane", "fields": {"pane":"%2"}}
+            }))?,
+        )?;
+    }
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"MAIN_WORKTREE_SOURCE", 0)?;
+    terminal.send(b" a")?;
+    terminal.expect(b"Target", 0)?;
+    terminal.send(format!("{}\r", area.join("MAIN_AGENT.json").display()).as_bytes())?;
+    terminal.expect(b"Confirm agent binding", 0)?;
+    let after = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"MAIN_AGENT", after)?;
+    terminal.send(b":worktrees\r")?;
+    terminal.expect(b"selected", after)?;
+    terminal.send(b"j a")?;
+    let after = terminal.output.len();
+    terminal.send(format!("{}\r", area.join("SECOND_REVIEWER.json").display()).as_bytes())?;
+    terminal.expect(b"Confirm agent binding", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"SECOND_REVIEWER", after)?;
+    let after = terminal.output.len();
+    terminal.send(b":worktree 2\r")?;
+    terminal.expect(b"LINKED_WORKTREE_SOURCE", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let mut restarted = Pty::spawn(&mut command, false)?;
+    restarted.expect(b"MAIN_AGENT", 0)?;
+    let after = restarted.output.len();
+    restarted.send(b":worktree 2\r")?;
+    restarted.expect(b"LINKED_WORKTREE_SOURCE", after)?;
+    restarted.send(b" g")?;
+    restarted.expect(b"Worktree agent", after)?;
+    let workspace = GitBackend
+        .discover(&linked)?
+        .expect("fixture linked worktree");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let binding = store
+        .active_agent("default")
+        .map_err(io::Error::other)?
+        .unwrap();
+    assert_eq!(binding.observation.label, "SECOND_REVIEWER");
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
+}
+
+#[test]
 fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");

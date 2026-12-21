@@ -28,6 +28,9 @@ impl App {
             Some(Modal::Worktrees { selected }) => {
                 return dialog_motion
                     || matches!(command, Command::Close | Command::Help | Command::Worktree)
+                    || (command == Command::AgentConnect
+                        && self.binding_ticket.is_none()
+                        && self.available_worktree(*selected + 1))
                     || (command == Command::Choose && self.available_worktree(*selected + 1));
             }
             Some(Modal::Help { .. }) => {
@@ -39,6 +42,9 @@ impl App {
             _ => {}
         }
         if let Some(available) = self.directive_available(command) {
+            return available;
+        }
+        if let Some(available) = self.binding_available(command) {
             return available;
         }
         if let Some(available) = self.explore_available(command) {
@@ -188,6 +194,10 @@ impl App {
             }
         }
         if let Some(update) = self.directive_action(&action) {
+            return update;
+        }
+        if let Some(update) = self.binding_action(&action) {
+            self.hits = HitMap::default();
             return update;
         }
         if let Some(update) = self.explore_command(&action) {
