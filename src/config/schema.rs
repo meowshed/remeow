@@ -75,6 +75,8 @@ pub(super) struct ThemePatch {
     pub active_border: Option<ColorChoice>,
     pub modal_border: Option<ColorChoice>,
     pub status: Option<ColorChoice>,
+    pub diff_added: Option<ColorChoice>,
+    pub diff_removed: Option<ColorChoice>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -145,6 +147,8 @@ pub struct Theme {
     pub active_border: ThemeColor,
     pub modal_border: ThemeColor,
     pub status: ThemeColor,
+    pub diff_added: ThemeColor,
+    pub diff_removed: ThemeColor,
 }
 
 impl Default for Theme {
@@ -156,6 +160,8 @@ impl Default for Theme {
             active_border: ThemeColor::plain(Color::Cyan),
             modal_border: ThemeColor::plain(Color::Cyan),
             status: ThemeColor::plain(Color::Reset),
+            diff_added: ThemeColor::plain(Color::Green),
+            diff_removed: ThemeColor::plain(Color::Red),
         }
     }
 }
@@ -169,6 +175,8 @@ impl ThemePatch {
             ("active_border", &self.active_border),
             ("modal_border", &self.modal_border),
             ("status", &self.status),
+            ("diff_added", &self.diff_added),
+            ("diff_removed", &self.diff_removed),
         ]
         .into_iter()
         .filter_map(|(name, choice)| choice.as_ref().map(|choice| (name, choice.resolve())))
@@ -182,6 +190,8 @@ impl ThemePatch {
             (&mut theme.active_border, &self.active_border),
             (&mut theme.modal_border, &self.modal_border),
             (&mut theme.status, &self.status),
+            (&mut theme.diff_added, &self.diff_added),
+            (&mut theme.diff_removed, &self.diff_removed),
         ] {
             if let Some(value) = value {
                 *target = value.resolve()?;

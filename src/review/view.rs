@@ -1,0 +1,634 @@
+use std::{collections::HashMap, path::Path};
+
+use super::model::{File, Hunk, HunkId, Review, ReviewLine, Side};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Cursor {
+    pub file: usize,
+    pub row: Row,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Row {
+    #[default]
+    File,
+    Detail,
+    Hunk(usize),
+    Line(usize, usize),
+}
+
+impl Row {
+    fn hunk(self) -> Option<usize> {
+        match self {
+            Self::Hunk(hunk) | Self::Line(hunk, _) => Some(hunk),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Motion {
+    Up,
+    Down,
+    HalfUp,
+    HalfDown,
+    First,
+    Last,
+    PreviousHunk,
+    NextHunk,
+    PreviousUnreviewed,
+    NextUnreviewed,
+    FileScope,
+    ToggleFold,
+    FoldAll,
+    UnfoldAll,
+    AcceptHunk,
+    AcceptFile,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Mark {
+    folded: bool,
+    accepted: bool,
+}
+
+struct FileMarks {
+    file: Mark,
+    hunks: Vec<Mark>,
+}
+
+impl FileMarks {
+    fn new(file: &File) -> Self {
+        Self {
+            file: Mark::default(),
+            hunks: vec![Mark::default(); file.hunks.len()],
+        }
+    }
+
+    fn accepted(&self) -> bool {
+        if self.hunks.is_empty() {
+            self.file.accepted
+        } else {
+            self.hunks.iter().all(|mark| mark.accepted)
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ReviewView {
+    cursor: Cursor,
+    top: usize,
+    single_file: bool,
+    marks: Vec<FileMarks>,
+    projection: Projection,
+    pub fallback: Option<&'static str>,
+}
+
+impl ReviewView {
+    pub(crate) fn update(&mut self, old: Option<&Review>, next: &Review, height: usize) {
+        let lines_above = self.position().unwrap_or_default().saturating_sub(self.top);
+        let mut marks: Vec<_> = next.files.iter().map(FileMarks::new).collect();
+        self.fallback = None;
+        if let Some(old) = old {
+            let paths = FilePaths::new(next);
+            for (file, previous) in old.files.iter().zip(&self.marks) {
+                if !previous.file.folded
+                    && !previous.file.accepted
+                    && !previous
+                        .hunks
+                        .iter()
+                        .any(|mark| mark.folded || mark.accepted)
+                {
+                    continue;
+                }
+                if let Some(index) = paths.find(file) {
+                    restore_marks(file, previous, &next.files[index], &mut marks[index]);
+                }
+            }
+            (self.cursor, self.fallback) = remap(old, next, &paths, self.cursor);
+        } else {
+            self.cursor = Cursor::default();
+            self.single_file = false;
+        }
+        self.marks = marks;
+        self.rebuild(next);
+        self.top = self
+            .position()
+            .unwrap_or_default()
+            .saturating_sub(lines_above);
+        self.fit(height);
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.projection.files.is_empty()
+    }
+
+    pub(crate) fn cursor(&self) -> Cursor {
+        self.cursor
+    }
+
+    pub(crate) fn rows(&self, height: usize) -> impl Iterator<Item = (Cursor, bool)> + '_ {
+        let (top, selected) = self.window(height);
+        let end = self.projection.len.min(top.saturating_add(height));
+        (top..end).map(move |row| (self.projection.at(row), row == selected))
+    }
+
+    pub(crate) fn single_file(&self) -> bool {
+        self.single_file
+    }
+
+    pub(crate) fn accepted(&self, cursor: Cursor) -> bool {
+        let file = &self.marks[cursor.file];
+        cursor
+            .row
+            .hunk()
+            .map_or_else(|| file.accepted(), |hunk| file.hunks[hunk].accepted)
+    }
+
+    pub(crate) fn folded(&self, cursor: Cursor) -> bool {
+        let file = &self.marks[cursor.file];
+        cursor
+            .row
+            .hunk()
+            .map_or(file.file.folded, |hunk| file.hunks[hunk].folded)
+    }
+
+    pub(crate) fn can_accept(&self, review: &Review, action: Motion) -> bool {
+        let Some(file) = review.files.get(self.cursor.file) else {
+            return false;
+        };
+        !file.provenance.incomplete
+            && if file.hunks.is_empty() {
+                file.summary_identity.is_some()
+            } else {
+                action == Motion::AcceptFile || self.cursor.row.hunk().is_some()
+            }
+    }
+
+    pub(crate) fn apply(&mut self, review: &Review, action: Motion, height: usize) {
+        let Some(position) = self.position() else {
+            return;
+        };
+        self.fallback = None;
+        let half = (height / 2).max(1);
+        let row = match action {
+            Motion::Up => position.saturating_sub(1),
+            Motion::Down => position.saturating_add(1),
+            Motion::HalfUp => position.saturating_sub(half),
+            Motion::HalfDown => position.saturating_add(half),
+            Motion::First => 0,
+            Motion::Last => self.projection.len - 1,
+            Motion::NextHunk
+            | Motion::PreviousHunk
+            | Motion::NextUnreviewed
+            | Motion::PreviousUnreviewed => self.jump(position, action).unwrap_or(position),
+            _ => {
+                self.adjust(review, action);
+                self.rebuild(review);
+                self.fit(height);
+                return;
+            }
+        };
+        let row = row.min(self.projection.len - 1);
+        if row != position {
+            self.cursor = self.projection.at(row);
+        }
+        self.fit(height);
+    }
+
+    fn adjust(&mut self, review: &Review, action: Motion) {
+        let selected = &mut self.marks[self.cursor.file];
+        match action {
+            Motion::FileScope => self.single_file = !self.single_file,
+            Motion::ToggleFold => {
+                let mark = match self.cursor.row.hunk() {
+                    Some(hunk) if !selected.file.folded => &mut selected.hunks[hunk],
+                    _ => &mut selected.file,
+                };
+                mark.folded = !mark.folded;
+            }
+            Motion::FoldAll | Motion::UnfoldAll => {
+                let fold = action == Motion::FoldAll;
+                for marks in &mut self.marks {
+                    marks.file.folded = fold;
+                    for hunk in &mut marks.hunks {
+                        hunk.folded = fold;
+                    }
+                }
+            }
+            Motion::AcceptHunk | Motion::AcceptFile => {
+                if !self.can_accept(review, action) {
+                    return;
+                }
+                let selected = &mut self.marks[self.cursor.file];
+                let accepted = Mark {
+                    folded: true,
+                    accepted: true,
+                };
+                if action == Motion::AcceptFile || selected.hunks.is_empty() {
+                    selected.file = accepted;
+                    selected.hunks.fill(accepted);
+                } else if let Some(hunk) = self.cursor.row.hunk() {
+                    selected.hunks[hunk] = accepted;
+                }
+            }
+            _ => unreachable!("only projection changes go through adjust"),
+        }
+    }
+
+    fn jump(&self, position: usize, action: Motion) -> Option<usize> {
+        let unreviewed = matches!(action, Motion::NextUnreviewed | Motion::PreviousUnreviewed);
+        let targets = &self.projection.targets;
+        let match_target = |&(_, cursor): &(usize, Cursor)| !unreviewed || !self.accepted(cursor);
+        if matches!(action, Motion::PreviousHunk | Motion::PreviousUnreviewed) {
+            let first = targets.partition_point(|(row, _)| *row < position);
+            targets[..first]
+                .iter()
+                .rev()
+                .find(|target| match_target(target))
+                .map(|target| target.0)
+        } else {
+            let first = targets.partition_point(|(row, _)| *row <= position);
+            targets[first..]
+                .iter()
+                .find(|target| match_target(target))
+                .map(|target| target.0)
+        }
+    }
+
+    fn rebuild(&mut self, review: &Review) {
+        let files = if self.single_file && !review.files.is_empty() {
+            self.cursor.file..self.cursor.file + 1
+        } else {
+            0..review.files.len()
+        };
+        self.projection = Projection::build(review, &self.marks, files);
+    }
+
+    pub(crate) fn fit(&mut self, height: usize) {
+        self.top = self.window(height).0;
+    }
+
+    fn position(&self) -> Option<usize> {
+        self.projection.position(self.cursor)
+    }
+
+    fn window(&self, height: usize) -> (usize, usize) {
+        let height = height.max(1);
+        let selected = self.position().unwrap_or_default();
+        let top = self
+            .top
+            .min(selected)
+            .max(selected.saturating_sub(height - 1))
+            .min(self.projection.len.saturating_sub(height));
+        (top, selected)
+    }
+}
+
+#[derive(Default)]
+struct Projection {
+    files: Vec<ProjectedFile>,
+    targets: Vec<(usize, Cursor)>,
+    len: usize,
+}
+
+struct ProjectedFile {
+    index: usize,
+    start: usize,
+    detail: bool,
+    hunks: Vec<ProjectedHunk>,
+}
+
+struct ProjectedHunk {
+    start: usize,
+    lines: usize,
+}
+
+impl Projection {
+    fn build(review: &Review, marks: &[FileMarks], files: impl Iterator<Item = usize>) -> Self {
+        let mut projection = Self::default();
+        for index in files {
+            let file = &review.files[index];
+            let state = &marks[index];
+            let start = projection.len;
+            projection.len += 1;
+            let detail = file.description.is_some() && !state.file.folded;
+            projection.len += usize::from(detail);
+            let mut projected = ProjectedFile {
+                index,
+                start,
+                detail,
+                hunks: Vec::new(),
+            };
+            if state.file.folded || file.hunks.is_empty() {
+                projection.targets.push((
+                    start,
+                    Cursor {
+                        file: index,
+                        row: Row::File,
+                    },
+                ));
+            } else {
+                for (hunk, item) in file.hunks.iter().enumerate() {
+                    let start = projection.len;
+                    let lines = if state.hunks[hunk].folded {
+                        0
+                    } else {
+                        item.lines.len()
+                    };
+                    projection.targets.push((
+                        start,
+                        Cursor {
+                            file: index,
+                            row: Row::Hunk(hunk),
+                        },
+                    ));
+                    projected.hunks.push(ProjectedHunk { start, lines });
+                    projection.len += 1 + lines;
+                }
+            }
+            projection.files.push(projected);
+        }
+        projection
+    }
+
+    fn at(&self, row: usize) -> Cursor {
+        let index = self.files.partition_point(|file| file.start <= row) - 1;
+        let file = &self.files[index];
+        let part = if row == file.start {
+            Row::File
+        } else if file.detail && row == file.start + 1 {
+            Row::Detail
+        } else {
+            let hunk = file.hunks.partition_point(|hunk| hunk.start <= row) - 1;
+            let offset = row - file.hunks[hunk].start;
+            if offset == 0 {
+                Row::Hunk(hunk)
+            } else {
+                Row::Line(hunk, offset - 1)
+            }
+        };
+        Cursor {
+            file: file.index,
+            row: part,
+        }
+    }
+
+    fn position(&self, cursor: Cursor) -> Option<usize> {
+        let index = self
+            .files
+            .binary_search_by_key(&cursor.file, |file| file.index)
+            .ok()?;
+        let file = &self.files[index];
+        let row = match cursor.row {
+            Row::Detail if file.detail => file.start + 1,
+            Row::Hunk(hunk) | Row::Line(hunk, _) if hunk < file.hunks.len() => {
+                let projection = &file.hunks[hunk];
+                match cursor.row {
+                    Row::Line(_, line) if line < projection.lines => projection.start + 1 + line,
+                    _ => projection.start,
+                }
+            }
+            _ => file.start,
+        };
+        Some(row)
+    }
+}
+
+struct FilePaths<'a> {
+    current: HashMap<&'a Path, usize>,
+    previous: HashMap<&'a Path, Option<usize>>,
+}
+
+impl<'a> FilePaths<'a> {
+    fn new(review: &'a Review) -> Self {
+        let mut current = HashMap::new();
+        let mut previous = HashMap::new();
+        for (index, file) in review.files.iter().enumerate() {
+            current.insert(file.path.as_path(), index);
+            if let Some(alias) = &file.renamed_from {
+                previous
+                    .entry(alias.as_path())
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(index));
+            }
+        }
+        Self { current, previous }
+    }
+
+    fn find(&self, file: &File) -> Option<usize> {
+        self.current
+            .get(file.path.as_path())
+            .copied()
+            .or_else(|| self.previous.get(file.path.as_path()).copied().flatten())
+    }
+}
+
+fn same_sources(old: &File, new: &File) -> bool {
+    [Side::Base, Side::Current].into_iter().all(|side| {
+        old.source_identity(side)
+            .is_some_and(|identity| new.source_identity(side) == Some(identity))
+    })
+}
+
+fn restore_marks(old: &File, history: &FileMarks, new: &File, marks: &mut FileMarks) {
+    if new.provenance.incomplete || old.description != new.description {
+        return;
+    }
+    if new.hunks.is_empty() {
+        if old.summary_identity.is_some() && old.summary_identity == new.summary_identity {
+            marks.file = history.file;
+        } else if !history.file.accepted {
+            marks.file.folded = history.file.folded;
+        }
+        return;
+    }
+    let unchanged = same_sources(old, new);
+    let known = index_hunks(&old.hunks, unchanged);
+    let next = (!unchanged).then(|| index_hunks(&new.hunks, false));
+    for (hunk, mark) in new.hunks.iter().zip(&mut marks.hunks) {
+        let key = hunk_key(hunk, unchanged);
+        if let Some(Some(old_index)) = known.get(&key)
+            && next
+                .as_ref()
+                .is_none_or(|next| matches!(next.get(&key), Some(Some(_))))
+        {
+            *mark = history.hunks[*old_index];
+        }
+    }
+    // A folded accepted file expands as soon as it contains an unreviewed change.
+    if !history.accepted() || marks.accepted() {
+        marks.file.folded = history.file.folded;
+    }
+}
+
+fn index_hunks(hunks: &[Hunk], exact: bool) -> HashMap<HunkId, Option<usize>> {
+    let mut result = HashMap::new();
+    for (index, hunk) in hunks.iter().enumerate() {
+        result
+            .entry(hunk_key(hunk, exact))
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(index));
+    }
+    result
+}
+
+fn hunk_key(hunk: &Hunk, exact: bool) -> HunkId {
+    let mut key = hunk.id.clone();
+    if !exact {
+        key.base_start = 0;
+        key.current_start = 0;
+    }
+    key
+}
+
+fn remap(
+    old: &Review,
+    next: &Review,
+    paths: &FilePaths<'_>,
+    cursor: Cursor,
+) -> (Cursor, Option<&'static str>) {
+    let Some(previous) = old.files.get(cursor.file) else {
+        return (Cursor::default(), None);
+    };
+    let Some(file) = paths.find(previous) else {
+        let target = Cursor {
+            file: cursor.file.min(next.files.len().saturating_sub(1)),
+            row: Row::File,
+        };
+        let message = if next.files.is_empty() {
+            "Selection vanished"
+        } else {
+            "File changed · nearest file"
+        };
+        return (target, Some(message));
+    };
+    let now = &next.files[file];
+    let (row, notice) = match cursor.row {
+        Row::File => (Row::File, None),
+        Row::Detail if now.description.is_some() => (Row::Detail, None),
+        Row::Detail => (Row::File, Some("Details changed · file header")),
+        Row::Hunk(hunk) => {
+            if let Some(index) = locate_hunk(previous, now, hunk) {
+                (Row::Hunk(index), None)
+            } else {
+                (
+                    nearest_hunk(now, previous.hunks[hunk].current.start),
+                    Some("Hunk changed · nearest change"),
+                )
+            }
+        }
+        Row::Line(hunk, line) => {
+            let target = previous.hunks[hunk].lines[line];
+            if let Some(row) = locate_line(previous, now, target) {
+                (row, None)
+            } else {
+                (
+                    nearest_line(now, target),
+                    Some("Line changed · nearest change"),
+                )
+            }
+        }
+    };
+    (Cursor { file, row }, notice)
+}
+
+fn locate_hunk(old: &File, new: &File, index: usize) -> Option<usize> {
+    let exact = same_sources(old, new);
+    let target = hunk_key(&old.hunks[index], exact);
+    unique(
+        new.hunks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, hunk)| (hunk_key(hunk, exact) == target).then_some(index)),
+    )
+}
+
+fn locate_line(old: &File, new: &File, target: ReviewLine) -> Option<Row> {
+    let (side, line) = target.location();
+    find_line(old, new, side, line).or_else(|| {
+        // An unchanged context line is represented on both sides.
+        if side == Side::Current {
+            target
+                .base
+                .and_then(|line| find_line(old, new, Side::Base, line))
+        } else {
+            None
+        }
+    })
+}
+
+fn find_line(old: &File, new: &File, side: Side, line: u32) -> Option<Row> {
+    let text = old.source_line(side, line)?;
+    let mut positions = lines_on_side(new, side);
+    if old.source_identity(side) == new.source_identity(side) {
+        return positions.find_map(|(row, index)| (index == line).then_some(row));
+    }
+    let context = neighborhood(old, side, line);
+    let mut best = None;
+    let mut score = 0;
+    for (row, index) in positions {
+        if new.source_line(side, index) == Some(text) {
+            let candidate = neighborhood(new, side, index);
+            let similarity = context
+                .iter()
+                .zip(candidate)
+                .filter(|(left, right)| **left == *right)
+                .count();
+            if similarity > score {
+                score = similarity;
+                best = Some(row);
+            } else if similarity == score {
+                best = None;
+            }
+        }
+    }
+    best
+}
+
+fn neighborhood(file: &File, side: Side, line: u32) -> [Option<&str>; 2] {
+    [
+        line.checked_sub(1)
+            .and_then(|index| file.source_line(side, index)),
+        file.source_line(side, line + 1),
+    ]
+}
+
+fn nearest_line(file: &File, target: ReviewLine) -> Row {
+    let (side, line) = target.location();
+    lines_on_side(file, side)
+        .min_by_key(|(_, index)| index.abs_diff(line))
+        .map_or_else(|| nearest_hunk(file, line), |(row, _)| row)
+}
+
+fn nearest_hunk(file: &File, line: u32) -> Row {
+    file.hunks
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, hunk)| hunk.current.start.abs_diff(line))
+        .map_or(Row::File, |(index, _)| Row::Hunk(index))
+}
+
+fn lines_on_side(file: &File, side: Side) -> impl Iterator<Item = (Row, u32)> + '_ {
+    file.hunks
+        .iter()
+        .enumerate()
+        .flat_map(move |(hunk, value)| {
+            value
+                .lines
+                .iter()
+                .enumerate()
+                .filter_map(move |(offset, line)| {
+                    let index = match side {
+                        Side::Base => line.base,
+                        Side::Current => line.current,
+                    };
+                    index.map(|index| (Row::Line(hunk, offset), index))
+                })
+        })
+}
+
+fn unique<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.next().is_none().then_some(first)
+}

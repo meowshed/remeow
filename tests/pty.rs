@@ -356,10 +356,20 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
         linked.to_str().unwrap(),
         "HEAD",
     ])?;
+    let changed = root.join("review.rs");
+    std::fs::write(&changed, "review sample line\n")?;
     let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
     command.current_dir(&root);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect(b"review sample line", 0)?;
+    let after = terminal.output.len();
+    terminal.send(b"]ca")?;
+    terminal.expect(b"[accepted]", after)?;
+    std::fs::write(&changed, "replacement diff content\n")?;
+    let after = terminal.output.len();
+    terminal.send(b"r")?;
+    terminal.expect(b"replacement diff content", after)?;
     let after = terminal.output.len();
     terminal.send(b":base comparison\r")?;
     terminal.expect(b"comparison (", after)?;

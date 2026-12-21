@@ -22,6 +22,22 @@ pub enum Command {
     JumpForward,
     Refresh,
     ReloadConfig,
+    ReviewUp,
+    ReviewDown,
+    ReviewHalfUp,
+    ReviewHalfDown,
+    ReviewFirst,
+    ReviewLast,
+    ReviewPreviousHunk,
+    ReviewNextHunk,
+    ReviewPreviousUnreviewed,
+    ReviewNextUnreviewed,
+    ReviewFileScope,
+    ReviewToggleFold,
+    ReviewFoldAll,
+    ReviewUnfoldAll,
+    ReviewAcceptHunk,
+    ReviewAcceptFile,
 }
 
 impl Command {
@@ -42,9 +58,61 @@ impl Command {
         (Self::JumpForward, "jump_forward", "Jump forward"),
         (Self::Refresh, "refresh", "Refresh comparison"),
         (Self::ReloadConfig, "reload_config", "Reload configuration"),
+        (Self::ReviewUp, "review_up", "Move up a review row"),
+        (Self::ReviewDown, "review_down", "Move down a review row"),
+        (Self::ReviewHalfUp, "review_half_up", "Move up half a page"),
+        (
+            Self::ReviewHalfDown,
+            "review_half_down",
+            "Move down half a page",
+        ),
+        (Self::ReviewFirst, "review_first", "Go to first review row"),
+        (Self::ReviewLast, "review_last", "Go to last review row"),
+        (
+            Self::ReviewPreviousHunk,
+            "review_previous_hunk",
+            "Previous hunk",
+        ),
+        (Self::ReviewNextHunk, "review_next_hunk", "Next hunk"),
+        (
+            Self::ReviewPreviousUnreviewed,
+            "review_previous_unreviewed",
+            "Previous unreviewed hunk",
+        ),
+        (
+            Self::ReviewNextUnreviewed,
+            "review_next_unreviewed",
+            "Next unreviewed hunk",
+        ),
+        (
+            Self::ReviewFileScope,
+            "review_file_scope",
+            "Toggle current-file scope",
+        ),
+        (
+            Self::ReviewToggleFold,
+            "review_toggle_fold",
+            "Toggle current fold",
+        ),
+        (Self::ReviewFoldAll, "review_fold_all", "Fold all changes"),
+        (
+            Self::ReviewUnfoldAll,
+            "review_unfold_all",
+            "Unfold all changes",
+        ),
+        (
+            Self::ReviewAcceptHunk,
+            "review_accept_hunk",
+            "Accept current hunk",
+        ),
+        (
+            Self::ReviewAcceptFile,
+            "review_accept_file",
+            "Accept current file",
+        ),
     ];
 
-    fn parse(name: &str) -> Result<Self> {
+    pub(crate) fn parse(name: &str) -> Result<Self> {
         Self::ALL
             .iter()
             .find(|(_, id, _)| *id == name)
@@ -91,6 +159,22 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("Ctrl-i", Command::JumpForward),
     ("Alt-i", Command::JumpForward),
     ("r", Command::Refresh),
+    ("k", Command::ReviewUp),
+    ("j", Command::ReviewDown),
+    ("Ctrl-u", Command::ReviewHalfUp),
+    ("Ctrl-d", Command::ReviewHalfDown),
+    ("g g", Command::ReviewFirst),
+    ("G", Command::ReviewLast),
+    ("[ c", Command::ReviewPreviousHunk),
+    ("] c", Command::ReviewNextHunk),
+    ("[ u", Command::ReviewPreviousUnreviewed),
+    ("] u", Command::ReviewNextUnreviewed),
+    ("f", Command::ReviewFileScope),
+    ("z a", Command::ReviewToggleFold),
+    ("z m", Command::ReviewFoldAll),
+    ("z R", Command::ReviewUnfoldAll),
+    ("a", Command::ReviewAcceptHunk),
+    ("A", Command::ReviewAcceptFile),
 ];
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -366,7 +450,15 @@ mod tests {
         }
         let z = parse_stroke("z").unwrap();
         let window = parse_stroke("Ctrl-w").unwrap();
-        assert_eq!(keys.resolve(None, z), Match::Missing);
+        assert_eq!(keys.resolve(None, z), Match::Prefix);
+        assert_eq!(
+            keys.resolve(Some(z), parse_stroke("a").unwrap()),
+            Match::Command(Command::ReviewToggleFold)
+        );
+        assert_eq!(
+            keys.resolve(Some(z), parse_stroke("R").unwrap()),
+            Match::Command(Command::ReviewUnfoldAll)
+        );
         assert_eq!(keys.resolve(None, window), Match::Prefix);
         assert_eq!(keys.resolve(Some(window), z), Match::Command(Command::Zoom));
     }

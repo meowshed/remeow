@@ -5,7 +5,11 @@ use std::{
 
 use tokio_util::sync::CancellationToken;
 
-use crate::vcs::{Baseline, Comparison, VcsBackend, WorkspaceLocation, git::GitBackend};
+use crate::{
+    domain::WorkspaceVersion,
+    review::Review,
+    vcs::{Baseline, Comparison, VcsBackend, WorkspaceLocation, git::GitBackend},
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RepositoryRequest {
@@ -16,6 +20,7 @@ pub enum RepositoryRequest {
 
 pub(crate) struct RepositoryView {
     pub comparison: Comparison,
+    pub review: Review,
     pub worktrees: Vec<WorkspaceLocation>,
 }
 
@@ -72,7 +77,11 @@ impl RepositoryScan {
         })
     }
 
-    pub(crate) fn load(self, cancel: &CancellationToken) -> io::Result<Option<RepositoryView>> {
+    pub(crate) fn load(
+        self,
+        generation: WorkspaceVersion,
+        cancel: &CancellationToken,
+    ) -> io::Result<Option<RepositoryView>> {
         let backend = GitBackend;
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -86,8 +95,10 @@ impl RepositoryScan {
         };
         let comparison = backend.compare(&workspace, &base, cancel)?;
         let worktrees = backend.workspaces(&workspace)?;
+        let review = Review::build(&comparison, generation, cancel)?;
         Ok(Some(RepositoryView {
             comparison,
+            review,
             worktrees,
         }))
     }

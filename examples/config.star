@@ -5,6 +5,8 @@ settings = config(
         active_border = ["#82C8FF", "cyan"],
         modal_border = "lightcyan",
         muted = "gray",
+        diff_added = "green",
+        diff_removed = "red",
     ),
     keymap = keymap(
         leader = "Space",
