@@ -278,6 +278,10 @@ fn json_fields(fields: &SmallMap<String, Value<'_>>) -> Result<Json> {
     Ok(Json::Object(fields))
 }
 
+pub(super) fn adapter_output(value: Value<'_>) -> Result<Json> {
+    Budget::default().value(value, 0)
+}
+
 #[derive(Default)]
 struct Budget {
     nodes: usize,

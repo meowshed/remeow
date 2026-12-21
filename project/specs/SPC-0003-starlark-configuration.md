@@ -19,8 +19,8 @@ The CLI and terminal shell share validated settings. See
 A file exports `settings = config(...)`. The configuration schema is version
 1. The evaluator exposes ordinary Starlark operations plus typed constructors
 for themes, keymaps, storage limits, language servers, command profiles,
-adapters, and VCS backends. A declaration records data for a future consumer. Loading it cannot
-launch the declared program or evaluate a registered adapter or backend module.
+adapters, and VCS backends. Loading settings registers declarations as data.
+The host evaluates registered delivery modules when it prepares an adapter.
 
 Language server definitions include argument vectors, filetypes and globs,
 root markers, priority, JSON initialization options and settings, names of
@@ -28,7 +28,8 @@ permitted environment variables, and absolute workspace opt-in paths.
 Opt-in determines eligibility for a separately authorized launch. Profiles
 declare an argument vector, environment allowance, and a delivery or VCS-read
 purpose. Adapter and backend declarations can reference profiles of the
-matching purpose.
+matching purpose. Delivery profiles declare a recipient kind and optional
+typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
 
 ## Behaviour
 

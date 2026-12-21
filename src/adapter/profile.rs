@@ -1,0 +1,291 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use super::{OperationPreview, Target};
+use crate::config::{CommandProfile, Entry, Parameter, Purpose};
+
+pub(super) struct Profile {
+    id: String,
+    pub executable: PathBuf,
+    executable_identity: String,
+    pub args: Vec<String>,
+    pub environment: BTreeMap<String, Option<OsString>>,
+    pub cwd: PathBuf,
+    pub timeout_ms: u32,
+    declaration: Value,
+}
+
+impl Profile {
+    pub(super) fn resolve(
+        id: &str,
+        entry: &Entry<CommandProfile>,
+        target: &Target,
+        arguments: BTreeMap<String, Value>,
+        timeout_ms: u32,
+        workspace: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let profile = &entry.value;
+        ensure!(
+            profile.purpose == Purpose::Delivery,
+            "profile does not authorize delivery"
+        );
+        ensure!(
+            profile.target_kind.as_deref() == Some(target.kind.as_str()),
+            "profile {id:?} does not authorize target kind {:?}",
+            target.kind
+        );
+        ensure!(
+            (1..=30_000).contains(&timeout_ms),
+            "profile timeout must be between 1 and 30000 ms"
+        );
+        let executable = resolve_executable(&profile.argv[0])?;
+        ensure!(
+            arguments.len() == profile.parameters.len(),
+            "profile received the wrong parameter set"
+        );
+        let mut values = BTreeMap::new();
+        for (name, parameter) in &profile.parameters {
+            let value = arguments
+                .get(name)
+                .with_context(|| format!("missing profile parameter {name:?}"))?;
+            values.insert(
+                name.as_str(),
+                argument(*parameter, value)
+                    .with_context(|| format!("profile parameter {name:?}"))?,
+            );
+        }
+        let mut used = BTreeSet::new();
+        let mut has_address = false;
+        let mut args = Vec::new();
+        for item in &profile.argv[1..] {
+            let value = if let Some(key) = placeholder(item, "target.") {
+                has_address = true;
+                let value = target
+                    .fields
+                    .get(key)
+                    .with_context(|| format!("missing target field {key:?}"))?;
+                checked_argument(value)?.to_owned()
+            } else if let Some(key) = placeholder(item, "arg.") {
+                used.insert(key);
+                values
+                    .get(key)
+                    .with_context(|| format!("undeclared argv parameter {key:?}"))?
+                    .clone()
+            } else {
+                ensure!(
+                    !item.contains("{target.") && !item.contains("{arg."),
+                    "argv placeholders must occupy a full argument"
+                );
+                item.clone()
+            };
+            ensure!(value.len() <= 4096, "profile argument exceeds 4096 bytes");
+            args.push(value);
+        }
+        ensure!(
+            used.len() == values.len(),
+            "profile declares unused dynamic parameters"
+        );
+        ensure!(
+            has_address || target.kind == "clipboard",
+            "profile argv must use a concrete target field"
+        );
+        let environment = profile
+            .env_allow
+            .iter()
+            .map(|name| (name.clone(), env::var_os(name)))
+            .collect();
+        let declaration = json!({"profile": profile, "origin": entry.origin.source.as_ref().map(|path| path.as_os_str())});
+        Ok(Self {
+            id: id.into(),
+            executable_identity: fingerprint(&executable, cancel)?,
+            executable,
+            args,
+            environment,
+            cwd: workspace.to_owned(),
+            timeout_ms,
+            declaration,
+        })
+    }
+
+    pub(super) fn identity(&self) -> Value {
+        json!({
+            "executable": self.executable.as_os_str(),
+            "executable_identity": self.executable_identity,
+            "environment": self.environment,
+            "cwd": self.cwd.as_os_str(),
+            "declaration": self.declaration,
+        })
+    }
+
+    pub(super) fn preview(&self) -> OperationPreview {
+        OperationPreview::RunProfile {
+            profile: self.id.clone(),
+            executable: crate::vcs::display_path(&self.executable),
+            args: self.args.clone(),
+            environment_names: self.environment.keys().cloned().collect(),
+            timeout_ms: self.timeout_ms,
+        }
+    }
+
+    pub(super) fn check_executable(&self, cancel: &CancellationToken) -> Result<()> {
+        ensure!(
+            fingerprint(&self.executable, cancel)? == self.executable_identity,
+            "delivery executable changed after approval"
+        );
+        Ok(())
+    }
+}
+
+fn placeholder<'a>(item: &'a str, prefix: &str) -> Option<&'a str> {
+    item.strip_prefix('{')?
+        .strip_prefix(prefix)?
+        .strip_suffix('}')
+}
+
+fn argument(parameter: Parameter, value: &Value) -> Result<String> {
+    match parameter {
+        Parameter::Token => {
+            let text = checked_argument(value.as_str().context("expected a token")?)?;
+            ensure!(
+                !text.chars().any(char::is_whitespace),
+                "token cannot contain whitespace"
+            );
+            Ok(text.into())
+        }
+        Parameter::Text => Ok(checked_argument(value.as_str().context("expected text")?)?.into()),
+        Parameter::U16 => Ok(u16::try_from(
+            value
+                .as_u64()
+                .context("expected an unsigned 16-bit integer")?,
+        )?
+        .to_string()),
+    }
+}
+
+fn checked_argument(value: &str) -> Result<&str> {
+    ensure!(
+        !value.is_empty() && !value.starts_with('-') && !value.chars().any(char::is_control),
+        "argument must be nonempty and cannot introduce an option or control character"
+    );
+    Ok(value)
+}
+
+fn resolve_executable(name: &str) -> Result<PathBuf> {
+    let command = Path::new(name);
+    if command.is_absolute() {
+        let path = command
+            .canonicalize()
+            .context("resolve profile executable")?;
+        ensure!(
+            is_executable(&path),
+            "profile executable is not an executable regular file"
+        );
+        return Ok(path);
+    }
+    ensure!(
+        command.file_name() == Some(OsStr::new(name)),
+        "profile executable must be absolute or a command name"
+    );
+    let path =
+        env::var_os("PATH").context("PATH is unavailable for resolving the profile executable")?;
+    env::split_paths(&path)
+        .filter(|path| path.is_absolute())
+        .filter_map(|path| path.join(command).canonicalize().ok())
+        .find(|path| is_executable(path))
+        .with_context(|| format!("profile executable {name:?} was not found on PATH"))
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    true
+}
+
+fn open_executable(path: &Path) -> std::io::Result<File> {
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, open};
+        Ok(File::from(open(
+            path,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )?))
+    }
+    #[cfg(not(unix))]
+    File::open(path)
+}
+
+fn fingerprint(path: &Path, cancel: &CancellationToken) -> Result<String> {
+    const LIMIT: u64 = 256 * 1024 * 1024;
+    let mut file = open_executable(path)?;
+    let before = file.metadata()?;
+    ensure!(
+        before.is_file() && before.len() <= LIMIT,
+        "invalid or oversized profile executable"
+    );
+    let mut hash = blake3::Hasher::new();
+    let mut buffer = vec![0; 64 * 1024];
+    let mut size = 0;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        hash.update(&before.permissions().mode().to_le_bytes());
+    }
+    loop {
+        ensure!(!cancel.is_cancelled(), "delivery cancelled");
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        size += count as u64;
+        ensure!(size <= LIMIT, "profile executable exceeds its byte budget");
+        hash.update(&buffer[..count]);
+    }
+    let after = fs::metadata(path)?;
+    ensure!(
+        before.len() == size && size == after.len() && before.modified()? == after.modified()?,
+        "profile executable changed while it was inspected"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            (
+                before.dev(),
+                before.ino(),
+                before.mode(),
+                before.ctime(),
+                before.ctime_nsec()
+            ) == (
+                after.dev(),
+                after.ino(),
+                after.mode(),
+                after.ctime(),
+                after.ctime_nsec()
+            ),
+            "profile executable changed while it was inspected"
+        );
+    }
+    Ok(hash.finalize().to_hex().to_string())
+}

@@ -1,3 +1,4 @@
+mod adapter_cli;
 mod state_cli;
 
 use std::{
@@ -33,6 +34,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Preview or execute a user-scripted delivery.
+    Adapter(adapter_cli::AdapterArgs),
     /// Capture and inspect durable worktree review state.
     State(state_cli::StateArgs),
     /// Validate or inspect the effective Starlark configuration.
@@ -73,6 +76,7 @@ async fn main() -> ExitCode {
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {
+        Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
         Some(Command::State(args)) => state_cli::run(args, options),
         Some(Command::Config { action }) => config(options, action),
         Some(Command::Packet { action }) => packet(action),
