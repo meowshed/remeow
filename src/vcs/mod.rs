@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 pub mod git;
+pub mod snapshot;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -144,6 +145,18 @@ pub trait VcsBackend: Send + Sync {
         revision: &Revision,
         path: &Path,
     ) -> io::Result<Option<FileVersion>>;
+    fn capture_snapshot(
+        &self,
+        _workspace: &Workspace,
+        _request: &snapshot::CaptureRequest<'_>,
+        _cancel: &CancellationToken,
+    ) -> io::Result<snapshot::Manifest> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "backend cannot capture snapshots",
+        ))
+    }
+
     fn compare(
         &self,
         workspace: &Workspace,

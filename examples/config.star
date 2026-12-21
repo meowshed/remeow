@@ -13,6 +13,7 @@ settings = config(
     ),
     mouse_capture = False,
     mouse_scroll_lines = 3,
+    storage = storage(file_bytes = 8 * 1024 * 1024, retained_snapshots = 64),
     language_servers = [
         language_server(
             id = "rust-analyzer",

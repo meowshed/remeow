@@ -19,8 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 pub use keys::{Command, Keymap};
 pub use schema::{
-    Adapter, Backend, CommandProfile, LanguageServer, Mouse, Purpose, SCHEMA_VERSION, Theme,
-    ThemeColor,
+    Adapter, Backend, CommandProfile, LanguageServer, Mouse, Purpose, SCHEMA_VERSION, Storage,
+    Theme, ThemeColor,
 };
 
 use crate::vcs::{VcsBackend, git::GitBackend};
@@ -84,6 +84,7 @@ pub struct Settings {
     pub theme: Theme,
     pub keymap: Keymap,
     pub mouse: Mouse,
+    pub storage: Storage,
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
     pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
     pub adapters: BTreeMap<String, Entry<Adapter>>,
@@ -253,6 +254,7 @@ impl Default for Builder {
             "keymap.hint_delay_ms",
             "mouse.capture",
             "mouse.scroll_lines",
+            "storage",
         ] {
             settings.provenance.insert(
                 field.into(),
@@ -305,6 +307,10 @@ impl Builder {
         if let Some(lines) = layer.mouse_scroll_lines {
             self.settings.mouse.scroll_lines = lines;
             self.origin("mouse.scroll_lines", &origin);
+        }
+        if let Some(storage) = layer.storage {
+            storage.apply(&mut self.settings.storage);
+            self.origin("storage", &origin);
         }
         merge(
             &mut self.settings.language_servers,
@@ -422,6 +428,11 @@ impl Settings {
                 "bindings": self.keymap.bindings().map(|(key, command)| (key, command.name())).collect::<BTreeMap<_, _>>(),
             },
             "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
+            "storage": {
+                "file_bytes": self.storage.capture.file_bytes, "capture_bytes": self.storage.capture.total_bytes,
+                "capture_paths": self.storage.capture.paths, "retained_snapshots": self.storage.retention.snapshots,
+                "manifest_rows": self.storage.retention.manifest_rows, "blob_bytes": self.storage.retention.blob_bytes,
+            },
             "language_servers": origins(&self.language_servers),
             "command_profiles": origins(&self.command_profiles),
             "adapters": origins(&self.adapters),
