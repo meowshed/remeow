@@ -33,7 +33,9 @@ impl Command {
     pub(crate) fn argument(self) -> ArgumentKind {
         match self {
             Self::Base | Self::Worktree | Self::OpenSource => ArgumentKind::Text,
-            Self::Help => ArgumentKind::OptionalText,
+            Self::Help | Self::Directive | Self::DirectiveResolve | Self::DirectiveReattach => {
+                ArgumentKind::OptionalText
+            }
             Self::ReviewRow | Self::ResizeSidebar | Self::ResizeContext | Self::ResizeDrawer => {
                 ArgumentKind::Number
             }
@@ -49,7 +51,8 @@ impl Command {
             ArgumentKind::Text if self == Self::Base => " REV",
             ArgumentKind::Text if self == Self::OpenSource => " PATH",
             ArgumentKind::Text => " NUMBER|PATH",
-            ArgumentKind::OptionalText => " [QUERY]",
+            ArgumentKind::OptionalText if self == Self::Help => " [QUERY]",
+            ArgumentKind::OptionalText => " [ID]",
             ArgumentKind::Number if self == Self::ReviewRow => " ROW",
             ArgumentKind::Number => " CELLS",
             ArgumentKind::Signed => " ROWS",

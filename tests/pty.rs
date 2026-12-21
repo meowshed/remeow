@@ -29,7 +29,7 @@ use nix::{
 };
 use remeow::{
     packet::LineRange,
-    store::{Retention, Store},
+    store::{DirectiveStatus, Retention, ReviewState, Store},
     ui::terminal::TerminalSession,
     vcs::{VcsBackend, git::GitBackend},
 };
@@ -443,6 +443,97 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
 }
 
 #[test]
+fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("repo");
+    let state_home = temp.path().join("state");
+    fs::create_dir(&root)?;
+    let specification = root.join("design.md");
+    fs::write(&specification, "ORIGINAL_SECTION\n")?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(&root, &["add", "--", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "specification"])?;
+    fs::write(root.join("implementation.rs"), "implementation_fixture\n")?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"implementation_fixture", 0)?;
+    terminal.send(b":open design.md\r")?;
+    terminal.expect(b"ORIGINAL_SECTION", 0)?;
+    let after = terminal.output.len();
+    terminal.send(b"cCHECK_DIRECTIVE\r")?;
+    terminal.expect(b"saved", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"R]ca")?;
+    terminal.expect(b"[accepted]", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let saved = store.session("default").map_err(io::Error::other)?.unwrap();
+    let [entry] = saved.state.directives.as_slice() else {
+        panic!("one saved directive expected");
+    };
+    assert_eq!(
+        entry.directive.location.range,
+        Some(LineRange { start: 1, end: 1 })
+    );
+    assert_eq!(
+        entry.directive.location.excerpt.as_deref(),
+        Some("ORIGINAL_SECTION\n")
+    );
+    assert_eq!(entry.directive.instruction, "CHECK_DIRECTIVE");
+    assert!(matches!(saved.state.marks.as_slice(), [mark] if mark.state == ReviewState::Accepted));
+    let id = entry.directive.id.clone();
+
+    fs::write(&specification, "REWRITTEN_SECTION\n")?;
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"[accepted]", 0)?;
+    terminal.send(b":directives\r")?;
+    terminal.expect(b"Stale", 0)?;
+    let after = terminal.output.len();
+    terminal.send(b"\x1br")?;
+    terminal.expect(b"Resolved", after)?;
+    terminal.send(b"q:open design.md\r")?;
+    terminal.expect(b"REWRITTEN_SECTION", after)?;
+    let after = terminal.output.len();
+    terminal.send(format!(":directive_reattach {id}\r").as_bytes())?;
+    terminal.expect(b"attached", after)?;
+    let after = terminal.output.len();
+    fs::write(root.join("implementation.rs"), "NEW_IMPLEMENTATION\n")?;
+    terminal.expect(b"FS", after)?;
+    terminal.send(b"Rr")?;
+    terminal.expect(b"NEW_IMPLEMENTATION", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let saved = store.session("default").map_err(io::Error::other)?.unwrap();
+    assert!(saved.state.marks.is_empty());
+    let entry = &saved.state.directives[0];
+    assert_eq!(entry.directive.id, id);
+    assert_eq!(entry.status, DirectiveStatus::Resolved);
+    assert_eq!(
+        entry.directive.location.excerpt.as_deref(),
+        Some("REWRITTEN_SECTION\n")
+    );
+    assert_eq!(
+        entry
+            .original_location
+            .as_ref()
+            .and_then(|location| location.excerpt.as_deref()),
+        Some("ORIGINAL_SECTION\n")
+    );
+    Ok(())
+}
+
+#[test]
 fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");
@@ -564,7 +655,7 @@ fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result
     std::fs::write(&source, "settings = config(version = 99)")?;
     let after = terminal.output.len();
     terminal.send(b":reload\r")?;
-    terminal.expect(b"unsupported", after)?;
+    terminal.expect(b"schema", after)?;
     let after = terminal.output.len();
     terminal.send(b"qx")?;
     terminal.expect(b"Keys", after)?;

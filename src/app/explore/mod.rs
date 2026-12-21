@@ -15,6 +15,7 @@ use crate::{
     review::{Cursor, Motion, Row},
 };
 
+use crate::packet::LineRange;
 pub use source::{BasketRow, EditorRequest, Request, SourceRequest};
 pub(crate) use source::{ContextData, Response};
 
@@ -133,6 +134,22 @@ fn remember(list: &mut Vec<Place>, place: Place) {
 }
 
 impl App {
+    pub(super) fn explore_directive_source(&self) -> Option<(&std::path::Path, &str, LineRange)> {
+        let document = self.explore.document.as_ref()?;
+        let (first, last) = self
+            .explore
+            .selection_range()
+            .unwrap_or((self.explore.line, self.explore.line));
+        Some((
+            document.path.as_path(),
+            document.text(),
+            LineRange {
+                start: u32::try_from(first + 1).ok()?,
+                end: u32::try_from(last + 1).ok()?,
+            },
+        ))
+    }
+
     pub(crate) fn explore_context(&self) -> Option<ContextData> {
         let view = self.repository.as_ref()?;
         Some(ContextData {

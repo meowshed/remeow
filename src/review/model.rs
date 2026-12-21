@@ -19,6 +19,7 @@ type Digest = blake3::Hash;
 pub(crate) struct Review {
     pub generation: WorkspaceVersion,
     pub files: Vec<Arc<File>>,
+    pub mark_scope: String,
 }
 
 pub(crate) struct File {
@@ -59,7 +60,7 @@ pub(crate) struct ReviewLine {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Side {
+pub(crate) enum Side {
     Base,
     Current,
 }
@@ -176,7 +177,29 @@ impl Review {
         files.sort_by(|a, b| {
             (Reverse(a.risk_priority), &a.path).cmp(&(Reverse(b.risk_priority), &b.path))
         });
-        Ok(Self { generation, files })
+        let revision = comparison
+            .base
+            .revision
+            .as_ref()
+            .map_or("", |revision| revision.id.as_str());
+        let mark_scope = format!("review:{}:", blake3::hash(revision.as_bytes()));
+        Ok(Self {
+            generation,
+            files,
+            mark_scope,
+        })
+    }
+
+    pub(crate) fn mark_ids(&self, file: usize) -> impl Iterator<Item = String> + '_ {
+        self.files[file]
+            .mark_ids()
+            .map(|id| format!("{}{id}", self.mark_scope))
+    }
+
+    pub(crate) fn unavailable_mark_prefix(&self, file: usize) -> Option<String> {
+        let file = &self.files[file];
+        (file.provenance.incomplete || file.budget_limited)
+            .then(|| format!("{}{}:", self.mark_scope, file.mark_path_key()))
     }
 }
 
@@ -255,6 +278,40 @@ impl File {
         let (side, index) = line.location();
         self.source_line(side, index)
             .expect("line in review source")
+    }
+
+    pub(crate) fn source_text(&self, side: Side) -> Option<&str> {
+        std::str::from_utf8(&self.source(side)?.bytes).ok()
+    }
+
+    pub(crate) fn mark_ids(&self) -> impl Iterator<Item = String> + '_ {
+        let mut counts = HashMap::new();
+        for hunk in &self.hunks {
+            *counts.entry(hunk.id.fingerprint).or_insert(0_u32) += 1;
+        }
+        let file_key = self.mark_path_key();
+        self.summary_identity
+            .into_iter()
+            .map(move |identity| format!("{file_key}:{identity}"))
+            .chain(self.hunks.iter().map(move |hunk| {
+                let identity = hunk.id.fingerprint;
+                let count = counts[&identity];
+                if count == 1 {
+                    format!("{file_key}:{identity}")
+                } else {
+                    format!(
+                        "{file_key}:{identity}:{}:{}:{}:{}",
+                        self.base.as_ref().expect("hunk base source").identity,
+                        self.current.as_ref().expect("hunk current source").identity,
+                        hunk.id.base_start,
+                        hunk.id.current_start,
+                    )
+                }
+            }))
+    }
+
+    fn mark_path_key(&self) -> Digest {
+        blake3::hash(self.path.as_os_str().as_encoded_bytes())
     }
 
     pub(super) fn source_identity(&self, side: Side) -> Option<Digest> {

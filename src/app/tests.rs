@@ -65,6 +65,7 @@ fn review_app() -> App {
         refs: vec!["feature/one".into(), "feature/two".into()],
         files: Vec::new(),
         watch: None,
+        directives: None,
         worktrees: vec![
             worktree("/demo", true),
             worktree("/demo/other tree", true),

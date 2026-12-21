@@ -1,0 +1,556 @@
+mod storage;
+
+use std::{collections::HashSet, io, sync::Arc};
+
+use crate::{
+    packet::{DirectiveKind, Location, Side},
+    store::{ReviewMark, ReviewState},
+};
+use anyhow::{Context, Result};
+pub use storage::{Capture, Draft, Request};
+pub(crate) use storage::{Entry, State};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{App, HitMap, Modal, Pane, Update, explore::MajorMode};
+use crate::{
+    config::{
+        Command,
+        invocation::{Argument, Invocation},
+    },
+    domain::Ticket,
+    review::{Cursor, Motion, Review, Row, Side as ReviewSide},
+};
+
+impl Draft {
+    pub(crate) fn paste(&mut self, value: &str) {
+        for ch in value
+            .chars()
+            .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
+        {
+            if self.instruction.len() + ch.len_utf8() > crate::packet::MAX_INSTRUCTION_BYTES {
+                break;
+            }
+            self.instruction.push(ch);
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn expire_review_marks(&self) -> Option<Request> {
+        if matches!(
+            self.watch_status(),
+            Some(super::watch::Status::Changed(_) | super::watch::Status::Unknown)
+        ) {
+            return None;
+        }
+        let version = self.directives.version?;
+        let review = &self.repository.as_ref()?.review;
+        let mut ids: HashSet<_> = self
+            .directives
+            .marks
+            .iter()
+            .filter(|mark| {
+                mark.state == ReviewState::Accepted && mark.hunk_id.starts_with(&review.mark_scope)
+            })
+            .map(|mark| mark.hunk_id.as_str())
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        for index in 0..review.files.len() {
+            if let Some(prefix) = review.unavailable_mark_prefix(index) {
+                ids.retain(|id| !id.starts_with(&prefix));
+            } else {
+                for id in review.mark_ids(index) {
+                    ids.remove(id.as_str());
+                }
+            }
+            if ids.is_empty() {
+                return None;
+            }
+        }
+        Some(Request::Expire {
+            ids: ids.into_iter().map(str::to_owned).collect(),
+            version,
+        })
+    }
+
+    pub(super) fn install_directives(&mut self, state: State, review: &Review) {
+        if self.directives.version > state.version && state.notice.is_none() {
+            return;
+        }
+        if state.version.is_some() {
+            self.review.restore_review_marks(
+                review,
+                &state.marks,
+                |cursor| blocks_acceptance(&state.entries, review, cursor),
+                self.review_height(),
+            );
+        }
+        self.directives = state;
+    }
+
+    pub(crate) fn finish_directive(
+        &mut self,
+        ticket: Ticket,
+        outcome: io::Result<State>,
+        draft: Option<Box<Draft>>,
+    ) -> bool {
+        if ticket.workspace.session != self.repository_version.session {
+            return false;
+        }
+        match outcome {
+            Ok(state) if ticket.workspace == self.repository_version => {
+                if let Some(view) = &self.repository {
+                    let review = Arc::clone(&view.review);
+                    self.install_directives(state, &review);
+                }
+            }
+            Ok(_) => return true,
+            Err(error) => self.directive_write_failed(error, draft),
+        }
+        false
+    }
+
+    pub(crate) fn directive_write_failed(&mut self, error: io::Error, draft: Option<Box<Draft>>) {
+        self.directives.notice = Some(error.to_string());
+        if let Some(view) = &self.repository {
+            self.review.restore_review_marks(
+                &view.review,
+                &self.directives.marks,
+                |cursor| blocks_acceptance(&self.directives.entries, &view.review, cursor),
+                self.review_height(),
+            );
+        }
+        if let Some(draft) = draft {
+            if self.modal.is_none() {
+                self.modal = Some(Modal::DirectiveDraft(draft));
+            } else {
+                self.draft_retry = Some(draft);
+            }
+        }
+    }
+
+    pub(crate) fn directive_entries(
+        &self,
+        matching: Option<&Location>,
+    ) -> impl Iterator<Item = &Entry> {
+        self.directives.entries.iter().filter(move |entry| {
+            matching.is_none_or(|location| {
+                entry
+                    .attached
+                    .as_ref()
+                    .is_some_and(|entry| intersects(entry, location))
+            })
+        })
+    }
+
+    fn selected_directive(&self, argument: &Argument) -> Option<&Entry> {
+        if let Argument::Text(id) = argument {
+            return self
+                .directives
+                .entries
+                .iter()
+                .find(|entry| entry.saved.directive.id == *id);
+        }
+        let Some(Modal::Directives {
+            ref matching,
+            selected,
+        }) = self.modal
+        else {
+            return None;
+        };
+        self.directive_entries(matching.as_ref().map(|capture| &capture.location))
+            .nth(selected)
+    }
+
+    pub(super) fn directive_available(&self, command: Command) -> Option<bool> {
+        match self.modal {
+            Some(Modal::DirectiveDraft(ref draft)) => {
+                return Some(match command {
+                    Command::Choose => !draft.instruction.trim().is_empty(),
+                    Command::DirectiveKindNext | Command::Help => true,
+                    _ => false,
+                });
+            }
+            Some(Modal::Directives { ref matching, .. }) => {
+                return Some(match command {
+                    Command::Choose => {
+                        matching.is_some() || self.selected_directive(&Argument::None).is_some()
+                    }
+                    Command::Directive | Command::DirectiveResolve | Command::DirectiveReattach => {
+                        self.selected_directive(&Argument::None).is_some()
+                    }
+                    Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => {
+                        true
+                    }
+                    _ => false,
+                });
+            }
+            Some(Modal::AcceptFile { ref ids, .. }) => {
+                return Some(match command {
+                    Command::Choose => !ids.is_empty(),
+                    Command::Close | Command::Help => true,
+                    _ => false,
+                });
+            }
+            Some(Modal::Prompt(_)) | None => {}
+            _ => return None,
+        }
+        match command {
+            Command::Directive => Some(self.repository.is_some() && self.focus == Pane::Main),
+            Command::Directives => Some(self.repository.is_some()),
+            Command::DirectiveResolve | Command::DirectiveReattach => {
+                Some(!self.directives.entries.is_empty())
+            }
+            Command::DirectiveKindNext => Some(false),
+            Command::ReviewReopen => Some(
+                self.explore.mode == MajorMode::Review
+                    && self.focus == Pane::Main
+                    && !self.review.is_empty()
+                    && self.review.accepted(self.review.cursor()),
+            ),
+            _ => None,
+        }
+    }
+
+    pub(super) fn directive_text(&mut self, key: KeyEvent) -> Option<Update> {
+        let Some(Modal::DirectiveDraft(draft)) = &mut self.modal else {
+            return None;
+        };
+        if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::ALT {
+            draft.paste("\n");
+            return Some(Update::Redraw);
+        }
+        if !matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
+            return None;
+        }
+        match key.code {
+            KeyCode::Char(ch) if !ch.is_control() => draft.paste(ch.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => {
+                draft.instruction.pop();
+            }
+            _ => return None,
+        }
+        Some(Update::Redraw)
+    }
+
+    fn directive_capture(&self) -> Result<Capture> {
+        let view = self.repository.as_ref().context("Open a worktree first")?;
+        if self.explore.mode == MajorMode::Explore {
+            let (path, text, range) = self
+                .explore_directive_source()
+                .context("Open a source file first")?;
+            let revision = view.comparison.head.as_ref().map_or("empty", |rev| &rev.id);
+            return Capture::new(path, Side::Current, revision, text, range);
+        }
+        let (file, side, range) = self
+            .review
+            .source_range(&view.review)
+            .context("Select source lines in Review or Explore")?;
+        let (side, revision, path) = match side {
+            ReviewSide::Current => (Side::Current, &view.comparison.head, file.path.as_path()),
+            ReviewSide::Base => (
+                Side::Baseline,
+                &view.comparison.base.revision,
+                file.renamed_from.as_deref().unwrap_or(&file.path),
+            ),
+        };
+        let text = file
+            .source_text(if side == Side::Current {
+                ReviewSide::Current
+            } else {
+                ReviewSide::Base
+            })
+            .context("The source for this line is unavailable")?;
+        Capture::new(
+            path,
+            side,
+            revision.as_ref().map_or("empty", |rev| &rev.id),
+            text,
+            range,
+        )
+    }
+
+    pub(super) fn directive_action(&mut self, action: &Invocation) -> Option<Update> {
+        let command = action.command;
+        let update = match command {
+            Command::Directive => {
+                if matches!(action.argument, Argument::None)
+                    && let Some(draft) = self.draft_retry.take()
+                {
+                    self.modal = Some(Modal::DirectiveDraft(draft));
+                } else if let Some(entry) = self.selected_directive(&action.argument) {
+                    self.modal = Some(Modal::DirectiveDraft(Box::new(Draft::edit(entry))));
+                } else {
+                    let capture = match self.directive_capture() {
+                        Ok(capture) => capture,
+                        Err(error) => {
+                            self.directives.notice = Some(error.to_string());
+                            return Some(Update::Redraw);
+                        }
+                    };
+                    if let Some((id, version)) = self.reattach_directive.take() {
+                        return Some(Update::Directive(Request::Reattach {
+                            id,
+                            version,
+                            capture: Box::new(capture),
+                        }));
+                    }
+                    let count = self.directive_entries(Some(&capture.location)).count();
+                    if count > 0 {
+                        self.modal = Some(Modal::Directives {
+                            selected: 0,
+                            matching: Some(Box::new(capture)),
+                        });
+                    } else {
+                        self.modal = Some(Modal::DirectiveDraft(Box::new(Draft::new(capture))));
+                    }
+                }
+                Update::Redraw
+            }
+            Command::Directives => {
+                self.modal = Some(Modal::Directives {
+                    selected: 0,
+                    matching: None,
+                });
+                Update::Redraw
+            }
+            Command::DirectiveResolve => {
+                let entry = self.selected_directive(&action.argument)?;
+                Update::Directive(Request::Resolution {
+                    id: entry.saved.directive.id.clone(),
+                    version: entry.saved.delivery_version,
+                    resolve: entry.actionable(),
+                })
+            }
+            Command::DirectiveReattach => {
+                let entry = self.selected_directive(&action.argument)?;
+                let (id, version) = (
+                    entry.saved.directive.id.clone(),
+                    entry.saved.delivery_version,
+                );
+                if matches!(action.argument, Argument::Text(_)) {
+                    let capture = match self.directive_capture() {
+                        Ok(capture) => capture,
+                        Err(error) => {
+                            self.directives.notice = Some(error.to_string());
+                            return Some(Update::Redraw);
+                        }
+                    };
+                    Update::Directive(Request::Reattach {
+                        id,
+                        version,
+                        capture: Box::new(capture),
+                    })
+                } else {
+                    self.reattach_directive = Some((id, version));
+                    self.modal = None;
+                    self.directives.notice = Some("Select the new source range and press c".into());
+                    Update::Redraw
+                }
+            }
+            Command::DirectiveKindNext => {
+                let Some(Modal::DirectiveDraft(draft)) = &mut self.modal else {
+                    return None;
+                };
+                draft.kind = match draft.kind {
+                    DirectiveKind::Fix => DirectiveKind::Design,
+                    DirectiveKind::Design => DirectiveKind::Question,
+                    DirectiveKind::Question => DirectiveKind::Constraint,
+                    DirectiveKind::Constraint => DirectiveKind::Fix,
+                };
+                Update::Redraw
+            }
+            Command::Choose
+                if matches!(
+                    self.modal,
+                    Some(
+                        Modal::DirectiveDraft(_)
+                            | Modal::AcceptFile { .. }
+                            | Modal::Directives { .. }
+                    )
+                ) =>
+            {
+                let entry = self.selected_directive(&Argument::None).map(Draft::edit);
+                match self.modal.take() {
+                    Some(Modal::DirectiveDraft(draft)) => Update::Directive(Request::Save(draft)),
+                    Some(Modal::AcceptFile {
+                        ids, generation, ..
+                    }) if generation == self.repository_version => {
+                        if let Some(view) = &self.repository {
+                            let mut marks = self.directives.marks.clone();
+                            marks.extend(ids.iter().map(|id| ReviewMark {
+                                hunk_id: id.clone(),
+                                state: ReviewState::Accepted,
+                            }));
+                            self.review.restore_review_marks(
+                                &view.review,
+                                &marks,
+                                |cursor| {
+                                    blocks_acceptance(
+                                        &self.directives.entries,
+                                        &view.review,
+                                        cursor,
+                                    )
+                                },
+                                self.review_height(),
+                            );
+                            self.review
+                                .fold_accepted_file(&view.review, self.review_height());
+                        }
+                        Update::Directive(Request::Mark { ids, accept: true })
+                    }
+                    Some(Modal::AcceptFile { .. }) => {
+                        self.directives.notice =
+                            Some("Review changed; preview acceptance again".into());
+                        Update::Redraw
+                    }
+                    Some(Modal::Directives { matching, .. }) => {
+                        self.modal = entry
+                            .or_else(|| matching.map(|capture| Draft::new(*capture)))
+                            .map(|draft| Modal::DirectiveDraft(Box::new(draft)));
+                        Update::Redraw
+                    }
+                    _ => {
+                        self.modal = entry.map(|draft| Modal::DirectiveDraft(Box::new(draft)));
+                        Update::Redraw
+                    }
+                }
+            }
+            Command::ReviewUp | Command::ReviewDown
+                if matches!(self.modal, Some(Modal::Directives { .. })) =>
+            {
+                let Some(Modal::Directives { matching, selected }) = &self.modal else {
+                    unreachable!()
+                };
+                let count = self
+                    .directive_entries(matching.as_ref().map(|capture| &capture.location))
+                    .count();
+                let last = count.saturating_sub(usize::from(matching.is_none()));
+                let next = if command == Command::ReviewDown {
+                    selected.saturating_add(1).min(last)
+                } else {
+                    selected.saturating_sub(1)
+                };
+                if let Some(Modal::Directives { selected, .. }) = &mut self.modal {
+                    *selected = next;
+                }
+                Update::Redraw
+            }
+            Command::ReviewAcceptHunk | Command::ReviewAcceptFile | Command::ReviewReopen => {
+                if self.explore.mode != MajorMode::Review || self.focus != Pane::Main {
+                    return None;
+                }
+                let view = self.repository.as_ref()?;
+                let cursor = self.review.cursor();
+                let whole_file =
+                    command == Command::ReviewAcceptFile || cursor.row.hunk().is_none();
+                let mut ids = self.review.mark_targets(&view.review, whole_file);
+                let accept = command != Command::ReviewReopen;
+                let mut skipped = 0;
+                if accept {
+                    if whole_file {
+                        let file = &view.review.files[cursor.file];
+                        if file.hunks.is_empty() {
+                            if self.needs_fix(cursor) {
+                                skipped = ids.len();
+                                ids.clear();
+                            }
+                        } else {
+                            ids = ids
+                                .into_iter()
+                                .enumerate()
+                                .filter_map(|(index, id)| {
+                                    if self.needs_fix(Cursor {
+                                        file: cursor.file,
+                                        row: Row::Hunk(index),
+                                    }) {
+                                        skipped += 1;
+                                        None
+                                    } else {
+                                        Some(id)
+                                    }
+                                })
+                                .collect();
+                        }
+                    } else if self.needs_fix(cursor) {
+                        self.directives.notice =
+                            Some("Resolve the open Fix directive before accepting".into());
+                        return Some(Update::Redraw);
+                    }
+                    if command == Command::ReviewAcceptFile {
+                        self.modal = Some(Modal::AcceptFile {
+                            ids,
+                            skipped,
+                            generation: self.repository_version,
+                            path: view.review.files[cursor.file].path.clone(),
+                        });
+                        return Some(Update::Redraw);
+                    }
+                    if ids.is_empty() {
+                        self.directives.notice =
+                            Some("Resolve the open Fix directive before accepting".into());
+                        return Some(Update::Redraw);
+                    }
+                    let height = self.review_height();
+                    self.review.apply(&view.review, Motion::AcceptHunk, height);
+                }
+                Update::Directive(Request::Mark { ids, accept })
+            }
+            _ => return None,
+        };
+        self.hits = HitMap::default();
+        Some(update)
+    }
+
+    pub(crate) fn needs_fix(&self, cursor: Cursor) -> bool {
+        self.repository
+            .as_ref()
+            .is_some_and(|view| blocks_acceptance(&self.directives.entries, &view.review, cursor))
+    }
+}
+
+fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool {
+    let Some(file) = review.files.get(cursor.file) else {
+        return false;
+    };
+    entries.iter().any(|entry| {
+        if !entry.actionable() || entry.saved.directive.kind != DirectiveKind::Fix {
+            return false;
+        }
+        let anchor = entry.location();
+        let Ok(path) = anchor.path.to_native() else {
+            return false;
+        };
+        if path != file.path && file.renamed_from.as_ref() != Some(&path) {
+            return false;
+        }
+        if entry.attached.is_none() {
+            return true;
+        }
+        let Some(index) = cursor.row.hunk() else {
+            return true;
+        };
+        let Some(range) = anchor.range else {
+            return true;
+        };
+        let hunk = &file.hunks[index];
+        let lines = if anchor.side == Side::Baseline {
+            &hunk.base
+        } else {
+            &hunk.current
+        };
+        range.start.saturating_sub(1) < lines.end && lines.start < range.end
+    })
+}
+
+fn intersects(left: &Location, right: &Location) -> bool {
+    left.path == right.path
+        && left.side == right.side
+        && match (left.range, right.range) {
+            (Some(left), Some(right)) => left.start <= right.end && right.start <= left.end,
+            _ => true,
+        }
+}

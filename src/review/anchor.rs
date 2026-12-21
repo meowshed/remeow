@@ -1,0 +1,170 @@
+use std::ops::Range;
+
+use crate::{
+    packet::{LineRange, MAX_EXCERPT_BYTES},
+    store::DirectiveEvidence,
+};
+
+const CONTEXT_LINES: usize = 2;
+
+pub(crate) struct SourceLines<'a> {
+    text: &'a str,
+    starts: Vec<usize>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Attachment {
+    Exact(LineRange),
+    Unbound,
+}
+
+impl<'a> SourceLines<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        let mut starts = Vec::new();
+        let mut start = 0;
+        for line in text.split_inclusive('\n') {
+            starts.push(start);
+            start += line.len();
+        }
+        starts.push(start);
+        Self { text, starts }
+    }
+
+    pub(crate) fn excerpt(&self, range: LineRange) -> Option<&'a str> {
+        let lines = as_indices(range)?;
+        let excerpt = self.lines(lines)?;
+        (excerpt.len() <= MAX_EXCERPT_BYTES).then_some(excerpt)
+    }
+
+    pub(crate) fn capture(&self, range: LineRange) -> Option<DirectiveEvidence> {
+        let lines = as_indices(range)?;
+        self.excerpt(range)?;
+        let (before, after) = self.context(lines);
+        Some(DirectiveEvidence {
+            document: blake3::hash(self.text.as_bytes()).to_hex().to_string(),
+            before,
+            after,
+        })
+    }
+
+    pub(crate) fn locate(
+        &self,
+        original: LineRange,
+        excerpt: &str,
+        evidence: Option<&DirectiveEvidence>,
+    ) -> Attachment {
+        if excerpt.is_empty() {
+            return Attachment::Unbound;
+        }
+        if evidence.is_some_and(|evidence| {
+            evidence.document.as_str() == blake3::hash(self.text.as_bytes()).to_hex().as_str()
+        }) && self.excerpt(original) == Some(excerpt)
+        {
+            return Attachment::Exact(original);
+        }
+        let mut matches =
+            self.starts
+                .iter()
+                .copied()
+                .enumerate()
+                .filter_map(|(start_line, start)| {
+                    let end = start.checked_add(excerpt.len())?;
+                    if self.text.get(start..end) != Some(excerpt) {
+                        return None;
+                    }
+                    let end_line = self.starts.binary_search(&end).ok()?;
+                    Some(start_line..end_line)
+                });
+        let Some(first) = matches.next() else {
+            return Attachment::Unbound;
+        };
+        let Some(second) = matches.next() else {
+            return to_attachment(first);
+        };
+        let Some(evidence) = evidence else {
+            return Attachment::Unbound;
+        };
+        let mut exact_context = [first, second].into_iter().chain(matches).filter(|range| {
+            let (before, after) = self.context(range.clone());
+            evidence.before == before && evidence.after == after
+        });
+        match (exact_context.next(), exact_context.next()) {
+            (Some(range), None) => to_attachment(range),
+            _ => Attachment::Unbound,
+        }
+    }
+
+    fn context(&self, lines: Range<usize>) -> (String, String) {
+        let before = self.lines(lines.start.saturating_sub(CONTEXT_LINES)..lines.start);
+        let after = self.lines(lines.end..(lines.end + CONTEXT_LINES).min(self.starts.len() - 1));
+        let fingerprint = |text: Option<&str>| {
+            blake3::hash(text.unwrap_or_default().as_bytes())
+                .to_hex()
+                .to_string()
+        };
+        (fingerprint(before), fingerprint(after))
+    }
+
+    fn lines(&self, range: Range<usize>) -> Option<&'a str> {
+        self.text
+            .get(*self.starts.get(range.start)?..*self.starts.get(range.end)?)
+    }
+}
+
+fn as_indices(range: LineRange) -> Option<Range<usize>> {
+    let (start, end) = (range.start.checked_sub(1)? as usize, range.end as usize);
+    (start < end).then_some(start..end)
+}
+
+fn to_attachment(range: Range<usize>) -> Attachment {
+    match (u32::try_from(range.start + 1), u32::try_from(range.end)) {
+        (Ok(start), Ok(end)) => Attachment::Exact(LineRange { start, end }),
+        _ => Attachment::Unbound,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(start: u32) -> LineRange {
+        LineRange { start, end: start }
+    }
+
+    #[test]
+    fn unique_exact_source_can_move_and_duplicates_need_context() {
+        let first = SourceLines::new("one\ntwo\nchosen\nfour\nfive\n");
+        let evidence = first.capture(line(3)).unwrap();
+        let moved = SourceLines::new("intro\none\ntwo\nchosen\nfour\nfive\n\nchosen\n");
+        assert_eq!(
+            moved.locate(line(3), "chosen\n", Some(&evidence)),
+            Attachment::Exact(line(4))
+        );
+        let ambiguous =
+            SourceLines::new("one\ntwo\nchosen\nfour\nfive\none\ntwo\nchosen\nfour\nfive\n");
+        assert_eq!(
+            ambiguous.locate(line(3), "chosen\n", Some(&evidence)),
+            Attachment::Unbound
+        );
+        let rewritten = SourceLines::new("one\ntwo\nother\nfour\nfive\n");
+        assert_eq!(
+            rewritten.locate(line(3), "chosen\n", Some(&evidence)),
+            Attachment::Unbound
+        );
+    }
+
+    #[test]
+    fn overlapping_excerpt_candidates_remain_ambiguous() {
+        let overlapping = SourceLines::new("same\nsame\nsame\n");
+        let range = LineRange { start: 1, end: 2 };
+        assert_eq!(
+            overlapping.locate(range, "same\nsame\n", None),
+            Attachment::Unbound
+        );
+        let evidence = overlapping.capture(range).unwrap();
+        assert_eq!(
+            overlapping.locate(range, "same\nsame\n", Some(&evidence)),
+            Attachment::Exact(range)
+        );
+    }
+}

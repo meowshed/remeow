@@ -98,6 +98,9 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
             if file.provenance.incomplete {
                 line.push_str(" · incomplete");
             }
+            if app.needs_fix(cursor) {
+                line.push_str(" · [needs fix]");
+            }
             if let Some(priority) = file.risk_priority {
                 write!(line, " · risk {priority}").unwrap();
             }
@@ -113,7 +116,15 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
         Row::Hunk(index) => {
             style = style.fg(theme.active_border.resolve(app.truecolor));
             let state = if accepted { " [accepted]" } else { "" };
-            format!("{pointer}{icon} {}{state}", header(&file.hunks[index]))
+            let directive = if app.needs_fix(cursor) {
+                " [needs fix]"
+            } else {
+                ""
+            };
+            format!(
+                "{pointer}{icon} {}{state}{directive}",
+                header(&file.hunks[index])
+            )
         }
         Row::Line(index, line) => {
             let line = file.hunks[index].lines[line];
@@ -266,6 +277,7 @@ mod tests {
             refs: Vec::new(),
             files: Vec::new(),
             watch: None,
+            directives: None,
         })));
     }
 
@@ -441,7 +453,10 @@ mod tests {
         assert_eq!(app.review.cursor().file, 1);
         keys(&mut app, "gg");
         assert!(render(&app, 72, 12).contains("[accepted]"));
-        keys(&mut app, "Aza]cza");
+        keys(&mut app, "A");
+        assert!(render(&app, 72, 12).contains("Accept file"));
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        keys(&mut app, "za]cza");
         assert!(render(&app, 72, 12).contains("новая"));
         load(&mut app, sample());
         assert!(render(&app, 72, 12).contains("[accepted]"));

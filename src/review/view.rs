@@ -4,6 +4,10 @@ use std::{
 };
 
 use super::model::{File, Hunk, HunkId, Review, ReviewLine, Side};
+use crate::{
+    packet::LineRange,
+    store::{ReviewMark, ReviewState},
+};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Cursor {
@@ -21,7 +25,7 @@ pub(crate) enum Row {
 }
 
 impl Row {
-    fn hunk(self) -> Option<usize> {
+    pub(crate) fn hunk(self) -> Option<usize> {
         match self {
             Self::Hunk(hunk) | Self::Line(hunk, _) => Some(hunk),
             _ => None,
@@ -55,6 +59,15 @@ struct Mark {
     accepted: bool,
 }
 
+fn restore_saved_mark(mark: &mut Mark, accepted: bool) {
+    if mark.accepted != accepted {
+        *mark = Mark {
+            accepted,
+            folded: accepted,
+        };
+    }
+}
+
 struct FileMarks {
     file: Mark,
     hunks: Vec<Mark>,
@@ -80,6 +93,7 @@ impl FileMarks {
 struct SourceSelection {
     start: usize,
     end: usize,
+    origin: usize,
     side: Side,
 }
 
@@ -112,6 +126,7 @@ impl ReviewView {
                 Some((
                     anchor(selection.start)?,
                     anchor(selection.end)?,
+                    anchor(selection.origin)?,
                     selection.side,
                 ))
             });
@@ -136,15 +151,17 @@ impl ReviewView {
         }
         self.marks = marks;
         self.rebuild(next);
-        if let Some((start, end, side)) = mapped_range
+        if let Some((start, end, origin, side)) = mapped_range
             && self.projection.accepts(start)
             && self.projection.accepts(end)
             && let (Some(start), Some(end)) = (self.row_number(start), self.row_number(end))
+            && let Some(origin) = self.row_number(origin)
             && self.selection_side(start, end, next) == Some(side)
         {
             self.selection = Some(SourceSelection {
                 start: start.min(end),
                 end: start.max(end),
+                origin,
                 side,
             });
         } else if previous_selection.is_some() && self.fallback.is_none() {
@@ -205,6 +222,7 @@ impl ReviewView {
             self.selection = Some(SourceSelection {
                 start: start.min(end),
                 end: start.max(end),
+                origin: start,
                 side,
             });
         }
@@ -301,6 +319,115 @@ impl ReviewView {
             }
     }
 
+    pub(crate) fn mark_targets(&self, review: &Review, whole_file: bool) -> Vec<String> {
+        let Some(file) = review.files.get(self.cursor.file) else {
+            return Vec::new();
+        };
+        if whole_file || file.hunks.is_empty() {
+            return review.mark_ids(self.cursor.file).collect();
+        }
+        self.cursor
+            .row
+            .hunk()
+            .and_then(|index| review.mark_ids(self.cursor.file).nth(index))
+            .into_iter()
+            .collect()
+    }
+
+    pub(crate) fn restore_review_marks(
+        &mut self,
+        review: &Review,
+        saved: &[ReviewMark],
+        blocked: impl Fn(Cursor) -> bool,
+        height: usize,
+    ) {
+        let ids: HashSet<_> = saved
+            .iter()
+            .filter(|mark| mark.state == ReviewState::Accepted)
+            .map(|mark| mark.hunk_id.as_str())
+            .collect();
+        for (index, marks) in self.marks.iter_mut().enumerate() {
+            let previously_accepted = marks.accepted();
+            if marks.hunks.is_empty() {
+                let accepted = review.mark_ids(index).next().is_some_and(|id| {
+                    ids.contains(id.as_str())
+                        && !blocked(Cursor {
+                            file: index,
+                            row: Row::File,
+                        })
+                });
+                restore_saved_mark(&mut marks.file, accepted);
+            } else {
+                for (hunk, (id, mark)) in review.mark_ids(index).zip(&mut marks.hunks).enumerate() {
+                    restore_saved_mark(
+                        mark,
+                        ids.contains(id.as_str())
+                            && !blocked(Cursor {
+                                file: index,
+                                row: Row::Hunk(hunk),
+                            }),
+                    );
+                }
+                let accepted = marks.accepted();
+                if previously_accepted != accepted {
+                    marks.file.folded = accepted;
+                }
+            }
+        }
+        self.rebuild(review);
+        self.fit(height);
+    }
+
+    pub(crate) fn fold_accepted_file(&mut self, review: &Review, height: usize) {
+        let marks = &mut self.marks[self.cursor.file];
+        marks.file.folded = marks.accepted();
+        for mark in &mut marks.hunks {
+            mark.folded |= mark.accepted;
+        }
+        self.rebuild(review);
+        self.fit(height);
+    }
+
+    pub(crate) fn source_range<'a>(
+        &self,
+        review: &'a Review,
+    ) -> Option<(&'a File, Side, LineRange)> {
+        let file = review.files.get(self.cursor.file)?;
+        let projected_line = |cursor: Cursor| {
+            let Row::Line(hunk, line) = cursor.row else {
+                return None;
+            };
+            file.hunks.get(hunk)?.lines.get(line).copied()
+        };
+        let (side, range) = if let Some(selected) = &self.selection {
+            let first = projected_line(self.projection.at(selected.start - 1))?;
+            let last = projected_line(self.projection.at(selected.end - 1))?;
+            let line = |entry: ReviewLine| match selected.side {
+                Side::Base => entry.base,
+                Side::Current => entry.current,
+            };
+            (selected.side, line(first)?..line(last)? + 1)
+        } else if let Some(line) = projected_line(self.cursor) {
+            let (side, line) = line.location();
+            (side, line..line + 1)
+        } else {
+            let hunk = file.hunks.get(self.cursor.row.hunk()?)?;
+            if hunk.current.is_empty() {
+                (Side::Base, hunk.base.clone())
+            } else {
+                (Side::Current, hunk.current.clone())
+            }
+        };
+        Some((
+            file,
+            side,
+            LineRange {
+                start: range.start + 1,
+                end: range.end,
+            },
+        ))
+    }
+
     pub(crate) fn apply(&mut self, review: &Review, action: Motion, height: usize) {
         let Some(position) = self.position() else {
             return;
@@ -331,6 +458,27 @@ impl ReviewView {
             self.cursor = self.projection.at(row);
         }
         self.fit(height);
+    }
+
+    pub(crate) fn apply_visual(&mut self, review: &Review, action: Motion, height: usize) {
+        let origin = self
+            .selection
+            .as_ref()
+            .map(|selection| selection.origin)
+            .or_else(|| self.row_number(self.cursor));
+        self.apply(review, action, height);
+        if matches!(
+            action,
+            Motion::Up
+                | Motion::Down
+                | Motion::HalfUp
+                | Motion::HalfDown
+                | Motion::First
+                | Motion::Last
+        ) && let (Some(start), Some(end)) = (origin, self.row_number(self.cursor))
+        {
+            self.select_range(start, end, review);
+        }
     }
 
     fn adjust(&mut self, review: &Review, action: Motion) {

@@ -1,5 +1,6 @@
 mod chord;
 mod commands;
+pub(crate) mod directives;
 pub(crate) mod explore;
 mod pointer;
 mod prompt;
@@ -78,6 +79,17 @@ pub enum Modal {
         path: PathBuf,
         line: usize,
     },
+    DirectiveDraft(Box<directives::Draft>),
+    Directives {
+        selected: usize,
+        matching: Option<Box<directives::Capture>>,
+    },
+    AcceptFile {
+        ids: Vec<String>,
+        skipped: usize,
+        generation: WorkspaceVersion,
+        path: PathBuf,
+    },
     ConfigError {
         message: String,
     },
@@ -93,6 +105,7 @@ pub enum Update {
     MouseCapture(bool),
     Explore(explore::Request),
     Editor(explore::EditorRequest),
+    Directive(directives::Request),
 }
 
 pub struct App {
@@ -100,6 +113,9 @@ pub struct App {
     pub(crate) repository: Option<RepositoryView>,
     pub(crate) review: ReviewView,
     pub(crate) explore: Explore,
+    pub(crate) directives: directives::State,
+    reattach_directive: Option<(String, u64)>,
+    draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
@@ -129,6 +145,9 @@ impl App {
             repository: None,
             review: ReviewView::default(),
             explore: Explore::default(),
+            directives: directives::State::default(),
+            reattach_directive: None,
+            draft_retry: None,
             repository_notice: None,
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
@@ -180,7 +199,7 @@ impl App {
     pub(crate) fn scanned(&mut self, result: io::Result<Option<RepositoryView>>) {
         self.invalidate_context();
         match result {
-            Ok(Some(view)) => {
+            Ok(Some(mut view)) => {
                 if view.review.generation != self.repository_version {
                     return;
                 }
@@ -190,6 +209,9 @@ impl App {
                     .is_some_and(|old| old.comparison.workspace.id == view.comparison.workspace.id);
                 if !same_workspace {
                     self.explore = Explore::default();
+                    self.directives = directives::State::default();
+                    self.reattach_directive = None;
+                    self.draft_retry = None;
                     self.mode = Mode::Normal;
                 } else if self.explore.mode == explore::MajorMode::Review
                     && let Some(error) = self.explore.editor_error.take()
@@ -203,6 +225,9 @@ impl App {
                     .map(|old| old.review.as_ref());
                 let height = self.review_height();
                 self.review.update(old, &view.review, height);
+                if let Some(state) = view.directives.take() {
+                    self.install_directives(state, &view.review);
+                }
                 if let Some(watch) = &view.watch {
                     watch.monitor.scanned(watch.sequence);
                 }
@@ -217,6 +242,9 @@ impl App {
                 self.repository = None;
                 self.review = ReviewView::default();
                 self.explore = Explore::default();
+                self.directives = directives::State::default();
+                self.reattach_directive = None;
+                self.draft_retry = None;
                 self.repository_notice = Some("No Git worktree found".into());
             }
             Err(error) => {
@@ -326,6 +354,10 @@ impl App {
             Event::Paste(value) => {
                 if let Some(Modal::Prompt(prompt)) = &mut self.modal {
                     prompt.paste(&value);
+                    return Update::Redraw;
+                }
+                if let Some(Modal::DirectiveDraft(draft)) = &mut self.modal {
+                    draft.paste(&value);
                     return Update::Redraw;
                 }
                 let destination = match &mut self.modal {

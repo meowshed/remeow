@@ -175,6 +175,9 @@ fn restores_session_marks_order_pins_and_directives_and_keeps_backends_separate(
     original.state.directives = vec![StoredDirective {
         directive: revision.content().directives[0].clone(),
         status: DirectiveStatus::Sent,
+        evidence: None,
+        original_location: None,
+        delivery_version: 0,
     }];
     original.version = first.save_state(&original).unwrap();
     assert!(first.save_state(&old_instance).is_err());

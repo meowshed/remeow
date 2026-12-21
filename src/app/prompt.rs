@@ -193,6 +193,18 @@ impl App {
                 .collect()
         } else if index == 1 {
             match Command::parse(&tokens.first()?.value).ok()? {
+                Command::Directive | Command::DirectiveResolve | Command::DirectiveReattach => self
+                    .directives
+                    .entries
+                    .iter()
+                    .map(|entry| &entry.saved.directive.id)
+                    .filter(|id| id.starts_with(&prefix))
+                    .take(MAX_SUGGESTIONS)
+                    .map(|id| Suggestion {
+                        value: id.clone(),
+                        detail: "Directive ID".into(),
+                    })
+                    .collect(),
                 Command::OpenSource => self
                     .repository
                     .as_ref()?

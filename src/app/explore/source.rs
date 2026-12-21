@@ -10,11 +10,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     packet::{LineRange, Location, MAX_EXCERPT_BYTES, Pin, RepoPath, Side},
-    store::Store,
+    store::{DEFAULT_SESSION, Store},
     vcs::{Baseline, Revision, VcsBackend, Workspace, WorkspaceId, display_path, git::GitBackend},
 };
 
-const SESSION: &str = "default";
 const MAX_PINS: usize = 256;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -63,6 +62,10 @@ impl Document {
 
     pub(crate) fn len(&self) -> usize {
         self.starts.len()
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.text
     }
 
     pub(super) fn same_contents(&self, document: &Self) -> bool {
@@ -147,7 +150,7 @@ impl Request {
             Self::Basket => {
                 let store = Store::open(&context.workspace)?;
                 let saved = store
-                    .session(SESSION)?
+                    .session(DEFAULT_SESSION)?
                     .map(|session| session.state.pins)
                     .unwrap_or_default();
                 Ok(Response::Basket(basket_rows(&context, saved, cancel)?))
@@ -275,38 +278,12 @@ fn mutate(
     cancel: &CancellationToken,
 ) -> Result<Response> {
     let mut store = Store::open(&context.workspace)?;
-    // The existing default session keeps its starting baseline if Review
-    // has since selected a different comparison base.
-    for _ in 0..3 {
-        let mut session = if let Some(session) = store.session(SESSION)? {
-            session
-        } else {
-            match store.open_session(SESSION, &context.baseline) {
-                Ok(session) => session,
-                Err(error) => store.session(SESSION)?.ok_or(error)?,
-            }
-        };
-        let notice = change(&mut session.state.pins)?;
-        match store.save_state(&session) {
-            Ok(_) => {
-                let rows = include_basket
-                    .then(|| basket_rows(context, session.state.pins, cancel))
-                    .transpose()?;
-                return Ok(Response::Saved(notice, rows));
-            }
-            Err(error) => {
-                // Retry a concurrent version edit, preserving the other
-                // fields. Propagate actual storage and budget failures.
-                let current = store
-                    .session(SESSION)?
-                    .context("saved session disappeared")?;
-                if current.version == session.version {
-                    return Err(error);
-                }
-            }
-        }
-    }
-    anyhow::bail!("session is changing in another instance; retry the pin")
+    let (session, notice) =
+        store.edit_default(&context.baseline, |session| change(&mut session.state.pins))?;
+    let rows = include_basket
+        .then(|| basket_rows(context, session.state.pins, cancel))
+        .transpose()?;
+    Ok(Response::Saved(notice, rows))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
