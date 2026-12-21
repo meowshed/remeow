@@ -26,6 +26,9 @@ document. Leader `g` shows the saved agent for the current worktree. The
 Bound agents can read incremental thread updates and post replies with
 `remeow comments`. See the [comments CLI](project/specs/SPC-0014-comments-cli.md).
 
+Press `S` to preview and queue a task or review for the bound agent.
+Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

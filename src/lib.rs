@@ -5,6 +5,7 @@ pub mod agent;
 pub mod app;
 pub mod config;
 pub mod domain;
+pub mod handoff;
 pub mod packet;
 mod review;
 pub mod store;
@@ -41,6 +42,12 @@ enum ReadResult {
     Explore(Box<ExploreResponse>),
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
+    Handoff(Box<HandoffCompletion>),
+}
+
+struct HandoffCompletion {
+    outcome: io::Result<app::handoff::Response>,
+    draft: Option<handoff::Draft>,
 }
 
 struct DirectiveCompletion {
@@ -114,6 +121,28 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         Ok(ticket) => app.binding_ticket = Some(ticket),
                         Err(error) => {
                             app.finish_binding(Err(error));
+                        }
+                    }
+                    runtime.invalidate();
+                }
+                Update::Handoff(request) => {
+                    let storage = app.settings.storage;
+                    let draft = request.draft();
+                    let retry = draft.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        let outcome =
+                            tokio::task::spawn_blocking(move || request.run(storage, &cancel))
+                                .await
+                                .map_err(io::Error::other)
+                                .and_then(|result| result.map_err(io::Error::other));
+                        Ok(ReadResult::Handoff(Box::new(HandoffCompletion {
+                            outcome,
+                            draft,
+                        })))
+                    }) {
+                        Ok(ticket) => app.handoff_ticket = Some(ticket),
+                        Err(error) => {
+                            app.finish_handoff(Err(error), retry);
                         }
                     }
                     runtime.invalidate();
@@ -199,6 +228,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             _ => Err(io::Error::other("unexpected agent binding completion")),
                         });
                         if app.finish_binding(outcome) {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
+                    }
+                    (Lane::Effect, result) if app.handoff_ticket == Some(completion.ticket) => {
+                        let (outcome, draft) = match result {
+                            Ok(ReadResult::Handoff(result)) => (result.outcome, result.draft),
+                            Ok(_) => (Err(io::Error::other("unexpected handoff completion")), None),
+                            Err(error) => (Err(error), None),
+                        };
+                        if app.finish_handoff(outcome, draft) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
                     }

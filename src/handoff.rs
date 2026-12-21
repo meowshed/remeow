@@ -1,0 +1,280 @@
+//! Shared preview and publication for review handoffs.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Context, Result, ensure};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    app::directives,
+    config::Storage,
+    packet::{
+        ComparisonScope, Exclusion, Intent, Location, OmissionReason, PacketContent, ReviewPacket,
+        Section, Selection, Side,
+    },
+    store::{AgentBinding, DirectiveStatus, QueueReceipt, Store},
+    vcs::{
+        VcsBackend, Workspace,
+        git::GitBackend,
+        snapshot::{CaptureRequest, Manifest, SnapshotFile},
+    },
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Draft {
+    pub intent: Intent,
+    pub instruction: String,
+    pub pins: bool,
+    pub directives: bool,
+}
+
+impl Draft {
+    pub fn new(intent: Intent) -> Self {
+        Self {
+            intent,
+            instruction: String::new(),
+            pins: true,
+            directives: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Preview {
+    pub binding: AgentBinding,
+    pub approval: String,
+    pub packet: ReviewPacket,
+    session_version: i64,
+}
+
+pub fn preview(
+    workspace: &Workspace,
+    session_id: &str,
+    draft: &Draft,
+    storage: Storage,
+    cancel: &CancellationToken,
+) -> Result<Preview> {
+    let store = Store::open_with_retention(workspace, storage.retention)?;
+    prepare(&store, workspace, session_id, draft, cancel)
+}
+
+fn prepare(
+    store: &Store,
+    workspace: &Workspace,
+    session_id: &str,
+    draft: &Draft,
+    cancel: &CancellationToken,
+) -> Result<Preview> {
+    let binding = store
+        .active_agent(session_id)?
+        .context("Connect an agent before sending review")?;
+    let session = store
+        .session(session_id)?
+        .context("unknown handoff review session")?;
+    let backend = GitBackend;
+    let mut omissions = Vec::new();
+    let mut pins = Vec::new();
+    let mut sources = BTreeMap::new();
+    for pin in &session.state.pins {
+        ensure!(!cancel.is_cancelled(), "handoff preview cancelled");
+        if !draft.pins {
+            pins.push(pin.clone());
+            continue;
+        }
+        let path = pin.location.path.to_native()?;
+        let digest = sources.entry(path.clone()).or_insert_with(|| {
+            backend
+                .source_text(workspace, &path)
+                .ok()
+                .map(|bytes| blake3::hash(&bytes).to_hex().to_string())
+        });
+        if pin.location.side == Side::Current
+            && digest
+                .as_deref()
+                .is_some_and(|digest| matching_digest(&pin.location, digest))
+        {
+            pins.push(pin.clone());
+        } else {
+            omissions.push(Exclusion::Item {
+                section: Section::Pins,
+                reason: OmissionReason::Stale,
+                id: pin.id.clone(),
+                path: Some(pin.location.path.clone()),
+            });
+        }
+    }
+    let mut session_directives = Vec::new();
+    if draft.directives
+        && session
+            .state
+            .directives
+            .iter()
+            .any(|entry| entry.status != DirectiveStatus::Resolved)
+    {
+        let comparison = backend.compare(workspace, &session.baseline, cancel)?;
+        let state = directives::State::from_session(&comparison, session.clone(), cancel);
+        for entry in state.entries {
+            if entry.saved.status == DirectiveStatus::Resolved {
+                continue;
+            }
+            let mut directive = entry.saved.directive;
+            if let Some(location) = entry.attached {
+                directive.location = location;
+                session_directives.push(directive);
+            } else {
+                omissions.push(Exclusion::Item {
+                    section: Section::Directives,
+                    reason: OmissionReason::Stale,
+                    id: directive.id,
+                    path: Some(directive.location.path),
+                });
+            }
+        }
+    } else if !draft.directives {
+        session_directives.extend(
+            session
+                .state
+                .directives
+                .iter()
+                .filter(|entry| entry.status != DirectiveStatus::Resolved)
+                .map(|entry| entry.directive.clone()),
+        );
+    }
+    ensure!(!cancel.is_cancelled(), "handoff preview cancelled");
+    let instruction = draft.instruction.trim();
+    let content = PacketContent {
+        packet_id: "preview".into(),
+        session_id: session_id.into(),
+        intent: draft.intent,
+        workspace: store.packet_workspace(),
+        comparison: ComparisonScope {
+            baseline: session.baseline.revision,
+            previous_snapshot_id: store
+                .previous_iteration(session_id)?
+                .map(|id| id.to_string()),
+            snapshot_id: None,
+        },
+        instruction: (!instruction.is_empty()).then(|| instruction.to_owned()),
+        pins,
+        directives: session_directives,
+        accepted: Vec::new(),
+        exclusions: omissions,
+    };
+    let selection = Selection {
+        pins: draft.pins,
+        directives: draft.directives,
+        accepted: false,
+        ..Selection::default()
+    };
+    let packet = ReviewPacket::build(content, selection)?;
+    ensure!(
+        packet.content().instruction.is_some()
+            || !packet.content().directives.is_empty()
+            || !packet.content().pins.is_empty(),
+        "Add a goal, current pin or attached directive before sending"
+    );
+    let mut digest = blake3::Hasher::new();
+    digest.update(&packet.to_json()?);
+    digest.update(&binding.id.to_le_bytes());
+    digest.update(&session.version.to_le_bytes());
+    let approval = digest.finalize().to_hex().to_string();
+    let mut content = packet.content().clone();
+    content.packet_id = format!("handoff-{approval}");
+    let packet = ReviewPacket::build(content, Selection::default())?;
+    Ok(Preview {
+        binding,
+        approval,
+        packet,
+        session_version: session.version,
+    })
+}
+
+pub fn publish(
+    workspace: &Workspace,
+    session_id: &str,
+    draft: &Draft,
+    approval: &str,
+    storage: Storage,
+    cancel: &CancellationToken,
+) -> Result<QueueReceipt> {
+    ensure!(
+        approval.len() == 64 && approval.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "provide the approval token from handoff preview"
+    );
+    let mut store = Store::open_with_retention(workspace, storage.retention)?;
+    let packet_id = format!("handoff-{approval}");
+    if let Some(receipt) = store.queued_handoff(session_id, &packet_id)? {
+        return Ok(receipt);
+    }
+    let plan = prepare(&store, workspace, session_id, draft, cancel)?;
+    ensure!(
+        plan.approval == approval,
+        "handoff changed; open a new preview before sending"
+    );
+    let content = plan.packet.content();
+    let baseline = content.comparison.baseline.as_ref();
+    let retained_paths = match store.previous_iteration(session_id)? {
+        Some(id) => store
+            .snapshot(session_id, id)?
+            .manifest
+            .into_keys()
+            .collect(),
+        None => BTreeSet::new(),
+    };
+    let manifest = store.observe(
+        &GitBackend,
+        &CaptureRequest {
+            baseline,
+            retained_paths: &retained_paths,
+            limits: storage.capture,
+        },
+        cancel,
+    )?;
+    ensure!(
+        !cancel.is_cancelled(),
+        "handoff cancelled before queue publication"
+    );
+    for location in content.pins.iter().map(|pin| &pin.location).chain(
+        content
+            .directives
+            .iter()
+            .map(|directive| &directive.location),
+    ) {
+        if location.side == Side::Current {
+            ensure!(
+                in_snapshot(&manifest, location)?,
+                "previewed source changed or was omitted from capture; refresh the handoff"
+            );
+        }
+    }
+    let staged = store.stage_queued_handoff(
+        session_id,
+        &plan.binding,
+        plan.session_version,
+        &manifest,
+        |snapshot_id| {
+            let mut content = content.clone();
+            content.comparison.snapshot_id = Some(snapshot_id.to_string());
+            ReviewPacket::build(content, Selection::default())
+        },
+    );
+    match staged {
+        Ok(receipt) => Ok(receipt),
+        Err(error) => store.queued_handoff(session_id, &packet_id)?.ok_or(error),
+    }
+}
+
+fn matching_digest(location: &Location, digest: &str) -> bool {
+    location
+        .source_generation
+        .rsplit_once(':')
+        .is_some_and(|(_, stored)| stored == digest)
+}
+
+fn in_snapshot(manifest: &Manifest, location: &Location) -> Result<bool> {
+    let path = location.path.to_native()?;
+    Ok(
+        matches!(manifest.get(&path), Some(SnapshotFile::Regular { bytes, .. })
+        if matching_digest(location, blake3::hash(bytes).to_hex().as_str())),
+    )
+}

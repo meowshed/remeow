@@ -10,7 +10,9 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
-use crate::app::{App, Hit, HitMap, Modal, Mode, Pane, Prompt, explore::MajorMode, watch};
+use crate::app::{
+    App, Hit, HitMap, Modal, Mode, Pane, Prompt, explore::MajorMode, handoff::Dialog, watch,
+};
 use crate::config::{
     Command,
     invocation::{Argument, Invocation},
@@ -48,6 +50,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let notice = app
         .repository_notice
         .as_deref()
+        .or(app.handoff_notice.as_deref())
         .or(app.binding_notice.as_deref())
         .or(app.explore.notice.as_deref())
         .or(app.directives.notice.as_deref())
@@ -238,6 +241,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         draw_prompt(frame, app, prompt, area);
         return;
     }
+    if let Modal::Handoff(Dialog::Preview { plan, offset, .. }) = modal {
+        draw_handoff_preview(frame, app, area, plan, *offset, hits);
+        return;
+    }
     let mut modal_actions = Vec::new();
     let (title, lines) = match modal {
         Modal::Help { offset, entries } => {
@@ -260,6 +267,51 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Config error", lines)
         }
         Modal::Prompt(_) => unreachable!("prompt rendered above"),
+        Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
+        Modal::Handoff(Dialog::Draft(draft)) => {
+            let mut lines = vec![Line::raw("Goal · Alt-Enter newline")];
+            let count = usize::from(area.height.saturating_sub(6)).max(1);
+            let mut body: Vec<_> = draft.instruction.split('\n').rev().take(count).collect();
+            body.reverse();
+            lines.extend(body.into_iter().map(|line| Line::raw(display_text(line))));
+            modal_actions.push((lines.len(), Invocation::plain(Command::SendPins)));
+            lines.push(Line::raw(format!(
+                "[{}] Context pins · Alt-p",
+                if draft.pins { "x" } else { " " }
+            )));
+            modal_actions.push((lines.len(), Invocation::plain(Command::SendDirectives)));
+            lines.push(Line::raw(format!(
+                "[{}] Directives · Alt-d",
+                if draft.directives { "x" } else { " " }
+            )));
+            modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+            lines.push(Line::raw("Enter preview · Esc cancel"));
+            ("Send to agent", lines)
+        }
+        Modal::Handoff(Dialog::Waiting) => ("Handoff", vec![Line::raw("Preparing handoff…")]),
+        Modal::Handoff(Dialog::Queue { entries, offset }) => {
+            let mut lines = entries
+                .iter()
+                .skip(*offset)
+                .take(usize::from(area.height.saturating_sub(3)))
+                .map(|entry| {
+                    let state = match (entry.acknowledged, entry.consumer.as_ref()) {
+                        (true, _) => "acknowledged",
+                        (_, Some(_)) => "claimed",
+                        _ => "queued",
+                    };
+                    Line::raw(format!(
+                        "Iteration {} · binding {} · {state}",
+                        entry.iteration, entry.binding_id
+                    ))
+                })
+                .collect::<Vec<_>>();
+            if lines.is_empty() {
+                lines.push(Line::raw("No queued handoffs"));
+            }
+            lines.push(Line::raw("j/k scroll · Esc close"));
+            ("Handoffs", lines)
+        }
         Modal::Files { query, selected } => {
             let paths = app.file_choices();
             let available = usize::from(area.height.saturating_sub(4));
@@ -596,7 +648,8 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let diagnostic = matches!(modal, Modal::ConfigError { .. });
     let binding = matches!(
         modal,
-        Modal::AgentTarget { .. }
+        Modal::Handoff(_)
+            | Modal::AgentTarget { .. }
             | Modal::AgentStatus
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }
@@ -651,6 +704,60 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         },
         rect,
     );
+}
+
+fn draw_handoff_preview(
+    frame: &mut Frame<'_>,
+    app: &App,
+    area: Rect,
+    plan: &crate::handoff::Preview,
+    offset: u16,
+    hits: &mut HitMap,
+) {
+    let width = area.width.min(86);
+    let height = area.height.min(22);
+    let rect = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, rect);
+    let block = Block::default()
+        .title("Review handoff")
+        .borders(Borders::ALL)
+        .border_style(Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let [header, body, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner);
+    let recipient = format!(
+        "{} · binding {} · local queue",
+        display_text(&plan.binding.observation.label),
+        plan.binding.id
+    );
+    let markdown = plan.packet.to_markdown();
+    frame.render_widget(Paragraph::new(recipient), header);
+    frame.render_widget(
+        Paragraph::new(
+            markdown
+                .lines()
+                .map(|line| Line::raw(display_text(line)))
+                .collect::<Vec<_>>(),
+        )
+        .wrap(Wrap { trim: false })
+        .scroll((offset, 0)),
+        body,
+    );
+    frame.render_widget(
+        Paragraph::new("Enter publish · j/k scroll · Esc cancel"),
+        footer,
+    );
+    hits.insert(footer, Hit::Action(Invocation::plain(Command::Choose)));
 }
 
 fn draw_prompt(frame: &mut Frame<'_>, app: &App, prompt: &Prompt, area: Rect) {

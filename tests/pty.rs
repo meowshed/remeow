@@ -531,6 +531,106 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
 }
 
 #[test]
+fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?.join("repo");
+    let state_home = temp.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("design.md"), "# WORKFLOW_FIXTURE\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let mut store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let base = GitBackend.resolve_base(&workspace, "HEAD")?;
+    store
+        .open_session("default", &base)
+        .map_err(io::Error::other)?;
+    let target = serde_json::json!({
+        "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "unique",
+        "label": "REVIEW_RECEIVER", "workspace": root,
+        "target": {"id": "pane-fixture", "kind": "pane", "fields": {"pane":"%2"}}
+    });
+    let target = remeow::agent::Observation::read(serde_json::to_vec(&target)?.as_slice())
+        .map_err(io::Error::other)?;
+    let binding = store
+        .connect_agent("default", &target)
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    let revision = &base.revision.as_ref().unwrap().id.as_bytes()[..12];
+    terminal.expect(revision, 0)?;
+    terminal.send(b":open design.md\r")?;
+    terminal.expect(b"WORKFLOW_FIXTURE", 0)?;
+    terminal.send(b"pcVERIFY_WORKFLOW\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let session = store.session("default").map_err(io::Error::other)?.unwrap();
+        if session.state.directives.len() == 1 && session.state.pins.len() == 1 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "pin and directive must be stored before preview"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let after = terminal.output.len();
+    terminal.send(b"SMaintain the rule\r")?;
+    terminal.expect(b"publish", after)?;
+    assert!(
+        store
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?
+            .is_empty()
+    );
+    terminal.send(b"\r")?;
+    let deadline = Instant::now() + WAIT;
+    while store
+        .queued_handoffs("default")
+        .map_err(io::Error::other)?
+        .is_empty()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "confirmed handoff must be queued"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
+    let [receipt] = queue.as_slice() else {
+        panic!("one staged receipt expected");
+    };
+    assert!(!receipt.acknowledged);
+    let claim = store
+        .claim_handoff(
+            "default",
+            binding.id,
+            &target,
+            &receipt.packet_id,
+            "fixture",
+        )
+        .map_err(io::Error::other)?;
+    let packet = claim.packet.content();
+    assert_eq!(packet.instruction.as_deref(), Some("Maintain the rule"));
+    assert_eq!(packet.directives[0].instruction, "VERIFY_WORKFLOW");
+    assert_eq!(packet.pins.len(), 1);
+    let mut restarted = Pty::spawn(&mut command, false)?;
+    restarted.expect(revision, 0)?;
+    restarted.send(b":handoffs\r")?;
+    restarted.expect(b"claimed", 0)?;
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
+}
+
+#[test]
 fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");

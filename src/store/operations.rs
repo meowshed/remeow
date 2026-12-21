@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    AgentBinding, Store, bindings,
+    AgentBinding, QueueReceipt, Store, bindings, handoff,
     history::{insert_snapshot, read_manifest, snapshot_info},
     location, transaction, validate_id,
 };
@@ -91,7 +91,9 @@ impl Store {
         manifest: &Manifest,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<PendingPacket> {
-        self.stage_handoff_for(session, manifest, None, make_packet)
+        Ok(self
+            .stage_handoff_for(session, manifest, None, None, make_packet)?
+            .0)
     }
 
     pub fn stage_bound_handoff(
@@ -101,7 +103,28 @@ impl Store {
         manifest: &Manifest,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<PendingPacket> {
-        self.stage_handoff_for(session, manifest, Some(binding), make_packet)
+        Ok(self
+            .stage_handoff_for(session, manifest, Some(binding), None, make_packet)?
+            .0)
+    }
+
+    pub(crate) fn stage_queued_handoff(
+        &mut self,
+        session: &str,
+        binding: &AgentBinding,
+        session_version: i64,
+        manifest: &Manifest,
+        make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
+    ) -> Result<QueueReceipt> {
+        self.stage_handoff_for(
+            session,
+            manifest,
+            Some(binding),
+            Some(session_version),
+            make_packet,
+        )?
+        .1
+        .context("missing queue publication receipt")
     }
 
     fn stage_handoff_for(
@@ -109,8 +132,9 @@ impl Store {
         session: &str,
         manifest: &Manifest,
         expected: Option<&AgentBinding>,
+        confirmed_session_version: Option<i64>,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
-    ) -> Result<PendingPacket> {
+    ) -> Result<(PendingPacket, Option<QueueReceipt>)> {
         let scope = self.packet_workspace();
         let tx = transaction(&mut self.connection)?;
         let binding = bindings::active(&tx, session, &scope.workspace_id)?;
@@ -149,13 +173,30 @@ impl Store {
                 params![content.packet_id, session, binding.id],
             )?;
         }
+        let queued = confirmed_session_version
+            .map(|version| {
+                handoff::record_queue_publication(
+                    &tx,
+                    &self.workspace,
+                    binding
+                        .as_ref()
+                        .context("queued handoff requires an agent binding")?,
+                    &packet,
+                    info.id,
+                    version,
+                )
+            })
+            .transpose()?;
         tx.commit()?;
-        Ok(PendingPacket {
-            snapshot_id: info.id,
-            packet,
-            latest_attempt: None,
-            binding,
-        })
+        Ok((
+            PendingPacket {
+                snapshot_id: info.id,
+                packet,
+                latest_attempt: None,
+                binding,
+            },
+            queued,
+        ))
     }
 
     pub fn pending_packets(&self, session: &str) -> Result<Vec<PendingPacket>> {

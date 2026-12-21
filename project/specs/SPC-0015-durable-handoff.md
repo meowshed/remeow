@@ -1,0 +1,65 @@
+---
+id: SPC-0015
+artifact: spec
+status: live
+revised: 2026-12-21
+states: [REQ-0010]
+---
+
+# Durable handoff
+
+## Scope
+
+The TUI and CLI use the same local publication service. A queued handoff
+holds the approved packet, a file snapshot and the concrete agent binding.
+The receiver reads and acknowledges the delivery through a headless CLI.
+
+## Boundary
+
+Publication and acknowledgement are separate outcomes. Publication stores
+the packet, binding, iteration and snapshot atomically. It also publishes
+the selected directive messages and advances the previous-iteration pointer.
+Acknowledgement records consumption of that exact delivery. A later
+acknowledgement of an older item preserves the existing iteration pointer.
+
+Accepted marks record human review decisions. The session handoff includes
+selected directives and context pins. Preservation constraints use the
+Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
+
+## Behaviour
+
+- Press `S` from Explore or Review. Add a goal and select context pins
+  and directives. Enter previews the queue recipient and packet.
+  Press Enter or Ctrl-`s` again to publish. Escape closes the draft or
+  preview. The packet gets its snapshot ID during publication.
+- Leader `h` or `:handoffs` shows pending, claimed and acknowledged
+  iterations. Agent status can remain unknown while an item waits for the
+  receiver to call the CLI.
+- Headless publishers use `handoff preview --goal TEXT --json` followed
+  by `handoff send --goal TEXT --approve TOKEN --json`. Use the same
+  selection options for both commands. `handoff status --json` reports
+  durable receipts. The existing `adapter` CLI previews and delivers
+  imported packets separately from session publication.
+- A receiver with fresh target evidence uses `handoff list --binding ID
+  --observed TARGET`. It claims a specific delivery with `handoff claim
+  DELIVERY --binding ID --observed TARGET --consumer NAME --json`.
+  The same consumer can resume an interrupted claim and gets the same
+  packet with `replayed: true`. Another consumer gets a conflict.
+  Acknowledge only after accepting the packet, using `handoff ack` with
+  the same delivery, binding and consumer.
+- The [receiver wrapper](../../examples/agents/remeow-receiver.sh) calls
+  these commands without TUI state. It accepts a binding ID, a target
+  observation path and a stable consumer through its environment.
+
+## Failure paths
+
+A different binding, changed review state or source mismatch requires a
+fresh preview. A draft can be edited again after an error. Cancellation
+before publication leaves the queue and snapshot history intact. Reusing an
+approved token for an existing delivery returns its durable receipt.
+
+An undelivered external notification leaves the queue available to the
+verified receiver. Replacement affects future packets. The original
+recipient can resume and acknowledge its queued delivery using matching
+target evidence. Restarting a receiver preserves its claims and
+acknowledgements in the same store.
