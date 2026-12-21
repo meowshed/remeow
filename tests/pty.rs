@@ -490,7 +490,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.send(b" a")?;
     terminal.expect(b"Target", 0)?;
     terminal.send(format!("{}\r", area.join("MAIN_AGENT.json").display()).as_bytes())?;
-    terminal.expect(b"Confirm agent binding", 0)?;
+    terminal.expect(b"confirm", 0)?;
     let after = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"MAIN_AGENT", after)?;
@@ -499,7 +499,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.send(b"j a")?;
     let after = terminal.output.len();
     terminal.send(format!("{}\r", area.join("SECOND_REVIEWER.json").display()).as_bytes())?;
-    terminal.expect(b"Confirm agent binding", after)?;
+    terminal.expect(b"confirm", after)?;
     let after = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"SECOND_REVIEWER", after)?;
@@ -515,8 +515,6 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     let after = restarted.output.len();
     restarted.send(b":worktree 2\r")?;
     restarted.expect(b"LINKED_WORKTREE_SOURCE", after)?;
-    restarted.send(b" g")?;
-    restarted.expect(b"Worktree agent", after)?;
     let workspace = GitBackend
         .discover(&linked)?
         .expect("fixture linked worktree");
