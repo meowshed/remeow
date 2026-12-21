@@ -24,8 +24,11 @@ mod platform {
     };
 
     use super::*;
-    use crate::vcs::FileMode;
     use crate::vcs::git::{MAX_FILE_BYTES, file_bytes};
+    use crate::vcs::{
+        FileMode,
+        snapshot::{OpaqueKind, SnapshotFile},
+    };
 
     pub(crate) struct WorkingTree(OwnedFd);
 
@@ -41,7 +44,7 @@ mod platform {
             sparse: bool,
             trust_executable_bit: bool,
         ) -> Option<FileVersion> {
-            match self.read_entry(path, index_mode, trust_executable_bit) {
+            match self.read_entry(path, index_mode, trust_executable_bit, MAX_FILE_BYTES) {
                 Ok(version) => Some(version),
                 Err(Errno::NOENT) if sparse => Some(unavailable(Unavailable::Sparse)),
                 Err(Errno::NOENT) if index_mode == Some(FileMode::Gitlink) => {
@@ -54,12 +57,7 @@ mod platform {
             }
         }
 
-        fn read_entry(
-            &self,
-            path: &Path,
-            index_mode: Option<FileMode>,
-            trust_executable_bit: bool,
-        ) -> Result<FileVersion, Errno> {
+        fn parent<'a>(&self, path: &'a Path) -> Result<(OwnedFd, &'a std::ffi::OsStr), Errno> {
             let mut parent = self.0.try_clone().map_err(|error| {
                 error
                     .raw_os_error()
@@ -76,6 +74,92 @@ mod platform {
                 }
                 parent = openat(&parent, name, directory_flags(), Mode::empty())?;
             };
+            Ok((parent, name))
+        }
+
+        pub(crate) fn snapshot_entry(
+            &self,
+            path: &Path,
+            may_be_opaque: Option<(OpaqueKind, Option<String>)>,
+            sparse: bool,
+            limit: u64,
+        ) -> io::Result<(SnapshotFile, Option<Stamp>)> {
+            let (parent, name) = match self.parent(path) {
+                Ok(pair) => pair,
+                Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) if !sparse => {
+                    return Ok((SnapshotFile::Absent, None));
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let metadata = match statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(metadata) => metadata,
+                Err(Errno::NOENT) if !sparse => return Ok((SnapshotFile::Absent, None)),
+                Err(error) => return Err(error.into()),
+            };
+            let before = stamp(&metadata);
+            let entry = match FileType::from_raw_mode(metadata.st_mode) {
+                FileType::Directory => match may_be_opaque {
+                    Some((kind, revision)) => SnapshotFile::Opaque { kind, revision },
+                    None => SnapshotFile::Absent,
+                },
+                FileType::RegularFile | FileType::Symlink => {
+                    let version = self.read_entry(path, None, true, limit).map_err(|error| {
+                        if matches!(
+                            error,
+                            Errno::NOENT | Errno::NOTDIR | Errno::LOOP | Errno::AGAIN
+                        ) {
+                            io::Error::from(io::ErrorKind::WouldBlock)
+                        } else {
+                            error.into()
+                        }
+                    })?;
+                    match version.content {
+                        Content::Text(bytes) | Content::Binary(bytes) => SnapshotFile::Regular {
+                            permissions: (i128::from(metadata.st_mode) & 0o7777)
+                                .try_into()
+                                .expect("masked permissions"),
+                            bytes,
+                        },
+                        Content::Symlink(target) => SnapshotFile::Symlink { target },
+                        Content::Oversized { bytes } => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::FileTooLarge,
+                                format!("file is {bytes} bytes and exceeds capture budget"),
+                            ));
+                        }
+                        _ => return Err(io::ErrorKind::WouldBlock.into()),
+                    }
+                }
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "unsupported filesystem entry",
+                    ));
+                }
+            };
+            // Reopen the parent chain to detect replacement of an ancestor.
+            let (parent, name) = self.parent(path).map_err(|_| io::ErrorKind::WouldBlock)?;
+            let after = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            if before != stamp(&after) {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            Ok((entry, Some(before)))
+        }
+
+        pub(crate) fn identity(&self) -> io::Result<(i128, i128)> {
+            let metadata = rustix::fs::fstat(&self.0)?;
+            Ok((i128::from(metadata.st_dev), i128::from(metadata.st_ino)))
+        }
+
+        fn read_entry(
+            &self,
+            path: &Path,
+            index_mode: Option<FileMode>,
+            trust_executable_bit: bool,
+            limit: u64,
+        ) -> Result<FileVersion, Errno> {
+            let (parent, name) = self.parent(path)?;
             let metadata = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
             match FileType::from_raw_mode(metadata.st_mode) {
                 FileType::Symlink => {
@@ -117,13 +201,13 @@ mod platform {
                             .filter(|mode| matches!(mode, FileMode::Regular | FileMode::Executable))
                             .unwrap_or(FileMode::Regular)
                     };
-                    let content = if before.len() > MAX_FILE_BYTES {
+                    let content = if before.len() > limit {
                         Content::Oversized {
                             bytes: before.len(),
                         }
                     } else {
                         let mut data = Vec::new();
-                        let mut reader = file.take(MAX_FILE_BYTES + 1);
+                        let mut reader = file.take(limit.saturating_add(1));
                         reader.read_to_end(&mut data).map_err(|_| Errno::IO)?;
                         let after = reader.get_ref().metadata().map_err(|_| Errno::IO)?;
                         if before.len() != data.len() as u64
@@ -148,6 +232,21 @@ mod platform {
                 _ => Ok(unavailable(Unavailable::Unsupported)),
             }
         }
+    }
+
+    pub(crate) type Stamp = [i128; 8];
+
+    fn stamp(metadata: &rustix::fs::Stat) -> Stamp {
+        [
+            i128::from(metadata.st_dev),
+            i128::from(metadata.st_ino),
+            i128::from(metadata.st_mode),
+            i128::from(metadata.st_size),
+            i128::from(metadata.st_mtime),
+            i128::from(metadata.st_mtime_nsec),
+            i128::from(metadata.st_ctime),
+            i128::from(metadata.st_ctime_nsec),
+        ]
     }
 
     fn directory_flags() -> OFlags {
@@ -182,6 +281,8 @@ mod platform {
     }
 }
 
+#[cfg(unix)]
+pub(super) use platform::Stamp;
 pub(super) use platform::WorkingTree;
 
 pub(super) fn unavailable(reason: Unavailable) -> FileVersion {

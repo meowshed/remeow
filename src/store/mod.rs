@@ -1,0 +1,319 @@
+//! Durable per-worktree review state and iteration history.
+
+mod history;
+mod location;
+mod operations;
+
+use std::{path::Path, time::Duration};
+
+use anyhow::{Context, Result, bail, ensure};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+use serde::{Deserialize, Serialize};
+
+pub use self::{
+    history::{CaptureOutcome, Snapshot, SnapshotInfo, StorageStats},
+    operations::{
+        Attempt, DeliveryOutcome, DeliveryState, Mutation, MutationGuard, MutationState,
+        PendingPacket,
+    },
+};
+use crate::{
+    packet::{Directive, Pin},
+    vcs::{Baseline, Revision, Workspace},
+};
+
+const SCHEMA_VERSION: i64 = 1;
+const APPLICATION_ID: i64 = 0x524D454F;
+const MAX_STATE_BYTES: usize = 512 * 1024;
+const MAX_SESSIONS: i64 = 64;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Retention {
+    pub snapshots: u32,
+    pub manifest_rows: u32,
+    pub blob_bytes: u64,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            snapshots: 64,
+            manifest_rows: 400_000,
+            blob_bytes: 512 * 1024 * 1024,
+        }
+    }
+}
+
+pub struct Store {
+    connection: Connection,
+    worktree_lock: std::path::PathBuf,
+    workspace: Workspace,
+    retention: Retention,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Session {
+    workspace: crate::vcs::WorkspaceId,
+    pub id: String,
+    pub baseline: Baseline,
+    pub version: i64,
+    pub state: SessionState,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionState {
+    pub review_order: Vec<String>,
+    pub marks: Vec<ReviewMark>,
+    pub directives: Vec<StoredDirective>,
+    pub pins: Vec<Pin>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ReviewMark {
+    pub hunk_id: String,
+    pub state: ReviewState,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewState {
+    Accepted,
+    NeedsFix,
+    Rejected,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StoredDirective {
+    pub directive: Directive,
+    pub status: DirectiveStatus,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectiveStatus {
+    Open,
+    Sent,
+    Resolved,
+    Stale,
+}
+
+impl Store {
+    pub fn open(workspace: &Workspace) -> Result<Self> {
+        Self::open_with_retention(workspace, Retention::default())
+    }
+
+    pub fn open_with_retention(workspace: &Workspace, retention: Retention) -> Result<Self> {
+        Self::open_in(&location::default_home()?, workspace, retention)
+    }
+
+    /// The caller can supply a private application-data directory.
+    pub fn open_in(data: &Path, workspace: &Workspace, retention: Retention) -> Result<Self> {
+        validate_id(&workspace.id.backend.0)?;
+        ensure!(
+            workspace.id.identity.is_absolute(),
+            "workspace identity must be absolute"
+        );
+        let file = location::database(data, workspace)?;
+        let mut connection = Connection::open_with_flags(
+            &file,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .context("open the worktree database")?;
+        connection.busy_timeout(Duration::from_secs(3))?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        connection.pragma_update(None, "trusted_schema", false)?;
+        connection.pragma_update(None, "synchronous", "FULL")?;
+
+        let transaction = transaction(&mut connection)?;
+        let version: i64 =
+            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let application: i64 =
+            transaction.pragma_query_value(None, "application_id", |row| row.get(0))?;
+        let identity = location::encode(workspace.id.identity.as_os_str());
+        let root = location::encode(workspace.root.as_os_str());
+        match (application, version) {
+            (0, 0) => {
+                let objects: i64 =
+                    transaction
+                        .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
+                ensure!(objects == 0, "unidentified database is not empty");
+                transaction.execute_batch(include_str!("schema.sql"))?;
+                transaction.execute(
+                    "INSERT INTO workspace VALUES (1, ?1, ?2, ?3)",
+                    params![workspace.id.backend.0, identity, root],
+                )?;
+                transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
+                transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            (APPLICATION_ID, SCHEMA_VERSION) => {
+                let stored: (String, Vec<u8>, Vec<u8>) = transaction.query_row(
+                    "SELECT backend, identity, root FROM workspace WHERE singleton = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?;
+                ensure!(
+                    stored == (workspace.id.backend.0.clone(), identity, root),
+                    "state database workspace identity changed"
+                );
+            }
+            _ => bail!(
+                "unsupported state database application or schema version ({application}, {version})"
+            ),
+        }
+        transaction.commit()?;
+        Ok(Self {
+            connection,
+            worktree_lock: location::worktree_lock(&file, workspace)?,
+            workspace: workspace.clone(),
+            retention,
+        })
+    }
+
+    pub fn workspace(&self) -> &Workspace {
+        &self.workspace
+    }
+
+    pub fn open_session(&mut self, id: &str, baseline: &Baseline) -> Result<Session> {
+        validate_id(id)?;
+        validate_id(&baseline.label)?;
+        if let Some(revision) = &baseline.revision {
+            validate_id(&revision.id)?;
+            ensure!(
+                revision.backend == self.workspace.id.backend,
+                "session baseline belongs to another backend"
+            );
+        }
+        let transaction = transaction(&mut self.connection)?;
+        let session = match read_session(&transaction, &self.workspace, id)? {
+            Some(session) => {
+                ensure!(
+                    session.baseline.revision == baseline.revision,
+                    "session already uses a different baseline revision"
+                );
+                session
+            }
+            None => {
+                let count: i64 =
+                    transaction.query_row("SELECT count(*) FROM session", [], |row| row.get(0))?;
+                ensure!(count < MAX_SESSIONS, "worktree reached its session limit");
+                let state = SessionState::default();
+                transaction.execute(
+                    "INSERT INTO session (id, baseline_label, baseline_revision, state) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, baseline.label, revision_id(baseline), serde_json::to_string(&state)?],
+                )?;
+                Session {
+                    workspace: self.workspace.id.clone(),
+                    id: id.into(),
+                    baseline: baseline.clone(),
+                    version: 0,
+                    state,
+                }
+            }
+        };
+        transaction.commit()?;
+        Ok(session)
+    }
+
+    pub fn session(&self, id: &str) -> Result<Option<Session>> {
+        read_session(&self.connection, &self.workspace, id)
+    }
+
+    /// Optimistic write protects edits made by a second running instance.
+    pub fn save_state(&mut self, session: &Session) -> Result<i64> {
+        ensure!(
+            session.workspace == self.workspace.id,
+            "session belongs to another workspace"
+        );
+        let json = serde_json::to_string(&session.state)?;
+        ensure!(
+            json.len() <= MAX_STATE_BYTES,
+            "session state exceeds {MAX_STATE_BYTES} bytes"
+        );
+        let version = session
+            .version
+            .checked_add(1)
+            .context("session version exhausted")?;
+        let backend_matches = session
+            .baseline
+            .revision
+            .as_ref()
+            .is_none_or(|revision| revision.backend == self.workspace.id.backend);
+        ensure!(
+            backend_matches,
+            "session baseline belongs to another backend"
+        );
+        let updated = self.connection.execute(
+            "UPDATE session SET state = ?1, version = ?2 WHERE id = ?3 AND version = ?4 AND baseline_revision IS ?5",
+            params![json, version, session.id, session.version, revision_id(&session.baseline)],
+        )?;
+        ensure!(
+            updated == 1,
+            "session is unavailable or changed in another process; reopen before writing"
+        );
+        Ok(version)
+    }
+}
+
+fn read_session(
+    connection: &Connection,
+    workspace: &Workspace,
+    id: &str,
+) -> Result<Option<Session>> {
+    let stored = connection
+        .query_row(
+            "SELECT baseline_label, baseline_revision, version, state FROM session WHERE id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    stored
+        .map(|(label, revision, version, state)| {
+            Ok(Session {
+                workspace: workspace.id.clone(),
+                id: id.to_owned(),
+                baseline: Baseline {
+                    label,
+                    revision: typed_revision(workspace, revision),
+                },
+                version,
+                state: serde_json::from_str(&state).context("decode saved review state")?,
+            })
+        })
+        .transpose()
+}
+
+fn typed_revision(workspace: &Workspace, revision: Option<String>) -> Option<Revision> {
+    revision.map(|id| Revision {
+        backend: workspace.id.backend.clone(),
+        id,
+    })
+}
+
+fn revision_id(baseline: &Baseline) -> Option<&str> {
+    baseline
+        .revision
+        .as_ref()
+        .map(|revision| revision.id.as_str())
+}
+
+fn validate_id(value: &str) -> Result<()> {
+    ensure!(
+        !value.trim().is_empty() && value.len() <= 256 && !value.chars().any(char::is_control),
+        "ID or label must be nonblank, at most 256 bytes, and free of control characters"
+    );
+    Ok(())
+}
+
+fn transaction(connection: &mut Connection) -> Result<Transaction<'_>> {
+    Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
+}

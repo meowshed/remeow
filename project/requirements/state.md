@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: state
-revised: 2026-12-20
+revised: 2026-12-21
 ---
 
 # State requirements
@@ -9,10 +9,11 @@ revised: 2026-12-20
 ## REQ-0005
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/store.rs]
 
 Remeow MUST restore the review session and its retained snapshots from locally retained data after restart.
 

@@ -18,8 +18,8 @@ The CLI and terminal shell share validated settings. See
 
 A file exports `settings = config(...)`. The configuration schema is version
 1. The evaluator exposes ordinary Starlark operations plus typed constructors
-for themes, keymaps, language servers, command profiles, adapters, and VCS
-backends. A declaration records data for a future consumer. Loading it cannot
+for themes, keymaps, storage limits, language servers, command profiles,
+adapters, and VCS backends. A declaration records data for a future consumer. Loading it cannot
 launch the declared program or evaluate a registered adapter or backend module.
 
 Language server definitions include argument vectors, filetypes and globs,

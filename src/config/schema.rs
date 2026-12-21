@@ -9,12 +9,14 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::keys::KeymapPatch;
+use crate::{store::Retention, vcs::snapshot::CaptureLimits};
 
 pub const SCHEMA_VERSION: i32 = 1;
 
 #[derive(Clone, Debug)]
 pub(super) struct Layer {
     pub theme: Option<ThemePatch>,
+    pub storage: Option<StoragePatch>,
     pub keymap: Option<KeymapPatch>,
     pub mouse_capture: Option<bool>,
     pub mouse_scroll_lines: Option<u8>,
@@ -22,6 +24,46 @@ pub(super) struct Layer {
     pub command_profiles: Vec<Declaration<CommandProfile>>,
     pub adapters: Vec<Declaration<Adapter>>,
     pub backends: Vec<Declaration<Backend>>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Storage {
+    pub capture: CaptureLimits,
+    pub retention: Retention,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StoragePatch {
+    pub file_bytes: Option<u64>,
+    pub capture_bytes: Option<u64>,
+    pub capture_paths: Option<usize>,
+    pub retained_snapshots: Option<u32>,
+    pub manifest_rows: Option<u32>,
+    pub blob_bytes: Option<u64>,
+}
+
+impl StoragePatch {
+    pub(super) fn validate(&self) -> Result<()> {
+        ensure!(
+            self.file_bytes != Some(0)
+                && self.capture_bytes != Some(0)
+                && self.capture_paths != Some(0),
+            "storage capture limits must be positive"
+        );
+        Ok(())
+    }
+
+    pub(super) fn apply(&self, storage: &mut Storage) {
+        let limits = &mut storage.capture;
+        limits.file_bytes = self.file_bytes.unwrap_or(limits.file_bytes);
+        limits.total_bytes = self.capture_bytes.unwrap_or(limits.total_bytes);
+        limits.paths = self.capture_paths.unwrap_or(limits.paths);
+        let budget = &mut storage.retention;
+        budget.snapshots = self.retained_snapshots.unwrap_or(budget.snapshots);
+        budget.manifest_rows = self.manifest_rows.unwrap_or(budget.manifest_rows);
+        budget.blob_bytes = self.blob_bytes.unwrap_or(budget.blob_bytes);
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -1,3 +1,5 @@
+mod state_cli;
+
 use std::{
     fs::File,
     io::{self, Write},
@@ -31,6 +33,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Capture and inspect durable worktree review state.
+    State(state_cli::StateArgs),
     /// Validate or inspect the effective Starlark configuration.
     Config {
         #[command(subcommand)]
@@ -69,6 +73,7 @@ async fn main() -> ExitCode {
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {
+        Some(Command::State(args)) => state_cli::run(args, options),
         Some(Command::Config { action }) => config(options, action),
         Some(Command::Packet { action }) => packet(action),
         None => remeow::run_with_config(options).await.map_err(Into::into),

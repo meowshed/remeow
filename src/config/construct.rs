@@ -18,7 +18,7 @@ use super::{
     keys::KeymapPatch,
     schema::{
         Adapter, Backend, CommandProfile, Declaration, LanguageServer, Layer, SCHEMA_VERSION,
-        ThemePatch, split_declaration, unique, validate_module,
+        StoragePatch, ThemePatch, split_declaration, unique, validate_module,
     },
 };
 
@@ -40,6 +40,7 @@ struct Tagged {
 struct LayerFields {
     version: Option<i32>,
     theme: Option<Json>,
+    storage: Option<Json>,
     keymap: Option<Json>,
     mouse_capture: Option<bool>,
     mouse_scroll_lines: Option<u8>,
@@ -65,6 +66,14 @@ pub(super) fn constructors(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         theme_patch(json_fields(&fields)?)?;
         Ok(tag(heap, "theme", fields))
+    }
+
+    fn storage<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        storage_patch(json_fields(&fields)?)?;
+        Ok(tag(heap, "storage", fields))
     }
 
     fn keymap<'v>(
@@ -131,6 +140,12 @@ fn theme_patch(value: Json) -> Result<ThemePatch> {
     for (role, color) in patch.values() {
         color.map_err(|error| anyhow::anyhow!("theme role {role}: {error}"))?;
     }
+    Ok(patch)
+}
+
+fn storage_patch(value: Json) -> Result<StoragePatch> {
+    let patch: StoragePatch = serde_json::from_value(value)?;
+    patch.validate()?;
     Ok(patch)
 }
 
@@ -217,6 +232,10 @@ fn decode_layer(value: Json) -> Result<Layer> {
         );
     }
     Ok(Layer {
+        storage: raw
+            .storage
+            .map(|value| storage_patch(tagged(value, "storage")?))
+            .transpose()?,
         theme: raw
             .theme
             .map(|value| theme_patch(tagged(value, "theme")?))

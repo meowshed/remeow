@@ -18,6 +18,11 @@ Use `remeow packet schema` to print the portable review packet schema.
 See the [packet specification](project/specs/SPC-0004-review-packet.md) for
 examples and integration details.
 
+Use `remeow state capture` in a Git worktree to save a local snapshot.
+`remeow state status` lists history and storage use, and
+`remeow state diff ID` compares a retained snapshot with the working tree.
+See the [session storage specification](project/specs/SPC-0005-session-state.md).
+
 - [Vision](project/vision.md)
 - [Project record](project/README.md)
 - [Development workflow](WORKFLOW.md)

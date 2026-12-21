@@ -1,0 +1,679 @@
+#![cfg(unix)]
+
+use std::{
+    collections::BTreeSet,
+    ffi::OsStr,
+    fs,
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{PermissionsExt, symlink},
+    },
+    path::{Path, PathBuf},
+    process::{self, Command, Output},
+    sync::Arc,
+};
+
+use remeow::{
+    packet::{PacketContent, ReviewPacket, Selection},
+    store::{
+        DeliveryOutcome, DeliveryState, DirectiveStatus, MutationState, Retention, ReviewMark,
+        ReviewState, Store, StoredDirective,
+    },
+    vcs::{
+        BackendId, Baseline, VcsBackend, Workspace,
+        git::GitBackend,
+        snapshot::{CaptureLimits, CaptureRequest, Manifest, SnapshotChange, SnapshotFile, delta},
+    },
+};
+use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
+
+struct Fixture {
+    area: TempDir,
+    root: PathBuf,
+    workspace: Workspace,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let area = TempDir::new().unwrap();
+        let root = area.path().canonicalize().unwrap().join("repo");
+        fs::create_dir(&root).unwrap();
+        git(&root, &["init", "--initial-branch=main"]);
+        let workspace = GitBackend.discover(&root).unwrap().unwrap();
+        Self {
+            area,
+            root,
+            workspace,
+        }
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        git(&self.root, args)
+    }
+
+    fn write(&self, path: impl AsRef<Path>, data: &[u8]) {
+        let path = self.root.join(path);
+        fs::write(path, data).unwrap();
+    }
+
+    fn commit_all(&self) {
+        self.git(&["add", "--all"]);
+        self.git(&["commit", "-m", "fixture"]);
+    }
+
+    fn store(&self, budget: Retention) -> Store {
+        Store::open_in(&self.area.path().join("state"), &self.workspace, budget).unwrap()
+    }
+
+    fn baseline(&self) -> Baseline {
+        GitBackend.resolve_base(&self.workspace, "HEAD").unwrap()
+    }
+
+    fn cli(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .current_dir(&self.root)
+            .env("XDG_STATE_HOME", self.area.path().join("cli-state"))
+            .args(args)
+            .output()
+            .unwrap()
+    }
+}
+
+fn git_command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args([
+            "-c",
+            "user.name=Remeow Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ]);
+    command
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let output = git_command(root).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .trim_end()
+        .to_owned()
+}
+
+fn bytes(value: &[u8]) -> SnapshotFile {
+    SnapshotFile::Regular {
+        permissions: 0o644,
+        bytes: Arc::from(value),
+    }
+}
+
+fn manifest(content: &[u8]) -> Manifest {
+    [(PathBuf::from("src.rs"), bytes(content))].into()
+}
+
+fn pending_content(store: &Store, id: &str, previous: Option<i64>) -> PacketContent {
+    let fixture =
+        ReviewPacket::read_json(include_bytes!("../examples/packets/revision.json").as_slice())
+            .unwrap();
+    let mut packet = fixture.content().clone();
+    packet.packet_id = id.into();
+    packet.session_id = "review".into();
+    packet.workspace = store.packet_workspace();
+    packet.comparison.baseline = store.session("review").unwrap().unwrap().baseline.revision;
+    packet.comparison.previous_snapshot_id = previous.map(|id| id.to_string());
+    packet.pins.clear();
+    packet.directives.clear();
+    packet.accepted.clear();
+    packet.exclusions.clear();
+    packet
+}
+
+fn make_packet(mut content: PacketContent, snapshot_id: i64) -> anyhow::Result<ReviewPacket> {
+    content.comparison.snapshot_id = Some(snapshot_id.to_string());
+    ReviewPacket::build(content, Selection::default())
+}
+
+#[test]
+fn restores_session_marks_order_pins_and_directives_and_keeps_backends_separate() {
+    let fixture = Fixture::new();
+    fixture.write("readme", b"fixture");
+    fixture.commit_all();
+    let base = fixture.baseline();
+    let mut first = fixture.store(Retention::default());
+    let mut original = first.open_session("review", &base).unwrap();
+    let old_instance = original.clone();
+    let task = ReviewPacket::read_json(include_bytes!("../examples/packets/task.json").as_slice())
+        .unwrap();
+    let revision =
+        ReviewPacket::read_json(include_bytes!("../examples/packets/revision.json").as_slice())
+            .unwrap();
+    original.state.review_order = vec!["hunk-b".into(), "hunk-a".into()];
+    original.state.marks = vec![ReviewMark {
+        hunk_id: "hunk-b".into(),
+        state: ReviewState::Accepted,
+    }];
+    original.state.pins = task.content().pins.clone();
+    original.state.directives = vec![StoredDirective {
+        directive: revision.content().directives[0].clone(),
+        status: DirectiveStatus::Sent,
+    }];
+    original.version = first.save_state(&original).unwrap();
+    assert!(first.save_state(&old_instance).is_err());
+    drop(first);
+    let mut reopened = fixture.store(Retention::default());
+    assert_eq!(reopened.session("review").unwrap(), Some(original.clone()));
+    let mut wrong = base.clone();
+    wrong.revision.as_mut().unwrap().id = "another-revision".into();
+    assert!(reopened.open_session("review", &wrong).is_err());
+    let mut colocated = fixture.workspace.clone();
+    colocated.id.backend = BackendId("jj".into());
+    let mut other = Store::open_in(
+        &fixture.area.path().join("state"),
+        &colocated,
+        Retention::default(),
+    )
+    .unwrap();
+    assert!(other.session("review").unwrap().is_none());
+    assert!(other.open_session("review", &base).is_err());
+    assert!(other.save_state(&original).is_err());
+    let linked = fixture.area.path().join("linked");
+    fixture.git(&["worktree", "add", "-b", "linked", linked.to_str().unwrap()]);
+    let linked = GitBackend.discover(&linked).unwrap().unwrap();
+    let linked_store = Store::open_in(
+        &fixture.area.path().join("state"),
+        &linked,
+        Retention::default(),
+    )
+    .unwrap();
+    assert!(linked_store.session("review").unwrap().is_none());
+
+    let odd = PathBuf::from(OsStr::from_bytes(b"file-\xff"));
+    let bytes = [(odd.clone(), bytes(b"binary name"))].into();
+    let info = reopened.retain_snapshot("review", &bytes, false).unwrap();
+    drop(reopened);
+    let reopened = fixture.store(Retention::default());
+    assert_eq!(
+        reopened.snapshot("review", info.id).unwrap().manifest[&odd],
+        bytes[&odd]
+    );
+
+    let invalid = Store::open_in(
+        &fixture.root.join("state"),
+        &fixture.workspace,
+        Retention::default(),
+    );
+    assert!(invalid.is_err());
+    assert!(!fixture.root.join("state").exists());
+    symlink(&fixture.root, fixture.area.path().join("alias")).unwrap();
+    assert!(
+        Store::open_in(
+            &fixture.area.path().join("alias/inside"),
+            &fixture.workspace,
+            Retention::default()
+        )
+        .is_err()
+    );
+    let metadata = fs::metadata(fixture.area.path().join("state")).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
+}
+
+#[test]
+fn retains_complete_git_snapshot_after_reflog_expiry_and_gc() {
+    let fixture = Fixture::new();
+    fixture.write("same", b"baseline bytes");
+    fixture.write("gone", b"will be deleted");
+    fixture.write("mode", b"same content, changed permissions");
+    fixture.write(".gitignore", b"ignored\n");
+    fixture.commit_all();
+    let base = fixture.baseline();
+    let old_commit = base.revision.as_ref().unwrap().id.clone();
+    fs::remove_file(fixture.root.join("gone")).unwrap();
+    fs::set_permissions(fixture.root.join("mode"), fs::Permissions::from_mode(0o751)).unwrap();
+    fixture.write("fresh", b"untracked");
+    fixture.write("ignored", b"ignored");
+    let odd = OsStr::new("référence\t検索");
+    fixture.write(odd, b"odd path");
+    symlink("target-outside", fixture.root.join("link")).unwrap();
+
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &base).unwrap();
+    let info = store
+        .capture(
+            &GitBackend,
+            "review",
+            CaptureLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let saved = store.snapshot("review", info.snapshot.id).unwrap();
+    assert!(
+        matches!(saved.manifest[Path::new("same")], SnapshotFile::Regular { ref bytes, .. } if bytes.as_ref() == b"baseline bytes")
+    );
+    assert_eq!(saved.manifest[Path::new("gone")], SnapshotFile::Absent);
+    assert_eq!(
+        saved.manifest[Path::new("mode")],
+        SnapshotFile::Regular {
+            permissions: 0o751,
+            bytes: Arc::from(b"same content, changed permissions".as_slice())
+        }
+    );
+    assert!(saved.manifest.contains_key(Path::new(odd)));
+    assert_eq!(
+        saved.manifest[Path::new("link")],
+        SnapshotFile::Symlink {
+            target: "target-outside".into()
+        }
+    );
+    assert!(!saved.manifest.contains_key(Path::new("ignored")));
+    assert_eq!(store.previous_iteration("review").unwrap(), None);
+    drop(store);
+
+    let tree = fixture.git(&["mktree"]);
+    let replacement = fixture.git(&["commit-tree", &tree, "-m", "unrelated replacement"]);
+    fixture.git(&["update-ref", "refs/heads/main", &replacement]);
+    fixture.git(&["reset", "--mixed", &replacement]);
+    fixture.git(&["reflog", "expire", "--expire=now", "--all"]);
+    fixture.git(&["gc", "--prune=now"]);
+    assert!(
+        !git_command(&fixture.root)
+            .args(["cat-file", "-e", &old_commit])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    fixture.write("same", b"new bytes");
+    fs::remove_file(fixture.root.join("fresh")).unwrap();
+
+    let mut restarted = fixture.store(Retention::default());
+    assert_eq!(
+        restarted.open_session("review", &base).unwrap().baseline,
+        base
+    );
+    let reloaded = restarted.snapshot("review", info.snapshot.id).unwrap();
+    assert_eq!(reloaded, saved);
+    let latest = restarted
+        .capture(
+            &GitBackend,
+            "review",
+            CaptureLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let current = restarted.snapshot("review", latest.snapshot.id).unwrap();
+    let changes = delta(&reloaded.manifest, &current.manifest);
+    assert_eq!(changes[Path::new("same")], SnapshotChange::Modified);
+    assert_eq!(changes[Path::new("fresh")], SnapshotChange::Deleted);
+    assert_eq!(changes.len(), 2);
+
+    let tiny = CaptureLimits {
+        file_bytes: 3,
+        ..CaptureLimits::default()
+    };
+    assert!(
+        restarted
+            .capture(&GitBackend, "review", tiny, &CancellationToken::new())
+            .is_err()
+    );
+    assert_eq!(restarted.snapshots("review").unwrap().len(), 2);
+}
+
+#[test]
+fn captures_stable_file_directory_transitions_without_following_symlinks() {
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.root.join("directory")).unwrap();
+    fixture.write("directory/child", b"was tracked");
+    fixture.write("file", b"was a file");
+    fixture.commit_all();
+    fs::remove_file(fixture.root.join("directory/child")).unwrap();
+    fs::remove_dir(fixture.root.join("directory")).unwrap();
+    symlink(fixture.area.path(), fixture.root.join("directory")).unwrap();
+    fs::remove_file(fixture.root.join("file")).unwrap();
+    fs::create_dir(fixture.root.join("file")).unwrap();
+    fixture.write("file/new", b"new child");
+    let nested = fixture.root.join("nested");
+    fs::create_dir(&nested).unwrap();
+    git(&nested, &["init"]);
+    fs::write(nested.join("private"), b"nested contents").unwrap();
+
+    let base = fixture.baseline();
+    let result = GitBackend
+        .capture_snapshot(
+            &fixture.workspace,
+            &CaptureRequest {
+                baseline: base.revision.as_ref(),
+                retained_paths: &BTreeSet::new(),
+                limits: CaptureLimits::default(),
+            },
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    assert_eq!(result[Path::new("directory/child")], SnapshotFile::Absent);
+    assert!(matches!(
+        result[Path::new("directory")],
+        SnapshotFile::Symlink { .. }
+    ));
+    assert_eq!(result[Path::new("file")], SnapshotFile::Absent);
+    assert!(matches!(
+        result[Path::new("file/new")],
+        SnapshotFile::Regular { .. }
+    ));
+    assert!(matches!(
+        result[Path::new("nested")],
+        SnapshotFile::Opaque {
+            kind: remeow::vcs::snapshot::OpaqueKind::NestedRepository,
+            revision: None
+        }
+    ));
+    assert!(!result.contains_key(Path::new("nested/private")));
+}
+
+#[test]
+fn pending_attempts_do_not_advance_the_iteration_and_successes_protect_snapshots() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention {
+        snapshots: 2,
+        ..Retention::default()
+    });
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let first = store
+        .retain_snapshot("review", &manifest(b"identical"), false)
+        .unwrap();
+    let second = store
+        .retain_snapshot("review", &manifest(b"identical"), true)
+        .unwrap();
+    assert_eq!(store.stats().unwrap().unique_blobs, 1);
+    let packet = pending_content(&store, "pkt-1", None);
+    let pending = store
+        .stage_handoff("review", &manifest(b"later"), |id| make_packet(packet, id))
+        .unwrap();
+    assert!(store.snapshot("review", first.id).is_err());
+    assert_eq!(
+        store.snapshot("review", second.id).unwrap().manifest,
+        manifest(b"identical")
+    );
+    assert_eq!(store.stats().unwrap().unique_blobs, 2);
+    let barrier = std::sync::Barrier::new(2);
+    let contenders = std::thread::scope(|scope| {
+        let start = || {
+            let mut connection = fixture.store(Retention::default());
+            barrier.wait();
+            connection.begin_delivery("review", "pkt-1", "tmux:%2")
+        };
+        let one = scope.spawn(start);
+        let two = scope.spawn(start);
+        [one.join().unwrap(), two.join().unwrap()]
+    });
+    let successful: Vec<_> = contenders.into_iter().filter_map(Result::ok).collect();
+    assert_eq!(successful.len(), 1);
+    let attempt = successful[0];
+    drop(store);
+
+    let mut restarted = fixture.store(Retention {
+        snapshots: 2,
+        ..Retention::default()
+    });
+    let persisted = restarted.pending_packets("review").unwrap().remove(0);
+    assert_eq!(persisted.packet, pending.packet);
+    assert_eq!(
+        persisted.latest_attempt.unwrap().state,
+        DeliveryState::InProgress
+    );
+    assert!(
+        restarted
+            .begin_delivery("review", "pkt-1", "tmux:%2")
+            .is_err()
+    );
+    assert!(restarted.discard_pending("review", "pkt-1").is_err());
+    assert_eq!(restarted.previous_iteration("review").unwrap(), None);
+    restarted
+        .finish_delivery(
+            "review",
+            attempt,
+            DeliveryOutcome::Interrupted {
+                detail: "worker gone".into(),
+            },
+        )
+        .unwrap();
+    let retry = restarted
+        .begin_delivery("review", "pkt-1", "tmux:%2")
+        .unwrap();
+    restarted
+        .finish_delivery(
+            "review",
+            retry,
+            DeliveryOutcome::Succeeded {
+                detail: "written to pane".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        restarted.previous_iteration("review").unwrap(),
+        Some(pending.snapshot_id)
+    );
+    assert!(restarted.pending_packets("review").unwrap().is_empty());
+    assert!(
+        restarted
+            .begin_delivery("review", "pkt-1", "tmux:%2")
+            .is_err()
+    );
+    assert!(
+        restarted
+            .retain_snapshot("review", &manifest(b"too many protected"), false)
+            .is_err()
+    );
+    restarted.set_pinned("review", second.id, false).unwrap();
+    restarted
+        .retain_snapshot("review", &manifest(b"third"), false)
+        .unwrap();
+    assert!(restarted.snapshot("review", second.id).is_err());
+    assert!(restarted.snapshot("review", pending.snapshot_id).is_ok());
+}
+
+#[test]
+fn mutation_reconciliation_uses_retained_pre_and_post_images() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let mut before = manifest(b"old");
+    before.insert("another".into(), bytes(b"second old"));
+    let mut after = manifest(b"new");
+    after.insert("another".into(), SnapshotFile::Absent);
+    let before_id = store.retain_snapshot("review", &before, false).unwrap().id;
+    let after_id = store.retain_snapshot("review", &after, false).unwrap().id;
+    let guard = store
+        .plan_mutation("review", "mutation", before_id, after_id)
+        .unwrap();
+    let mut observer = fixture.store(Retention::default());
+    assert!(
+        observer
+            .reconcile_mutation("review", "mutation", |_| unreachable!())
+            .is_err()
+    );
+    drop(guard);
+    assert!(
+        store
+            .plan_mutation("review", "another", before_id, after_id)
+            .is_err()
+    );
+    drop(store);
+    let mut restarted = fixture.store(Retention {
+        snapshots: 1,
+        ..Retention::default()
+    });
+    assert!(restarted.prune().is_err());
+    assert_eq!(
+        restarted.mutations("review").unwrap()[0].state,
+        MutationState::Pending
+    );
+    let mut mixed = before.clone();
+    mixed.insert("src.rs".into(), bytes(b"new"));
+    assert_eq!(
+        restarted
+            .reconcile_mutation("review", "mutation", |_| Ok(mixed))
+            .unwrap(),
+        MutationState::NeedsAttention
+    );
+    assert!(restarted.release_mutation("review", "mutation").is_err());
+    after.insert("unrelated".into(), bytes(b"edited externally"));
+    assert_eq!(
+        restarted
+            .reconcile_mutation("review", "mutation", |_| Ok(after))
+            .unwrap(),
+        MutationState::Applied
+    );
+    restarted.release_mutation("review", "mutation").unwrap();
+    assert_eq!(restarted.prune().unwrap(), vec![before_id]);
+    assert!(restarted.snapshot("review", after_id).is_ok());
+}
+
+#[test]
+fn process_exit_around_commit_does_not_publish_partial_snapshots() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let original = store
+        .retain_snapshot("review", &manifest(b"existing"), false)
+        .unwrap();
+    drop(store);
+
+    for mode in ["before", "after"] {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "abrupt_store_fixture"])
+            .env("REMEOW_STORE_CHILD_MODE", mode)
+            .env("REMEOW_STORE_CHILD_ROOT", &fixture.root)
+            .env("REMEOW_STORE_CHILD_DATA", fixture.area.path().join("state"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            child.status.code(),
+            Some(73),
+            "{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        let restarted = fixture.store(Retention::default());
+        let published = usize::from(mode == "after");
+        assert_eq!(restarted.snapshots("review").unwrap().len(), 1 + published);
+        assert_eq!(
+            restarted.pending_packets("review").unwrap().len(),
+            published
+        );
+        assert_eq!(restarted.mutations("review").unwrap().len(), published);
+        assert_eq!(
+            restarted.snapshot("review", original.id).unwrap().manifest,
+            manifest(b"existing")
+        );
+    }
+}
+
+#[test]
+#[ignore = "subprocess fixture for abrupt store exit"]
+fn abrupt_store_fixture() {
+    let root = PathBuf::from(std::env::var_os("REMEOW_STORE_CHILD_ROOT").unwrap());
+    let data = PathBuf::from(std::env::var_os("REMEOW_STORE_CHILD_DATA").unwrap());
+    let workspace = GitBackend.discover(&root).unwrap().unwrap();
+    let mut store = Store::open_in(&data, &workspace, Retention::default()).unwrap();
+    let packet = pending_content(&store, "after-crash-packet", None);
+    let existing = store.latest_snapshot("review").unwrap().unwrap().id;
+    let mode = std::env::var("REMEOW_STORE_CHILD_MODE").unwrap();
+    let contents = if mode == "before" {
+        vec![b'x'; 4 * 1024 * 1024]
+    } else {
+        b"new snapshot".to_vec()
+    };
+    let pending = store
+        .stage_handoff("review", &manifest(&contents), |id| {
+            if mode == "before" {
+                process::exit(73);
+            }
+            make_packet(packet, id)
+        })
+        .unwrap();
+    let _guard = store
+        .plan_mutation(
+            "review",
+            "recover-after-restart",
+            existing,
+            pending.snapshot_id,
+        )
+        .unwrap();
+    process::exit(73);
+}
+
+#[test]
+fn cli_captures_reports_and_compares_in_separate_processes() {
+    let fixture = Fixture::new();
+    fixture.write("test-file", b"first");
+    fixture.commit_all();
+    let capture = fixture.cli(&["state", "capture"]);
+    assert!(
+        capture.status.success(),
+        "{}",
+        String::from_utf8_lossy(&capture.stderr)
+    );
+    fixture.write("test-file", b"next");
+    let diff = fixture.cli(&["state", "diff", "1"]);
+    assert!(diff.status.success());
+    assert_eq!(diff.stdout, b"M test-file\n");
+    let no_handoff = fixture.cli(&["state", "diff"]);
+    assert!(String::from_utf8_lossy(&no_handoff.stdout).contains("No successful handoff"));
+    let status = fixture.cli(&["state", "status"]);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("Snapshot 1"));
+    let prune = fixture.cli(&["state", "prune", "--snapshots", "0"]);
+    assert!(prune.status.success());
+    assert!(String::from_utf8_lossy(&prune.stdout).contains("Pruned snapshot 1"));
+}
+
+#[test]
+fn starlark_budgets_are_used_by_the_state_cli() {
+    let fixture = Fixture::new();
+    fixture.write("track", b"many bytes");
+    fixture.commit_all();
+    let config = fixture.area.path().join("settings.star");
+    let config_path = config.to_str().unwrap();
+    fs::write(
+        &config,
+        "settings = config(storage = storage(file_bytes = 2))\n",
+    )
+    .unwrap();
+    let denied = fixture.cli(&["--config", config_path, "state", "capture"]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("exceeds capture budget"));
+    fs::write(
+        &config,
+        "settings = config(storage = storage(retained_snapshots = 1))\n",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let captured = fixture.cli(&["--config", config_path, "state", "capture"]);
+        assert!(
+            captured.status.success(),
+            "{}",
+            String::from_utf8_lossy(&captured.stderr)
+        );
+        if captured.stdout.starts_with(b"Captured snapshot 2") {
+            assert!(String::from_utf8_lossy(&captured.stdout).contains("Pruned snapshot 1"));
+            return;
+        }
+    }
+    panic!("second capture did not report automatic pruning");
+}

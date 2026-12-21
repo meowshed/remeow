@@ -1,6 +1,8 @@
 //! Git plumbing adapter for native worktrees.
 
 mod plumbing;
+#[cfg(unix)]
+mod snapshot;
 mod worktree;
 
 use std::{
@@ -93,6 +95,16 @@ impl VcsBackend for GitBackend {
             return Objects::open(&workspace.root)?.read(entry).map(Some);
         }
         Ok(None)
+    }
+
+    #[cfg(unix)]
+    fn capture_snapshot(
+        &self,
+        workspace: &Workspace,
+        request: &super::snapshot::CaptureRequest<'_>,
+        cancel: &CancellationToken,
+    ) -> io::Result<super::snapshot::Manifest> {
+        self.capture(workspace, request, cancel, || {})
     }
 
     fn compare(
