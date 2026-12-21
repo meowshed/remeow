@@ -5,6 +5,7 @@ mod pointer;
 mod prompt;
 pub(crate) mod repository;
 pub mod runtime;
+pub(crate) mod watch;
 pub mod workers;
 
 use std::{
@@ -168,7 +169,11 @@ impl App {
         self.repository_version.generation += 1;
         self.explore.read = None;
         self.invalidate_context();
-        self.repository_notice = Some("Reading workspace…".into());
+        self.repository_notice = Some(if self.repository.is_some() {
+            "Refreshing workspace…".into()
+        } else {
+            "Reading workspace…".into()
+        });
         Ok((scan, self.repository_version))
     }
 
@@ -186,16 +191,21 @@ impl App {
                 if !same_workspace {
                     self.explore = Explore::default();
                     self.mode = Mode::Normal;
-                } else if let Some(error) = self.explore.editor_error.take() {
+                } else if self.explore.mode == explore::MajorMode::Review
+                    && let Some(error) = self.explore.editor_error.take()
+                {
                     self.explore.notice = Some(error);
                 }
                 let old = self
                     .repository
                     .as_ref()
                     .filter(|old| old.comparison.workspace.id == view.comparison.workspace.id)
-                    .map(|old| &old.review);
+                    .map(|old| old.review.as_ref());
                 let height = self.review_height();
                 self.review.update(old, &view.review, height);
+                if let Some(watch) = &view.watch {
+                    watch.monitor.scanned(watch.sequence);
+                }
                 self.workspace.clone_from(&view.comparison.workspace.root);
                 if let Some(Modal::Worktrees { selected }) = &mut self.modal {
                     *selected = (*selected).min(view.worktrees.len().saturating_sub(1));
@@ -219,6 +229,26 @@ impl App {
                         .join(" "),
                 );
             }
+        }
+    }
+
+    pub(crate) fn watch_status(&self) -> Option<watch::Status> {
+        self.repository
+            .as_ref()?
+            .watch
+            .as_ref()
+            .map(|watch| watch.monitor.status())
+    }
+
+    pub(crate) async fn wait_worktree_change(&self) {
+        if let Some(watch) = self
+            .repository
+            .as_ref()
+            .and_then(|view| view.watch.as_ref())
+        {
+            watch.monitor.changed().await;
+        } else {
+            std::future::pending::<()>().await;
         }
     }
 

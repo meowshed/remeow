@@ -1,0 +1,360 @@
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use notify::{
+    Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    event::{CreateKind, ModifyKind, RemoveKind},
+};
+use tokio::sync::Notify;
+
+use crate::vcs::{
+    Workspace,
+    git::{GitBackend, MetadataEvent, MetadataPaths},
+};
+
+const PATH_LIMIT: usize = 256;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Status {
+    Clean,
+    Changed(usize),
+    Unknown,
+    Manual,
+}
+
+#[derive(Default)]
+struct Pending {
+    sequence: u64,
+    paths: BTreeSet<PathBuf>,
+    unknown: bool,
+    restart: bool,
+    manual: bool,
+}
+
+impl Pending {
+    fn apply(&mut self, signal: Signal) -> bool {
+        let before = self.status();
+        match signal {
+            Signal::Ignore => return false,
+            Signal::Paths(paths) if !self.unknown => {
+                for path in paths {
+                    if self.paths.len() == PATH_LIMIT && !self.paths.contains(&path) {
+                        self.unknown = true;
+                        self.paths.clear();
+                        break;
+                    }
+                    self.paths.insert(path);
+                }
+            }
+            Signal::Unknown { restart } => {
+                self.unknown = true;
+                self.paths.clear();
+                self.restart |= restart;
+            }
+            Signal::Paths(_) => {}
+        }
+        self.sequence += 1;
+        self.status() != before
+    }
+
+    fn status(&self) -> Status {
+        if self.unknown {
+            Status::Unknown
+        } else if self.manual {
+            Status::Manual
+        } else if self.paths.is_empty() {
+            Status::Clean
+        } else {
+            Status::Changed(self.paths.len())
+        }
+    }
+
+    fn scanned(&mut self, sequence: u64) {
+        if self.sequence == sequence && !self.restart {
+            self.paths.clear();
+            self.unknown = false;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Signals {
+    pending: Mutex<Pending>,
+    wake: Notify,
+}
+
+impl Signals {
+    fn receive(&self, signal: Signal) {
+        if self.pending.lock().unwrap().apply(signal) {
+            self.wake.notify_one();
+        }
+    }
+}
+
+pub(crate) struct Monitor {
+    _watcher: Option<Mutex<RecommendedWatcher>>,
+    signals: Arc<Signals>,
+}
+
+impl Monitor {
+    pub(crate) fn start(workspace: &Workspace) -> Self {
+        let signals = Arc::new(Signals::default());
+        let watcher = GitBackend
+            .metadata_paths(workspace)
+            .and_then(|metadata| {
+                WatchPaths {
+                    root: workspace.root.clone(),
+                    metadata,
+                }
+                .start(Arc::clone(&signals))
+            })
+            .ok();
+        if watcher.is_none() {
+            *signals.pending.lock().unwrap() = Pending {
+                manual: true,
+                ..Pending::default()
+            };
+        }
+        Self {
+            _watcher: watcher.map(Mutex::new),
+            signals,
+        }
+    }
+
+    pub(crate) fn status(&self) -> Status {
+        self.signals.pending.lock().unwrap().status()
+    }
+
+    pub(crate) fn reusable(&self) -> bool {
+        let pending = self.signals.pending.lock().unwrap();
+        !pending.manual && !pending.restart
+    }
+
+    pub(crate) fn sequence(&self) -> u64 {
+        self.signals.pending.lock().unwrap().sequence
+    }
+
+    pub(crate) fn scanned(&self, sequence: u64) {
+        self.signals.pending.lock().unwrap().scanned(sequence);
+    }
+
+    pub(crate) async fn changed(&self) {
+        self.signals.wake.notified().await;
+    }
+}
+
+enum Signal {
+    Ignore,
+    Paths(Vec<PathBuf>),
+    Unknown { restart: bool },
+}
+
+#[derive(Clone)]
+struct WatchPaths {
+    root: PathBuf,
+    metadata: MetadataPaths,
+}
+
+impl WatchPaths {
+    fn start(self, signals: Arc<Signals>) -> io::Result<RecommendedWatcher> {
+        let classifier = self.clone();
+        let mut watcher = RecommendedWatcher::new(
+            move |event: notify::Result<Event>| {
+                let signal = match event {
+                    Ok(event) => classifier.classify(event),
+                    Err(_) => Signal::Unknown { restart: true },
+                };
+                signals.receive(signal);
+            },
+            Config::default().with_follow_symlinks(false),
+        )
+        .map_err(io::Error::other)?;
+        if let Some(parent) = self.root.parent() {
+            watcher
+                .watch(parent, RecursiveMode::NonRecursive)
+                .map_err(io::Error::other)?;
+        }
+        watcher
+            .watch(&self.root, RecursiveMode::NonRecursive)
+            .map_err(io::Error::other)?;
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if entry.file_name() != ".git" && entry.file_type()?.is_dir() {
+                if paths.len() >= PATH_LIMIT {
+                    return Err(io::Error::other("too many top-level watch directories"));
+                }
+                paths.push((entry.path(), RecursiveMode::Recursive));
+            }
+        }
+        paths.extend(self.metadata.directories().map(|(path, recursive)| {
+            let mode = if recursive {
+                RecursiveMode::Recursive
+            } else {
+                RecursiveMode::NonRecursive
+            };
+            (path, mode)
+        }));
+        paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        paths.dedup_by(|a, b| a.0 == b.0);
+        for (path, mode) in paths {
+            watcher.watch(&path, mode).map_err(io::Error::other)?;
+        }
+        Ok(watcher)
+    }
+
+    fn classify(&self, event: Event) -> Signal {
+        if event.need_rescan() {
+            return Signal::Unknown { restart: true };
+        }
+        if matches!(event.kind, EventKind::Access(_)) {
+            return Signal::Ignore;
+        }
+        if event.paths.is_empty() {
+            return Signal::Unknown { restart: false };
+        }
+        let structural = matches!(
+            event.kind,
+            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+        );
+        let folder = matches!(
+            event.kind,
+            EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
+        );
+        let mut paths = Vec::new();
+        for path in event.paths {
+            if path == self.root {
+                if structural {
+                    return Signal::Unknown { restart: true };
+                }
+                continue;
+            }
+            match self.metadata.classify(&path, structural) {
+                Some(MetadataEvent::Ignore) => continue,
+                Some(MetadataEvent::Changed) => return Signal::Unknown { restart: false },
+                Some(MetadataEvent::Reattach) => return Signal::Unknown { restart: true },
+                None => {}
+            }
+            let Ok(relative) = path.strip_prefix(&self.root) else {
+                continue;
+            };
+            if relative == Path::new(".git") {
+                return Signal::Unknown { restart: true };
+            }
+            if folder || (structural && fs::symlink_metadata(&path).is_ok_and(|info| info.is_dir()))
+            {
+                return Signal::Unknown {
+                    restart: relative.components().count() == 1,
+                };
+            }
+            paths.push(relative.to_owned());
+        }
+        if paths.is_empty() {
+            Signal::Ignore
+        } else {
+            Signal::Paths(paths)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{Flag, RenameMode};
+
+    fn paths(root: &Path) -> WatchPaths {
+        WatchPaths {
+            root: root.join("first"),
+            metadata: MetadataPaths::new(root.join("git/worktrees/first"), root.join("git")),
+        }
+    }
+
+    #[test]
+    fn counts_distinct_paths_and_keeps_writes_arriving_during_a_scan() {
+        let paths = paths(Path::new("/fixture"));
+        let mut pending = Pending::default();
+        let write = || {
+            paths.classify(
+                Event::new(EventKind::Modify(ModifyKind::Any))
+                    .add_path(paths.root.join("draft.rs")),
+            )
+        };
+        assert!(pending.apply(write()));
+        assert_eq!(pending.status(), Status::Changed(1));
+        let scan = pending.sequence;
+        assert!(!pending.apply(write()));
+        pending.scanned(scan);
+        assert_eq!(pending.status(), Status::Changed(1));
+        pending.scanned(pending.sequence);
+        assert_eq!(pending.status(), Status::Clean);
+
+        assert!(
+            pending.apply(
+                paths.classify(
+                    Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+                        .add_path(paths.root.join("draft.tmp"))
+                        .add_path(paths.root.join("draft.rs")),
+                )
+            )
+        );
+        assert!(!pending.apply(paths.classify(
+            Event::new(EventKind::Remove(RemoveKind::File)).add_path(paths.root.join("draft.rs"))
+        )));
+        assert_eq!(pending.status(), Status::Changed(2));
+    }
+
+    #[test]
+    fn isolates_worktrees_and_treats_metadata_and_lost_events_as_invalidation() {
+        let paths = paths(Path::new("/fixture"));
+        let mut pending = Pending::default();
+        for unrelated in [
+            paths.root.with_file_name("other").join("main.rs"),
+            PathBuf::from("/fixture/git/objects/pack/foo"),
+            PathBuf::from("/fixture/git/worktrees/first/index.lock"),
+        ] {
+            assert!(!pending.apply(
+                paths.classify(Event::new(EventKind::Modify(ModifyKind::Any)).add_path(unrelated))
+            ));
+        }
+        assert!(
+            pending.apply(
+                paths.classify(
+                    Event::new(EventKind::Modify(ModifyKind::Any))
+                        .add_path("/fixture/git/worktrees/first/index".into())
+                )
+            )
+        );
+        assert_eq!(pending.status(), Status::Unknown);
+        pending.scanned(pending.sequence);
+        assert_eq!(pending.status(), Status::Clean);
+        assert!(pending.apply(paths.classify(Event::new(EventKind::Other).set_flag(Flag::Rescan))));
+        assert!(pending.restart);
+        pending.scanned(pending.sequence);
+        assert_eq!(pending.status(), Status::Unknown);
+    }
+
+    #[test]
+    fn bounds_dirty_paths_and_recovers_with_manual_refresh() {
+        let mut pending = Pending::default();
+        pending.apply(Signal::Paths(
+            (0..=PATH_LIMIT).map(|id| id.to_string().into()).collect(),
+        ));
+        assert_eq!(pending.status(), Status::Unknown);
+        assert!(pending.paths.is_empty());
+        pending.scanned(pending.sequence);
+        assert_eq!(pending.status(), Status::Clean);
+        let signals = Arc::new(Signals::default());
+        let manual = Monitor {
+            _watcher: None,
+            signals,
+        };
+        manual.signals.pending.lock().unwrap().manual = true;
+        assert!(!manual.reusable());
+        manual.scanned(manual.sequence());
+        assert_eq!(manual.status(), Status::Manual);
+    }
+}

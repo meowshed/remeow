@@ -5,7 +5,7 @@ use std::{io, path::PathBuf};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio_util::sync::CancellationToken;
 
-use super::{App, HitMap, Modal, Mode, Pane, RepositoryRequest, Update};
+use super::{App, HitMap, Modal, Mode, Pane, Update};
 use crate::{
     config::{
         Command,
@@ -174,24 +174,40 @@ impl App {
                     line: request.line,
                 };
                 self.record_navigation(request.navigation, previous, &destination);
+                let refresh = request.navigation == Navigation::Refresh;
                 let same = self
                     .explore
                     .document
                     .as_ref()
                     .is_some_and(|doc| doc.path == document.path);
+                let preserve_selection = refresh
+                    && self
+                        .explore
+                        .document
+                        .as_ref()
+                        .is_some_and(|doc| doc.same_contents(&document));
                 if !same {
                     self.explore.top = 0;
                     self.explore.query.clear();
                 }
                 self.explore.document = Some(document);
-                self.explore.selection = None;
                 self.explore.mode = MajorMode::Explore;
                 self.explore.notice = self.explore.editor_error.take();
-                self.mode = Mode::Normal;
-                self.focus = Pane::Main;
-                self.zoom = false;
+                if !preserve_selection && self.explore.selection.take().is_some() {
+                    self.mode = Mode::Normal;
+                }
+                if !refresh {
+                    self.mode = Mode::Normal;
+                    self.focus = Pane::Main;
+                    self.zoom = false;
+                }
                 let height = self.explore_height();
-                self.explore.set_line(request.line, height);
+                let line = if refresh && same {
+                    self.explore.line
+                } else {
+                    request.line
+                };
+                self.explore.set_line(line, height);
                 self.hits = HitMap::default();
             }
             Ok(Response::Basket(rows)) => {
@@ -233,20 +249,21 @@ impl App {
         }
     }
 
-    pub(crate) fn edit_finished(
-        &mut self,
-        request: EditorRequest,
-        result: io::Result<()>,
-    ) -> Update {
-        let error = result.err().map(|error| error.to_string());
-        self.explore.notice = error.clone();
+    pub(crate) fn edit_finished(&mut self, result: io::Result<()>) {
+        self.explore.editor_error = result.err().map(|error| error.to_string());
+        self.explore.notice.clone_from(&self.explore.editor_error);
+    }
+
+    pub(crate) fn refresh_source(&mut self) -> Option<Request> {
         if self.explore.mode == MajorMode::Explore {
-            self.explore.editor_error = error;
-            self.open_source(request.path, request.line, Navigation::Refresh)
-        } else {
-            self.explore.editor_error = error;
-            Update::Repository(RepositoryRequest::Refresh)
+            let path = self.explore.document.as_ref()?.path.clone();
+            return Some(Request::Open(SourceRequest {
+                path,
+                line: self.explore.line,
+                navigation: Navigation::Refresh,
+            }));
         }
+        None
     }
 
     pub(super) fn explore_available(&self, command: Command) -> Option<bool> {
@@ -457,12 +474,6 @@ impl App {
                 } else {
                     Update::Editor(request)
                 }
-            }
-            Command::Refresh
-                if self.explore.mode == MajorMode::Explore && self.explore.document.is_some() =>
-            {
-                let path = self.explore.document.as_ref()?.path.clone();
-                self.open_source(path, self.explore.line, Navigation::Refresh)
             }
             Command::SourceSearch => {
                 self.modal = Some(Modal::SourceSearch {

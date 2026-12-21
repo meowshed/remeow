@@ -250,18 +250,22 @@ mod tests {
             changes,
             ignored: Vec::new(),
         };
-        let review = Review::build(
+        let review = Review::refresh(
             &comparison,
             WorkspaceVersion::default(),
             &CancellationToken::new(),
+            app.repository
+                .as_ref()
+                .map(|view| (view.comparison.as_ref(), view.review.as_ref())),
         )
         .unwrap();
         app.scanned(Ok(Some(RepositoryView {
-            comparison,
-            review,
+            comparison: comparison.into(),
+            review: review.into(),
             worktrees: Vec::new(),
             refs: Vec::new(),
             files: Vec::new(),
+            watch: None,
         })));
     }
 
@@ -367,9 +371,22 @@ mod tests {
         load(&mut app, vec![change("src.rs", &before, &after)]);
         keys(&mut app, "]cjjjjj");
         assert_eq!(selected(&app), Some("selected λ\n"));
+        let cursor = app.review.cursor();
+        let row = app.review.row_number(cursor).unwrap();
+        let view = app.repository.as_ref().unwrap();
+        let original_file = std::sync::Arc::clone(&view.review.files[0]);
+        app.review.select_range(row, row + 1, &view.review);
+        assert!(app.review.in_selection(cursor, &original_file));
         let original = render(&app, 96, 12);
         load(&mut app, vec![change("src.rs", &before, &after)]);
         assert_eq!(render(&app, 96, 12), original);
+        assert!(std::sync::Arc::ptr_eq(
+            &original_file,
+            &app.repository.as_ref().unwrap().review.files[0]
+        ));
+        assert!(app.review.in_selection(cursor, &original_file));
+        app.review.restore_cursor(cursor, 7);
+        app.review.clear_selection();
         keys(&mut app, "e");
         assert_eq!(selected(&app), Some("selected λ\n"));
         key(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);

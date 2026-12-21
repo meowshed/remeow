@@ -65,6 +65,10 @@ impl Document {
         self.starts.len()
     }
 
+    pub(super) fn same_contents(&self, document: &Self) -> bool {
+        self.path == document.path && self.identity == document.identity
+    }
+
     pub(crate) fn line(&self, index: usize) -> &str {
         &self.text[self.line_start(index)..self.line_start(index + 1)]
     }

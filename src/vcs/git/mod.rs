@@ -1,5 +1,6 @@
 //! Git plumbing adapter for native worktrees.
 
+mod metadata;
 mod plumbing;
 #[cfg(unix)]
 mod snapshot;
@@ -19,6 +20,7 @@ use super::{
     BackendId, Baseline, Capabilities, Change, ChangeKind, Comparison, Content, FileVersion,
     Provenance, Revision, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
 };
+pub(crate) use metadata::{MetadataEvent, MetadataPaths};
 use plumbing::{ObjectEntry, Objects, Tree, checked, invalid, line, object_id, run};
 use worktree::WorkingTree;
 
@@ -262,6 +264,15 @@ fn verify_revision(workspace: &Workspace, revision: &Revision) -> io::Result<()>
 }
 
 impl GitBackend {
+    pub(crate) fn metadata_paths(&self, workspace: &Workspace) -> io::Result<MetadataPaths> {
+        let common = path_result(
+            &workspace.root,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?
+        .canonicalize()?;
+        Ok(MetadataPaths::new(workspace.id.identity.clone(), common))
+    }
+
     pub(crate) fn source_paths(&self, workspace: &Workspace) -> io::Result<Vec<PathBuf>> {
         let bytes = checked(run(
             &workspace.root,

@@ -1,6 +1,8 @@
+use super::watch::Monitor;
 use std::{
     io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use tokio_util::sync::CancellationToken;
@@ -19,16 +21,29 @@ pub enum RepositoryRequest {
 }
 
 pub(crate) struct RepositoryView {
-    pub comparison: Comparison,
-    pub review: Review,
+    pub comparison: Arc<Comparison>,
+    pub review: Arc<Review>,
     pub worktrees: Vec<WorkspaceLocation>,
     pub refs: Vec<String>,
     pub files: Vec<PathBuf>,
+    pub watch: Option<WatchRead>,
+}
+
+pub(crate) struct WatchRead {
+    pub monitor: Arc<Monitor>,
+    pub sequence: u64,
 }
 
 pub(crate) struct RepositoryScan {
     directory: PathBuf,
     baseline: Selection,
+    previous: Option<PreviousView>,
+}
+
+struct PreviousView {
+    comparison: Arc<Comparison>,
+    review: Arc<Review>,
+    monitor: Option<Arc<Monitor>>,
 }
 
 enum Selection {
@@ -76,6 +91,13 @@ impl RepositoryScan {
         Ok(Self {
             directory: directory.to_owned(),
             baseline,
+            previous: view
+                .filter(|view| view.comparison.workspace.root == directory)
+                .map(|view| PreviousView {
+                    comparison: Arc::clone(&view.comparison),
+                    review: Arc::clone(&view.review),
+                    monitor: view.watch.as_ref().map(|watch| Arc::clone(&watch.monitor)),
+                }),
         })
     }
 
@@ -91,21 +113,33 @@ impl RepositoryScan {
         let Some(workspace) = backend.discover(&self.directory)? else {
             return Ok(None);
         };
+        let previous = self
+            .previous
+            .filter(|view| view.comparison.workspace.id == workspace.id);
+        let monitor = previous
+            .as_ref()
+            .and_then(|view| view.monitor.as_ref().filter(|watch| watch.reusable()))
+            .map_or_else(|| Arc::new(Monitor::start(&workspace)), Arc::clone);
+        let sequence = monitor.sequence();
         let base = match self.baseline {
             Selection::Resolve(selector) => backend.resolve_base(&workspace, &selector)?,
             Selection::Pinned(base) => base,
         };
         let comparison = backend.compare(&workspace, &base, cancel)?;
         let worktrees = backend.workspaces(&workspace)?;
-        let review = Review::build(&comparison, generation, cancel)?;
+        let prior = previous
+            .as_ref()
+            .map(|view| (view.comparison.as_ref(), view.review.as_ref()));
+        let review = Review::refresh(&comparison, generation, cancel, prior)?;
         let refs = backend.completion_refs(&workspace).unwrap_or_default();
         let files = backend.source_paths(&workspace).unwrap_or_default();
         Ok(Some(RepositoryView {
-            comparison,
-            review,
+            comparison: Arc::new(comparison),
+            review: Arc::new(review),
             worktrees,
             refs,
             files,
+            watch: Some(WatchRead { monitor, sequence }),
         }))
     }
 }

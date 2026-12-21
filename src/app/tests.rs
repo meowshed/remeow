@@ -60,10 +60,11 @@ fn review_app() -> App {
         locked: false,
     };
     app.scanned(Ok(Some(RepositoryView {
-        comparison,
-        review,
+        comparison: comparison.into(),
+        review: review.into(),
         refs: vec!["feature/one".into(), "feature/two".into()],
         files: Vec::new(),
+        watch: None,
         worktrees: vec![
             worktree("/demo", true),
             worktree("/demo/other tree", true),

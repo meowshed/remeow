@@ -1,4 +1,4 @@
-use std::{cmp::Reverse, io, ops::Range, path::PathBuf, sync::Arc};
+use std::{cmp::Reverse, collections::HashMap, io, ops::Range, path::PathBuf, sync::Arc};
 
 use imara_diff::{Algorithm, Diff, InternedInput};
 use tokio_util::sync::CancellationToken;
@@ -18,7 +18,7 @@ type Digest = blake3::Hash;
 
 pub(crate) struct Review {
     pub generation: WorkspaceVersion,
-    pub files: Vec<File>,
+    pub files: Vec<Arc<File>>,
 }
 
 pub(crate) struct File {
@@ -35,6 +35,7 @@ pub(crate) struct File {
     pub summary_identity: Option<Digest>,
     base: Option<Text>,
     current: Option<Text>,
+    budget_limited: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -120,25 +121,56 @@ impl Text {
 }
 
 impl Review {
+    #[cfg(test)]
     pub(crate) fn build(
         comparison: &Comparison,
         generation: WorkspaceVersion,
         cancel: &CancellationToken,
+    ) -> io::Result<Self> {
+        Self::refresh(comparison, generation, cancel, None)
+    }
+
+    pub(crate) fn refresh(
+        comparison: &Comparison,
+        generation: WorkspaceVersion,
+        cancel: &CancellationToken,
+        previous: Option<(&Comparison, &Self)>,
     ) -> io::Result<Self> {
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let mut remaining = REVIEW_LINE_BUDGET;
         let mut changes: Vec<_> = comparison.changes.iter().collect();
+        let (old_changes, old_files) =
+            previous.map_or_else(Default::default, |(comparison, review)| {
+                (
+                    comparison
+                        .changes
+                        .iter()
+                        .map(|change| (&change.path, change))
+                        .collect::<HashMap<_, _>>(),
+                    review
+                        .files
+                        .iter()
+                        .map(|file| (&file.path, file))
+                        .collect::<HashMap<_, _>>(),
+                )
+            });
         changes.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         let mut files = Vec::with_capacity(changes.len());
         for change in changes {
             if cancel.is_cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            let file = File::build(change, remaining);
-            remaining -= file.base.as_ref().map_or(0, Text::len)
-                + file.current.as_ref().map_or(0, Text::len);
+            let reusable = old_files
+                .get(&change.path)
+                .filter(|file| !file.budget_limited && file.input_lines() <= remaining)
+                .filter(|_| old_changes.get(&change.path) == Some(&change));
+            let file = reusable.map_or_else(
+                || Arc::new(File::build(change, remaining)),
+                |file| Arc::clone(file),
+            );
+            remaining -= file.input_lines();
             files.push(file);
         }
         files.sort_by(|a, b| {
@@ -149,6 +181,10 @@ impl Review {
 }
 
 impl File {
+    fn input_lines(&self) -> usize {
+        self.base.as_ref().map_or(0, Text::len) + self.current.as_ref().map_or(0, Text::len)
+    }
+
     fn build(change: &Change, remaining: usize) -> Self {
         let mut file = Self {
             path: change.path.clone(),
@@ -163,6 +199,7 @@ impl File {
             summary_identity: None,
             base: None,
             current: None,
+            budget_limited: false,
         };
         match (
             text_bytes(change.base.as_ref()),
@@ -199,6 +236,7 @@ impl File {
                     return file;
                 }
                 file.description = Some("Text diff exceeds the review line budget".into());
+                file.budget_limited = true;
                 return file;
             }
             _ => {

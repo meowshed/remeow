@@ -47,10 +47,11 @@ Verification and scope are specified in [#12](https://github.com/meowshed/remeow
 ## REQ-0011
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/app/watch.rs, src/ui/review.rs, tests/pty.rs]
 
 Remeow MUST indicate invalidated worktree data before presenting a refreshed view.
 
