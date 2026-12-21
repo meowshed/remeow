@@ -1,5 +1,6 @@
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeMap,
     fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -7,9 +8,11 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use starlark::{
-    environment::{FrozenModule, Globals, GlobalsBuilder, Module},
+    PrintHandler,
+    environment::{FrozenModule, Globals, GlobalsBuilder, LibraryExtension, Module},
     eval::{Evaluator, FileLoader},
     syntax::{AstModule, Dialect},
+    values::{Heap, Value, dict::AllocDict},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -34,20 +37,96 @@ pub(super) fn evaluate(
             return Err(error).with_context(|| format!("read {}", root.join(entry).display()));
         }
     };
-    let loader = Loader {
-        root,
-        globals: GlobalsBuilder::standard()
-            .with(construct::constructors)
-            .build(),
-        stack: RefCell::new(Vec::new()),
-        modules: Cell::new(0),
-        cancel,
-    };
+    let globals = GlobalsBuilder::standard()
+        .with(construct::constructors)
+        .build();
+    let loader = Loader::new(root, cancel, globals, false);
     let module = loader.evaluate(entry, text)?;
     let settings = module
         .get("settings")
         .context("export settings = config(...)")?;
     construct::decode_settings(settings.value()).map(Some)
+}
+
+pub(crate) fn prepare_adapter(
+    source: &Path,
+    entry: &Path,
+    function: &str,
+    packet: &serde_json::Value,
+    context: &serde_json::Value,
+    cancel: &CancellationToken,
+) -> Result<(serde_json::Value, BTreeMap<PathBuf, String>)> {
+    let root = source.parent().context("adapter origin has no directory")?;
+    let globals = GlobalsBuilder::extended_by(&[LibraryExtension::Json]).build();
+    let loader = Loader::new(root, cancel, globals, true);
+    let module = loader.evaluate(entry, read_source(root, entry)?)?;
+    ensure!(
+        module
+            .get("api_version")
+            .ok()
+            .and_then(|value| value.value().unpack_i32())
+            == Some(crate::adapter::API_VERSION),
+        "adapter must export api_version = 1"
+    );
+    let prepare = module
+        .get(function)
+        .with_context(|| format!("adapter must export {function}"))?;
+    let result = Module::with_temp_heap(|call| {
+        let heap = call.heap();
+        let packet = allocate(heap, packet)?;
+        let context = allocate(heap, context)?;
+        let mut evaluator = Evaluator::new(&call);
+        loader.configure(&mut evaluator)?;
+        let output = evaluator
+            .eval_function(
+                heap.access_owned_frozen_value(&prepare),
+                &[packet, context],
+                &[],
+            )
+            .map_err(report)?;
+        construct::adapter_output(output)
+    })?;
+    Ok((result, loader.sources.into_inner()))
+}
+
+fn allocate<'v>(heap: Heap<'v>, input: &serde_json::Value) -> Result<Value<'v>> {
+    use serde_json::Value as Json;
+    Ok(match input {
+        Json::Null => Value::new_none(),
+        Json::Bool(value) => heap.alloc(*value),
+        Json::String(value) => heap.alloc(value.as_str()),
+        Json::Number(value) => {
+            if let Some(value) = value.as_i64() {
+                heap.alloc(value)
+            } else if let Some(value) = value.as_u64() {
+                heap.alloc(value)
+            } else {
+                heap.alloc(value.as_f64().context("invalid adapter input number")?)
+            }
+        }
+        Json::Array(values) => heap.alloc(
+            values
+                .iter()
+                .map(|value| allocate(heap, value))
+                .collect::<Result<Vec<_>>>()?,
+        ),
+        Json::Object(values) => heap.alloc(AllocDict(
+            values
+                .iter()
+                .map(|(key, value)| Ok((key.as_str(), allocate(heap, value)?)))
+                .collect::<Result<Vec<_>>>()?,
+        )),
+    })
+}
+
+struct NoPrint;
+
+impl PrintHandler for NoPrint {
+    fn println(&self, _text: &str) -> starlark::Result<()> {
+        Err(starlark::Error::new_other(anyhow::anyhow!(
+            "adapter output must be returned in its delivery plan"
+        )))
+    }
 }
 
 struct Loader<'a> {
@@ -56,23 +135,60 @@ struct Loader<'a> {
     stack: RefCell<Vec<PathBuf>>,
     modules: Cell<usize>,
     cancel: &'a CancellationToken,
+    adapter: bool,
+    sources: RefCell<BTreeMap<PathBuf, String>>,
 }
 
-impl Loader<'_> {
+impl<'a> Loader<'a> {
+    fn new(root: &'a Path, cancel: &'a CancellationToken, globals: Globals, adapter: bool) -> Self {
+        Self {
+            root,
+            cancel,
+            adapter,
+            globals,
+            stack: RefCell::new(Vec::new()),
+            modules: Cell::new(0),
+            sources: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    fn configure<'v>(&self, evaluator: &mut Evaluator<'v, '_, '_>) -> Result<()> {
+        evaluator.set_max_callstack_size(64)?;
+        evaluator.set_max_tick_count(250_000)?;
+        evaluator.set_max_heap_size(8 * 1024 * 1024)?;
+        let cancel = self.cancel.clone();
+        evaluator.set_check_cancelled(Box::new(move || cancel.is_cancelled()));
+        if self.adapter {
+            evaluator.set_print_handler(&NoPrint);
+        }
+        Ok(())
+    }
+
     fn evaluate(&self, path: &Path, text: String) -> Result<FrozenModule> {
+        ensure!(!self.cancel.is_cancelled(), "Starlark evaluation cancelled");
         ensure!(
-            !self.cancel.is_cancelled(),
-            "configuration evaluation cancelled"
+            self.modules.get() < MAX_MODULES,
+            "too many Starlark modules"
         );
-        ensure!(self.modules.get() < MAX_MODULES, "too many config modules");
         {
+            if self.adapter {
+                let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+                let previous = self
+                    .sources
+                    .borrow_mut()
+                    .insert(path.to_owned(), hash.clone());
+                ensure!(
+                    previous.is_none_or(|value| value == hash),
+                    "adapter source changed during evaluation"
+                );
+            }
             let mut stack = self.stack.borrow_mut();
             ensure!(
                 !stack.contains(&path.to_owned()),
-                "cyclic config load: {}",
+                "cyclic Starlark load: {}",
                 path.display()
             );
-            ensure!(stack.len() < MAX_DEPTH, "config import depth exceeded");
+            ensure!(stack.len() < MAX_DEPTH, "Starlark import depth exceeded");
             stack.push(path.to_owned());
         }
         self.modules.set(self.modules.get() + 1);
@@ -89,10 +205,7 @@ impl Loader<'_> {
             {
                 let mut evaluator = Evaluator::new(&module);
                 evaluator.set_loader(self);
-                evaluator.set_max_callstack_size(64)?;
-                evaluator.set_max_tick_count(250_000)?;
-                evaluator.set_max_heap_size(8 * 1024 * 1024)?;
-                evaluator.set_check_cancelled(Box::new(|| self.cancel.is_cancelled()));
+                self.configure(&mut evaluator)?;
                 evaluator.eval_module(ast, &self.globals).map_err(report)?;
             }
             module
@@ -102,15 +215,12 @@ impl Loader<'_> {
     }
 
     fn import(&self, path: &str) -> Result<FrozenModule> {
-        ensure!(
-            !self.cancel.is_cancelled(),
-            "configuration evaluation cancelled"
-        );
+        ensure!(!self.cancel.is_cancelled(), "Starlark evaluation cancelled");
         let path = Path::new(path);
         relative(path)?;
         ensure!(
             path.extension().is_some_and(|ext| ext == "star"),
-            "config imports require a .star file"
+            "Starlark imports require a .star file"
         );
         let parent = self
             .stack

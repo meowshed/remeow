@@ -1,0 +1,396 @@
+//! Prepare a user-scripted delivery and execute it against an explicit approval.
+
+mod effects;
+mod profile;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
+    path::PathBuf,
+};
+
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    config::{Sources, load::prepare_adapter},
+    packet::ReviewPacket,
+};
+use effects::{Effect, PublishFile};
+use profile::Profile;
+
+pub const API_VERSION: i32 = 1;
+const MAX_TARGET_BYTES: usize = 64 * 1024;
+const MAX_TARGETS: usize = 64;
+const MAX_STEPS: usize = 8;
+const MAX_PAYLOAD_BYTES: usize = 192 * 1024;
+const MAX_TOTAL_PAYLOAD_BYTES: usize = 256 * 1024;
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Target {
+    pub id: String,
+    pub kind: String,
+    pub fields: BTreeMap<String, String>,
+}
+
+pub fn read_targets(input: impl Read) -> Result<Vec<Target>> {
+    let mut bytes = Vec::new();
+    input
+        .take(MAX_TARGET_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= MAX_TARGET_BYTES,
+        "target document exceeds 64 KiB"
+    );
+    let targets: Vec<_> = serde_json::from_slice(&bytes).context("decode target list")?;
+    validate_targets(&targets)?;
+    Ok(targets)
+}
+
+#[derive(Clone)]
+pub struct Request {
+    pub id: String,
+    pub sources: Sources,
+    pub workspace: PathBuf,
+    pub packet: ReviewPacket,
+    pub targets: Vec<Target>,
+}
+
+#[derive(Serialize)]
+pub struct Preview {
+    pub api_version: i32,
+    pub adapter: String,
+    pub script: String,
+    pub packet_id: String,
+    pub approval: String,
+    pub steps: Vec<StepPreview>,
+}
+
+#[derive(Serialize)]
+pub struct StepPreview {
+    pub label: String,
+    pub recipient: Target,
+    pub payload: String,
+    pub payload_bytes: usize,
+    pub operation: OperationPreview,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OperationPreview {
+    RunProfile {
+        profile: String,
+        executable: String,
+        args: Vec<String>,
+        environment_names: Vec<String>,
+        timeout_ms: u32,
+    },
+    PublishFile {
+        path: String,
+    },
+}
+
+#[derive(Serialize)]
+pub struct Execution {
+    pub receipts: Vec<Receipt>,
+    pub failure: Option<Failure>,
+}
+
+#[derive(Serialize)]
+pub struct Receipt {
+    pub step: usize,
+    pub target: String,
+    pub outcome: Outcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Outcome {
+    ProcessExited { stdout: String, stderr: String },
+    FilePublished { path: String },
+}
+
+#[derive(Serialize)]
+pub struct Failure {
+    pub step: usize,
+    pub target: String,
+    pub message: String,
+}
+
+struct Plan {
+    preview: Preview,
+    effects: Vec<Effect>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScriptPlan {
+    steps: Vec<ScriptStep>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ScriptStep {
+    RunProfile {
+        target: String,
+        label: String,
+        profile: String,
+        #[serde(default)]
+        args: BTreeMap<String, Value>,
+        stdin: String,
+        #[serde(default = "timeout")]
+        timeout_ms: u32,
+    },
+    PublishFile {
+        target: String,
+        label: String,
+        payload: String,
+    },
+}
+
+fn timeout() -> u32 {
+    5000
+}
+
+impl Request {
+    pub fn preview(&self, cancel: &CancellationToken) -> Result<Preview> {
+        Ok(self.prepare(cancel)?.preview)
+    }
+
+    /// Re-evaluate the exact invocation and compare its approval before any
+    /// delivery step. A failed operation stops the sequence.
+    pub async fn execute(&self, approval: &str, cancel: &CancellationToken) -> Result<Execution> {
+        let request = self.clone();
+        let token = cancel.clone();
+        let plan = tokio::task::spawn_blocking(move || request.prepare(&token)).await??;
+        ensure!(
+            plan.preview.approval == approval,
+            "delivery plan changed or approval does not match; inspect a new preview"
+        );
+        let mut execution = Execution {
+            receipts: Vec::new(),
+            failure: None,
+        };
+        for (index, (step, effect)) in plan.preview.steps.into_iter().zip(plan.effects).enumerate()
+        {
+            let number = index + 1;
+            match effect.run(step.payload, cancel).await {
+                Ok(outcome) => execution.receipts.push(Receipt {
+                    step: number,
+                    target: step.recipient.id,
+                    outcome,
+                }),
+                Err(error) => {
+                    execution.failure = Some(Failure {
+                        step: number,
+                        target: step.recipient.id,
+                        message: format!("{error:#}"),
+                    });
+                    break;
+                }
+            }
+        }
+        Ok(execution)
+    }
+
+    fn prepare(&self, cancel: &CancellationToken) -> Result<Plan> {
+        ensure!(
+            self.workspace.is_absolute(),
+            "adapter workspace must be absolute"
+        );
+        ensure!(!cancel.is_cancelled(), "adapter preparation cancelled");
+        validate_targets(&self.targets)?;
+        let settings = self.sources.load(&self.workspace, cancel)?;
+        let adapter = settings.adapters.get(&self.id).with_context(|| {
+            format!(
+                "adapter {:?} is not registered in trusted configuration",
+                self.id
+            )
+        })?;
+        let source = adapter
+            .origin
+            .source
+            .as_ref()
+            .context("adapter has no source origin")?;
+        let script = source.with_file_name(&adapter.value.module);
+        let packet = serde_json::to_value(&self.packet)?;
+        let context = json!({"api_version": API_VERSION, "targets": self.targets});
+        let (output, modules) = prepare_adapter(
+            source,
+            &adapter.value.module,
+            &adapter.value.entry,
+            &packet,
+            &context,
+            cancel,
+        )
+        .with_context(|| format!("prepare adapter {:?}", self.id))?;
+        let output: ScriptPlan =
+            serde_json::from_value(output).context("decode adapter delivery plan")?;
+        ensure!(
+            !output.steps.is_empty() && output.steps.len() <= MAX_STEPS,
+            "delivery plan requires 1 to {MAX_STEPS} steps"
+        );
+
+        let mut preview = Preview {
+            api_version: API_VERSION,
+            adapter: self.id.clone(),
+            script: crate::vcs::display_path(&script),
+            packet_id: self.packet.content().packet_id.clone(),
+            approval: String::new(),
+            steps: Vec::new(),
+        };
+        let mut effects = Vec::new();
+        let mut bytes = 0;
+        for draft in output.steps {
+            ensure!(!cancel.is_cancelled(), "adapter preparation cancelled");
+            let (id, label, payload) = draft.display();
+            bytes += payload.len();
+            ensure!(
+                payload.len() <= MAX_PAYLOAD_BYTES && bytes <= MAX_TOTAL_PAYLOAD_BYTES,
+                "adapter payload exceeds the delivery byte budget"
+            );
+            ensure!(
+                !label.trim().is_empty()
+                    && label.len() <= 256
+                    && !label.chars().any(char::is_control),
+                "invalid step label"
+            );
+            let recipient = self
+                .targets
+                .iter()
+                .find(|target| target.id == id)
+                .with_context(|| format!("target {id:?} is missing from this invocation"))?;
+            let payload_bytes = payload.len();
+            let (effect, operation, label, payload) = match draft {
+                ScriptStep::RunProfile {
+                    label,
+                    profile,
+                    args,
+                    stdin,
+                    timeout_ms,
+                    ..
+                } => {
+                    ensure!(
+                        adapter.value.profiles.contains(&profile),
+                        "profile {profile:?} is outside the adapter allowlist"
+                    );
+                    let entry = settings
+                        .command_profiles
+                        .get(&profile)
+                        .context("missing command profile")?;
+                    let resolved = Profile::resolve(
+                        &profile,
+                        entry,
+                        recipient,
+                        args,
+                        timeout_ms,
+                        &self.workspace,
+                        cancel,
+                    )?;
+                    let operation = resolved.preview();
+                    (Effect::Run(resolved), operation, label, stdin)
+                }
+                ScriptStep::PublishFile { label, payload, .. } => {
+                    let file = PublishFile::resolve(recipient)?;
+                    let operation = file.preview();
+                    (Effect::Publish(file), operation, label, payload)
+                }
+            };
+            preview.steps.push(StepPreview {
+                label,
+                recipient: recipient.clone(),
+                payload,
+                payload_bytes,
+                operation,
+            });
+            effects.push(effect);
+        }
+        let identities = effects.iter().map(Effect::identity).collect::<Vec<_>>();
+        let modules = modules
+            .into_iter()
+            .map(|(path, digest)| (path.into_os_string(), digest))
+            .collect::<Vec<_>>();
+        let approval = json!({
+            "preview": preview,
+            "packet": packet,
+            "context": context,
+            "workspace": self.workspace.as_os_str(),
+            "source": source.as_os_str(),
+            "entry": adapter.value.entry,
+            "module": adapter.value.module.as_os_str(),
+            "allowlist": adapter.value.profiles,
+            "modules": modules,
+            "effects": identities,
+        });
+        preview.approval = blake3::hash(&serde_json::to_vec(&approval)?)
+            .to_hex()
+            .to_string();
+        Ok(Plan { preview, effects })
+    }
+}
+
+impl ScriptStep {
+    fn display(&self) -> (&str, &str, &str) {
+        match self {
+            Self::RunProfile {
+                target,
+                label,
+                stdin,
+                ..
+            } => (target, label, stdin),
+            Self::PublishFile {
+                target,
+                label,
+                payload,
+            } => (target, label, payload),
+        }
+    }
+}
+
+fn validate_targets(targets: &[Target]) -> Result<()> {
+    ensure!(targets.len() <= MAX_TARGETS, "too many candidate targets");
+    let mut ids = BTreeSet::new();
+    for target in targets {
+        ensure!(
+            valid_name(&target.id) && valid_name(&target.kind),
+            "invalid target ID or kind"
+        );
+        ensure!(
+            ids.insert(&target.id),
+            "duplicate target ID {:?}",
+            target.id
+        );
+        ensure!(
+            !target.fields.is_empty() && target.fields.len() <= 16,
+            "target needs 1 to 16 fields"
+        );
+        for (key, value) in &target.fields {
+            ensure!(
+                valid_name(key)
+                    && !value.is_empty()
+                    && value.len() <= 4096
+                    && !value.chars().any(char::is_control),
+                "invalid target field {key:?}"
+            );
+        }
+    }
+    ensure!(
+        serde_json::to_vec(targets)?.len() <= MAX_TARGET_BYTES,
+        "target document exceeds 64 KiB"
+    );
+    Ok(())
+}
+
+pub(super) fn valid_name(name: &str) -> bool {
+    name.len() <= 128
+        && name
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}

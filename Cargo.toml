@@ -17,14 +17,14 @@ rusqlite = { version = "0.39", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 starlark = "0.14.3"
-tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "signal", "time"] }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "signal", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
-tempfile = "3"
 tokio = { version = "1", features = ["sync", "test-util"] }
 
 [target.'cfg(unix)'.dev-dependencies]

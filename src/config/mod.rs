@@ -3,7 +3,7 @@
 
 mod construct;
 pub(crate) mod keys;
-mod load;
+pub(crate) mod load;
 mod schema;
 
 use std::{
@@ -19,8 +19,8 @@ use tokio_util::sync::CancellationToken;
 
 pub use keys::{Command, Keymap};
 pub use schema::{
-    Adapter, Backend, CommandProfile, LanguageServer, Mouse, Purpose, SCHEMA_VERSION, Storage,
-    Theme, ThemeColor,
+    Adapter, Backend, CommandProfile, LanguageServer, Mouse, Parameter, Purpose, SCHEMA_VERSION,
+    Storage, Theme, ThemeColor,
 };
 
 use crate::vcs::{VcsBackend, git::GitBackend};

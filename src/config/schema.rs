@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Result, bail, ensure};
 use ratatui::style::Color;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::keys::KeymapPatch;
@@ -267,26 +267,46 @@ impl LanguageServer {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Purpose {
     Delivery,
     VcsRead,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Parameter {
+    Token,
+    Text,
+    U16,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandProfile {
     pub argv: Vec<String>,
     pub purpose: Purpose,
     #[serde(default)]
     pub env_allow: Vec<String>,
+    #[serde(default)]
+    pub target_kind: Option<String>,
+    #[serde(default)]
+    pub parameters: BTreeMap<String, Parameter>,
 }
 
 impl CommandProfile {
     pub(super) fn validate(&self) -> Result<()> {
         validate_argv(&self.argv)?;
-        validate_environment(&self.env_allow)
+        validate_environment(&self.env_allow)?;
+        if let Some(kind) = &self.target_kind {
+            identifier(kind)?;
+        }
+        for name in self.parameters.keys() {
+            identifier(name)?;
+        }
+        ensure!(self.parameters.len() <= 16, "too many profile parameters");
+        Ok(())
     }
 }
 

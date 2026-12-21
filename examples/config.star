@@ -30,11 +30,8 @@ settings = config(
             workspace_opt_in = [],
         ),
     ],
-    command_profiles = [
-        command_profile(id = "review-output", purpose = "delivery", argv = ["cat"]),
-    ],
-    # Registration only. The delivery feature will evaluate the adapter module.
+    # Configuration registers this example. See adapters/config.star to run it.
     adapters = [
-        adapter(id = "review", module = "review.star", profiles = ["review-output"]),
+        adapter(id = "review", module = "adapters/file.star"),
     ],
 )

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: integrations
-revised: 2026-12-20
+revised: 2026-12-21
 ---
 
 # Integrations requirements
@@ -35,10 +35,11 @@ Verification and scope are specified in [#2](https://github.com/meowshed/remeow/
 ## REQ-0009
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/adapters.rs]
 
 Remeow MUST support a user-authored Starlark adapter that selects the recipient, formats the payload and produces a delivery plan for an authorized integration.
 

@@ -21,6 +21,10 @@ Use `remeow packet schema` to print the portable review packet schema.
 See the [packet specification](project/specs/SPC-0004-review-packet.md) for
 examples and integration details.
 
+Use `remeow adapter preview` to resolve a recipient and inspect a delivery
+planned by a Starlark script. `remeow adapter execute` verifies the approval
+token before running the plan. See [the adapter API and examples](project/specs/SPC-0007-delivery-adapters.md).
+
 Use `remeow state capture` in a Git worktree to save a local snapshot.
 `remeow state status` lists history and storage use, and
 `remeow state diff ID` compares a retained snapshot with the working tree.
