@@ -20,7 +20,7 @@ use futures_util::pin_mut;
 use tokio_util::sync::CancellationToken;
 
 use app::{
-    App, RepositoryRequest, Update,
+    App, RepositoryRequest, Update, directives,
     explore::{Request as ExploreRequest, Response as ExploreResponse},
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
@@ -38,6 +38,12 @@ enum ReadResult {
     Repository(Option<Box<RepositoryView>>),
     Config(Box<Loaded>),
     Explore(Box<ExploreResponse>),
+    Directive(Box<DirectiveCompletion>),
+}
+
+struct DirectiveCompletion {
+    outcome: io::Result<directives::State>,
+    draft: Option<Box<directives::Draft>>,
 }
 
 /// Run the shell with explicit configuration discovery and CLI overrides.
@@ -94,6 +100,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
                 Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
+                Update::Directive(request) => request_directive(&mut app, &mut runtime, request),
                 Update::Editor(request) => {
                     drop(input);
                     let edited = terminal.suspend(|| request.run());
@@ -138,6 +145,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             }
                         }
                         app.scanned(Ok(view.map(|view| *view)));
+                        if let Some(request) = app.expire_review_marks() {
+                            request_directive(&mut app, &mut runtime, request);
+                        }
                         if let Some(request) = app.refresh_source() {
                             request_explore(&mut app, &mut runtime, request);
                         }
@@ -160,6 +170,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         app.modal = Some(app::Modal::ConfigError {
                             message: error.to_string(),
                         });
+                    }
+                    (Lane::Effect, Ok(ReadResult::Directive(result))) => {
+                        if app.finish_directive(completion.ticket, result.outcome, result.draft) {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
                     }
                     (lane @ (Lane::Read(ReadKind::Search) | Lane::Effect), result) => {
                         let outcome = result.and_then(|result| match result {
@@ -190,6 +205,34 @@ async fn wait_input_deadline(deadline: Option<tokio::time::Instant>) {
     } else {
         std::future::pending::<()>().await;
     }
+}
+
+fn request_directive(
+    app: &mut App,
+    runtime: &mut Runtime<ReadResult>,
+    request: directives::Request,
+) {
+    if let Some(view) = &app.repository {
+        let comparison = std::sync::Arc::clone(&view.comparison);
+        let draft = match &request {
+            directives::Request::Save(draft) => Some(draft.clone()),
+            _ => None,
+        };
+        let recovery = draft.clone();
+        if let Err(error) = runtime.workers.effect(move |cancel| async move {
+            let outcome = tokio::task::spawn_blocking(move || request.run(&comparison, &cancel))
+                .await
+                .map_err(io::Error::other)
+                .and_then(|result| result);
+            Ok(ReadResult::Directive(Box::new(DirectiveCompletion {
+                outcome,
+                draft,
+            })))
+        }) {
+            app.directive_write_failed(error, recovery);
+        }
+    }
+    runtime.invalidate();
 }
 
 fn request_explore(app: &mut App, runtime: &mut Runtime<ReadResult>, request: ExploreRequest) {

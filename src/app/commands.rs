@@ -38,6 +38,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(available) = self.directive_available(command) {
+            return available;
+        }
         if let Some(available) = self.explore_available(command) {
             return available;
         }
@@ -66,7 +69,6 @@ impl App {
             | Command::FindFiles
             | Command::SearchText
             | Command::FindSymbols
-            | Command::Directive
             | Command::Pin
             | Command::SwitchMode
             | Command::OpenEditor
@@ -101,6 +103,14 @@ impl App {
     pub(super) fn action_available(&self, action: &Invocation) -> bool {
         self.command_available(action.command)
             && match (&action.command, &action.argument) {
+                (
+                    Command::Directive | Command::DirectiveResolve | Command::DirectiveReattach,
+                    Argument::Text(id),
+                ) => self
+                    .directives
+                    .entries
+                    .iter()
+                    .any(|entry| entry.saved.directive.id == *id),
                 (Command::Worktree, Argument::Text(value)) => self.worktree_number(value).is_some(),
                 (Command::ReviewRow, Argument::Number(row)) => self.review.contains_row(*row),
                 (Command::ReviewRange, Argument::Range(start, end)) => self.review.can_select(
@@ -122,6 +132,13 @@ impl App {
         }
         if command == Command::Cancel && self.chord.take().is_some() {
             self.hits = HitMap::default();
+            return Update::Redraw;
+        }
+        if command == Command::Cancel
+            && self.modal.is_none()
+            && self.reattach_directive.take().is_some()
+        {
+            self.directives.notice = None;
             return Update::Redraw;
         }
         self.chord = None;
@@ -170,13 +187,20 @@ impl App {
                 _ => {}
             }
         }
+        if let Some(update) = self.directive_action(&action) {
+            return update;
+        }
         if let Some(update) = self.explore_command(&action) {
             return update;
         }
         if let Some(motion) = review_motion(command) {
             let height = self.review_height();
             if let Some(view) = &self.repository {
-                self.review.apply(&view.review, motion, height);
+                if self.mode == Mode::Visual {
+                    self.review.apply_visual(&view.review, motion, height);
+                } else {
+                    self.review.apply(&view.review, motion, height);
+                }
             }
             self.hits = HitMap::default();
             return Update::Redraw;

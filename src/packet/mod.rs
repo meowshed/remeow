@@ -15,7 +15,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const SCHEMA: &str = include_str!("../../schemas/review-packet-v1.json");
 pub const MAX_JSON_BYTES: usize = 512 * 1024;
 pub const MAX_EXCERPT_BYTES: usize = 16 * 1024;
-const MAX_INSTRUCTION_BYTES: usize = 16 * 1024;
+pub(crate) const MAX_INSTRUCTION_BYTES: usize = 16 * 1024;
 const MAX_ID_BYTES: usize = 256;
 const MAX_ITEMS: usize = 256;
 const MAX_EXCLUSIONS: usize = 1024;
@@ -110,7 +110,7 @@ pub struct Location {
     pub provenance: Option<Provenance>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Side {
     Baseline,

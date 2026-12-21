@@ -53,8 +53,8 @@ prompt and Starlark key bindings.
 
 A collapsed file or a binary, mode, rename, index-only or unavailable entry
 has a navigation target in the stream. Accepted hunks and files have a text
-summary that can be unfolded. Marks in this view live in memory while review
-decisions are wired to persistence in [#12](https://github.com/meowshed/remeow/issues/12).
+summary that can be unfolded. [Review decisions](SPC-0011-review-directives.md)
+are persisted per worktree and comparison base.
 Acceptance leaves the disk and index alone. An incomplete entry cannot be
 accepted. A changed or ambiguously matched hunk returns to unreviewed.
 

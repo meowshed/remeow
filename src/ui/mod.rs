@@ -49,6 +49,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .repository_notice
         .as_deref()
         .or(app.explore.notice.as_deref())
+        .or(app.directives.notice.as_deref())
         .or(app.review.fallback)
         .or(app.config_notice.as_deref());
     let selected_notice = notice.filter(|_| app.chord_label().is_none());
@@ -214,7 +215,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         draw_prompt(frame, app, prompt, area);
         return;
     }
-    let mut worktree_rows = Vec::new();
+    let mut modal_actions = Vec::new();
     let (title, lines) = match modal {
         Modal::Help { offset, entries } => {
             let visible = usize::from(area.height.saturating_sub(2));
@@ -299,6 +300,99 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 Line::raw("Historical line · Enter opens current source"),
             ],
         ),
+        Modal::DirectiveDraft(draft) => {
+            let mut lines = vec![Line::raw(format!("{:?} · Alt-k type", draft.kind))];
+            if let Some(location) = draft.reference() {
+                let source = location
+                    .range
+                    .map_or_else(String::new, |range| format!(":{}", range.start));
+                let prefix = draft
+                    .id()
+                    .map_or_else(String::new, |id| format!("{} · ", display_text(id)));
+                lines.push(Line::raw(format!(
+                    "{prefix}{}{source}",
+                    location.path.display()
+                )));
+                if let Some(excerpt) = location
+                    .excerpt
+                    .as_deref()
+                    .and_then(|text| text.lines().next())
+                {
+                    lines.push(Line::raw(display_text(excerpt)));
+                }
+            }
+            let count = usize::from(area.height.saturating_sub(3))
+                .saturating_sub(lines.len())
+                .max(1);
+            let mut body: Vec<_> = draft.instruction.split('\n').rev().take(count).collect();
+            body.reverse();
+            lines.extend(body.into_iter().map(|line| Line::raw(display_text(line))));
+            lines.push(Line::raw("Enter save · Alt-Enter newline · Esc cancel"));
+            ("Directive", lines)
+        }
+        Modal::Directives { selected, matching } => {
+            let visible = usize::from(area.height.saturating_sub(4)).max(1);
+            let first = selected.saturating_sub(visible.saturating_sub(1));
+            let matching_location = matching.as_ref().map(|capture| &capture.location);
+            let entries = app.directive_entries(matching_location).count();
+            let mut lines: Vec<_> = app
+                .directive_entries(matching_location)
+                .enumerate()
+                .skip(first)
+                .take(visible)
+                .map(|(index, entry)| {
+                    let marker = if index == *selected { "›" } else { " " };
+                    let location = entry.location();
+                    let range = location.range.map_or(0, |range| range.start);
+                    let stale = if entry.attached.is_none() {
+                        " Stale"
+                    } else {
+                        ""
+                    };
+                    let directive = &entry.saved.directive;
+                    modal_actions.push((
+                        index - first,
+                        Invocation {
+                            command: Command::Directive,
+                            argument: Argument::Text(directive.id.clone()),
+                        },
+                    ));
+                    let line = directive.instruction.lines().next().unwrap_or_default();
+                    Line::raw(format!(
+                        "{marker} {} {:?}{stale} {:?} {}:{range} · {}",
+                        display_text(&directive.id),
+                        entry.saved.status,
+                        directive.kind,
+                        location.path.display(),
+                        display_text(line)
+                    ))
+                })
+                .collect();
+            if matching.is_some() && entries < first.saturating_add(visible) {
+                let marker = if *selected == entries { "›" } else { " " };
+                lines.push(Line::raw(format!("{marker} New directive here")));
+            }
+            if lines.is_empty() {
+                lines.push(Line::raw("No directives"));
+            }
+            lines.push(Line::raw(
+                "Enter edit · Alt-r resolve/reopen · Alt-t attach",
+            ));
+            ("Directive checklist", lines)
+        }
+        Modal::AcceptFile {
+            ids, skipped, path, ..
+        } => (
+            "Accept file",
+            vec![
+                Line::raw(display_path(path)),
+                Line::raw(format!(
+                    "{} eligible · {skipped} with open fixes",
+                    ids.len()
+                )),
+                Line::raw("Enter accept · Esc cancel"),
+            ],
+        ),
         Modal::Worktrees { selected } => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
@@ -332,7 +426,13 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                         |branch| display_text(branch.strip_prefix("refs/heads/").unwrap_or(branch)),
                     );
                     if workspace.available {
-                        worktree_rows.push((lines.len(), index + 1));
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::Worktree,
+                                argument: Argument::Text((index + 1).to_string()),
+                            },
+                        ));
                     }
                     lines.push(Line::from(format!(
                         "{} {}  {} ({branch}){state}",
@@ -362,7 +462,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         width,
         height,
     );
-    for (offset, number) in worktree_rows {
+    for (offset, action) in modal_actions {
         let y = rect
             .y
             .saturating_add(1)
@@ -370,10 +470,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         if y < rect.bottom().saturating_sub(1) {
             hits.insert(
                 Rect::new(rect.x + 1, y, rect.width.saturating_sub(2), 1),
-                Hit::Action(Invocation {
-                    command: Command::Worktree,
-                    argument: Argument::Text(number.to_string()),
-                }),
+                Hit::Action(action),
             );
         }
     }

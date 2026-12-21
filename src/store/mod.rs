@@ -4,7 +4,7 @@ mod history;
 mod location;
 mod operations;
 
-use std::{path::Path, time::Duration};
+use std::{fs, io, path::Path, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{
@@ -20,7 +20,7 @@ pub use self::{
     },
 };
 use crate::{
-    packet::{Directive, Pin},
+    packet::{Directive, Location, Pin},
     vcs::{Baseline, Revision, Workspace},
 };
 
@@ -28,6 +28,7 @@ const SCHEMA_VERSION: i64 = 1;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
+pub(crate) const DEFAULT_SESSION: &str = "default";
 
 #[derive(Clone, Copy, Debug)]
 pub struct Retention {
@@ -89,6 +90,19 @@ pub enum ReviewState {
 pub struct StoredDirective {
     pub directive: Directive,
     pub status: DirectiveStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<DirectiveEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_location: Option<Location>,
+    #[serde(default)]
+    pub delivery_version: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct DirectiveEvidence {
+    pub document: String,
+    pub before: String,
+    pub after: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -107,6 +121,51 @@ impl Store {
 
     pub fn open_with_retention(workspace: &Workspace, retention: Retention) -> Result<Self> {
         Self::open_in(&location::default_home()?, workspace, retention)
+    }
+
+    pub(crate) fn existing(workspace: &Workspace) -> Result<Option<Self>> {
+        let data = location::default_home()?;
+        let path = data
+            .join(location::workspace_key(workspace))
+            .join("state.sqlite3");
+        match fs::symlink_metadata(path) {
+            Ok(_) => Self::open_in(&data, workspace, Retention::default()).map(Some),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub(crate) fn edit_default<T>(
+        &mut self,
+        baseline: &Baseline,
+        change: impl Fn(&mut Session) -> Result<T>,
+    ) -> Result<(Session, T)> {
+        for _ in 0..3 {
+            let mut session = if let Some(session) = self.session(DEFAULT_SESSION)? {
+                session
+            } else {
+                match self.open_session(DEFAULT_SESSION, baseline) {
+                    Ok(session) => session,
+                    Err(error) => self.session(DEFAULT_SESSION)?.ok_or(error)?,
+                }
+            };
+            let result = change(&mut session)?;
+            match self.save_state(&session) {
+                Ok(version) => {
+                    session.version = version;
+                    return Ok((session, result));
+                }
+                Err(error) => {
+                    let current = self
+                        .session(DEFAULT_SESSION)?
+                        .context("saved session disappeared")?;
+                    if current.version == session.version {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        bail!("session is changing in another instance; retry the edit")
     }
 
     /// The caller can supply a private application-data directory.

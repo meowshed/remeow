@@ -16,6 +16,9 @@ Press `R` to switch to Explore. Open a file with Leader `f` or `:open PATH`,
 pin it with `p`, or select lines with `V` and pin the selection. Leader `p`
 opens your saved pins. See the [Explore guide](project/specs/SPC-0009-explore-source.md).
 
+Press `c` on source or a diff to write a directive. Leader `c` opens the
+checklist. See [review directives](project/specs/SPC-0011-review-directives.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).
