@@ -10,6 +10,7 @@ pub(crate) mod explore;
 pub(crate) mod handoff;
 pub(crate) mod language;
 pub(crate) mod launch;
+pub(crate) mod live_status;
 pub(crate) mod markdown;
 mod pointer;
 mod prompt;
@@ -223,6 +224,7 @@ pub struct App {
     pub(crate) navigation: worktree_navigation::History,
     pub(crate) sessions: workspace_sessions::State,
     pub(crate) dashboard: dashboard::Dashboard,
+    pub(crate) live_status: live_status::LiveStatus,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
@@ -280,6 +282,7 @@ impl App {
             navigation: worktree_navigation::History::default(),
             sessions: workspace_sessions::State::default(),
             dashboard: dashboard::Dashboard::default(),
+            live_status: live_status::LiveStatus::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,

@@ -11,7 +11,8 @@ states: [REQ-0043]
 ## Scope
 
 Leader `D` or `:dashboard` opens the dashboard. It shows recent worktrees,
-saved workspace sessions and the active review position. The reviewer
+saved workspace sessions and the active review position. The Needs attention
+widget opens worktrees with unread replies or current agent attention requests. The reviewer
 can open an item by clicking or pressing Enter. On narrow terminals the
 widgets stack in one column.
 
@@ -45,7 +46,8 @@ invocations such as `worktree 2` or `resume_workspace '#4'`.
 
 A custom widget declares a stable ID, a title, a relative Starlark
 module and the inputs it needs. Supported inputs are `worktrees`,
-`sessions`, `review`, `task` and `agent`. Task and agent data come
+`sessions`, `review`, `task`, `agent` and `status`. See
+[live worktree status](SPC-0039-live-worktree-status.md) for the status records. Task and agent data come
 from the worktree's saved integrations. The dashboard reads current
 session metadata on a background worker. Widget evaluation uses the
 bounded Starlark loader and immutable data passed by the host. A row

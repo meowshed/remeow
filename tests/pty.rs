@@ -3489,3 +3489,178 @@ fn dashboard_startup_and_profile_selection_open_the_exact_worktree() -> io::Resu
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn live_workspace_status_follows_an_inactive_worktree_and_its_binding() -> io::Result<()> {
+    use remeow::store::{Activity, ActivityReport, CommentAccess, GENERAL_THREAD, MessageDraft};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = root.with_file_name("live-topic");
+    let state = area.path().join("state");
+    let config = area.path().join("config.star");
+    let panel = area.path().join("status.star");
+
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "ORIGINAL_SOURCE\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "status fixture"])?;
+    fixture_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "live-topic",
+            linked.to_str().unwrap(),
+        ],
+    )?;
+    fs::write(root.join("source"), "PRIMARY_WORKTREE_CONTENT\n")?;
+    fs::write(linked.join("source"), "LINKED_WORKTREE_CONTENT\n")?;
+    fs::write(
+        &config,
+        r#"
+settings = config(
+    dashboard = {"profiles": {
+        "default": [{"widget": "live"}, {"widget": "worktrees"}],
+        "attention": [{"widget": "attention"}],
+    }},
+    dashboard_widgets = [dashboard_widget(
+        id = "live", title = "Custom status", module = "status.star", inputs = ["status"],
+    )],
+)
+"#,
+    )?;
+    fs::write(
+        &panel,
+        r#"
+api_version = 1
+
+def render(data, context):
+    for entry in data["status"]:
+        if entry["path"].endswith("/live-topic") and entry["inbox"] != None and entry["files"] != None:
+            inbox = entry["inbox"]
+            agent = inbox["agent"]
+            state = "unknown" if agent == None else ("stale " if agent["stale"] else "") + agent["state"]
+            return [
+                {"kind": "text", "id": "observed", "text": "Status " + state},
+                {"kind": "counter", "id": "files", "label": "Files", "value": entry["files"]["count"] or 0},
+                {"kind": "counter", "id": "replies", "label": "Replies", "value": inbox["unread"]},
+            ]
+    return []
+"#,
+    )?;
+
+    let workspace = GitBackend.discover(&linked)?.expect("linked workspace");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    store
+        .open_session("default", &GitBackend.resolve_base(&workspace, "HEAD")?)
+        .map_err(io::Error::other)?;
+    let target = |instance: &str| {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "version": 1, "adapter": "fixture", "provider": "tmux", "instance": instance,
+            "label": "STATUS_AGENT", "workspace": linked,
+            "target": {"id": "status-agent", "kind": "pane", "fields": {"pane": "%27"}}
+        }))?;
+        remeow::agent::Observation::read(bytes.as_slice()).map_err(io::Error::other)
+    };
+    let observed = target("first")?;
+    let binding = store
+        .connect_agent("default", &observed)
+        .map_err(io::Error::other)?;
+    let access = CommentAccess {
+        session: "default",
+        binding: binding.id,
+        observed: &observed,
+    };
+    let report = |sequence, state, ttl| ActivityReport {
+        sequence,
+        state,
+        ttl,
+        observed_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64,
+    };
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b":worktree live-topic\r")?;
+    terminal.expect_visible("LINKED_WORKTREE_CONTENT")?;
+    terminal.send(b":worktree main\r")?;
+    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b":dashboard\r")?;
+    terminal.expect_visible("Status unknown")?;
+    terminal.expect_visible("Files · 0")?;
+
+    fs::write(linked.join("source"), "INACTIVE_WORKTREE_CHANGED\n")?;
+    terminal.expect_visible("Files · 1")?;
+    terminal.expect_visible("Status unknown")?;
+    store
+        .post_agent_message(
+            "default",
+            binding.id,
+            &observed,
+            GENERAL_THREAD,
+            &MessageDraft {
+                body: "A new reply from the other checkout".into(),
+                reply_to: None,
+                delivery_id: None,
+            },
+        )
+        .map_err(io::Error::other)?;
+    store
+        .report_agent_activity_detail(
+            &access,
+            report(1, Activity::NeedsAttention, 60),
+            Some("Permission prompt"),
+        )
+        .map_err(io::Error::other)?;
+    terminal.expect_visible("Replies · 1")?;
+    terminal.expect_visible("Status needs_attention")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b" m")?;
+    terminal.expect_visible("Workspace tree")?;
+    terminal.expect_visible("1 need attention")?;
+    terminal.expect_visible("needs_attention · +1 files")?;
+
+    store
+        .report_agent_activity(&access, report(2, Activity::Offline, 30))
+        .map_err(io::Error::other)?;
+    terminal.expect_visible("offline · +1 files")?;
+    store
+        .report_agent_activity(&access, report(3, Activity::Working, 2))
+        .map_err(io::Error::other)?;
+    terminal.expect_visible("stale working")?;
+    store
+        .connect_agent("default", &target("replacement")?)
+        .map_err(io::Error::other)?;
+    assert!(
+        store
+            .report_agent_activity(&access, report(4, Activity::NeedsAttention, 60))
+            .is_err()
+    );
+    terminal.expect_visible("unknown · +1 files")?;
+    terminal.expect_hidden("stale working")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b":dashboard_profile attention\r")?;
+    terminal.expect_visible("Needs attention")?;
+    terminal.expect_visible("live-topic · 1 new")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("General")?;
+    terminal.expect_visible("INACTIVE_WORKTREE_CHANGED")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

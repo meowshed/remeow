@@ -53,6 +53,9 @@ enum Action {
         observed_at: i64,
         #[arg(long, default_value_t = 10)]
         ttl: u16,
+        /// Provider-observed tool activity or a reason for needing attention.
+        #[arg(long)]
+        detail: Option<String>,
     },
     /// Disconnect a binding after verifying its ID is still active.
     Disconnect { binding: i64 },
@@ -107,6 +110,7 @@ pub(crate) fn run(args: AgentArgs, directory: Option<&Path>) -> Result<()> {
             sequence,
             observed_at,
             ttl,
+            detail,
         } => {
             let observed = read_target(&observed)?;
             let access = CommentAccess {
@@ -114,7 +118,7 @@ pub(crate) fn run(args: AgentArgs, directory: Option<&Path>) -> Result<()> {
                 binding,
                 observed: &observed,
             };
-            store.report_agent_activity(
+            store.report_agent_activity_detail(
                 &access,
                 ActivityReport {
                     sequence,
@@ -122,6 +126,7 @@ pub(crate) fn run(args: AgentArgs, directory: Option<&Path>) -> Result<()> {
                     observed_at,
                     ttl,
                 },
+                detail.as_deref(),
             )?;
             (store.active_agent(session)?, "matched")
         }

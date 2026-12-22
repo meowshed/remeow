@@ -34,3 +34,20 @@ ReMeow MUST keep Reject and Undo read-only for that source. It MUST offer a
 reverse patch when the selected hunk maps to an exact edit against the base.
 
 Verification and scope are specified in [#13](https://github.com/meowshed/remeow/issues/13).
+
+## REQ-0044
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Live worktree status product decision
+- tests: [tests/pty.rs, tests/store.rs]
+
+ReMeow MUST show live filesystem observations, unread messages, delivery
+indicators and evidence of agent activity for attached worktrees. It MUST
+distinguish absent or expired evidence from an observed offline or
+needs-attention state. Indicators MUST remain scoped to the observed
+workspace and binding.
+
+Verification and scope are specified in [#54](https://github.com/meowshed/remeow/issues/54).
