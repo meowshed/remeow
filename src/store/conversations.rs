@@ -82,6 +82,24 @@ pub struct ActivityReport {
     pub ttl: u16,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+pub(crate) struct WorkspaceInbox {
+    pub unread: usize,
+    pub pending: usize,
+    pub failed: usize,
+    pub binding: Option<i64>,
+    pub activity: Option<ObservedActivity>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub(crate) struct ObservedActivity {
+    pub state: Activity,
+    pub observed_at: i64,
+    pub expires_at: i64,
+    pub stale: bool,
+    pub detail: Option<String>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ImportedReply {
     pub message_id: Option<i64>,
@@ -148,15 +166,49 @@ impl Store {
     }
 
     pub fn unread_messages(&self, session: &str) -> Result<usize> {
-        let count = self.connection.query_row(
-            "SELECT count(*) FROM thread_message m JOIN review_thread t ON t.id = m.thread_id
-             LEFT JOIN thread_read r ON r.thread_id = t.id
-             WHERE (t.session_id IS NULL OR t.session_id = ?1)
-               AND m.agent_binding_id IS NOT NULL AND m.id > coalesce(r.message_id, 0)",
-            [session],
-            |row| row.get::<_, i64>(0),
+        unread_messages(&self.connection, session)
+    }
+
+    pub(crate) fn workspace_inbox(&self, session: &str) -> Result<WorkspaceInbox> {
+        let tx = self.connection.unchecked_transaction()?;
+        let unread = unread_messages(&tx, session)?;
+        let binding = tx
+            .query_row(
+                "SELECT binding_id FROM active_agent WHERE session_id = ?1",
+                [session],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?;
+        let Some(binding_id) = binding else {
+            return Ok(WorkspaceInbox {
+                unread,
+                ..WorkspaceInbox::default()
+            });
+        };
+        let activity = observation(&tx, session, binding_id)?;
+        let (pending, failed) = tx.query_row(
+            "SELECT (
+                SELECT count(*) FROM conversation_delivery
+                WHERE session_id = ?1 AND binding_id = ?2 AND acknowledged = 0
+            ) + (
+                SELECT count(*) FROM queued_handoff q JOIN outbox_binding b ON b.packet_id = q.packet_id
+                WHERE q.session_id = ?1 AND b.binding_id = ?2 AND q.acknowledged = 0
+            ), (
+                SELECT count(*) FROM outbox_binding b JOIN delivery_attempt a ON a.packet_id = b.packet_id
+                WHERE b.session_id = ?1 AND b.binding_id = ?2
+                AND a.id = (SELECT max(id) FROM delivery_attempt WHERE packet_id = b.packet_id)
+                AND a.state IN ('failed', 'interrupted')
+            )",
+            params![session, binding_id],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )?;
-        Ok(usize::try_from(count)?)
+        Ok(WorkspaceInbox {
+            unread,
+            pending: usize::try_from(pending)?,
+            failed: usize::try_from(failed)?,
+            binding,
+            activity,
+        })
     }
 
     pub fn retry_message(&self, session: &str, message: i64) -> Result<ConversationReceipt> {
@@ -328,7 +380,22 @@ impl Store {
         access: &CommentAccess<'_>,
         report: ActivityReport,
     ) -> Result<()> {
+        self.report_agent_activity_detail(access, report, None)
+    }
+
+    pub fn report_agent_activity_detail(
+        &mut self,
+        access: &CommentAccess<'_>,
+        report: ActivityReport,
+        detail: Option<&str>,
+    ) -> Result<()> {
         self.verify_active_agent(access.session, access.binding, access.observed)?;
+        ensure!(
+            detail.is_none_or(|text| !text.is_empty()
+                && text.len() <= 160
+                && !text.chars().any(char::is_control)),
+            "activity detail must use 1–160 bytes of printable text"
+        );
         let now = unix_now();
         ensure!(
             report.sequence > 0 && (1..=120).contains(&report.ttl),
@@ -344,16 +411,20 @@ impl Store {
         );
         let tx = transaction(&mut self.connection)?;
         threads::require_active(&tx, access.session, access.binding)?;
-        let previous: Option<(i64, String, i64, i64)> = tx.query_row(
-            "SELECT sequence, state, observed_at, expires_at FROM provider_activity WHERE session_id = ?1 AND binding_id = ?2",
-            params![access.session, access.binding], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        let previous = tx.query_row(
+            "SELECT sequence, state, observed_at, expires_at, detail FROM provider_activity WHERE session_id = ?1 AND binding_id = ?2",
+            params![access.session, access.binding], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?, row.get::<_, Option<String>>(4)?))
+            },
         ).optional()?;
-        if let Some((sequence, state, observed_at, expiry)) = previous {
+        if let Some((sequence, state, observed_at, expiry, previous_detail)) = previous {
             if sequence == report.sequence {
                 ensure!(
                     state == report.state.name()
                         && observed_at == report.observed_at
-                        && expiry == expires_at,
+                        && expiry == expires_at
+                        && previous_detail.as_deref() == detail,
                     "conflicting agent activity sequence"
                 );
                 return Ok(());
@@ -364,10 +435,11 @@ impl Store {
             );
         }
         tx.execute(
-            "INSERT INTO provider_activity VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO provider_activity (session_id, binding_id, sequence, state, observed_at, expires_at, detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(session_id) DO UPDATE SET binding_id = excluded.binding_id, sequence = excluded.sequence,
-             state = excluded.state, observed_at = excluded.observed_at, expires_at = excluded.expires_at",
-            params![access.session, access.binding, report.sequence, report.state.name(), report.observed_at, expires_at],
+             state = excluded.state, observed_at = excluded.observed_at, expires_at = excluded.expires_at, detail = excluded.detail",
+            params![access.session, access.binding, report.sequence, report.state.name(), report.observed_at, expires_at, detail],
         )?;
         tx.commit()?;
         Ok(())
@@ -381,6 +453,51 @@ impl Store {
         ).optional()?;
         active.map_or(Ok(Activity::Unknown), |state| state.parse())
     }
+}
+
+fn unread_messages(connection: &rusqlite::Connection, session: &str) -> Result<usize> {
+    let count = connection.query_row(
+        "SELECT count(*) FROM thread_message m JOIN review_thread t ON t.id = m.thread_id
+         LEFT JOIN thread_read r ON r.thread_id = t.id
+         WHERE (t.session_id IS NULL OR t.session_id = ?1)
+           AND m.agent_binding_id IS NOT NULL AND m.id > coalesce(r.message_id, 0)",
+        [session],
+        |row| row.get::<_, i64>(0),
+    )?;
+    Ok(usize::try_from(count)?)
+}
+
+fn observation(
+    connection: &rusqlite::Connection,
+    session: &str,
+    binding: i64,
+) -> Result<Option<ObservedActivity>> {
+    let report = connection
+        .query_row(
+            "SELECT state, observed_at, expires_at, detail FROM provider_activity
+         WHERE session_id = ?1 AND binding_id = ?2 AND observed_at <= ?3",
+            params![session, binding, unix_now()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    report
+        .map(|(state, observed_at, expires_at, detail)| {
+            Ok(ObservedActivity {
+                state: state.parse()?,
+                observed_at,
+                expires_at,
+                stale: expires_at <= unix_now(),
+                detail,
+            })
+        })
+        .transpose()
 }
 
 pub(super) fn owns_delivery(

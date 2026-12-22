@@ -121,14 +121,10 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         let label = app.current_agent().map_or_else(
             || "[Connect agent]".into(),
             |binding| {
+                let state = agent_activity_label(app, binding.id);
                 format!(
-                    "[{} · status {}]",
-                    display_text(&binding.observation.label),
-                    if app.chat.status.binding == Some(binding.id) {
-                        app.chat.status.activity.name()
-                    } else {
-                        "unknown"
-                    }
+                    "[{} · status {state}]",
+                    display_text(&binding.observation.label)
                 )
             },
         );
@@ -177,6 +173,22 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     }
     draw_chord(frame, app, body, &mut hits);
     hits
+}
+
+fn agent_activity_label(app: &App, binding: i64) -> String {
+    app.repository
+        .as_ref()
+        .and_then(|view| {
+            app.live_status
+                .active_activity(&view.comparison.workspace, binding)
+        })
+        .unwrap_or_else(|| {
+            if app.chat.status.binding == Some(binding) {
+                app.chat.status.activity.name().into()
+            } else {
+                "unknown".into()
+            }
+        })
 }
 
 fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
@@ -1241,11 +1253,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     Line::raw(format!(
                         "{} · status {}",
                         binding.observation.label,
-                        if app.chat.status.binding == Some(binding.id) {
-                            app.chat.status.activity.name()
-                        } else {
-                            "unknown"
-                        }
+                        agent_activity_label(app, binding.id)
                     )),
                     Line::raw(format!(
                         "{} · binding {} · {}",

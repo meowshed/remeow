@@ -11,6 +11,7 @@ mod operations;
 mod threads;
 mod tracker;
 mod workspace_sessions;
+pub(crate) use conversations::WorkspaceInbox;
 pub(crate) use workspace_sessions::WorkspaceSessionEntry;
 
 use std::{fs, io, path::Path, time::Duration};
@@ -49,7 +50,7 @@ use crate::{
 
 pub(crate) use location::{decode as decode_path, encode as encode_path};
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -441,6 +442,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
                 recent INTEGER NOT NULL
             ) STRICT",
         )?;
+    }
+    if version < 11 {
+        tx.execute_batch("ALTER TABLE provider_activity ADD COLUMN detail TEXT")?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

@@ -57,6 +57,7 @@ enum ReadResult {
     AgentLaunch(Box<app::launch::Response>),
     WorkspaceSession(Box<app::workspace_sessions::ResultView>),
     Dashboard(Box<app::dashboard::ResultView>),
+    LiveStatus(Box<app::live_status::ResultView>),
     WorktreeTask(
         Box<(
             io::Result<app::worktree_tasks::Response>,
@@ -424,6 +425,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 if app.chat.poll.is_none() {
                     request_conversation(&mut app, &mut runtime);
                 }
+                request_live_status(&mut app, &mut runtime);
+                if app.live_status.dashboard_dirty
+                    && app.dashboard.ticket.is_none()
+                    && matches!(app.modal, Some(app::Modal::Dashboard))
+                {
+                    request_dashboard(&mut app, &mut runtime);
+                }
             }
             Ok(RuntimeEvent::Worker(completion)) => {
                 if app.sessions.ticket == Some(completion.ticket) {
@@ -449,6 +457,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if app.conversation_read(reading) {
                             runtime.invalidate();
                         }
+                    }
+                    continue;
+                }
+                if completion.lane == Lane::Read(ReadKind::LiveStatus) {
+                    let result = completion.result.and_then(|result| match result {
+                        ReadResult::LiveStatus(status) => Ok(*status),
+                        _ => Err(io::Error::other("unexpected live status completion")),
+                    });
+                    if app.live_status_finished(completion.ticket, result) {
+                        runtime.invalidate();
                     }
                     continue;
                 }
@@ -480,8 +498,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                                 directory_mode,
                             );
                         }
+                        let found = view.is_some();
                         app.scanned(Ok(view.map(|view| *view)));
-                        if app.dashboard_startup()
+                        let arrival = app.dashboard_arrived(found);
+                        if matches!(arrival, Some(Update::ConversationRefresh)) {
+                            request_conversation(&mut app, &mut runtime);
+                        }
+                        if (arrival.is_none() && app.dashboard_startup())
                             || matches!(app.modal, Some(app::Modal::Dashboard))
                         {
                             request_dashboard(&mut app, &mut runtime);
@@ -504,6 +527,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     (Lane::Read(ReadKind::Refresh), Err(error)) => {
                         app.scanned(Err(error));
+                        app.dashboard_arrived(false);
                         reconcile_after_scan = None;
                     }
                     (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded))) => {
@@ -1008,6 +1032,18 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     }
 }
 
+fn request_live_status(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    if let Some(job) = app.live_status_job(std::time::Instant::now()) {
+        let ticket = runtime
+            .workers
+            .read_blocking(ReadKind::LiveStatus, move |cancel| {
+                job.run(&cancel)
+                    .map(|view| ReadResult::LiveStatus(Box::new(view)))
+            });
+        app.live_status.ticket = Some(ticket);
+    }
+}
+
 fn request_dashboard(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     if let Some(job) = app.dashboard_job() {
         let ticket = runtime
@@ -1031,6 +1067,7 @@ fn request_repository(
         Ok((scan, workspace)) => {
             runtime.workers.set_workspace(workspace);
             app.chat.poll = None;
+            app.live_status.ticket = None;
             let storage = app.settings.storage.clone();
             runtime
                 .workers

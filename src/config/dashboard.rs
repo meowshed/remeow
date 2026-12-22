@@ -8,7 +8,7 @@ use super::{
     schema::{identifier, validate_module},
 };
 
-pub(crate) const BUILT_INS: &[&str] = &["worktrees", "sessions", "review"];
+pub(crate) const BUILT_INS: &[&str] = &["worktrees", "sessions", "review", "attention"];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct DashboardSettings {
@@ -28,6 +28,7 @@ impl Default for DashboardSettings {
                     .iter()
                     .map(|id| Slot {
                         widget: (*id).into(),
+                        hide_empty: *id == "attention",
                         ..Slot::default()
                     })
                     .collect(),
@@ -142,6 +143,7 @@ pub enum Input {
     Review,
     Task,
     Agent,
+    Status,
 }
 
 impl Input {
@@ -152,6 +154,7 @@ impl Input {
             Self::Review => "review",
             Self::Task => "task",
             Self::Agent => "agent",
+            Self::Status => "status",
         }
     }
 }

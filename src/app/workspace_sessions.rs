@@ -90,12 +90,12 @@ impl Member {
         }
     }
 
-    fn label(&self, active: bool) -> String {
+    fn label(&self, active: bool, badge: Option<&str>) -> String {
         let marker = if active { "* " } else { "  " };
         let Ok(workspace) = self.workspace() else {
             return format!("{marker}Invalid checkout path");
         };
-        let root = path_label(&workspace.root);
+        let root = path_label(&workspace.root, badge);
         let branch = self
             .branch
             .as_deref()
@@ -313,6 +313,14 @@ impl State {
         for saved in history.entries.iter().rev() {
             self.visit(saved);
         }
+    }
+
+    pub(crate) fn attached_workspaces(&self) -> Vec<Workspace> {
+        self.manifest
+            .members
+            .iter()
+            .filter_map(|member| member.workspace().ok())
+            .collect()
     }
 
     pub(super) fn retained(&self) -> Option<Vec<super::worktree_navigation::Bookmark>> {
@@ -691,14 +699,27 @@ impl App {
                             } else {
                                 "−"
                             };
-                            format!("{sign} {}", path_label(label))
+                            let workspaces = self
+                                .sessions
+                                .manifest
+                                .members
+                                .iter()
+                                .filter(|member| member.project == group)
+                                .filter_map(|member| member.workspace().ok());
+                            let totals = self.live_status.totals(workspaces);
+                            format!("{sign} {}", path_label(label, totals.as_deref()))
                         }
                         Node::Member(index) => {
                             let member = &self.sessions.manifest.members[index];
+                            let badge = member
+                                .workspace()
+                                .ok()
+                                .and_then(|workspace| self.live_status.badge(&workspace));
                             member.label(
                                 !self.sessions.detached
                                     && self.sessions.manifest.active.as_ref()
                                         == Some(&member.identity),
+                                badge.as_deref(),
                             )
                         }
                     })
@@ -721,14 +742,15 @@ fn entry_label(entry: &WorkspaceSessionEntry) -> String {
     )
 }
 
-fn path_label(path: &std::path::Path) -> String {
+fn path_label(path: &std::path::Path, badge: Option<&str>) -> String {
+    let path_text = display_path(path);
+    let badge = badge.map_or_else(String::new, |badge| format!(" · {badge}"));
     path.file_name().map_or_else(
-        || display_path(path),
+        || format!("{path_text}{badge}"),
         |name| {
             format!(
-                "{} · {}",
-                display_path(std::path::Path::new(name)),
-                display_path(path)
+                "{}{badge} · {path_text}",
+                display_path(std::path::Path::new(name))
             )
         },
     )

@@ -32,10 +32,11 @@ pub enum ReadKind {
     Conversation,
     Tracker,
     Dashboard,
+    LiveStatus,
 }
 
 impl ReadKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Refresh,
         Self::Search,
         Self::Config,
@@ -45,6 +46,7 @@ impl ReadKind {
         Self::LanguagePlan,
         Self::Tracker,
         Self::Dashboard,
+        Self::LiveStatus,
     ];
 
     fn index(self) -> usize {
@@ -58,6 +60,7 @@ impl ReadKind {
             Self::LanguagePlan => 6,
             Self::Tracker => 7,
             Self::Dashboard => 8,
+            Self::LiveStatus => 9,
         }
     }
 }

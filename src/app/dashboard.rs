@@ -31,6 +31,7 @@ pub(crate) struct Item {
 pub(crate) enum Action {
     Dismiss,
     Invoke(Invocation),
+    OpenWorkspace(Workspace, Option<Command>),
 }
 
 pub(crate) struct Panel {
@@ -52,6 +53,7 @@ pub(crate) struct Dashboard {
     pub query: Prompt,
     pub editing: bool,
     pub work: Option<String>,
+    destination: Option<(Workspace, Command)>,
 }
 
 pub(crate) struct Job {
@@ -69,16 +71,19 @@ struct WorktreeRow {
     branch: Option<String>,
     available: bool,
     active: bool,
-    action: Option<Invocation>,
+    action: Option<Action>,
+    status: Option<String>,
 }
 
 struct Data {
     registry: Option<Workspace>,
     worktrees: Vec<WorktreeRow>,
+    attention: Vec<Item>,
     review: Value,
     review_label: String,
     task: Value,
     agent: Value,
+    status: Value,
 }
 
 pub(crate) struct ResultView {
@@ -166,6 +171,7 @@ impl Job {
                 "worktrees" => "Recent worktrees",
                 "sessions" => "Saved sessions",
                 "review" => "Resume review",
+                "attention" => "Needs attention",
                 id => self
                     .widgets
                     .get(id)
@@ -216,7 +222,7 @@ impl Job {
                     .map(|row| Item {
                         id: row.id.clone(),
                         text: format!(
-                            "{}{}{}",
+                            "{}{}{}{}",
                             if row.active { "* " } else { "" },
                             row.branch.as_deref().unwrap_or(&row.name),
                             if row.available {
@@ -224,8 +230,11 @@ impl Job {
                             } else {
                                 " · unavailable".into()
                             },
+                            row.status
+                                .as_ref()
+                                .map_or_else(String::new, |label| format!(" · {label}")),
                         ),
-                        action: row.action.clone().map(Action::Invoke),
+                        action: row.action.clone(),
                     })
                     .collect::<Vec<_>>(),
             ),
@@ -253,6 +262,7 @@ impl Job {
                         .collect(),
                 )
             }
+            "attention" => Some(self.data.attention.clone()),
             "review" => Some(vec![Item {
                 id: "current".into(),
                 text: self.data.review_label.clone(),
@@ -290,6 +300,7 @@ impl Job {
                 Input::Review => self.data.review.clone(),
                 Input::Task => self.data.task.clone(),
                 Input::Agent => self.data.agent.clone(),
+                Input::Status => self.data.status.clone(),
             };
             inputs.insert(input.key().into(), value);
         }
@@ -500,6 +511,27 @@ impl App {
                 self.modal = None;
                 Some(match action {
                     Action::Dismiss => Update::Redraw,
+                    Action::OpenWorkspace(workspace, destination) => {
+                        if self
+                            .repository
+                            .as_ref()
+                            .is_some_and(|view| view.comparison.workspace == workspace)
+                        {
+                            destination.map_or(Update::Redraw, |command| {
+                                self.invoke(Invocation::plain(command))
+                            })
+                        } else if self.sessions.attached_workspaces().contains(&workspace) {
+                            self.dashboard.destination =
+                                destination.map(|command| (workspace.clone(), command));
+                            Update::Repository(super::RepositoryRequest::CreatedWorktree(Box::new(
+                                workspace,
+                            )))
+                        } else {
+                            self.modal = Some(Modal::Dashboard);
+                            self.dashboard.notice = Some("Workspace session changed".into());
+                            Update::Redraw
+                        }
+                    }
                     Action::Invoke(action)
                         if self.action_available(&action)
                             && !matches!(
@@ -552,7 +584,18 @@ impl App {
         Some(Update::Redraw)
     }
 
+    pub(crate) fn dashboard_arrived(&mut self, success: bool) -> Option<Update> {
+        let (expected, command) = self.dashboard.destination.take()?;
+        let view = self.repository.as_ref()?;
+        if !success || view.comparison.workspace != expected {
+            return None;
+        }
+        let action = Invocation::plain(command);
+        self.action_available(&action).then(|| self.invoke(action))
+    }
+
     pub(crate) fn dashboard_job(&mut self) -> Option<Job> {
+        self.live_status.dashboard_dirty = false;
         let settings = &self.settings.dashboard;
         let requested = self
             .dashboard
@@ -573,6 +616,7 @@ impl App {
             return None;
         }
         let view = self.repository.as_ref()?;
+        let attached = self.sessions.attached_workspaces();
         let mut worktrees = view
             .worktrees
             .iter()
@@ -597,9 +641,11 @@ impl App {
                     .root
                     .to_str()
                     .filter(|_| available && !current)
-                    .map(|path| Invocation {
-                        command: Command::Worktree,
-                        argument: Argument::Text(path.into()),
+                    .map(|path| {
+                        Action::Invoke(Invocation {
+                            command: Command::Worktree,
+                            argument: Argument::Text(path.into()),
+                        })
                     });
                 (
                     (rank, !current),
@@ -611,10 +657,45 @@ impl App {
                         available,
                         active: current,
                         action,
+                        status: if current {
+                            self.live_status.badge(&view.comparison.workspace)
+                        } else {
+                            attached
+                                .iter()
+                                .find(|workspace| workspace.root == worktree.root)
+                                .and_then(|workspace| self.live_status.badge(workspace))
+                        },
                     },
                 )
             })
             .collect::<Vec<_>>();
+        for workspace in &attached {
+            if view
+                .worktrees
+                .iter()
+                .any(|tree| tree.root == workspace.root)
+            {
+                continue;
+            }
+            let path = display_path(&workspace.root);
+            let name = workspace.root.file_name().map_or_else(
+                || path.clone(),
+                |name| display_path(std::path::Path::new(name)),
+            );
+            worktrees.push((
+                (usize::MAX, true),
+                WorktreeRow {
+                    id: path.clone(),
+                    name,
+                    path,
+                    branch: None,
+                    available: true,
+                    active: false,
+                    action: Some(Action::OpenWorkspace(workspace.clone(), None)),
+                    status: self.live_status.badge(workspace),
+                },
+            ));
+        }
         worktrees.sort_by_key(|(rank, _)| *rank);
         let worktrees = worktrees
             .into_iter()
@@ -651,8 +732,19 @@ impl App {
             data: Data {
                 registry: self.navigation.origin().cloned(),
                 worktrees,
+                attention: self
+                    .live_status
+                    .attention(&view.comparison.workspace, &attached)
+                    .into_iter()
+                    .map(|(workspace, text, command)| Item {
+                        id: display_path(&workspace.root),
+                        text,
+                        action: Some(Action::OpenWorkspace(workspace, Some(command))),
+                    })
+                    .collect(),
                 review: json!({"label": review_label, "base": view.git_base.label}),
                 review_label,
+                status: self.live_status.json(&view.comparison.workspace, &attached),
                 task: view.linked_task.as_ref().map_or(Value::Null, |link| {
                     json!({
                         "id": link.task.key.issue, "project": link.task.key.project,

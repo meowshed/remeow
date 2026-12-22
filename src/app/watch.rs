@@ -3,6 +3,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use notify::{
@@ -26,9 +27,18 @@ pub(crate) enum Status {
     Manual,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Observation {
+    pub status: Status,
+    pub observed_at: Option<u64>,
+    pub last_path: Option<PathBuf>,
+}
+
 #[derive(Default)]
 struct Pending {
     sequence: u64,
+    observed_at: Option<u64>,
+    last_path: Option<PathBuf>,
     paths: BTreeSet<PathBuf>,
     unknown: bool,
     restart: bool,
@@ -41,6 +51,7 @@ impl Pending {
         match signal {
             Signal::Ignore => return false,
             Signal::Paths(paths) if !self.unknown => {
+                self.last_path = paths.last().cloned();
                 for path in paths {
                     if self.paths.len() == PATH_LIMIT && !self.paths.contains(&path) {
                         self.unknown = true;
@@ -53,10 +64,17 @@ impl Pending {
             Signal::Unknown { restart } => {
                 self.unknown = true;
                 self.paths.clear();
+                self.last_path = None;
                 self.restart |= restart;
             }
             Signal::Paths(_) => {}
         }
+        self.observed_at = Some(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        );
         self.sequence += 1;
         self.status() != before
     }
@@ -76,6 +94,8 @@ impl Pending {
     fn scanned(&mut self, sequence: u64) {
         if self.sequence == sequence && !self.restart {
             self.paths.clear();
+            self.last_path = None;
+            self.observed_at = None;
             self.unknown = false;
         }
     }
@@ -131,6 +151,19 @@ impl Monitor {
 
     pub(crate) fn status(&self) -> Status {
         self.signals.pending.lock().unwrap().status()
+    }
+
+    pub(crate) fn observation(&self) -> Observation {
+        let pending = self.signals.pending.lock().unwrap();
+        Observation {
+            status: pending.status(),
+            observed_at: pending.observed_at,
+            last_path: pending.last_path.clone(),
+        }
+    }
+
+    pub(crate) fn restart_required(&self) -> bool {
+        self.signals.pending.lock().unwrap().restart
     }
 
     pub(crate) fn might_affect(&self, path: &Path) -> bool {
