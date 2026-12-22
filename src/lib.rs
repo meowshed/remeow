@@ -3,6 +3,7 @@
 pub mod adapter;
 pub mod agent;
 pub mod app;
+mod checks;
 pub mod config;
 pub mod domain;
 pub mod handoff;
@@ -58,6 +59,8 @@ enum ReadResult {
     WorkspaceSession(Box<app::workspace_sessions::ResultView>),
     Dashboard(Box<app::dashboard::ResultView>),
     LiveStatus(Box<app::live_status::ResultView>),
+    Checks(Vec<checks::CheckRun>),
+    CheckLink(io::Result<()>),
     WorktreeTask(
         Box<(
             io::Result<app::worktree_tasks::Response>,
@@ -399,6 +402,18 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                 }
 
+                Update::Checks => request_checks(&mut app, &mut runtime, true),
+                Update::OpenCheckLink(url) => {
+                    let result = runtime.workers.effect(move |cancel| async move {
+                        Ok(ReadResult::CheckLink(
+                            adapter::checks::open_link(&url, &cancel).await,
+                        ))
+                    });
+                    if let Err(error) = result {
+                        app.checks.notice = Some(format!("Could not open check link · {error}"));
+                        runtime.invalidate();
+                    }
+                }
                 Update::ReloadConfig => request_config(
                     &mut app,
                     &mut runtime,
@@ -426,6 +441,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     request_conversation(&mut app, &mut runtime);
                 }
                 request_live_status(&mut app, &mut runtime);
+                request_checks(&mut app, &mut runtime, false);
                 if app.live_status.dashboard_dirty
                     && app.dashboard.ticket.is_none()
                     && matches!(app.modal, Some(app::Modal::Dashboard))
@@ -460,6 +476,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     continue;
                 }
+                if completion.lane == Lane::Read(ReadKind::Checks) {
+                    let outcome = completion.result.and_then(|result| match result {
+                        ReadResult::Checks(runs) => Ok(runs),
+                        _ => Err(io::Error::other("unexpected check completion")),
+                    });
+                    app.checks_finished(completion.ticket, outcome);
+                    runtime.invalidate();
+                    continue;
+                }
                 if completion.lane == Lane::Read(ReadKind::LiveStatus) {
                     let result = completion.result.and_then(|result| match result {
                         ReadResult::LiveStatus(status) => Ok(*status),
@@ -471,6 +496,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     continue;
                 }
                 match (completion.lane, completion.result) {
+                    (Lane::Effect, Ok(ReadResult::CheckLink(Err(error)))) => {
+                        app.checks.notice = Some(format!("Could not open check link · {error}"));
+                    }
                     (Lane::Read(ReadKind::Dashboard), result) => {
                         let outcome = result.and_then(|result| match result {
                             ReadResult::Dashboard(dashboard) => Ok(*dashboard),
@@ -1032,6 +1060,27 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     }
 }
 
+fn request_checks(app: &mut App, runtime: &mut Runtime<ReadResult>, force: bool) {
+    if let Some(job) = app.checks_job(force) {
+        let ticket = runtime
+            .workers
+            .read(ReadKind::Checks, move |cancel| async move {
+                adapter::checks::fetch(
+                    job.workspace,
+                    job.provider,
+                    job.endpoint,
+                    job.settings,
+                    cancel,
+                )
+                .await
+                .map(ReadResult::Checks)
+                .map_err(config_error)
+            });
+        app.checks.ticket = Some(ticket);
+        runtime.invalidate();
+    }
+}
+
 fn request_live_status(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     if let Some(job) = app.live_status_job(std::time::Instant::now()) {
         let ticket = runtime
@@ -1068,6 +1117,7 @@ fn request_repository(
             runtime.workers.set_workspace(workspace);
             app.chat.poll = None;
             app.live_status.ticket = None;
+            app.checks.ticket = None;
             let storage = app.settings.storage.clone();
             runtime
                 .workers

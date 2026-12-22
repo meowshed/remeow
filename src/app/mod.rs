@@ -1,6 +1,7 @@
 mod auxiliary;
 pub(crate) mod binding;
 pub(crate) mod checkpoints;
+pub(crate) mod checks;
 mod chord;
 mod commands;
 pub(crate) mod conversations;
@@ -87,6 +88,7 @@ pub enum Modal {
     Worktrees(worktree_navigation::Picker),
     WorkspaceSession(workspace_sessions::Dialog),
     Dashboard,
+    Checks,
     AgentTarget {
         selected: Option<PathBuf>,
         path: String,
@@ -184,6 +186,8 @@ pub enum Update {
     Conversation(Box<conversations::Request>),
     ConversationRefresh,
     DashboardRefresh,
+    Checks,
+    OpenCheckLink(String),
     Launch(Box<launch::Request>),
     WorktreeTask(Box<worktree_tasks::Request>),
     WorkspaceSession(Box<workspace_sessions::Work>),
@@ -224,6 +228,7 @@ pub struct App {
     pub(crate) navigation: worktree_navigation::History,
     pub(crate) sessions: workspace_sessions::State,
     pub(crate) dashboard: dashboard::Dashboard,
+    pub(crate) checks: checks::Checks,
     pub(crate) live_status: live_status::LiveStatus,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
@@ -282,6 +287,7 @@ impl App {
             navigation: worktree_navigation::History::default(),
             sessions: workspace_sessions::State::default(),
             dashboard: dashboard::Dashboard::default(),
+            checks: checks::Checks::default(),
             live_status: live_status::LiveStatus::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,

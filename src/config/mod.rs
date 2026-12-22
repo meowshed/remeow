@@ -566,6 +566,9 @@ impl Settings {
                     &entry.origin,
                 )?;
             }
+            if let Some(checks) = &entry.value.checks {
+                self.check_profile_list(id, &checks.profiles, Purpose::CheckRead, &entry.origin)?;
+            }
             if let Some(lifecycle) = &entry.value.lifecycle {
                 for profile in &lifecycle.profiles {
                     ensure!(

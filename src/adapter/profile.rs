@@ -191,6 +191,14 @@ fn checked_argument(value: &str) -> Result<&str> {
     Ok(value)
 }
 
+pub(super) fn named_command(name: &str) -> Result<tokio::process::Command> {
+    let path = resolve_executable(name)?;
+    let mut command = tokio::process::Command::new(path);
+    #[cfg(unix)]
+    command.arg0(name);
+    Ok(command)
+}
+
 pub(crate) fn resolve_executable(name: &str) -> Result<PathBuf> {
     let command = Path::new(name);
     if command.is_absolute() {
@@ -298,4 +306,50 @@ pub(crate) fn fingerprint(path: &Path, cancel: &CancellationToken) -> Result<Str
         );
     }
     Ok(hash.finalize().to_hex().to_string())
+}
+
+#[cfg(all(test, unix))]
+mod alias_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn launches_the_resolved_executable_with_the_requested_invocation_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("multicall.rs");
+        let binary = directory.path().join("multicall");
+        let shim = directory.path().join("gh");
+        fs::write(
+            &source,
+            r#"
+fn main() {
+    let argv0 = std::env::args_os().next().unwrap();
+    let name = std::path::Path::new(&argv0).file_name().unwrap();
+    println!("{}", name.to_string_lossy());
+}
+"#,
+        )
+        .unwrap();
+        let rustc = env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+        let compilation = std::process::Command::new(rustc)
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap();
+        assert!(
+            compilation.status.success(),
+            "{}",
+            String::from_utf8_lossy(&compilation.stderr)
+        );
+        std::os::unix::fs::symlink(&binary, &shim).unwrap();
+
+        let invocation = shim.to_str().unwrap();
+        assert_eq!(
+            resolve_executable(invocation).unwrap(),
+            binary.canonicalize().unwrap()
+        );
+        let output = named_command(invocation).unwrap().output().await.unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"gh\n");
+    }
 }

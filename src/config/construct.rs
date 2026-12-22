@@ -179,13 +179,13 @@ fn keymap_patch(value: Json) -> Result<KeymapPatch> {
 fn validate_adapter(adapter: &Adapter) -> Result<()> {
     validate_module(&adapter.module, &adapter.profiles)?;
     validate_entry(&adapter.entry)?;
-    if let Some(tracker) = &adapter.tracker {
-        validate_module(&adapter.module, &tracker.profiles)?;
-        validate_entry(&tracker.prepare)?;
-        validate_entry(&tracker.decode)?;
+    for capability in [&adapter.tracker, &adapter.checks].into_iter().flatten() {
+        validate_module(&adapter.module, &capability.profiles)?;
+        validate_entry(&capability.prepare)?;
+        validate_entry(&capability.decode)?;
         ensure!(
-            !tracker.profiles.is_empty(),
-            "tracker requires a read profile"
+            !capability.profiles.is_empty(),
+            "read capability requires a profile"
         );
     }
     ensure!(adapter.agents.len() <= 32, "too many registered agents");

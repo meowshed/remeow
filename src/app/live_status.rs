@@ -367,12 +367,21 @@ impl LiveStatus {
         ))
     }
 
-    pub fn json(&self, active: &Workspace, attached: &[Workspace]) -> Value {
+    pub fn json(
+        &self,
+        active: &Workspace,
+        attached: &[Workspace],
+        checks: &super::checks::Checks,
+    ) -> Value {
         Value::Array(
             self.entries
                 .iter()
                 .filter(|entry| &entry.workspace == active || attached.contains(&entry.workspace))
-                .map(Entry::json)
+                .map(|entry| {
+                    let mut record = entry.json();
+                    record["checks"] = checks.workspace_evidence(&entry.workspace);
+                    record
+                })
                 .collect(),
         )
     }

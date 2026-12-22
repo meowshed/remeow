@@ -2,13 +2,16 @@ use std::{collections::BTreeMap, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use serde_json::{Value, json};
-use tokio::process::Command;
+use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::{API_VERSION, Effect, Outcome, Profile, Target, effects::run_bounded};
+use super::{
+    API_VERSION, Outcome,
+    effects::run_bounded,
+    reader::{Capability, Lookup},
+};
 use crate::{
-    config::{Purpose, Settings, load::prepare_adapter},
+    config::Settings,
     tracker::{Key, MAX_ITEMS, Query, Selection, Task, github_issue_url},
     vcs::Workspace,
 };
@@ -70,7 +73,7 @@ async fn github(
     query: &Query,
     cancel: &CancellationToken,
 ) -> Result<Vec<Task>> {
-    let mut command = Command::new(super::profile::resolve_executable("gh")?);
+    let mut command = super::profile::named_command("gh")?;
     command
         .current_dir(&workspace.root)
         .env("GH_PROMPT_DISABLED", "1")
@@ -138,106 +141,21 @@ async fn github(
         .collect()
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Recipe {
-    profile: String,
-    #[serde(default)]
-    args: BTreeMap<String, Value>,
-    #[serde(default = "super::timeout")]
-    timeout_ms: u32,
-}
-
 async fn custom(
     workspace: &Workspace,
     query: &Query,
     settings: Settings,
     cancel: &CancellationToken,
 ) -> Result<Vec<Task>> {
-    let workspace = workspace.clone();
-    let query = query.clone();
-    let token = cancel.clone();
-    let (effect, declaration, request, context, modules) = tokio::task::spawn_blocking(move || {
-        let entry = settings
-            .adapters
-            .get(&query.provider)
-            .context("tracker adapter is unavailable")?;
-        let tracker = entry
-            .value
-            .tracker
-            .as_ref()
-            .context("adapter does not support task tracking")?;
-        let source = entry
-            .origin
-            .source
-            .clone()
-            .context("tracker requires a config source")?;
-        let module = entry.value.module.clone();
-        let path = workspace
-            .root
-            .to_str()
-            .context("tracker adapter needs a UTF-8 worktree path")?;
-        let request = json!({"version": API_VERSION, "provider": query.provider,
-                             "project": query.project, "selection": query.selection});
-        let context = json!({"worktree": path, "limit": MAX_ITEMS});
-        let (recipe, modules) = prepare_adapter(
-            &source,
-            &module,
-            &tracker.prepare,
-            &request,
-            &context,
-            &token,
-        )?;
-        let recipe: Recipe = serde_json::from_value(recipe).context("invalid tracker recipe")?;
-        ensure!(
-            tracker.profiles.contains(&recipe.profile),
-            "profile is outside the tracker allowlist"
-        );
-        let profile = settings
-            .command_profiles
-            .get(&recipe.profile)
-            .context("missing tracker profile")?;
-        ensure!(
-            profile.value.purpose == Purpose::TrackerRead,
-            "profile does not authorize tracker reads"
-        );
-        let target = Target {
-            id: "tracker".into(),
-            kind: "tracker".into(),
-            fields: BTreeMap::from([("project".into(), query.project)]),
-        };
-        let effect = Effect::Run(Profile::resolve(
-            &recipe.profile,
-            profile,
-            &target,
-            recipe.args,
-            recipe.timeout_ms,
-            &workspace.root,
-            &token,
-        )?);
-        Ok::<_, anyhow::Error>((
-            effect,
-            (source, module, tracker.decode.clone()),
-            request,
-            context,
-            modules,
-        ))
-    })
-    .await??;
-    let Outcome::ProcessExited { stdout, .. } = effect.run(String::new(), cancel).await? else {
-        unreachable!("tracker effects run command profiles")
+    let lookup = Lookup {
+        workspace: workspace.clone(),
+        provider: query.provider.clone(),
+        capability: Capability::Tracker,
+        request: json!({"version": API_VERSION, "provider": query.provider,
+                        "project": query.project, "selection": query.selection}),
+        fields: BTreeMap::from([("project".into(), query.project.clone())]),
+        limit: MAX_ITEMS,
     };
-    let token = cancel.clone();
-    tokio::task::spawn_blocking(move || {
-        let (source, module, entry) = declaration;
-        let output = json!({"request": request, "stdout": stdout});
-        let (decoded, observed_modules) =
-            prepare_adapter(&source, &module, &entry, &output, &context, &token)?;
-        ensure!(
-            modules == observed_modules,
-            "tracker adapter changed during lookup"
-        );
-        serde_json::from_value(decoded).context("tracker decode must return a task array")
-    })
-    .await?
+    serde_json::from_value(lookup.run(settings, cancel).await?)
+        .context("tracker decode must return a task array")
 }

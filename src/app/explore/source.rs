@@ -174,6 +174,7 @@ pub struct FollowRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Request {
     Open(SourceRequest),
+    OpenChecked(SourceRequest, crate::vcs::Revision),
     Follow(FollowRequest),
     Basket,
     Toggle(SourceLocation),
@@ -184,14 +185,17 @@ pub enum Request {
 impl Request {
     pub(crate) fn navigation(&self) -> Option<super::Navigation> {
         match self {
-            Self::Open(request) => Some(request.navigation),
+            Self::Open(request) | Self::OpenChecked(request, _) => Some(request.navigation),
             Self::Follow(request) => Some(request.navigation),
             _ => None,
         }
     }
 
     pub(crate) fn is_ordered(&self) -> bool {
-        !matches!(self, Self::Open(_) | Self::Follow(_))
+        !matches!(
+            self,
+            Self::Open(_) | Self::OpenChecked(..) | Self::Follow(_)
+        )
     }
 
     pub(crate) fn execute(
@@ -214,6 +218,26 @@ impl Request {
                         .expected
                         .is_none_or(|identity| document.identity == identity),
                     "Search result changed on disk; run the search again"
+                );
+                Ok(Response::Opened(request, Box::new(document)))
+            }
+            Self::OpenChecked(request, revision) => {
+                let checked = context
+                    .workspace
+                    .backend()
+                    .read_revision_file(&context.workspace, &revision, &request.path)?
+                    .context("Check location is absent in the checked revision")?;
+                let crate::vcs::Content::Text(bytes) = checked.content else {
+                    anyhow::bail!("Check source is unavailable as text");
+                };
+                let document = Document::open(&context, request.path.clone(), cancel)?;
+                ensure!(
+                    document.identity == blake3::hash(&bytes),
+                    "Check location changed since the checked commit"
+                );
+                ensure!(
+                    request.line < document.len(),
+                    "Check line is outside the checked source"
                 );
                 Ok(Response::Opened(request, Box::new(document)))
             }

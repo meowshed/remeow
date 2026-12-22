@@ -594,6 +594,15 @@ impl App {
         self.action_available(&action).then(|| self.invoke(action))
     }
 
+    pub(super) fn workspace_badge(&self, workspace: &Workspace) -> Option<String> {
+        let status = self.live_status.badge(workspace);
+        let checks = self.checks.workspace_badge(workspace);
+        match (status, checks) {
+            (Some(status), Some(checks)) => Some(format!("{status} · {checks}")),
+            (status, checks) => status.or(checks),
+        }
+    }
+
     pub(crate) fn dashboard_job(&mut self) -> Option<Job> {
         self.live_status.dashboard_dirty = false;
         let settings = &self.settings.dashboard;
@@ -658,12 +667,12 @@ impl App {
                         active: current,
                         action,
                         status: if current {
-                            self.live_status.badge(&view.comparison.workspace)
+                            self.workspace_badge(&view.comparison.workspace)
                         } else {
                             attached
                                 .iter()
                                 .find(|workspace| workspace.root == worktree.root)
-                                .and_then(|workspace| self.live_status.badge(workspace))
+                                .and_then(|workspace| self.workspace_badge(workspace))
                         },
                     },
                 )
@@ -692,7 +701,7 @@ impl App {
                     available: true,
                     active: false,
                     action: Some(Action::OpenWorkspace(workspace.clone(), None)),
-                    status: self.live_status.badge(workspace),
+                    status: self.workspace_badge(workspace),
                 },
             ));
         }
@@ -744,7 +753,9 @@ impl App {
                     .collect(),
                 review: json!({"label": review_label, "base": view.git_base.label}),
                 review_label,
-                status: self.live_status.json(&view.comparison.workspace, &attached),
+                status: self
+                    .live_status
+                    .json(&view.comparison.workspace, &attached, &self.checks),
                 task: view.linked_task.as_ref().map_or(Value::Null, |link| {
                     json!({
                         "id": link.task.key.issue, "project": link.task.key.project,

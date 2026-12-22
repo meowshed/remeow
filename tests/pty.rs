@@ -3664,3 +3664,132 @@ def render(data, context):
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn checks_keep_git_commits_distinct_from_working_files_and_local_evidence() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let bin = area.path().join("bin");
+    let state = area.path().join("state");
+    let config = area.path().join("config.star");
+    let provider = area.path().join("checks.star");
+    fs::create_dir(&root)?;
+    fs::create_dir(&bin)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(
+        &root,
+        &["remote", "add", "origin", "https://github.com/fixture/repo"],
+    )?;
+    fs::write(root.join("source"), "ORIGINAL_SOURCE\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "base"])?;
+    let base = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(root.join("source"), "COMMITTED_SOURCE\n")?;
+    fixture_git(&root, &["commit", "-am", "current"])?;
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(root.join("source"), "DIRTY_SOURCE\n")?;
+
+    let gh = bin.join("gh");
+    fs::write(
+        &gh,
+        format!(
+            r#"#!/bin/sh
+set -eu
+[ "$1" = api ] && [ "$2" = --hostname ] && [ "$3" = github.com ] && [ "$4" = --method ] && [ "$5" = GET ]
+case "$6" in
+    "repos/fixture/repo/commits/{head}/check-runs?per_page=30")
+        printf '%s\n' '{{"check_runs":[{{"id":5,"name":"Current integration","head_sha":"{head}","status":"completed","conclusion":"success","html_url":"https://github.com/fixture/repo/actions/runs/99/job/5"}},{{"id":6,"name":"Queued fixture","head_sha":"{head}","status":"queued"}},{{"id":7,"name":"Running fixture","head_sha":"{head}","status":"in_progress"}}]}}'
+        ;;
+    "repos/fixture/repo/commits/{base}/check-runs?per_page=30")
+        printf '%s\n' '{{"check_runs":[{{"id":4,"name":"Earlier integration","head_sha":"{base}","status":"completed","conclusion":"failure","output":{{"summary":"Earlier job failed"}}}}]}}'
+        ;;
+    *) exit 11 ;;
+esac
+"#
+        ),
+    )?;
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        &config,
+        r#"
+settings = config(
+    command_profiles = [command_profile(
+        id = "fixture-check", purpose = "check_read", target_kind = "checks",
+        argv = ["/bin/echo", "{target.endpoint}"],
+    )],
+    adapters = [adapter(
+        id = "fixture", module = "checks.star", review_delivery = False,
+        checks = {"prepare": "prepare", "decode": "decode", "profiles": ["fixture-check"]},
+    )],
+)
+"#,
+    )?;
+    fs::write(
+        &provider,
+        r#"
+api_version = 1
+
+def prepare(request, context):
+    return {"profile": "fixture-check"}
+
+def decode(result, context):
+    request = result["request"]
+    return [{
+        "id": "local-run",
+        "name": "Local external test",
+        "provider": request["provider"],
+        "project": request["project"],
+        "endpoint": {"kind": "unknown"},
+        "state": "unavailable",
+    }, {
+        "id": "local-source",
+        "name": "Checked source location",
+        "provider": request["provider"],
+        "project": request["project"],
+        "endpoint": request["endpoint"],
+        "state": "completed",
+        "conclusion": "failure",
+        "location": {"path": [{"encoding": "utf8", "value": "source"}], "line": 1},
+    }]
+"#,
+    )?;
+    let mut paths = vec![bin];
+    paths.extend(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    ));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", state)
+        .env(
+            "PATH",
+            std::env::join_paths(paths).map_err(io::Error::other)?,
+        )
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("DIRTY_SOURCE")?;
+    terminal.send(b":base HEAD^\r")?;
+    terminal.expect_visible(&base[..12])?;
+    terminal.send(b" k")?;
+    terminal.expect_visible("working tree or index has edits")?;
+    terminal.expect_visible("Current integration · success")?;
+    terminal.expect_visible("Queued fixture · queued")?;
+    terminal.expect_visible("Running fixture · running")?;
+    terminal.expect_visible("https://github.com/fixture/repo/actions/runs/99/job/5")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("Earlier or different commit")?;
+    terminal.expect_visible("Earlier integration · failure")?;
+    terminal.expect_visible("Earlier job failed")?;
+    terminal.expect_hidden("Current integration")?;
+
+    terminal.send(b":checks fixture\r")?;
+    terminal.expect_visible("Local external test · unavailable · unknown input")?;
+    terminal.expect_hidden("Earlier integration")?;
+    terminal.send(b"jgd")?;
+    terminal.expect_visible("Check location changed since the checked commit")?;
+    terminal.expect_visible("DIRTY_SOURCE")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
