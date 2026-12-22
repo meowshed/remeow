@@ -1,5 +1,6 @@
 use std::{
     io::Write as _,
+    ops::Range,
     path::{Path, PathBuf},
 };
 
@@ -114,6 +115,64 @@ pub(crate) fn prepare(
     })
 }
 
+pub(crate) fn restore_region(
+    workspace: &Workspace,
+    path: PathBuf,
+    id: &str,
+    preimage: SnapshotFile,
+    span: Range<usize>,
+    replacement: &str,
+) -> Result<Plan> {
+    use std::fmt::Write as _;
+    let SnapshotFile::Regular { bytes, .. } = &preimage else {
+        bail!("an exact restore patch requires a regular text file");
+    };
+    let text = std::str::from_utf8(bytes)?;
+    let (prefix, changed, suffix) = (
+        text.get(..span.start)
+            .context("invalid protected range start")?,
+        text.get(span.clone()).context("invalid protected range")?,
+        text.get(span.end..)
+            .context("invalid protected range end")?,
+    );
+    let prefix_lines = prefix.split_inclusive('\n').count();
+    let start = prefix_lines.saturating_sub(3);
+    let before = prefix.split_inclusive('\n').skip(start);
+    let after = suffix.split_inclusive('\n').take(3);
+    let context = before.clone().count() + after.clone().count();
+    let left = checked_range(start, context + changed.split_inclusive('\n').count())?;
+    let right = checked_range(start, context + replacement.split_inclusive('\n').count())?;
+    let old = path_label("a/", &path);
+    let new = path_label("b/", &path);
+    let mut patch = format!("diff --git {old} {new}\n--- {old}\n+++ {new}\n");
+    writeln!(patch, "@@ -{} +{} @@", range(&left), range(&right))?;
+    for (marker, lines) in [
+        (' ', before.collect::<Vec<_>>()),
+        ('-', changed.split_inclusive('\n').collect()),
+        ('+', replacement.split_inclusive('\n').collect()),
+        (' ', after.collect()),
+    ] {
+        for line in lines {
+            write_line(&mut patch, line, marker);
+        }
+    }
+    ensure!(
+        checkpoint::observe_file(workspace, &path, FILE_BYTES)? == preimage,
+        "source changed during the restore preview; refresh and select again"
+    );
+    Ok(Plan {
+        workspace: workspace.clone(),
+        path,
+        base: format!("Protected region {id}"),
+        patch,
+        preimage,
+    })
+}
+
+fn checked_range(start: usize, count: usize) -> Result<Range<u32>> {
+    Ok(u32::try_from(start)?..u32::try_from(start + count)?)
+}
+
 fn patch_lines<'a>(file: &'a File, hunk: &'a Hunk) -> impl Iterator<Item = (u8, &'a str)> {
     hunk.lines.iter().map(|line| {
         let marker = match (line.base, line.current) {
@@ -199,12 +258,16 @@ fn emit(output: &mut String, file: &File, row: ReviewLine, marker: char) -> Resu
     let text = file
         .source_line(side, line)
         .context("missing text for patch preview")?;
+    write_line(output, text, marker);
+    Ok(())
+}
+
+fn write_line(output: &mut String, text: &str, marker: char) {
     output.push(marker);
     output.push_str(text);
     if !text.ends_with('\n') {
         output.push_str("\n\\ No newline at end of file\n");
     }
-    Ok(())
 }
 
 fn range(range: &std::ops::Range<u32>) -> String {

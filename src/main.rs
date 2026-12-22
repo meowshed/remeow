@@ -13,7 +13,9 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use remeow::config::{Options, Sources, workspace_root};
-use remeow::packet::{ReviewPacket, SCHEMA};
+use remeow::packet::{
+    PROTECTION_SCHEMA, PROTECTION_SCHEMA_VERSION, ReviewPacket, SCHEMA, SCHEMA_VERSION,
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Parser)]
@@ -73,7 +75,11 @@ enum ConfigAction {
 #[derive(Subcommand)]
 enum PacketAction {
     /// Print the supported JSON Schema to stdout.
-    Schema,
+    Schema {
+        /// Select the version written by the packet producer.
+        #[arg(long, default_value_t = SCHEMA_VERSION)]
+        version: u32,
+    },
     /// Validate a JSON packet read from a file or stdin.
     Check { file: Option<PathBuf> },
     /// Render a JSON packet read from a file or stdin as Markdown.
@@ -118,7 +124,14 @@ fn packet(action: PacketAction) -> anyhow::Result<()> {
     };
     let mut output = io::stdout().lock();
     match action {
-        PacketAction::Schema => output.write_all(SCHEMA.as_bytes())?,
+        PacketAction::Schema { version } => {
+            let schema = match version {
+                SCHEMA_VERSION => SCHEMA,
+                PROTECTION_SCHEMA_VERSION => PROTECTION_SCHEMA,
+                _ => anyhow::bail!("unsupported packet schema version {version}"),
+            };
+            output.write_all(schema.as_bytes())?;
+        }
         PacketAction::Check { file } => {
             read(file)?;
             writeln!(output, "Review packet is valid")?;

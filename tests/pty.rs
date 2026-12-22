@@ -2070,3 +2070,168 @@ fn reverse_patch_can_describe_whole_file_changes() -> io::Result<()> {
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let ordinary = root.join("ordinary.txt");
+    let spec = root.join("spec.md");
+    let original =
+        "first context\nsecond context\nKEEP_THIS_REQUIREMENT\nfirst suffix\nsecond suffix\n";
+    fs::write(&ordinary, "original implementation\n")?;
+    fs::write(&spec, format!("{original}original note\n"))?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(&ordinary, "ACCEPTED_IMPLEMENTATION\n")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let base = GitBackend.resolve_base(&workspace, "HEAD")?;
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    store
+        .open_session("default", &base)
+        .map_err(io::Error::other)?;
+    let target = remeow::agent::Observation::read(
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "unique",
+            "label": "REVIEW_RECEIVER", "workspace": root,
+            "target": {"id": "pane-fixture", "kind": "pane", "fields": {"pane":"%2"}}
+        }))?
+        .as_slice(),
+    )
+    .map_err(io::Error::other)?;
+    let binding = store
+        .connect_agent("default", &target)
+        .map_err(io::Error::other)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"ACCEPTED_IMPLEMENTATION", 0)?;
+    terminal.send(b"]ca")?;
+    terminal.expect(b"[accepted]", 0)?;
+    terminal.send(b":open spec.md\r")?;
+    terminal.expect(b"KEEP_THIS_REQUIREMENT", 0)?;
+    terminal.send(b"jj L")?;
+    let deadline = Instant::now() + WAIT;
+    let id = loop {
+        let session = store.session("default").map_err(io::Error::other)?.unwrap();
+        if let Some(protected) = session.state.protections.first() {
+            assert_eq!(
+                protected.region.location.excerpt.as_deref(),
+                Some("KEEP_THIS_REQUIREMENT\n")
+            );
+            assert!(
+                session
+                    .state
+                    .marks
+                    .iter()
+                    .any(|mark| mark.state == ReviewState::Accepted)
+            );
+            break protected.region.id.clone();
+        }
+        assert!(Instant::now() < deadline, "protection was not saved");
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    let before = terminal.output.len();
+    terminal.send(b"SPreserve the spec while updating the implementation\r")?;
+    terminal.expect(b"publish", before)?;
+    terminal.send(b"\r")?;
+    let deadline = Instant::now() + WAIT;
+    let receipt = loop {
+        let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
+        if let Some(receipt) = queue.into_iter().next() {
+            break receipt;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "protection handoff was not published"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    let claim = store
+        .claim_handoff(
+            "default",
+            binding.id,
+            &target,
+            &receipt.packet_id,
+            "fixture",
+        )
+        .map_err(io::Error::other)?;
+    let packet = claim.packet.content();
+    assert!(packet.accepted.is_empty());
+    assert_eq!(packet.protected.len(), 1);
+    assert_eq!(packet.protected[0].id, id);
+    assert!(
+        claim
+            .packet
+            .to_markdown()
+            .contains("Keep these explicitly protected regions unchanged.")
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&claim.packet.to_json().map_err(io::Error::other)?)?;
+    assert_eq!(json["schema_version"], 2);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    fs::write(&ordinary, "UPDATED_IMPLEMENTATION\n")?;
+    let changed = original.replace("KEEP_THIS_REQUIREMENT", "INCORRECT_REQUIREMENT");
+    fs::write(&spec, format!("{changed}UNRELATED_NOTE\n"))?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "agent changes"])?;
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    let index = fs::read(root.join(".git/index"))?;
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b" P")?;
+    terminal.expect(id.as_bytes(), 0)?;
+    let before = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"INCORRECT_REQUIREMENT", before)?;
+    terminal.expect(b"KEEP_THIS_REQUIREMENT", before)?;
+    terminal.send(b"\x12")?;
+    terminal.expect(b":reject_patch", before)?;
+    let patch = area.path().join("restore.patch");
+    terminal.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
+    terminal.expect(b"Patch exported", before)?;
+    let contents = fs::read_to_string(&patch)?;
+    assert!(contents.contains("-INCORRECT_REQUIREMENT\n+KEEP_THIS_REQUIREMENT\n"));
+    assert!(!contents.contains("-UNRELATED_NOTE"));
+    fixture_git(&root, &["apply", "--check", patch.to_str().unwrap()])?;
+    assert_eq!(
+        fs::read_to_string(&spec)?,
+        format!("{changed}UNRELATED_NOTE\n")
+    );
+    assert_eq!(fs::read(root.join(".git/index"))?, index);
+    let updated = format!("{changed}UNRELATED_NOTE\nChange after restore preview\n");
+    fs::write(&spec, &updated)?;
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    let before = terminal.output.len();
+    let stale = area.path().join("stale-restore.patch");
+    terminal.send(format!(":reject_patch {}\r", stale.display()).as_bytes())?;
+    terminal.expect(b"Reverse patch unavailable", before)?;
+    assert!(!stale.exists());
+    assert_eq!(fs::read_to_string(&spec)?, updated);
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(format!(":unprotect {id}\r").as_bytes())?;
+    let deadline = Instant::now() + WAIT;
+    while !store
+        .session("default")
+        .map_err(io::Error::other)?
+        .unwrap()
+        .state
+        .protections
+        .is_empty()
+    {
+        assert!(Instant::now() < deadline, "protection was not removed");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

@@ -61,6 +61,15 @@ pub(super) fn render(content: &PacketContent) -> String {
             excerpt(&mut out, &region.location);
         }
     }
+    if !content.protected.is_empty() {
+        out.push_str(
+            "## Protected regions\n\nKeep these explicitly protected regions unchanged.\n\n",
+        );
+        for region in &content.protected {
+            location(&mut out, &region.id, &region.location);
+            excerpt(&mut out, &region.location);
+        }
+    }
     if !content.exclusions.is_empty() {
         out.push_str("## Omitted context\n\n");
         let mut diagnostics = String::new();
@@ -107,6 +116,7 @@ fn section_label(section: Section) -> &'static str {
         Section::Pins => "Pins",
         Section::Directives => "Directives",
         Section::Accepted => "Accepted regions",
+        Section::Protected => "Protected regions",
     }
 }
 

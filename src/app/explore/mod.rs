@@ -674,7 +674,12 @@ impl App {
         Update::Redraw
     }
 
-    fn open_source(&mut self, path: PathBuf, line: usize, navigation: Navigation) -> Update {
+    pub(super) fn open_source(
+        &mut self,
+        path: PathBuf,
+        line: usize,
+        navigation: Navigation,
+    ) -> Update {
         self.explore.notice = Some("Reading source…".into());
         Update::Explore(Request::Open(SourceRequest {
             path,

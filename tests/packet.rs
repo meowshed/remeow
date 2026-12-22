@@ -125,8 +125,13 @@ fn invalid_packets_fail_with_diagnostics() {
     for (pointer, value, diagnostic) in [
         (
             "/schema_version",
+            json!(3),
+            "unsupported packet schema version 3",
+        ),
+        (
+            "/schema_version",
             json!(2),
-            "unsupported packet schema version 2",
+            "legacy accepted instructions require packet schema version 1",
         ),
         (
             "/content/comparison/baseline/backend",
@@ -278,4 +283,42 @@ fn cli_exposes_schema_and_reads_a_packet_without_config_or_tty() {
     let output = markdown.wait_with_output().unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, include_bytes!("../examples/packets/task.md"));
+}
+
+#[test]
+fn explicit_protection_has_its_own_version_and_preserves_legacy_imports() {
+    use remeow::packet::{LineRange, PROTECTION_SCHEMA, ProtectedRegion, Side};
+
+    let legacy = ReviewPacket::read_json(REVISION.as_bytes()).unwrap();
+    assert!(!legacy.content().accepted.is_empty());
+    assert!(legacy.content().protected.is_empty());
+    assert!(
+        legacy
+            .to_markdown()
+            .contains("Please leave these reviewed regions unchanged.")
+    );
+
+    let mut content = legacy.content().clone();
+    let mut location = content.accepted.remove(0).location;
+    content.accepted.clear();
+    content.exclusions.retain(|entry| match entry {
+        Exclusion::SectionDisabled { section, .. } | Exclusion::Item { section, .. } => {
+            *section != Section::Accepted
+        }
+    });
+    location.side = Side::Current;
+    location.range = Some(LineRange { start: 4, end: 5 });
+    content.protected = vec![ProtectedRegion {
+        id: "p-1".into(),
+        location,
+    }];
+    let packet = ReviewPacket::build(content, Selection::default()).unwrap();
+    let json = packet.to_json().unwrap();
+    let mut value: Value = serde_json::from_slice(&json).unwrap();
+    assert_eq!(value["schema_version"], 2);
+    assert_eq!(ReviewPacket::read_json(json.as_slice()).unwrap(), packet);
+    value["schema_version"] = json!(1);
+    assert!(ReviewPacket::read_json(value.to_string().as_bytes()).is_err());
+    let schema: Value = serde_json::from_str(PROTECTION_SCHEMA).unwrap();
+    assert_eq!(schema["properties"]["schema_version"]["const"], 2);
 }

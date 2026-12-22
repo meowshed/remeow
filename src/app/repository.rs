@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     config::Storage,
     domain::WorkspaceVersion,
-    review::Review,
+    review::{Review, protection},
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
     vcs::{
         Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
@@ -37,6 +37,7 @@ pub(crate) struct RepositoryView {
     pub files: Vec<PathBuf>,
     pub watch: Option<WatchRead>,
     pub directives: Option<directives::State>,
+    pub protections: Vec<protection::Entry>,
     pub binding: Option<AgentBinding>,
     pub git_base: Baseline,
     pub checkpoint: Option<CheckpointView>,
@@ -284,6 +285,15 @@ impl RepositoryScan {
         };
         let files = workspace.source_paths().unwrap_or_default();
         let mut directives = directives::State::load(&comparison, cancel);
+        let protections = match protection::load(&workspace, cancel) {
+            Ok(entries) => entries,
+            Err(error) => {
+                directives
+                    .notice
+                    .get_or_insert_with(|| format!("Protected regions: {error:#}"));
+                Vec::new()
+            }
+        };
         let binding = match binding::saved_agent(&workspace) {
             Ok(binding) => binding,
             Err(error) => {
@@ -301,6 +311,7 @@ impl RepositoryScan {
             files,
             watch: Some(WatchRead { monitor, sequence }),
             directives: Some(directives),
+            protections,
             binding,
             git_base: base,
             checkpoint,

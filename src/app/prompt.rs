@@ -208,6 +208,19 @@ impl App {
                         detail: "Directive ID".into(),
                     })
                     .collect(),
+                Command::Unprotect
+                | Command::RestoreRegion
+                | Command::ProtectionSource
+                | Command::InspectProtection => self
+                    .protection_entries()
+                    .iter()
+                    .filter(|entry| entry.saved.region.id.starts_with(&prefix))
+                    .take(MAX_SUGGESTIONS)
+                    .map(|entry| Suggestion {
+                        value: entry.saved.region.id.clone(),
+                        detail: entry.saved.region.location.path.display(),
+                    })
+                    .collect(),
                 Command::OpenSource => self
                     .repository
                     .as_ref()?

@@ -89,6 +89,41 @@ impl<'a> SourceLines<'a> {
         self.matching(excerpt).filter_map(as_range)
     }
 
+    /// Locate the bytes between two unique boundaries without assuming that
+    /// replacing a range preserves its line count.
+    pub(crate) fn bracket(&self, evidence: &DirectiveEvidence) -> Option<(u32, Range<usize>)> {
+        let last = self.starts.len() - 1;
+        let before = blake3::Hash::from_hex(&evidence.before).ok()?;
+        let after = blake3::Hash::from_hex(&evidence.after).ok()?;
+        let mut starts = (0..=last).filter(|&line| {
+            let context = self.lines(line.saturating_sub(CONTEXT_LINES)..line);
+            blake3::hash(context.unwrap_or_default().as_bytes()) == before
+        });
+        let start = starts.next()?;
+        if starts.next().is_some() {
+            return None;
+        }
+        let mut ends = (0..=last).filter(|&line| {
+            let context = self.lines(line..(line + CONTEXT_LINES).min(last));
+            blake3::hash(context.unwrap_or_default().as_bytes()) == after
+        });
+        let end = ends.next()?;
+        if ends.next().is_some() || end < start {
+            return None;
+        }
+        Some((
+            u32::try_from(start + 1).ok()?,
+            self.starts[start]..self.starts[end],
+        ))
+    }
+
+    pub(crate) fn shares_context(&self, range: LineRange, evidence: &DirectiveEvidence) -> bool {
+        as_indices(range).is_some_and(|range| {
+            let (before, after) = self.context(range);
+            before == evidence.before || after == evidence.after
+        })
+    }
+
     fn matching<'s>(&'s self, excerpt: &'s str) -> impl Iterator<Item = Range<usize>> + 's {
         let len = excerpt.len();
         self.starts
@@ -108,12 +143,13 @@ impl<'a> SourceLines<'a> {
     fn context(&self, lines: Range<usize>) -> (String, String) {
         let before = self.lines(lines.start.saturating_sub(CONTEXT_LINES)..lines.start);
         let after = self.lines(lines.end..(lines.end + CONTEXT_LINES).min(self.starts.len() - 1));
-        let fingerprint = |text: Option<&str>| {
-            blake3::hash(text.unwrap_or_default().as_bytes())
-                .to_hex()
-                .to_string()
-        };
-        (fingerprint(before), fingerprint(after))
+        (Self::fingerprint(before), Self::fingerprint(after))
+    }
+
+    fn fingerprint(text: Option<&str>) -> String {
+        blake3::hash(text.unwrap_or_default().as_bytes())
+            .to_hex()
+            .to_string()
     }
 
     fn lines(&self, range: Range<usize>) -> Option<&'a str> {

@@ -9,6 +9,7 @@ pub(crate) mod handoff;
 pub(crate) mod launch;
 mod pointer;
 mod prompt;
+mod protection;
 pub(crate) mod reject;
 pub(crate) mod repository;
 pub mod runtime;
@@ -94,6 +95,13 @@ pub enum Modal {
     },
     CheckpointName(String),
     Reject(reject::Dialog),
+    Protections {
+        selected: usize,
+    },
+    ProtectionEvidence {
+        selected: usize,
+        offset: usize,
+    },
     Files {
         query: String,
         selected: usize,

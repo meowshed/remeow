@@ -12,7 +12,10 @@ use crate::{
     packet::{
         Directive, DirectiveKind, LineRange, Location, MAX_INSTRUCTION_BYTES, RepoPath, Side,
     },
-    review::anchor::{Attachment, SourceLines},
+    review::{
+        anchor::{Attachment, SourceLines},
+        protection,
+    },
     store::{
         DEFAULT_SESSION, DirectiveEvidence, DirectiveStatus, Message, ReviewMark, ReviewState,
         Session, Store, StoredDirective, Thread,
@@ -306,6 +309,8 @@ impl Draft {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Request {
     Save(Box<Draft>),
+    Protect(Box<Capture>),
+    Unprotect(String),
     ReadThread(String),
     Resolution {
         id: String,
@@ -337,6 +342,7 @@ pub struct History {
 pub(crate) enum Response {
     State(State),
     History(Box<History>),
+    ProtectionChanged,
 }
 
 impl Request {
@@ -347,6 +353,22 @@ impl Request {
     ) -> io::Result<Response> {
         let result = (|| -> Result<Response> {
             ensure!(!cancel.is_cancelled(), "review edit cancelled");
+            match &self {
+                Self::Protect(capture) => {
+                    protection::save(
+                        &comparison.workspace,
+                        &comparison.base,
+                        &capture.location,
+                        &capture.evidence,
+                    )?;
+                    return Ok(Response::ProtectionChanged);
+                }
+                Self::Unprotect(id) => {
+                    protection::remove(&comparison.workspace, &comparison.base, id)?;
+                    return Ok(Response::ProtectionChanged);
+                }
+                _ => {}
+            }
             let mut store = Store::open(&comparison.workspace)?;
             if let Self::ReadThread(id) = self {
                 let thread = store.directive_thread(DEFAULT_SESSION, &id)?;
@@ -379,6 +401,9 @@ impl Request {
                     Some("Changed accepted content returned to review")
                 }
                 Self::Expire { .. } | Self::ReadThread(_) => None,
+                Self::Protect(_) | Self::Unprotect(_) => {
+                    unreachable!("protection writes return above")
+                }
             }
             .map(str::to_owned);
             Ok(Response::State(state))
@@ -401,6 +426,7 @@ impl Request {
         };
         match self {
             Self::ReadThread(_) => unreachable!("read threads before editing review state"),
+            Self::Protect(_) | Self::Unprotect(_) => unreachable!("protection writes return above"),
             Self::Save(draft) => {
                 let instruction = draft.instruction.trim();
                 ensure!(
