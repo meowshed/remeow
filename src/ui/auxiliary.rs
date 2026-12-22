@@ -1,0 +1,180 @@
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    text::Line,
+};
+
+use crate::{
+    app::{App, Hit, HitMap, Pane},
+    config::{
+        Command,
+        invocation::{Argument, Invocation},
+    },
+    review::{Cursor, Row},
+    vcs::{display_path, display_text},
+};
+
+pub(super) fn lines(app: &App, pane: Pane, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
+    match pane {
+        Pane::Sidebar => sidebar(app, area, hits),
+        Pane::Context => context(app, area),
+        Pane::Drawer => drawer(app, area, hits),
+        Pane::Main => Vec::new(),
+    }
+}
+
+fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
+    let Some(view) = &app.repository else {
+        return Vec::new();
+    };
+    let height = usize::from(area.height.saturating_sub(2));
+    let visible = height.saturating_sub(1);
+    let selected = app
+        .auxiliary
+        .sidebar
+        .min(view.review.files.len().saturating_sub(1));
+    let first = selected.saturating_sub(visible.saturating_sub(1));
+    let mut lines = Vec::new();
+    for (index, file) in view
+        .review
+        .files
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(visible)
+    {
+        let cursor = Cursor {
+            file: index,
+            row: Row::File,
+        };
+        let status = if app.needs_fix(cursor) {
+            '!'
+        } else if app.review.accepted(cursor) {
+            '✓'
+        } else if file.provenance.untracked {
+            '+'
+        } else {
+            ' '
+        };
+        let risk = file
+            .risk_priority
+            .map_or_else(String::new, |priority| format!(" · risk {priority}"));
+        let text = format!("{status} {}{risk}", display_path(&file.path));
+        let style = selected_style(app, Pane::Sidebar, index == selected);
+        row_hit(
+            hits,
+            area,
+            lines.len(),
+            Command::SidebarFile,
+            Argument::Number(index + 1),
+        );
+        lines.push(Line::raw(text).style(style));
+    }
+    if visible != 0 && lines.is_empty() {
+        lines.push(Line::raw("No changed files"));
+    }
+    row_hit(hits, area, lines.len(), Command::Basket, Argument::None);
+    lines.push(Line::raw("[Context basket]"));
+    lines
+}
+
+fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
+    let Some(source) = &app.auxiliary.context else {
+        return vec![Line::raw("Open source with :context_file PATH")];
+    };
+    let mut lines = vec![
+        Line::raw(display_path(source.path())),
+        Line::raw(source.label()),
+    ];
+    let height = usize::from(area.height.saturating_sub(4));
+    let selected = app
+        .auxiliary
+        .context_line
+        .min(source.len().saturating_sub(1));
+    let first = selected
+        .saturating_sub(height / 2)
+        .min(source.len().saturating_sub(height));
+    for index in first..source.len().min(first + height) {
+        if let Some(text) = source.line(index) {
+            let mut line = format!(" {:>4} ", index + 1);
+            let text = text.strip_suffix('\n').unwrap_or(text);
+            super::review::append_source(&mut line, text, area.width.saturating_sub(2));
+            lines.push(Line::raw(line).style(selected_style(
+                app,
+                Pane::Context,
+                index == selected,
+            )));
+        }
+    }
+    lines
+}
+
+fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
+    let visible = usize::from(area.height.saturating_sub(2));
+    let selected = app
+        .auxiliary
+        .drawer
+        .min(app.drawer_entries().count().saturating_sub(1));
+    let first = selected.saturating_sub(visible.saturating_sub(1));
+    let mut lines = Vec::new();
+    for (index, entry) in app.drawer_entries().enumerate().skip(first).take(visible) {
+        let location = entry.location();
+        let line = location
+            .range
+            .map_or_else(String::new, |range| format!(":{}", range.start));
+        let id = display_text(&entry.saved.directive.id);
+        let path = location.path.display();
+        let instruction = display_text(
+            entry
+                .saved
+                .directive
+                .instruction
+                .lines()
+                .next()
+                .unwrap_or_default(),
+        );
+        let stale = if entry.attached.is_none() {
+            " · stale"
+        } else {
+            ""
+        };
+        row_hit(
+            hits,
+            area,
+            lines.len(),
+            Command::DrawerItem,
+            Argument::Number(index + 1),
+        );
+        lines.push(
+            Line::raw(format!("{id} {path}{line}{stale} · {instruction}")).style(selected_style(
+                app,
+                Pane::Drawer,
+                index == selected,
+            )),
+        );
+    }
+    if lines.is_empty() {
+        lines.push(Line::raw("No open directives"));
+    }
+    lines
+}
+
+fn selected_style(app: &App, pane: Pane, selected: bool) -> Style {
+    if selected && app.focus == pane {
+        Style::new().add_modifier(Modifier::REVERSED)
+    } else {
+        Style::new()
+    }
+}
+
+fn row_hit(hits: &mut HitMap, area: Rect, row: usize, command: Command, argument: Argument) {
+    let y = area
+        .y
+        .saturating_add(1 + u16::try_from(row).unwrap_or(u16::MAX - 1));
+    if y < area.bottom().saturating_sub(1) {
+        hits.insert(
+            Rect::new(area.x.saturating_add(1), y, area.width.saturating_sub(2), 1),
+            Hit::Action(Invocation { command, argument }),
+        );
+    }
+}

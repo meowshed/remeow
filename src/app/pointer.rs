@@ -6,6 +6,7 @@ use crate::config::{
     Command,
     invocation::{Argument, Invocation},
 };
+use crate::review::Side;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Hit {
@@ -15,6 +16,7 @@ pub(crate) enum Hit {
         row: usize,
         is_code: bool,
         fold: bool,
+        side: Option<Side>,
     },
     Action(Invocation),
     Occluded,
@@ -47,7 +49,7 @@ impl HitMap {
 }
 
 pub(super) enum Drag {
-    Source(usize),
+    Source(usize, Option<Side>),
     Divider(Pane, Rect),
 }
 
@@ -71,12 +73,14 @@ impl App {
                 Update::Unchanged
             }
             MouseEventKind::Drag(MouseButton::Left) => match self.drag {
-                Some(Drag::Source(start)) => {
+                Some(Drag::Source(start, side)) => {
                     if let Some(Hit::Review {
                         row: end,
                         is_code: true,
+                        side: target,
                         ..
                     }) = hit
+                        && target == side
                     {
                         self.invoke(Invocation {
                             command: Command::ReviewRange,
@@ -118,7 +122,17 @@ impl App {
                         self.drag = Some(Drag::Divider(pane, area));
                         Update::Unchanged
                     }
-                    Some(Hit::Review { row, is_code, fold }) => {
+                    Some(Hit::Review {
+                        row,
+                        is_code,
+                        fold,
+                        side,
+                    }) => {
+                        if let Some(side) = side
+                            && self.review.column() != side
+                        {
+                            self.review.choose_column(side);
+                        }
                         let selected = self.invoke(Invocation {
                             command: Command::ReviewRow,
                             argument: Argument::Number(row),
@@ -127,7 +141,7 @@ impl App {
                             return selected;
                         }
                         if is_code {
-                            self.drag = Some(Drag::Source(row));
+                            self.drag = Some(Drag::Source(row, side));
                         }
                         if fold {
                             self.invoke(Invocation::plain(Command::ReviewToggleFold))

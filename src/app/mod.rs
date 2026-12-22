@@ -1,3 +1,4 @@
+mod auxiliary;
 pub(crate) mod binding;
 pub(crate) mod checkpoints;
 mod chord;
@@ -39,6 +40,7 @@ pub(crate) use pointer::{Hit, HitMap};
 pub use prompt::Prompt;
 pub(crate) const MIN_SIDE_WIDTH: u16 = 80;
 pub(crate) const MIN_DRAWER_HEIGHT: u16 = 14;
+pub(crate) const MIN_PAIRED_WIDTH: u16 = 72;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Pane {
@@ -163,6 +165,8 @@ pub struct App {
     pub(crate) workspace: PathBuf,
     pub(crate) repository: Option<RepositoryView>,
     pub(crate) review: ReviewView,
+    pub(crate) paired_requested: bool,
+    pub(crate) auxiliary: auxiliary::Auxiliary,
     pub(crate) explore: Explore,
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
@@ -210,6 +214,8 @@ impl App {
             workspace: workspace.as_ref().to_owned(),
             repository: None,
             review: ReviewView::default(),
+            paired_requested: false,
+            auxiliary: auxiliary::Auxiliary::default(),
             explore: Explore::default(),
             directives: directives::State::default(),
             binding_ticket: None,
@@ -296,6 +302,7 @@ impl App {
                     .is_some_and(|old| old.comparison.workspace.id == view.comparison.workspace.id);
                 if !same_workspace {
                     self.explore = Explore::default();
+                    self.auxiliary = auxiliary::Auxiliary::default();
                     self.directives = directives::State::default();
                     self.reattach_directive = None;
                     self.draft_retry = None;
@@ -330,9 +337,11 @@ impl App {
                 }
                 self.repository = Some(view);
                 self.repository_notice = None;
+                self.fit_review();
             }
             Ok(None) => {
                 self.repository = None;
+                self.auxiliary = auxiliary::Auxiliary::default();
                 self.review = ReviewView::default();
                 self.explore = Explore::default();
                 self.directives = directives::State::default();
@@ -389,6 +398,20 @@ impl App {
         usize::from(inner.saturating_sub(2))
     }
 
+    fn fit_review(&mut self) {
+        let height = self.review_height();
+        if self.pane_visible(Pane::Main)
+            && let Some(view) = &self.repository
+        {
+            let reserved = self.side_width(Pane::Sidebar, self.width)
+                + self.side_width(Pane::Context, self.width)
+                + 2;
+            let paired =
+                self.paired_requested && self.width.saturating_sub(reserved) >= MIN_PAIRED_WIDTH;
+            self.review.set_paired(&view.review, paired, height);
+        }
+    }
+
     pub(crate) fn pane_visible(&self, pane: Pane) -> bool {
         if self.zoom {
             return self.focus == pane;
@@ -437,9 +460,15 @@ impl App {
                     }
                 }
                 if !self.pane_visible(self.focus) {
+                    self.auxiliary.restore_focus = Some(self.focus);
                     self.focus = Pane::Main;
+                } else if let Some(pane) = self.auxiliary.restore_focus
+                    && self.pane_visible(pane)
+                {
+                    self.focus = pane;
+                    self.auxiliary.restore_focus = None;
                 }
-                self.review.fit(self.review_height());
+                self.fit_review();
                 self.fit_explore();
                 Update::Redraw
             }

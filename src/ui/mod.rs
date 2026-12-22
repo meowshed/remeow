@@ -1,3 +1,4 @@
+mod auxiliary;
 mod conversations;
 mod explore;
 mod protections;
@@ -255,12 +256,38 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
                     .saturating_add(3)
                     .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
                 let x = area.x.saturating_add(1);
+                let width = area.width.saturating_sub(2);
+                if let Some(columns) = app.review.paired_cursors(cursor) {
+                    use crate::review::Side;
+                    let left = width.saturating_sub(1) / 2;
+                    for (rect, side) in [
+                        (Rect::new(x, y, left, 1), Side::Base),
+                        (
+                            Rect::new(x + left + 1, y, width.saturating_sub(left + 1), 1),
+                            Side::Current,
+                        ),
+                    ] {
+                        if columns[side.index()].is_some() {
+                            hits.insert(
+                                rect,
+                                Hit::Review {
+                                    row: number,
+                                    is_code: true,
+                                    fold: false,
+                                    side: Some(side),
+                                },
+                            );
+                        }
+                    }
+                    continue;
+                }
                 hits.insert(
-                    Rect::new(x, y, area.width.saturating_sub(2), 1),
+                    Rect::new(x, y, width, 1),
                     Hit::Review {
                         row: number,
                         is_code: matches!(cursor.row, Row::Line(_, _)),
                         fold: false,
+                        side: None,
                     },
                 );
                 if area.width >= 4 && matches!(cursor.row, Row::File | Row::Hunk(_)) {
@@ -270,6 +297,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
                             row: number,
                             is_code: false,
                             fold: true,
+                            side: None,
                         },
                     );
                 }
@@ -287,7 +315,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
             area.width.saturating_sub(2),
             usize::from(area.height.saturating_sub(2)),
         ),
-        Pane::Sidebar | Pane::Context | Pane::Drawer => Vec::new(),
+        Pane::Sidebar | Pane::Context | Pane::Drawer => auxiliary::lines(app, pane, area, hits),
     };
     frame.render_widget(
         Paragraph::new(lines)

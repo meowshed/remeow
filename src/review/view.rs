@@ -1,9 +1,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::Arc,
 };
 
-use super::model::{File, Hunk, HunkId, Review, ReviewLine, Side};
+use super::model::{File, Hunk, HunkId, PairedLines, Review, ReviewLine, Side};
 use crate::{
     packet::LineRange,
     store::{ReviewMark, ReviewState},
@@ -104,6 +105,8 @@ pub(crate) struct ReviewView {
     single_file: bool,
     marks: Vec<FileMarks>,
     projection: Projection,
+    paired: bool,
+    column: Side,
     pub fallback: Option<&'static str>,
     selection: Option<SourceSelection>,
 }
@@ -119,7 +122,7 @@ impl ReviewView {
             let paths = FilePaths::new(old, next);
             mapped_range = previous_selection.as_ref().and_then(|selection| {
                 let anchor = |row| {
-                    let cursor = self.projection.at(row - 1);
+                    let cursor = self.projection.at(row - 1, selection.side);
                     let (cursor, fallback) = remap(old, next, &paths, cursor);
                     fallback.is_none().then_some(cursor)
                 };
@@ -151,20 +154,8 @@ impl ReviewView {
         }
         self.marks = marks;
         self.rebuild(next);
-        if let Some((start, end, origin, side)) = mapped_range
-            && self.projection.accepts(start)
-            && self.projection.accepts(end)
-            && let (Some(start), Some(end)) = (self.row_number(start), self.row_number(end))
-            && let Some(origin) = self.row_number(origin)
-            && self.selection_side(start, end, next) == Some(side)
-        {
-            self.selection = Some(SourceSelection {
-                start: start.min(end),
-                end: start.max(end),
-                origin,
-                side,
-            });
-        } else if previous_selection.is_some() && self.fallback.is_none() {
+        self.restore_selection(mapped_range, next);
+        if self.selection.is_none() && previous_selection.is_some() && self.fallback.is_none() {
             self.fallback = Some("Selection changed · range cleared");
         }
         self.top = self
@@ -172,6 +163,90 @@ impl ReviewView {
             .unwrap_or_default()
             .saturating_sub(lines_above);
         self.fit(height);
+    }
+
+    fn restore_selection(
+        &mut self,
+        anchors: Option<(Cursor, Cursor, Cursor, Side)>,
+        review: &Review,
+    ) {
+        if let Some((start, end, origin, side)) = anchors
+            && self.projection.accepts(start)
+            && self.projection.accepts(end)
+            && let (Some(start), Some(end)) = (self.row_number(start), self.row_number(end))
+            && let Some(origin) = self.row_number(origin)
+            && self.selection_side(start, end, review) == Some(side)
+        {
+            self.selection = Some(SourceSelection {
+                start: start.min(end),
+                end: start.max(end),
+                origin,
+                side,
+            });
+        }
+    }
+
+    pub(crate) fn set_paired(&mut self, review: &Review, paired: bool, height: usize) {
+        if self.paired == paired {
+            self.fit(height);
+            return;
+        }
+        let lines_above = self.position().unwrap_or_default().saturating_sub(self.top);
+        let anchors = self.selection.take().map(|selection| {
+            let at = |row| self.projection.at(row - 1, selection.side);
+            (
+                at(selection.start),
+                at(selection.end),
+                at(selection.origin),
+                selection.side,
+            )
+        });
+        if let Some((_, _, _, side)) = anchors {
+            self.column = side;
+        } else if paired
+            && let Some(file) = review.files.get(self.cursor.file)
+            && let Row::Line(hunk, line) = self.cursor.row
+        {
+            self.column = self.line_side(file.hunks[hunk].lines[line]);
+        }
+        self.paired = paired;
+        self.rebuild(review);
+        self.restore_selection(anchors, review);
+        self.top = self
+            .position()
+            .unwrap_or_default()
+            .saturating_sub(lines_above);
+        self.fit(height);
+    }
+
+    pub(crate) fn paired(&self) -> bool {
+        self.paired
+    }
+
+    pub(crate) fn column(&self) -> Side {
+        self.column
+    }
+
+    pub(crate) fn choose_column(&mut self, side: Side) {
+        self.column = side;
+        if self.paired
+            && let Some(row) = self.position()
+        {
+            self.cursor = self.projection.at(row, side);
+        }
+        self.clear_selection();
+    }
+
+    pub(crate) fn line_side(&self, line: ReviewLine) -> Side {
+        if line.current.is_none() || (self.column == Side::Base && line.base.is_some()) {
+            Side::Base
+        } else {
+            Side::Current
+        }
+    }
+
+    pub(crate) fn paired_cursors(&self, cursor: Cursor) -> Option<[Option<Cursor>; 2]> {
+        self.projection.paired_cursors(cursor)
     }
 
     pub(crate) fn row_number(&self, cursor: Cursor) -> Option<usize> {
@@ -190,8 +265,8 @@ impl ReviewView {
         if !self.contains_row(start) || !self.contains_row(end) {
             return None;
         }
-        let start = self.projection.at(start - 1);
-        let end = self.projection.at(end - 1);
+        let start = self.projection.at(start - 1, self.column);
+        let end = self.projection.at(end - 1, self.column);
         if start.file != end.file {
             return None;
         }
@@ -201,7 +276,17 @@ impl ReviewView {
         let file = &review.files[start.file];
         let first = file.hunks[left].lines[a];
         let last = file.hunks[right].lines[b];
-        if first.current.is_some() && last.current.is_some() {
+        if self.paired {
+            return match self.column {
+                Side::Base => (first.base.is_some() && last.base.is_some()).then_some(Side::Base),
+                Side::Current => {
+                    (first.current.is_some() && last.current.is_some()).then_some(Side::Current)
+                }
+            };
+        }
+        if self.column == Side::Base && first.base.is_some() && last.base.is_some() {
+            Some(Side::Base)
+        } else if first.current.is_some() && last.current.is_some() {
             Some(Side::Current)
         } else if first.base.is_some() && last.base.is_some() {
             Some(Side::Base)
@@ -211,7 +296,7 @@ impl ReviewView {
     }
 
     pub(crate) fn select_row(&mut self, row: usize) {
-        self.cursor = self.projection.at(row - 1);
+        self.cursor = self.projection.at(row - 1, self.column);
         self.selection = None;
         self.fallback = None;
     }
@@ -243,6 +328,13 @@ impl ReviewView {
                 .is_some_and(|row| (selection.start..=selection.end).contains(&row))
     }
 
+    pub(crate) fn selected_in_column(&self, cursor: Cursor, file: &File, side: Side) -> bool {
+        self.selection
+            .as_ref()
+            .is_some_and(|selection| selection.side == side)
+            && self.in_selection(cursor, file)
+    }
+
     pub(crate) fn clear_selection(&mut self) {
         self.selection = None;
     }
@@ -262,7 +354,9 @@ impl ReviewView {
             .saturating_add(height - 1)
             .min(self.projection.len - 1);
         if position < self.top || position > bottom {
-            self.cursor = self.projection.at(position.clamp(self.top, bottom));
+            self.cursor = self
+                .projection
+                .at(position.clamp(self.top, bottom), self.column);
         }
     }
 
@@ -281,10 +375,32 @@ impl ReviewView {
         self.cursor
     }
 
+    pub(crate) fn select_file(&mut self, review: &Review, file: usize, height: usize) {
+        let next = Cursor {
+            file,
+            row: Row::File,
+        };
+        if review.files.get(file).is_some() {
+            self.cursor = next;
+            self.selection = None;
+            self.fallback = None;
+            self.rebuild(review);
+            self.fit(height);
+        }
+    }
+
     pub(crate) fn rows(&self, height: usize) -> impl Iterator<Item = (Cursor, bool)> + '_ {
         let (top, selected) = self.window(height);
         let end = self.projection.len.min(top.saturating_add(height));
-        (top..end).map(move |row| (self.projection.at(row), row == selected))
+        (top..end).map(move |row| {
+            let current = row == selected;
+            let cursor = if current && self.projection.accepts(self.cursor) {
+                self.cursor
+            } else {
+                self.projection.at(row, self.column)
+            };
+            (cursor, current)
+        })
     }
 
     pub(crate) fn single_file(&self) -> bool {
@@ -400,15 +516,19 @@ impl ReviewView {
             file.hunks.get(hunk)?.lines.get(line).copied()
         };
         let (side, range) = if let Some(selected) = &self.selection {
-            let first = projected_line(self.projection.at(selected.start - 1))?;
-            let last = projected_line(self.projection.at(selected.end - 1))?;
+            let first = projected_line(self.projection.at(selected.start - 1, selected.side))?;
+            let last = projected_line(self.projection.at(selected.end - 1, selected.side))?;
             let line = |entry: ReviewLine| match selected.side {
                 Side::Base => entry.base,
                 Side::Current => entry.current,
             };
             (selected.side, line(first)?..line(last)? + 1)
         } else if let Some(line) = projected_line(self.cursor) {
-            let (side, line) = line.location();
+            let side = self.line_side(line);
+            let line = match side {
+                Side::Base => line.base?,
+                Side::Current => line.current?,
+            };
             (side, line..line + 1)
         } else {
             let hunk = file.hunks.get(self.cursor.row.hunk()?)?;
@@ -455,12 +575,18 @@ impl ReviewView {
         };
         let row = row.min(self.projection.len - 1);
         if row != position {
-            self.cursor = self.projection.at(row);
+            self.cursor = self.projection.at(row, self.column);
         }
         self.fit(height);
     }
 
     pub(crate) fn apply_visual(&mut self, review: &Review, action: Motion, height: usize) {
+        if self.paired
+            && self.selection.is_none()
+            && let Row::Line(hunk, line) = self.cursor.row
+        {
+            self.column = self.line_side(review.files[self.cursor.file].hunks[hunk].lines[line]);
+        }
         let origin = self
             .selection
             .as_ref()
@@ -547,7 +673,7 @@ impl ReviewView {
         } else {
             0..review.files.len()
         };
-        self.projection = Projection::build(review, &self.marks, files);
+        self.projection = Projection::build(review, &self.marks, files, self.paired);
     }
 
     pub(crate) fn fit(&mut self, height: usize) {
@@ -587,10 +713,16 @@ struct ProjectedFile {
 struct ProjectedHunk {
     start: usize,
     lines: usize,
+    paired: Option<Arc<PairedLines>>,
 }
 
 impl Projection {
-    fn build(review: &Review, marks: &[FileMarks], files: impl Iterator<Item = usize>) -> Self {
+    fn build(
+        review: &Review,
+        marks: &[FileMarks],
+        files: impl Iterator<Item = usize>,
+        paired: bool,
+    ) -> Self {
         let mut projection = Self::default();
         for index in files {
             let file = &review.files[index];
@@ -616,10 +748,14 @@ impl Projection {
             } else {
                 for (hunk, item) in file.hunks.iter().enumerate() {
                     let start = projection.len;
-                    let lines = if state.hunks[hunk].folded {
-                        0
+                    let open = !state.hunks[hunk].folded;
+                    let pairs = (open && paired).then(|| Arc::clone(&item.paired));
+                    let lines = if open {
+                        pairs
+                            .as_ref()
+                            .map_or_else(|| item.lines.len(), |pairs| pairs.len())
                     } else {
-                        item.lines.len()
+                        0
                     };
                     projection.targets.push((
                         start,
@@ -628,7 +764,11 @@ impl Projection {
                             row: Row::Hunk(hunk),
                         },
                     ));
-                    projected.hunks.push(ProjectedHunk { start, lines });
+                    projected.hunks.push(ProjectedHunk {
+                        start,
+                        lines,
+                        paired: pairs,
+                    });
                     projection.len += 1 + lines;
                 }
             }
@@ -637,7 +777,7 @@ impl Projection {
         projection
     }
 
-    fn at(&self, row: usize) -> Cursor {
+    fn at(&self, row: usize, side: Side) -> Cursor {
         let index = self.files.partition_point(|file| file.start <= row) - 1;
         let file = &self.files[index];
         let part = if row == file.start {
@@ -650,7 +790,16 @@ impl Projection {
             if offset == 0 {
                 Row::Hunk(hunk)
             } else {
-                Row::Line(hunk, offset - 1)
+                let line = file.hunks[hunk]
+                    .paired
+                    .as_ref()
+                    .map_or(offset - 1, |paired| {
+                        let pair = paired.row(offset - 1);
+                        pair[side.index()]
+                            .or(pair[1 - side.index()])
+                            .expect("paired row has a source")
+                    });
+                Row::Line(hunk, line)
             }
         };
         Cursor {
@@ -660,8 +809,26 @@ impl Projection {
     }
 
     fn accepts(&self, cursor: Cursor) -> bool {
-        self.position(cursor)
-            .is_some_and(|position| self.at(position) == cursor)
+        self.position(cursor).is_some_and(|position| {
+            self.at(position, Side::Current) == cursor || self.at(position, Side::Base) == cursor
+        })
+    }
+
+    fn paired_cursors(&self, cursor: Cursor) -> Option<[Option<Cursor>; 2]> {
+        let Row::Line(hunk, line) = cursor.row else {
+            return None;
+        };
+        let index = self
+            .files
+            .binary_search_by_key(&cursor.file, |file| file.index)
+            .ok()?;
+        let pairs = self.files[index].hunks.get(hunk)?.paired.as_ref()?;
+        Some(pairs.row(pairs.position(line)?).map(|item| {
+            item.map(|line| Cursor {
+                file: cursor.file,
+                row: Row::Line(hunk, line),
+            })
+        }))
     }
 
     fn position(&self, cursor: Cursor) -> Option<usize> {
@@ -675,7 +842,13 @@ impl Projection {
             Row::Hunk(hunk) | Row::Line(hunk, _) if hunk < file.hunks.len() => {
                 let projection = &file.hunks[hunk];
                 match cursor.row {
-                    Row::Line(_, line) if line < projection.lines => projection.start + 1 + line,
+                    Row::Line(_, line) => {
+                        let physical = match &projection.paired {
+                            Some(pairs) => pairs.position(line),
+                            None => (line < projection.lines).then_some(line),
+                        };
+                        physical.map_or(projection.start, |row| projection.start + 1 + row)
+                    }
                     _ => projection.start,
                 }
             }

@@ -600,10 +600,10 @@ fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool
             return true;
         };
         let hunk = &file.hunks[index];
-        let lines = if anchor.side == Side::Baseline {
-            &hunk.base
-        } else {
+        let lines = if anchor.side == Side::Current {
             &hunk.current
+        } else {
+            &hunk.base
         };
         range.start.saturating_sub(1) < lines.end && lines.start < range.end
     })

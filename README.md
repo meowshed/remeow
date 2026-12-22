@@ -11,6 +11,9 @@ comparison, and `:worktrees` to switch between existing worktrees.
 In the unified review stream, use `]c` / `[c` to move between hunks, `f` to
 focus the current file, and `za` to fold or unfold. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
+Press `v` to switch to [side-by-side](project/specs/SPC-0025-review-panes.md)
+at the same source location. Use `e` for the file list and
+`:context_file PATH` to read another file beside the review.
 Press `x` on a text hunk to preview its reverse patch. Use
 `:reject_patch PATH` to save it to a new file, or `u` to inspect recovery
 history. See [reverse patches](project/specs/SPC-0023-reverse-patch.md).

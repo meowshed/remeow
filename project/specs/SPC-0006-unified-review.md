@@ -14,7 +14,7 @@ When a Git worktree opens, the main pane presents a continuous unified
 comparison from the selected base to the working tree. A sticky header shows
 the workspace, base and active path. The default order is by path. The review
 model has a priority slot for [#20](https://github.com/meowshed/remeow/issues/20).
-The split projection follows in [#9](https://github.com/meowshed/remeow/issues/9).
+The stream also has a [paired projection](SPC-0025-review-panes.md).
 
 ## Boundary
 
@@ -42,6 +42,7 @@ Starlark theme roles `diff_added` and `diff_removed`.
 | `]c` / `[c` | `:review_next_hunk` / `:review_previous_hunk` | Jump between visible changes |
 | `]u` / `[u` | `:review_next_unreviewed` / `:review_previous_unreviewed` | Jump between unreviewed changes |
 | `f` | `:review_file_scope` | Toggle between all files and the current file |
+| `v` | `:review_projection` | Toggle between unified and side-by-side |
 | `za` | `:review_toggle_fold` | Toggle the active file or hunk fold |
 | `zm` / `zR` | `:review_fold_all` / `:review_unfold_all` | Collapse or expand the stream |
 | `a` / `A` | `:review_accept_hunk` / `:review_accept_file` | Mark and collapse the hunk or file |

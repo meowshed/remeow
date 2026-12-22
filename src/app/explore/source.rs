@@ -28,11 +28,11 @@ pub struct SourceLocation {
     identity: blake3::Hash,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Document {
     pub path: PathBuf,
     text: Arc<str>,
-    starts: Vec<usize>,
+    starts: Arc<[usize]>,
     identity: blake3::Hash,
     revision: Option<Revision>,
 }

@@ -53,6 +53,67 @@ pub(crate) struct Hunk {
     pub base: Range<u32>,
     pub current: Range<u32>,
     pub lines: Vec<ReviewLine>,
+    pub(super) paired: Arc<PairedLines>,
+}
+
+#[derive(Default)]
+pub(super) struct PairedLines {
+    rows: Vec<[Option<usize>; 2]>,
+    by_line: Vec<usize>,
+}
+
+impl PairedLines {
+    fn new(lines: &[ReviewLine]) -> Self {
+        let mut paired = Self {
+            rows: Vec::new(),
+            by_line: vec![0; lines.len()],
+        };
+        let mut start = 0;
+        while let Some(line) = lines.get(start) {
+            if line.base.is_some() && line.current.is_some() {
+                paired.push([Some(start), Some(start)]);
+                start += 1;
+            } else {
+                let count = lines[start..]
+                    .iter()
+                    .take_while(|line| line.base.is_none() || line.current.is_none())
+                    .count();
+                let change = start..start + count;
+                let mut left = change.clone().filter(|&index| lines[index].base.is_some());
+                let mut right = change
+                    .clone()
+                    .filter(|&index| lines[index].current.is_some());
+                loop {
+                    let row = [left.next(), right.next()];
+                    if row == [None, None] {
+                        break;
+                    }
+                    paired.push(row);
+                }
+                start = change.end;
+            }
+        }
+        paired
+    }
+
+    fn push(&mut self, row: [Option<usize>; 2]) {
+        for line in row.into_iter().flatten() {
+            self.by_line[line] = self.rows.len();
+        }
+        self.rows.push(row);
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(super) fn row(&self, index: usize) -> [Option<usize>; 2] {
+        self.rows[index]
+    }
+
+    pub(super) fn position(&self, line: usize) -> Option<usize> {
+        self.by_line.get(line).copied()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,10 +122,20 @@ pub(crate) struct ReviewLine {
     pub current: Option<u32>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum Side {
     Base,
+    #[default]
     Current,
+}
+
+impl Side {
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Self::Base => 0,
+            Self::Current => 1,
+        }
+    }
 }
 
 impl ReviewLine {
@@ -322,8 +393,12 @@ impl File {
         self.source(side).map(|source| source.identity)
     }
 
-    pub(super) fn source_line(&self, side: Side, index: u32) -> Option<&str> {
+    pub(crate) fn source_line(&self, side: Side, index: u32) -> Option<&str> {
         self.source(side)?.line(index)
+    }
+
+    pub(crate) fn source_line_count(&self, side: Side) -> usize {
+        self.source(side).map_or(0, Text::len)
     }
 
     fn source(&self, side: Side) -> Option<&Text> {
@@ -360,6 +435,7 @@ fn context_hunks(
                 base: base_start..base_start,
                 current: current_start..current_start,
                 lines: Vec::new(),
+                paired: Arc::default(),
             }
         });
         extend_context(group, change.before.start - group.base.end);
@@ -396,6 +472,7 @@ fn finish(mut hunk: Hunk, base: &Text, current: &Text) -> Hunk {
         .min(base.len() as u32 - hunk.base.end)
         .min(current.len() as u32 - hunk.current.end);
     extend_context(&mut hunk, count);
+    hunk.paired = Arc::new(PairedLines::new(&hunk.lines));
     let mut fingerprint = blake3::Hasher::new();
     for line in &hunk.lines {
         let (side, index) = line.location();

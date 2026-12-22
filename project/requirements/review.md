@@ -73,10 +73,11 @@ Verification and scope are specified in [#16](https://github.com/meowshed/remeow
 ## REQ-0014
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/ui/review.rs, tests/shell.rs]
 
 Remeow MUST give the reviewer unified and side-by-side views of the same selected change in fixed semantic panes.
 
