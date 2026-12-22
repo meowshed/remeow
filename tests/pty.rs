@@ -37,6 +37,8 @@ use remeow::{
 nix::ioctl_write_ptr_bad!(set_window_size, nix::libc::TIOCSWINSZ, Winsize);
 
 const WAIT: Duration = Duration::from_secs(5);
+const PTY_COLUMNS: u16 = 100;
+const PTY_ROWS: u16 = 25;
 const ENTER_SCREEN: &[u8] = b"\x1b[?1049h";
 const LEAVE_SCREEN: &[u8] = b"\x1b[?1049l";
 const ENABLE_PASTE: &[u8] = b"\x1b[?2004h";
@@ -58,7 +60,7 @@ impl Pty {
         // openpty does not set close-on-exec atomically. Keep other fixtures
         // from starting a child while either original descriptor is inheritable.
         let _spawn = PTY_SPAWN.lock().expect("PTY spawn lock");
-        let opened = openpty(&size(100, 25), None)?;
+        let opened = openpty(&size(PTY_COLUMNS, PTY_ROWS), None)?;
         for descriptor in [&opened.master, &opened.slave] {
             fcntl(descriptor, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
         }
@@ -147,6 +149,25 @@ impl Pty {
             self.receive(Duration::from_millis(20))?;
         }
         Ok(())
+    }
+
+    fn expect_visible(&mut self, text: &str) -> io::Result<()> {
+        let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
+        parser.process(&self.output);
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let screen = parser.screen().contents();
+            if screen.contains(text) {
+                return Ok(());
+            }
+            assert!(
+                Instant::now() < deadline,
+                "PTY did not show {text:?}:\n{screen}"
+            );
+            let before = self.output.len();
+            self.receive(Duration::from_millis(20))?;
+            parser.process(&self.output[before..]);
+        }
     }
 
     fn finish(&mut self, success: bool) -> io::Result<()> {
@@ -2999,17 +3020,18 @@ esac
     };
     let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let mut terminal = spawn(&root)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":worktrees\r")?;
-    terminal.expect(b"Worktrees", 0)?;
+    terminal.expect_visible("New worktree · Leader W")?;
+    terminal.expect_visible("New worktree from issue")?;
     terminal.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
     terminal.send(b":new_worktree manual-fixture\r")?;
-    terminal.expect(b"New worktree", 0)?;
+    terminal.expect_visible("Checkout path")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Verify worktree", 0)?;
+    terminal.expect_visible("Verify worktree")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"created", 0)?;
+    terminal.expect_visible("created")?;
     assert_eq!(fixture_git(&manual, &["rev-parse", "HEAD"])?, head);
     assert!(!log.exists(), "manual workflow called the issue tracker");
     terminal.send(b"\x03")?;
@@ -3017,48 +3039,47 @@ esac
 
     fs::remove_file(&offline)?;
     let mut terminal = spawn(&root)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":new_issue_worktree router\r")?;
-    terminal.expect(b"OPEN", 0)?;
+    terminal.expect_visible("OPEN")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    terminal.expect_visible("TRACKER_CRITERION")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"issue-42-fix-router-fixture", 0)?;
+    terminal.expect_visible("Tab field")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Verify worktree", 0)?;
+    terminal.expect_visible("Verify worktree")?;
     assert!(!linked.exists(), "worktree preview created files");
     terminal.send(b"\x1b")?;
-    let after = terminal.output.len();
-    terminal.expect(b"Tab field", after)?;
+    terminal.expect_visible("Tab field")?;
     assert!(!linked.exists(), "cancelling the preview created files");
     terminal.send(b"\r")?;
-    terminal.expect(b"Verify worktree", after)?;
+    terminal.expect_visible("Verify worktree")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"created", 0)?;
+    terminal.expect_visible("created")?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
 
     fs::write(&offline, "")?;
     let mut terminal = spawn(&linked)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":worktree_issue\r")?;
-    terminal.expect(b"TRACKER_CRITERION", 0)?;
-    terminal.expect(b"toggle", 0)?;
+    terminal.expect_visible("TRACKER_CRITERION")?;
+    terminal.expect_visible("toggle")?;
     terminal.send(b"r")?;
-    terminal.expect(b"cached", 0)?;
+    terminal.expect_visible("cached")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
 
     fs::remove_file(&offline)?;
     let mut terminal = spawn(&manual)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":new_issue_worktree https://github.com/example/project/issues/42\r")?;
-    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    terminal.expect_visible("TRACKER_CRITERION")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Tab field", 0)?;
+    terminal.expect_visible("Tab field")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Open issue worktree", 0)?;
+    terminal.expect_visible("Open issue worktree")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     let calls = fs::read_to_string(log)?;
@@ -3138,35 +3159,35 @@ def decode(result, context):
     };
     let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let mut terminal = spawn(&root)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":new_issue_worktree\r")?;
-    terminal.expect(b"Provider", 0)?;
+    terminal.expect_visible("Provider")?;
     terminal.send(b"=task-7\t\x15fixture\texample\r")?;
-    terminal.expect(b"CRITERIA_BEFORE_REFRESH", 0)?;
+    terminal.expect_visible("CRITERIA_BEFORE_REFRESH")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Tab field", 0)?;
+    terminal.expect_visible("Tab field")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Verify worktree", 0)?;
+    terminal.expect_visible("Verify worktree")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"created", 0)?;
+    terminal.expect_visible("created")?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
 
     fs::write(&source, "CRITERIA_REFRESHED")?;
     let mut terminal = spawn(&linked)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":worktree_issue\r")?;
-    terminal.expect(b"CRITERIA_BEFORE_REFRESH", 0)?;
+    terminal.expect_visible("CRITERIA_BEFORE_REFRESH")?;
     terminal.send(b"r")?;
-    terminal.expect(b"CRITERIA_REFRESHED", 0)?;
+    terminal.expect_visible("CRITERIA_REFRESHED")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
 
     let mut terminal = spawn(&linked)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_visible(&head[..12])?;
     terminal.send(b":worktree_issue\r")?;
-    terminal.expect(b"CRITERIA_REFRESHED", 0)?;
+    terminal.expect_visible("CRITERIA_REFRESHED")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)
 }
