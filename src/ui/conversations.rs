@@ -83,6 +83,10 @@ pub(super) fn lines(
                     Line::raw("[New agent session]"),
                     Some(Invocation::plain(Command::NewAgent)),
                 ));
+                footer.push((
+                    Line::raw("[Send agent task]"),
+                    Some(Invocation::plain(Command::SendAgentTask)),
+                ));
             }
             if let Some(notice) = &app.chat.notice {
                 footer.push((Line::raw(display_text(notice)), None));
@@ -230,7 +234,7 @@ fn thread_label(app: &App, thread: &Thread) -> String {
     )
 }
 
-fn wrap(body: &str, width: u16) -> Vec<Line<'static>> {
+pub(super) fn wrap(body: &str, width: u16) -> Vec<Line<'static>> {
     let width = usize::from(width.max(1));
     let mut rows = Vec::new();
     for raw in body.split('\n') {

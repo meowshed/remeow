@@ -263,7 +263,7 @@ impl App {
         Some(Update::Launch(Box::new(request)))
     }
 
-    fn open_launch(&mut self, choice: Option<&Choice>) {
+    pub(super) fn open_launch(&mut self, choice: Option<&Choice>) {
         let choices = self.launch_choices();
         let selected = choice
             .and_then(|choice| choices.iter().position(|candidate| candidate == choice))

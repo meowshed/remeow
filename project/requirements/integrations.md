@@ -187,3 +187,18 @@ configured foreground or detached editor destination. A detached launch
 MUST keep the TUI usable and report the host's actual outcome.
 
 Verification and scope are specified in [#47](https://github.com/meowshed/remeow/issues/47).
+
+## REQ-0034
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [src/app/tests.rs, tests/git_backend.rs, tests/pty.rs]
+
+ReMeow MUST let the reviewer approve a new Git worktree and send a structured
+task in the chosen worktree, using its own binding and checkpoint. A later
+launch or handoff failure MUST leave the created checkout recoverable.
+
+Verification and scope are specified in [#46](https://github.com/meowshed/remeow/issues/46).

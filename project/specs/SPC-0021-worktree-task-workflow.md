@@ -1,0 +1,57 @@
+---
+id: SPC-0021
+artifact: spec
+status: live
+revised: 2026-12-22
+states: [REQ-0034]
+---
+
+# Worktree task workflow
+
+## Scope
+
+From the worktree picker, choose **New worktree**, **Create worktree and
+send task**, or **Send task to selected worktree**. The corresponding
+commands are `:new_worktree [BRANCH]`,
+`:new_task_worktree [BRANCH]`, and `:send_agent_task [WORKTREE]`.
+Leader `W` opens worktree creation. Leader `S` or the button in General
+starts a task in the current worktree. A worktree argument can be an
+available worktree's number or absolute path.
+
+## Boundary
+
+The form shows the new branch, checkout path and base revision. Set
+`agent_defaults.worktree_base`, `worktree_prefix` and an absolute
+`worktree_directory` in Starlark to change the defaults. The base normally
+starts at HEAD and the checkout path starts beside the current worktree.
+Tab changes the selected field, Ctrl-u clears it and Enter opens a preview.
+The preview resolves the base to a commit and shows the canonical destination.
+It leaves the checkout and branch untouched until confirmed.
+
+## Behaviour
+
+ReMeow creates the linked checkout with native Git and opens the verified
+worktree. The Git base is the checked-out commit. Existing source index
+entries stay in the source worktree. A new task uses the destination's
+settings and review session. A combined task carries the chosen goal and the
+source Context Basket. Sending to an already-open worktree also reads
+the originating basket. Preview verifies each carried pin against the
+destination's source. Changed or unavailable pins appear as omissions.
+The source review keeps its own directives and thread history.
+
+When the destination has a bound agent, the task opens the structured
+handoff preview flow. Otherwise the agent picker opens. Confirm the
+[agent launch and binding](SPC-0019-agent-launch-picker.md) or attach a
+running agent and reopen `send_agent_task`. The final handoff preview shows
+the destination and concrete recipient before publication.
+The destination records its own checkpoint and durable task receipt.
+
+## Failure paths
+
+An existing path, branch or worktree registration prevents creation. Esc
+before approval returns to editing or cancels an unapproved operation.
+If agent launch or handoff fails, the checkout stays available in
+`:worktrees` and the current TUI keeps the unsent goal and carried pins
+available for retry. A task published successfully uses the normal outbox
+receipt and acknowledgement. Retrying agent selection or delivery does
+not recreate the checkout.

@@ -347,10 +347,10 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
     named(&mut app, "worktrees");
     render(&mut app);
     assert_eq!(
-        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 9),
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 8),
         Update::Unchanged
     );
-    let action = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 8);
+    let action = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 7);
     assert_eq!(action, Update::Repository(RepositoryRequest::Worktree(2)));
 }
 
@@ -373,7 +373,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     assert!(matches!(app.modal, Some(Modal::Worktrees { selected: 0 })));
     press(&mut app, 'j');
     render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 30, 10);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 30, 9);
     assert!(matches!(
         app.modal,
         Some(Modal::AgentTarget { selected: Some(ref root), .. })
@@ -414,4 +414,27 @@ settings = config(
     };
     assert_eq!(workspace.root, Path::new("/demo"));
     assert_eq!(selection.model.as_deref(), Some("second"));
+}
+
+#[test]
+fn worktree_picker_dispatches_new_checkout_and_send_task_from_mouse() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    named(&mut app, "worktrees");
+    let rendered = render(&mut app);
+    assert!(rendered.contains("Create worktree and send task"));
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 12);
+    assert!(matches!(app.modal, Some(Modal::WorktreeTask(
+        super::worktree_tasks::Dialog::Draft(ref form)
+    )) if form.with_task));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    named(&mut app, "worktrees");
+    press(&mut app, 'j');
+    render(&mut app);
+    let update = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 10);
+    assert_eq!(update, Update::Repository(RepositoryRequest::Worktree(2)));
+    assert_eq!(
+        app.pending_task.as_ref().unwrap().root,
+        Path::new("/demo/other tree")
+    );
 }

@@ -42,6 +42,9 @@ impl Command {
             | Self::DirectiveResolve
             | Self::DirectiveReattach
             | Self::CreateCheckpoint
+            | Self::NewWorktree
+            | Self::NewTaskWorktree
+            | Self::SendAgentTask
             | Self::OpenAgentTerminal
             | Self::OpenThread
             | Self::DirectiveThread
@@ -50,7 +53,8 @@ impl Command {
             | Self::ResizeSidebar
             | Self::ResizeContext
             | Self::ResizeDrawer
-            | Self::ChooseAgent => ArgumentKind::Number,
+            | Self::ChooseAgent
+            | Self::WorktreeField => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,
             Self::ReviewRange => ArgumentKind::Range,
             _ => ArgumentKind::None,
@@ -71,6 +75,12 @@ impl Command {
             {
                 " [TARGET_FILE]"
             }
+            ArgumentKind::OptionalText
+                if matches!(self, Self::NewWorktree | Self::NewTaskWorktree) =>
+            {
+                " [BRANCH]"
+            }
+            ArgumentKind::OptionalText if self == Self::SendAgentTask => " [WORKTREE]",
             ArgumentKind::OptionalText if self == Self::CreateCheckpoint => " [NAME]",
             ArgumentKind::OptionalText if self == Self::OpenThread => " [general|ID]",
             ArgumentKind::OptionalText => " [ID]",

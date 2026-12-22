@@ -52,6 +52,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .repository_notice
         .as_deref()
         .or(app.handoff_notice.as_deref())
+        .or(app.worktree_task_notice.as_deref())
         .or(app.checkpoint_notice.as_deref())
         .or(app.binding_notice.as_deref())
         .or(app.chat.notice.as_deref())
@@ -84,7 +85,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         );
     }
     let extra = match (fs, selected_notice, app.chord_label()) {
-        (Some(fs), Some(notice), _) => format!("{fs} · {}", display_text(notice)),
+        (Some(fs), Some(notice), _) => format!("{} · {fs}", display_text(notice)),
         (Some(fs), _, Some(_)) => format!("{fs} · {hint}"),
         (Some(fs), _, _) => {
             let binding = app
@@ -665,6 +666,87 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Enter confirm binding · Esc cancel"));
             ("Confirm agent binding", lines)
         }
+        Modal::WorktreeTask(dialog) => {
+            use crate::app::worktree_tasks::Dialog;
+            let mut lines = Vec::new();
+            if let Some(notice) = &app.worktree_task_notice {
+                lines.push(Line::raw(display_text(notice)));
+            }
+            let title = match dialog {
+                Dialog::Draft(form) => {
+                    let fields = if form.with_task { 4 } else { 3 };
+                    for (index, label) in ["Branch", "Checkout path", "Base", "Task goal"]
+                        .into_iter()
+                        .take(fields)
+                        .enumerate()
+                    {
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::WorktreeField,
+                                argument: Argument::Number(index + 1),
+                            },
+                        ));
+                        let marker = if index == form.selected { ">" } else { " " };
+                        lines.push(Line::raw(format!(
+                            "{marker} {label} · {}",
+                            display_text(&form.fields[index])
+                        )));
+                    }
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw(
+                        "[Preview] · Tab field · Ctrl-u clear · Esc cancel",
+                    ));
+                    if form.with_task {
+                        "Create worktree and send task"
+                    } else {
+                        "New worktree"
+                    }
+                }
+                Dialog::Preview(preview) => {
+                    lines.push(Line::raw(format!(
+                        "Branch · {}",
+                        display_text(&preview.plan.branch)
+                    )));
+                    lines.extend(conversations::wrap(
+                        &format!("Checkout · {}", display_path(&preview.plan.path)),
+                        area.width.min(86).saturating_sub(2),
+                    ));
+                    let revision = preview
+                        .plan
+                        .base
+                        .revision
+                        .as_ref()
+                        .map_or("", |revision| revision.id.as_str());
+                    lines.push(Line::raw(format!(
+                        "Base · {} ({revision})",
+                        display_text(&preview.plan.base.label)
+                    )));
+                    if preview.form.with_task {
+                        lines.push(Line::raw(format!(
+                            "Task goal · {}",
+                            display_text(&preview.form.fields[3])
+                        )));
+                        lines.push(Line::raw(format!(
+                            "Context pins to check · {}",
+                            preview.pins.len()
+                        )));
+                    }
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw("[Create] · Enter confirm · Esc edit"));
+                    "Verify worktree"
+                }
+                Dialog::Waiting { creating } => {
+                    lines.push(Line::raw(if *creating {
+                        "Creating Git worktree…"
+                    } else {
+                        "Validating Git worktree…"
+                    }));
+                    "Worktree"
+                }
+            };
+            (title, lines)
+        }
         Modal::Launch(dialog) => {
             use crate::app::launch::Dialog;
             let mut lines = Vec::new();
@@ -830,7 +912,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Worktrees { selected } => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
-                let visible = usize::from(area.height.saturating_sub(3));
+                let visible = usize::from(area.height.saturating_sub(6));
                 let first = selected.saturating_sub(visible.saturating_sub(1));
                 for (index, workspace) in
                     view.worktrees.iter().enumerate().skip(first).take(visible)
@@ -881,6 +963,14 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 } else {
                     lines.push(Line::from("j/k move · Enter or click switch · Esc close"));
                 }
+                if app.command_available(Command::SendAgentTask) {
+                    modal_actions.push((lines.len(), Invocation::plain(Command::SendAgentTask)));
+                    lines.push(Line::raw("Send task to selected worktree"));
+                }
+                modal_actions.push((lines.len(), Invocation::plain(Command::NewWorktree)));
+                lines.push(Line::raw("New worktree · Leader W"));
+                modal_actions.push((lines.len(), Invocation::plain(Command::NewTaskWorktree)));
+                lines.push(Line::raw("Create worktree and send task"));
             } else {
                 lines.push(Line::from("No Git worktree found"));
             }
@@ -895,6 +985,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
             | Modal::Integrations { .. }
+            | Modal::WorktreeTask(_)
             | Modal::Launch(_)
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }

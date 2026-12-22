@@ -390,6 +390,14 @@ impl Builder {
                 target.model = None;
                 provenance.remove("agent_defaults.model");
             }
+            if let Some(directory) = defaults.worktree_directory {
+                ensure!(
+                    directory.is_absolute(),
+                    "agent_defaults.worktree_directory must be absolute"
+                );
+                target.worktree_directory = Some(directory);
+                provenance.insert("agent_defaults.worktree_directory".into(), origin.clone());
+            }
             for (field, slot, value) in [
                 ("adapter", &mut target.adapter, defaults.adapter),
                 ("agent", &mut target.agent, defaults.agent),

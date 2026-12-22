@@ -32,6 +32,9 @@ impl App {
         if matches!(self.modal, Some(Modal::Prompt(_))) {
             return self.prompt_input(key);
         }
+        if let Some(update) = self.worktree_task_text(key) {
+            return update;
+        }
         if let Some(update) = self.conversation_text(key) {
             return update;
         }

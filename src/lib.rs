@@ -44,6 +44,12 @@ enum ReadResult {
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
+    WorktreeTask(
+        Box<(
+            io::Result<app::worktree_tasks::Response>,
+            app::worktree_tasks::Form,
+        )>,
+    ),
     Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
@@ -130,6 +136,26 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         Ok(ticket) => app.binding_ticket = Some(ticket),
                         Err(error) => {
                             app.finish_binding(Err(error));
+                        }
+                    }
+                    runtime.invalidate();
+                }
+                Update::WorktreeTask(request) => {
+                    let form = request.form();
+                    let retry = form.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        let outcome = tokio::task::spawn_blocking(move || request.run(&cancel))
+                            .await
+                            .map_err(io::Error::other)
+                            .and_then(|result| result.map_err(config_error));
+                        Ok(ReadResult::WorktreeTask(Box::new((outcome, form))))
+                    }) {
+                        Ok(ticket) => app.worktree_task_ticket = Some(ticket),
+                        Err(error) => {
+                            app.modal = Some(app::Modal::WorktreeTask(
+                                app::worktree_tasks::Dialog::Draft(retry),
+                            ));
+                            app.worktree_task_notice = Some(error.to_string());
                         }
                     }
                     runtime.invalidate();
@@ -268,9 +294,10 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
                 match (completion.lane, completion.result) {
                     (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
-                        if let Some(view) = &view
-                            && view.comparison.workspace.root != config_root
-                        {
+                        let changed = view
+                            .as_ref()
+                            .is_some_and(|view| view.comparison.workspace.root != config_root);
+                        if changed && let Some(view) = &view {
                             config_root.clone_from(&view.comparison.workspace.root);
                             runtime.workers.cancel_read(ReadKind::Config);
                             terminal.mouse_capture(user_settings.mouse.capture)?;
@@ -279,6 +306,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             request_config(&mut app, &mut runtime, &sources, &config_root);
                         }
                         app.scanned(Ok(view.map(|view| *view)));
+                        if !changed {
+                            app.continue_task();
+                        }
                         if let Some(request) = app.expire_review_marks() {
                             request_directive(&mut app, &mut runtime, request);
                         }
@@ -306,6 +336,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                                 },
                             )
                         });
+                        app.continue_task();
                     }
                     (Lane::Read(ReadKind::Config), Err(error)) => {
                         app.config_notice = Some("Previous configuration kept".into());
@@ -325,6 +356,26 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         });
                         app.conversation_finish(completion.ticket, outcome);
                         request_conversation(&mut app, &mut runtime);
+                    }
+                    (Lane::Effect, result)
+                        if app.worktree_task_ticket == Some(completion.ticket) =>
+                    {
+                        let (outcome, form) = match result {
+                            Ok(ReadResult::WorktreeTask(result)) => {
+                                let (outcome, form) = *result;
+                                (outcome, Some(form))
+                            }
+                            Ok(_) => (
+                                Err(io::Error::other("unexpected worktree creation completion")),
+                                None,
+                            ),
+                            Err(error) => (Err(error), None),
+                        };
+                        if let Some(request) =
+                            app.finish_worktree_task(completion.ticket, outcome, form)
+                        {
+                            request_repository(&mut app, &mut runtime, request);
+                        }
                     }
                     (Lane::Effect, result) if app.editor_ticket == Some(completion.ticket) => {
                         if app.accept_editor_result(completion.ticket) {

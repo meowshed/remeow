@@ -395,3 +395,65 @@ fn empty_and_sha256_git_worktrees_have_explicit_compare_endpoints() {
     assert_eq!(initialized.base.revision.unwrap().id.len(), 64);
     assert!(initialized.changes.is_empty());
 }
+
+#[test]
+fn worktree_creation_pins_its_commit_and_rejects_branch_or_path_collisions() {
+    let area = tempfile::tempdir().unwrap();
+    let repo = Repo::new("sha1");
+    repo.write("base.txt", "original\n");
+    repo.commit_all("base");
+    let backend = GitBackend;
+    let source = backend.discover(repo.root()).unwrap().unwrap();
+    let target = area.path().join("checkout with spaces");
+    let occupied = area.path().join("already present");
+    fs::create_dir(&occupied).unwrap();
+    assert!(
+        backend
+            .preview_worktree(&source, &occupied, "topic/preview", "HEAD")
+            .is_err()
+    );
+    assert!(
+        backend
+            .preview_worktree(&source, &target, "main", "HEAD")
+            .is_err()
+    );
+    assert!(
+        backend
+            .preview_worktree(&source, &target, "not a valid branch", "HEAD")
+            .is_err()
+    );
+    let plan = backend
+        .preview_worktree(&source, &target, "topic/approved", "HEAD")
+        .unwrap();
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    assert!(!target.exists());
+    repo.write("base.txt", "moved head\n");
+    repo.commit_all("later commit");
+    repo.write("staged.txt", "staged fixture\n");
+    repo.git(&["add", "staged.txt"]);
+    let index = repo.git(&["diff", "--cached", "--raw"]);
+    let created = backend.create_worktree(&plan).unwrap();
+    assert_eq!(
+        fs::read(created.root.join("base.txt")).unwrap(),
+        b"original\n"
+    );
+    assert_eq!(
+        backend
+            .resolve_base(&created, "HEAD")
+            .unwrap()
+            .revision
+            .unwrap()
+            .id,
+        base
+    );
+    assert_eq!(repo.git(&["diff", "--cached", "--raw"]), index);
+    assert!(backend.create_worktree(&plan).is_err());
+    let worktrees = backend.workspaces(&source).unwrap();
+    assert_eq!(
+        worktrees
+            .iter()
+            .filter(|entry| entry.root == created.root)
+            .count(),
+        1
+    );
+}

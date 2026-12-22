@@ -2,6 +2,8 @@
 
 #[cfg(unix)]
 mod checkpoint;
+mod create_worktree;
+pub use create_worktree::WorktreePlan;
 mod metadata;
 mod plumbing;
 #[cfg(unix)]
