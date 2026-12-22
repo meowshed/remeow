@@ -1,5 +1,6 @@
 //! Prepare a user-scripted delivery and execute it against an explicit approval.
 
+pub(crate) mod artifact;
 pub(crate) mod checks;
 pub(crate) mod editor;
 mod effects;

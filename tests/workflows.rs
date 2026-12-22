@@ -325,3 +325,120 @@ fn external_workflows_use_the_same_checkpoint_handoff_and_cursor_contract() {
         );
     }
 }
+
+#[test]
+fn thread_artifacts_share_message_identity_and_survive_replay() {
+    let fixture = Workflow::new();
+    let target = fixture.target.to_str().unwrap();
+    let connected = fixture.json(&["agent", "--json", "connect", target], None);
+    let binding = connected["binding"]["id"].as_i64().unwrap().to_string();
+    let capture = fixture.json(&["state", "capture", "--json"], None);
+    let preview = fixture.json(
+        &[
+            "handoff",
+            "--json",
+            "preview",
+            "--goal",
+            "Inspect visual results",
+        ],
+        None,
+    );
+    let queued = fixture.json(
+        &[
+            "handoff",
+            "--json",
+            "send",
+            "--goal",
+            "Inspect visual results",
+            "--approve",
+            preview["approval"].as_str().unwrap(),
+        ],
+        None,
+    );
+    let snapshot = queued["receipt"]["snapshot_id"].as_i64().unwrap();
+    let delivery = queued["receipt"]["packet_id"].as_str().unwrap();
+    let png = fixture.root.join("shot.png");
+    image::RgbImage::from_pixel(8, 6, image::Rgb([43, 130, 180]))
+        .save(&png)
+        .unwrap();
+    fs::write(fixture.root.join("report.html"), "<h1>Local report</h1>").unwrap();
+    let send = [
+        "comments",
+        "--json",
+        "--binding",
+        &binding,
+        "--observed",
+        target,
+        "post",
+        "--stdin",
+        "--thread",
+        "1",
+        "--id",
+        "report-1",
+        "--attach",
+        "shot.png",
+        "--artifact",
+        "report.html",
+        "--artifact",
+        "http://localhost:4210/preview",
+        "--delivery-id",
+        delivery,
+    ];
+    let posted = fixture.json(&send, Some(b"Visual and test evidence"));
+    assert_eq!(posted["artifacts"].as_array().unwrap().len(), 3);
+    assert_eq!(posted["artifacts"][0]["media"], "png");
+    assert_eq!(posted["artifacts"][0]["checkpoint"], snapshot);
+    assert_eq!(
+        posted["artifacts"][0]["iteration"],
+        queued["receipt"]["iteration"]
+    );
+    assert_eq!(posted["artifacts"][0]["workspace"], capture["workspace"]);
+    assert_eq!(posted["artifacts"][1]["media"], "report");
+    assert_eq!(posted["artifacts"][2]["source"]["kind"], "link");
+    assert!(posted["artifacts"][0].get("data").is_none());
+
+    fs::remove_file(png).unwrap();
+    let replay = fixture.json(&send, Some(b"Visual and test evidence"));
+    assert_eq!(replay["replayed"], true);
+    assert_eq!(replay["artifacts"], posted["artifacts"]);
+
+    let oversize = fixture.root.join("large.txt");
+    fs::File::create(oversize)
+        .unwrap()
+        .set_len(4 * 1024 * 1024 + 1)
+        .unwrap();
+    let prefix = [
+        "comments",
+        "--json",
+        "--binding",
+        &binding,
+        "--observed",
+        target,
+    ];
+    for (flag, source) in [
+        ("--attach", "large.txt"),
+        ("--attach", "../outside.txt"),
+        ("--artifact", "file:///outside.txt"),
+    ] {
+        let arguments = [
+            prefix.as_slice(),
+            &[
+                "post", "--stdin", "--thread", "1", "--id", "rejected", flag, source,
+            ],
+        ]
+        .concat();
+        assert_eq!(
+            fixture
+                .call(&arguments, Some(b"This message must not be published"))
+                .status
+                .code(),
+            Some(1)
+        );
+    }
+    let show = [prefix.as_slice(), &["show", "--thread", "1"]].concat();
+    let page = fixture.json(&show, None);
+    let events = page["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["message"]["id"], posted["message_id"]);
+    assert_eq!(events[0]["artifacts"], posted["artifacts"]);
+}

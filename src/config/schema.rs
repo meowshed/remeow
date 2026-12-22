@@ -329,6 +329,7 @@ pub enum Purpose {
     VcsRead,
     TrackerRead,
     CheckRead,
+    ArtifactOpen,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

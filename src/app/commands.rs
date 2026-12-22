@@ -68,6 +68,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(available) = self.artifacts_available(command) {
+            return available;
+        }
         if let Some(available) = self.references_available(command) {
             return available;
         }
@@ -300,6 +303,10 @@ impl App {
             self.hits = HitMap::default();
             return Update::Redraw;
         }
+        if matches!(command, Command::Cancel | Command::Close) && self.close_artifacts() {
+            self.hits = HitMap::default();
+            return Update::Redraw;
+        }
         if self.modal.is_some()
             && matches!(command, Command::Cancel | Command::Close | Command::Help)
         {
@@ -343,6 +350,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.artifacts_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.references_action(&action) {
             self.hits = HitMap::default();

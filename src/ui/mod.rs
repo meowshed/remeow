@@ -1,3 +1,4 @@
+mod artifacts;
 mod auxiliary;
 mod conversations;
 mod dashboard;
@@ -1285,6 +1286,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             ("Worktree agent", lines)
         }
+        Modal::Artifacts(dialog) => artifacts::lines(app, dialog, area, &mut modal_actions),
         Modal::References => {
             let references = &app.references;
             let mut lines = vec![Line::raw(format!(
@@ -1553,6 +1555,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::WorkspaceSession(_)
             | Modal::Checks
             | Modal::References
+            | Modal::Artifacts(_)
             | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus

@@ -21,6 +21,7 @@ use std::{
     collections::BTreeMap,
     future::Future,
     io::{self, IsTerminal},
+    path::PathBuf,
     time::Duration,
 };
 
@@ -62,6 +63,8 @@ enum ReadResult {
     Checks(Vec<checks::CheckRun>),
     OpenLink(io::Result<()>),
     References(Vec<packet::Reference>),
+    Artifact(Box<adapter::artifact::View>),
+    ArtifactOpened(PathBuf, i64, io::Result<Option<tempfile::TempPath>>),
     WorktreeTask(
         Box<(
             io::Result<app::worktree_tasks::Response>,
@@ -405,6 +408,36 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
 
                 Update::Checks => request_checks(&mut app, &mut runtime, true),
                 Update::References => request_references(&mut app, &mut runtime),
+                Update::InspectArtifact(id) => {
+                    if let Some(view) = &app.repository {
+                        let workspace = view.comparison.workspace.clone();
+                        let image_preview = app.truecolor;
+                        let ticket = runtime.workers.read_blocking(ReadKind::Artifact, move |_| {
+                            adapter::artifact::inspect(&workspace, id, image_preview)
+                                .map(|view| ReadResult::Artifact(Box::new(view)))
+                                .map_err(config_error)
+                        });
+                        app.artifacts.ticket = Some(ticket);
+                        runtime.invalidate();
+                    }
+                }
+                Update::OpenArtifact(workspace, id) => {
+                    let path = workspace.root.clone();
+                    let settings = app.settings.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        let result = adapter::artifact::open(workspace, id, settings, cancel)
+                            .await
+                            .map_err(config_error);
+                        Ok(ReadResult::ArtifactOpened(path, id, result))
+                    }) {
+                        Ok(ticket) => {
+                            app.artifacts.open_ticket = Some(ticket);
+                            app.artifacts.notice = Some("Opening artifact…".into());
+                        }
+                        Err(error) => app.artifacts.notice = Some(error.to_string()),
+                    }
+                    runtime.invalidate();
+                }
                 Update::OpenLink(url) => {
                     let result = runtime.workers.effect(move |cancel| async move {
                         Ok(ReadResult::OpenLink(
@@ -512,6 +545,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             _ => Err(io::Error::other("unexpected references completion")),
                         });
                         app.references_finished(completion.ticket, outcome);
+                    }
+                    (Lane::Effect, Ok(ReadResult::ArtifactOpened(workspace, id, result))) => {
+                        app.artifact_opened(completion.ticket, workspace, id, result);
+                    }
+                    (Lane::Read(ReadKind::Artifact), result) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Artifact(view) => Ok(*view),
+                            _ => Err(io::Error::other("unexpected artifact completion")),
+                        });
+                        app.artifact_read(completion.ticket, outcome);
                     }
                     (Lane::Read(ReadKind::Dashboard), result) => {
                         let outcome = result.and_then(|result| match result {
@@ -1149,6 +1192,7 @@ fn request_repository(
             app.live_status.ticket = None;
             app.checks.ticket = None;
             app.references.ticket = None;
+            app.artifacts.ticket = None;
             let storage = app.settings.storage.clone();
             runtime
                 .workers

@@ -395,6 +395,7 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
          DROP TABLE comment_event;
          DROP TABLE thread_read;
          DROP TABLE thread_publication;
+         DROP TABLE thread_artifact;
          DROP TABLE thread_message;
          DROP TABLE review_thread;
          DROP TABLE outbox_binding;
@@ -1127,6 +1128,7 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
          DROP TABLE comment_event;
          DROP TABLE thread_read;
          DROP TABLE thread_publication;
+         DROP TABLE thread_artifact;
          DROP TABLE thread_message;
          DROP TABLE review_thread;
          PRAGMA user_version = 2;",

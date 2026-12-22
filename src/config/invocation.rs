@@ -75,6 +75,7 @@ impl Command {
             | Self::DashboardRow
             | Self::CheckRow
             | Self::ShowReference
+            | Self::Artifact
             | Self::DrawerItem
             | Self::WorkspaceSessionRow => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,

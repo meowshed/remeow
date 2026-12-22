@@ -145,10 +145,12 @@ pub(super) fn lines(
                         Some(with_arg(Command::RetryMessage, receipt.delivery_id.clone())),
                     ));
                 }
-                footer.push((
-                    Line::raw("[Compose] · c · j/k history · Esc return"),
-                    Some(Invocation::plain(Command::Directive)),
-                ));
+                let hint = if room.lines.iter().any(|line| !line.artifacts.is_empty()) {
+                    "[Compose] · c · Alt-o artifacts · j/k history · Esc return"
+                } else {
+                    "[Compose] · c · j/k history · Esc return"
+                };
+                footer.push((Line::raw(hint), Some(Invocation::plain(Command::Directive))));
             }
             if let Some(room) = room {
                 let mut history = Vec::new();
@@ -177,14 +179,39 @@ pub(super) fn lines(
                     } else {
                         author.into()
                     };
-                    history.push(Line::from(Span::raw(header)));
-                    history.extend(wrap(&line.message.body, width));
+                    history.push((Line::from(Span::raw(header)), None));
+                    history.extend(
+                        wrap(&line.message.body, width)
+                            .into_iter()
+                            .map(|line| (line, None)),
+                    );
+                    for artifact in &line.artifacts {
+                        history.push((
+                            Line::raw(format!(
+                                "  Artifact #{} · {} · {}",
+                                artifact.id,
+                                artifact.media().label(),
+                                display_text(artifact.name())
+                            )),
+                            usize::try_from(artifact.id).ok().map(|id| Invocation {
+                                command: Command::Artifact,
+                                argument: Argument::Number(id),
+                            }),
+                        ));
+                    }
                 }
                 let end = history
                     .len()
                     .saturating_sub((*offset_from_bottom).min(history.len().saturating_sub(1)));
                 let start = end.saturating_sub(rows.saturating_sub(lines.len() + footer.len()));
-                lines.extend(history.drain(start..end));
+                for (line, action) in history.drain(start..end) {
+                    if draft.is_none()
+                        && let Some(action) = action
+                    {
+                        actions.push((lines.len(), action));
+                    }
+                    lines.push(line);
+                }
             }
             for (line, action) in footer {
                 if let Some(action) = action {

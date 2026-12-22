@@ -22,7 +22,8 @@ Enter to queue the message. The sender sees the active recipient before
 sending. The new message and publication commit together for the exact
 binding. A plain message leaves review marks, the Git index and the last
 iteration checkpoint intact. `S` opens the separate review handoff preview.
-Replies appear while the TUI is open. The human read position and agent
+[Thread artifacts](SPC-0042-thread-artifacts.md) provide screenshots and
+reports with optional checkpoint provenance. Replies appear while the TUI is open. The human read position and agent
 cursors are independent.
 
 ## Boundary
