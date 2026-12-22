@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Operate on a verified local Codex thread through the ReMeow CLI."""
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+VERSION = re.compile(r"codex-cli 0\.174\.[0-9]+")
+THREAD = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
+MAX_MESSAGE = 512 * 1024
+EVENTS = {
+    "SessionStart": "idle",
+    "UserPromptSubmit": "working",
+    "PostToolUse": "working",
+    "PermissionRequest": "needs_attention",
+    "Stop": "idle",
+    "Interrupt": "idle",
+    "SessionEnd": "offline",
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def directory(value):
+    path = Path(value)
+    require(path.is_absolute(), "provide an absolute Codex worktree directory")
+    path = path.resolve(strict=True)
+    require(path.is_dir(), "the Codex worktree directory is unavailable")
+    return path
+
+
+class AppServer:
+    def __init__(self, process):
+        self.process = process
+        self.pending = bytearray()
+        self.sequence = 0
+
+    def send(self, message):
+        self.process.stdin.write((json.dumps(message) + "\n").encode())
+        self.process.stdin.flush()
+
+    def call(self, method, params):
+        self.sequence += 1
+        self.send({"id": self.sequence, "method": method, "params": params})
+        remaining = MAX_MESSAGE
+        deadline = time.monotonic() + 6
+        stream = self.process.stdout
+        while remaining:
+            while b"\n" in self.pending:
+                raw, _, self.pending = self.pending.partition(b"\n")
+                message = json.loads(raw)
+                require(isinstance(message, dict), "Codex returned an invalid RPC message")
+                if "method" in message:
+                    require("id" not in message, "Codex requires an interactive client request")
+                    continue
+                require(message.get("id") == self.sequence, "Codex returned a mismatched RPC response")
+                require("result" in message and "error" not in message, f"Codex could not complete {method}")
+                return message["result"]
+            wait = deadline - time.monotonic()
+            require(wait > 0 and select.select([stream], [], [], wait)[0], f"Codex timed out during {method}")
+            chunk = os.read(stream.fileno(), min(remaining, 16384))
+            require(chunk, f"Codex closed its connection during {method}")
+            self.pending.extend(chunk)
+            remaining -= len(chunk)
+        raise ValueError("Codex response exceeded the integration's size limit")
+
+
+class Codex:
+    def __init__(self, workspace, review_session, home=None, binary=None):
+        self.workspace = directory(workspace)
+        self.review_session = review_session
+        executable = binary or os.environ.get("REMEOW_CODEX_BINARY", "codex")
+        self.binary = shutil.which(executable)
+        require(self.binary, "Codex CLI is unavailable")
+        self.binary = str(Path(self.binary).absolute())
+        self.remeow = os.environ.get("REMEOW_BINARY", "remeow")
+        self.env = os.environ.copy()
+        if home is not None:
+            self.env["CODEX_HOME"] = str(directory(home))
+
+    @contextmanager
+    def server(self):
+        version = subprocess.run([self.binary, "--version"], cwd=self.workspace,
+                                 stdin=subprocess.DEVNULL, capture_output=True, env=self.env, check=True, timeout=5)
+        require(VERSION.fullmatch(version.stdout.decode().strip()), "the preset requires Codex CLI 0.174")
+        with subprocess.Popen([self.binary, "app-server", "--listen", "stdio://"],
+                              cwd=self.workspace, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, env=self.env, bufsize=0) as process:
+            server = AppServer(process)
+            try:
+                info = server.call("initialize", {"clientInfo": {"name": "remeow", "version": "1"}})
+                server.home = directory(info["codexHome"])
+                if configured := self.env.get("CODEX_HOME"):
+                    require(Path(configured).resolve() == server.home, "Codex selected an unexpected home")
+                server.send({"method": "initialized", "params": {}})
+                yield server
+            finally:
+                process.stdin.close()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+    def observation(self, thread, home, expected=None):
+        identity = thread["id"]
+        require(THREAD.fullmatch(identity) and (expected is None or expected == identity),
+                "Codex returned a different or invalid thread UUID")
+        require(thread["ephemeral"] is False and thread["sessionId"] == identity
+                and not thread.get("parentThreadId") and not thread.get("forkedFromId"),
+                "select a saved root Codex thread")
+        require(directory(thread["cwd"]) == self.workspace, "Codex thread belongs to another worktree")
+        environments = thread.get("environments")
+        if environments is not None:
+            require(len(environments) == 1 and environments[0]["environmentId"] == "local"
+                    and directory(environments[0]["cwd"]) == self.workspace,
+                    "Codex thread has a different execution environment")
+        # Use the API's saved path only to distinguish active local rollouts from archives.
+        path = Path(thread["path"])
+        active_sessions = (home / "sessions").resolve(strict=True)
+        require(path.is_absolute() and path.resolve(strict=True).is_relative_to(active_sessions),
+                "Codex did not return an active local thread")
+        title = "".join(character for character in (thread.get("name") or "") if character.isprintable())
+        title = title.encode()[:120 - len(identity)].decode(errors="ignore").strip() or "Codex"
+        return {
+            "version": 1,
+            "adapter": "codex",
+            "provider": "codex",
+            "instance": identity,
+            "label": f"{title} · {identity}",
+            "workspace": str(self.workspace),
+            "target": {
+                "id": identity,
+                "kind": "codex",
+                "fields": {"home": str(home), "thread": identity},
+            },
+        }
+
+    def discover(self):
+        with self.server() as server:
+            data = server.call("thread/list", {
+                "cwd": str(self.workspace), "archived": False, "limit": 20,
+                "sourceKinds": ["cli", "vscode", "exec", "appServer"],
+                "modelProviders": [],
+            })["data"]
+            require(isinstance(data, list) and len(data) <= 20, "invalid Codex thread list")
+            return [self.observation(thread, server.home) for thread in data
+                    if not thread.get("ephemeral") and not thread.get("parentThreadId")
+                    and not thread.get("forkedFromId")]
+
+    def observe(self, identity):
+        require(THREAD.fullmatch(identity), "provide an exact Codex thread UUID")
+        with self.server() as server:
+            result = server.call("thread/read", {"threadId": identity, "includeTurns": False})
+            return self.observation(result["thread"], server.home, identity)
+
+    def launch(self, selected_model, terminal):
+        require(bool(terminal) and terminal[0] != "--",
+                "configure an interactive terminal launcher")
+        params = {"cwd": str(self.workspace), "ephemeral": False}
+        if selected_model != "default":
+            require(MODEL.fullmatch(selected_model), "provide a configured Codex model or default")
+            params["model"] = selected_model
+        with self.server() as server:
+            created = server.call("thread/start", params)
+            thread = created["thread"]
+            identity = thread["id"]
+            require(THREAD.fullmatch(identity) and directory(thread["cwd"]) == self.workspace,
+                    "Codex started a thread in an unexpected worktree")
+            if selected_model != "default":
+                require(created["model"] == selected_model, "Codex selected an unexpected model")
+            server.call("thread/name/set", {"threadId": identity, "name": "ReMeow"})
+        observation = self.observe(identity)
+        home = observation["target"]["fields"]["home"]
+        command = [
+            *terminal, str(Path(__file__).resolve()), "--workspace", str(self.workspace),
+            "--review-session", self.review_session, "--codex-home", home,
+            "--codex-binary", self.binary, "open",
+        ]
+        if selected_model != "default":
+            command.extend(["--model", selected_model])
+        command.append(identity)
+        try:
+            subprocess.run(command, cwd=self.workspace, stdin=subprocess.DEVNULL,
+                           capture_output=True, env=self.env, check=True, timeout=8)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError(f"terminal launch could not be confirmed; resume saved Codex thread {identity}") from error
+        return observation
+
+    def cli(self, *args):
+        process = subprocess.run([self.remeow, "agent", "--session", self.review_session, "--json", *args],
+                                 cwd=self.workspace, stdin=subprocess.DEVNULL,
+                                 capture_output=True, check=True, timeout=5)
+        return json.loads(process.stdout)
+
+    @contextmanager
+    def binding(self, observation, active=None):
+        if active is None:
+            active = self.cli("status")["binding"]
+        require(active is not None, "bind this Codex thread to the worktree in ReMeow first")
+        identity = str(active["id"])
+        with tempfile.TemporaryDirectory(prefix="remeow-codex-") as temp:
+            path = Path(temp) / "target.json"
+            path.write_text(json.dumps(observation), encoding="utf-8")
+            self.cli("verify", identity, "--observed", str(path))
+            yield identity, str(path)
+
+    def receive(self, observation, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments"),
+                "choose list, claim, ack or comments")
+        with self.binding(observation) as (binding, observed):
+            env = dict(os.environ, REMEOW_BINARY=self.remeow, REMEOW_BINDING=binding,
+                       REMEOW_OBSERVED=observed, REMEOW_SESSION=self.review_session,
+                       REMEOW_CONSUMER=observation["instance"])
+            env.pop("REMEOW_DIRECTORY", None)
+            wrapper = Path(__file__).resolve().with_name("remeow-receiver.sh")
+            return subprocess.run(["bash", wrapper, *action], cwd=self.workspace, env=env).returncode
+
+    def open(self, observation, model):
+        thread = observation["instance"]
+        command = [self.binary, "resume"]
+        if model:
+            require(MODEL.fullmatch(model), "provide a configured Codex model")
+            command.extend(["--model", model])
+        command.extend(["--", thread])
+        env = dict(self.env, CODEX_HOME=observation["target"]["fields"]["home"],
+                   REMEOW_CODEX_THREAD=thread, REMEOW_CODEX_WORKSPACE=str(self.workspace),
+                   REMEOW_CODEX_REVIEW_SESSION=self.review_session)
+        os.chdir(self.workspace)
+        os.execvpe(self.binary, command, env)
+
+    def event(self, data, identity):
+        active = self.cli("status")["binding"]
+        if active is None:
+            return
+        saved = active["observation"]
+        if saved["provider"] != "codex" or saved["instance"] != identity:
+            return
+        observation = self.observe(identity)
+        hook = data["hook_event_name"]
+        with self.binding(observation, active) as (binding, observed):
+            now = time.time_ns()
+            self.cli("activity", binding, "--observed", observed, "--state", EVENTS[hook],
+                     "--sequence", str(now), "--observed-at", str(now // 1_000_000_000), "--ttl", "30")
+        if hook == "UserPromptSubmit" and data.get("prompt", "").strip().lower() == "remeow review":
+            prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(self.workspace),
+                                 "--review-session", self.review_session, "receive", identity])
+            instructions = (
+                f"Read queued ReMeow deliveries with {prefix} list and new thread events with "
+                f"{prefix} comments list. Claim an exact delivery by ID. Post replies in the "
+                "matching thread with stable request IDs, then acknowledge that delivery and "
+                "checkpoint the comment cursor after processing. Leave thread resolution to the reviewer."
+            )
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": hook, "additionalContext": instructions,
+            }}))
+
+
+def hook():
+    # Ignore Codex sessions opened outside the explicit ReMeow entry point.
+    identity = os.environ.get("REMEOW_CODEX_THREAD")
+    workspace = os.environ.get("REMEOW_CODEX_WORKSPACE")
+    if not identity or not workspace:
+        return
+    try:
+        # Drain the child input even when a tool event is too large to inspect.
+        raw = sys.stdin.buffer.read(MAX_MESSAGE + 1)
+        if len(raw) > MAX_MESSAGE:
+            while sys.stdin.buffer.read(16384):
+                pass
+            return
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("session_id") != identity:
+            return
+        if data.get("hook_event_name") not in EVENTS or directory(data["cwd"]) != directory(workspace):
+            return
+        client = Codex(workspace, os.environ.get("REMEOW_CODEX_REVIEW_SESSION", "default"))
+        client.event(data, identity)
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+        print("ReMeow could not verify the Codex hook event", file=sys.stderr)
+
+
+def main():
+    if sys.argv[1:] == ["hook"]:
+        hook()
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--review-session", default="default")
+    parser.add_argument("--codex-home")
+    parser.add_argument("--codex-binary")
+    operations = parser.add_subparsers(dest="operation", required=True)
+    operations.add_parser("discover")
+    launch = operations.add_parser("launch")
+    launch.add_argument("--model", default="default")
+    launch.add_argument("terminal", nargs=argparse.REMAINDER)
+    for operation in ("observe", "open", "receive"):
+        command = operations.add_parser(operation)
+        command.add_argument("thread")
+        if operation == "receive":
+            command.add_argument("action", nargs=argparse.REMAINDER)
+        elif operation == "open":
+            command.add_argument("--model")
+    args = parser.parse_args()
+    client = Codex(args.workspace, args.review_session, args.codex_home, args.codex_binary)
+    if args.operation == "discover":
+        print(json.dumps(client.discover()))
+    elif args.operation == "launch":
+        terminal = args.terminal[1:] if args.terminal[:1] == ["--"] else args.terminal
+        print(json.dumps(client.launch(args.model, terminal)))
+    else:
+        observation = client.observe(args.thread)
+        if args.operation == "receive":
+            return client.receive(observation, args.action)
+        if args.operation == "open":
+            client.open(observation, args.model)
+        print(json.dumps(observation))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        print(f"ReMeow Codex: {error}", file=sys.stderr)
+        sys.exit(1)

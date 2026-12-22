@@ -2,7 +2,7 @@
 id: vision
 artifact: vision
 status: live
-revised: 2026-12-21
+revised: 2026-12-22
 ---
 
 # ReMeow
@@ -68,9 +68,10 @@ native host. Live logs, terminal input and approvals stay in that host.
 ## Phase 3. Start work in Remeow
 
 Create a linked Git worktree from a chosen base, branch and checkout path or
-use one already open. Launch an agent in that worktree by choosing the
-integration, agent and model. Confirm the concrete instance to bind to the
-review session. A task preview shows the worktree, recipient, goal and context.
+use one already open. Choose the integration, agent and model to open a
+normal interactive agent session in the configured terminal host. Bind the
+review to that concrete instance or to an existing interactive session.
+A task preview shows the worktree, recipient, goal and context.
 The combined flow creates the checkout, launches or binds the agent, and sends
 the task. If a step fails, the reviewer can resume with the checkout and all
 completed steps still available.

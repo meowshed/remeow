@@ -52,3 +52,12 @@ to the existing receiver wrapper. Install the [OpenCode command
 plugin](opencode-plugin/index.js) to make `/remeow` available in bound
 sessions. Setup, explicit resume and verified activity are described in the
 [OpenCode integration specification](../../project/specs/SPC-0034-opencode-integration.md).
+
+## Codex CLI
+
+The [Codex preset](../adapters/codex-config.star) configures thread
+discovery and creation. Keep the [receiver helper](remeow-codex) next
+to the existing receiver wrapper. Optionally install
+[Codex hooks](codex-hooks.json) for interactive pickup and observed
+activity. The [Codex integration specification](../../project/specs/SPC-0035-codex-integration.md)
+covers setup and exact interactive resume.
