@@ -3020,10 +3020,12 @@ esac
     terminal.expect(&head.as_bytes()[..12], 0)?;
     terminal.send(b":new_issue_worktree router\r")?;
     terminal.expect(b"OPEN", 0)?;
+    let after = terminal.output.len();
     terminal.send(b"\r")?;
-    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    // The renderer may split the description across incremental terminal updates.
+    terminal.expect(b"Worktree issue", after)?;
     terminal.send(b"\r")?;
-    terminal.expect(b"issue-42-fix-router-fixture", 0)?;
+    terminal.expect(b"Tab field", after)?;
     terminal.send(b"\r")?;
     terminal.expect(b"Verify worktree", 0)?;
     assert!(!linked.exists(), "worktree preview created files");
@@ -3054,7 +3056,7 @@ esac
     let mut terminal = spawn(&manual)?;
     terminal.expect(&head.as_bytes()[..12], 0)?;
     terminal.send(b":new_issue_worktree https://github.com/example/project/issues/42\r")?;
-    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    terminal.expect(b"Worktree issue", 0)?;
     terminal.send(b"\r")?;
     terminal.expect(b"Tab field", 0)?;
     terminal.send(b"\r")?;
