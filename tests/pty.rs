@@ -1855,9 +1855,11 @@ settings = config(
             if path.display() == "later"
     )));
     terminal.expect(b"awaiting", after)?;
-    let after = terminal.output.len();
     terminal.send(b":worktree 1\r")?;
-    terminal.expect(b"staged", after)?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("later")?;
+    terminal.send(b"R")?;
+    terminal.expect_visible("staged")?;
     let after = terminal.output.len();
     terminal.send(b":send_agent_task 2\r")?;
     terminal.expect(b"Goal", after)?;
