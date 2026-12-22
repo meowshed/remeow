@@ -33,7 +33,7 @@ impl App {
                         && self.available_worktree(*selected + 1))
                     || (command == Command::Choose && self.available_worktree(*selected + 1));
             }
-            Some(Modal::Help { .. }) => {
+            Some(Modal::Integrations { .. } | Modal::Help { .. }) => {
                 return dialog_motion || matches!(command, Command::Close | Command::Help);
             }
             Some(Modal::ConfigError { .. }) => {
@@ -194,6 +194,13 @@ impl App {
                     );
                     return Update::Redraw;
                 }
+                Some(Modal::Integrations { offset }) => {
+                    let count = self.settings.adapters.len();
+                    *offset = offset
+                        .saturating_add_signed(step)
+                        .min(count.saturating_sub(1));
+                    return Update::Redraw;
+                }
                 Some(Modal::Worktrees { selected }) => {
                     let count = self
                         .repository
@@ -255,6 +262,7 @@ impl App {
                     entries: self.binding_help(query),
                 });
             }
+            (Command::Integrations, _) => self.modal = Some(Modal::Integrations { offset: 0 }),
             (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
             (Command::Worktrees, _) => {
                 let selected = self

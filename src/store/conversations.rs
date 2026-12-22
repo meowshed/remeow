@@ -205,6 +205,32 @@ impl Store {
         })
     }
 
+    pub(crate) fn verify_pending_wake(
+        &self,
+        session: &str,
+        binding: i64,
+        delivery: &str,
+    ) -> Result<bool> {
+        if let Some(message) = parse_chat_id(delivery) {
+            let receipt = self.retry_message(session, message)?;
+            ensure!(
+                receipt.binding == binding,
+                "delivery belongs to another agent binding"
+            );
+            ensure!(!receipt.acknowledged, "delivery was already acknowledged");
+            return Ok(true);
+        }
+        let receipt = self
+            .queued_handoff(session, delivery)?
+            .context("unknown delivery")?;
+        ensure!(
+            receipt.binding_id == binding,
+            "delivery belongs to another agent binding"
+        );
+        ensure!(!receipt.acknowledged, "delivery was already acknowledged");
+        Ok(false)
+    }
+
     pub fn acknowledge_message(
         &mut self,
         access: &CommentAccess<'_>,

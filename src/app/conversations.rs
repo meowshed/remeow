@@ -7,7 +7,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Modal, Update};
 use crate::{
-    adapter::HostRequest,
+    adapter::{HostRequest, wake_profile},
     config::{
         Command, Settings,
         invocation::{Argument, Invocation},
@@ -169,8 +169,7 @@ async fn retry(
         let binding = binding
             .filter(|binding| binding.id == receipt.binding)
             .context("Original target unavailable; message remains queued for that binding")?;
-        let profile = format!("{}-wake", binding.observation.adapter);
-        if settings.command_profiles.contains_key(&profile) {
+        if wake_profile(&settings, &binding.observation.adapter, true).is_some() {
             let path = binding
                 .observation
                 .target

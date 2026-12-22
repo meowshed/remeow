@@ -31,6 +31,10 @@ for the bound agent. Replies appear in the open TUI. Leader `T` can focus
 the agent terminal through a configured host profile. See
 [worktree conversations](project/specs/SPC-0017-worktree-conversations.md).
 
+Use `remeow adapter list` or Leader `I` to inspect configured agent and model
+choices. Discover or launch through a configured adapter using its preview
+and approval. See [agent integration lifecycle](project/specs/SPC-0018-agent-integration-lifecycle.md).
+
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 

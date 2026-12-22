@@ -77,6 +77,9 @@ pub enum Modal {
         path: String,
     },
     AgentStatus,
+    Integrations {
+        offset: usize,
+    },
     AgentPending,
     AgentPreview(Box<binding::Preview>),
     Handoff(handoff::Dialog),

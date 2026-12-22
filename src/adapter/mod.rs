@@ -1,6 +1,7 @@
 //! Prepare a user-scripted delivery and execute it against an explicit approval.
 
 mod effects;
+pub mod lifecycle;
 mod profile;
 
 use std::{
@@ -39,7 +40,7 @@ pub struct Target {
     pub fields: BTreeMap<String, String>,
 }
 
-pub(crate) struct HostRequest {
+pub struct HostRequest {
     pub workspace: Workspace,
     pub binding: i64,
     pub observation: PathBuf,
@@ -53,16 +54,21 @@ impl HostRequest {
             let store = Store::open(&self.workspace)?;
             let observed = Observation::from_file(&self.observation)?;
             let bound = store.verify_active_agent(DEFAULT_SESSION, self.binding, &observed)?;
-            let (purpose, action, arguments) = if let Some(delivery) = self.delivery {
+            let (purpose, action, name, arguments) = if let Some(delivery) = self.delivery {
+                let chat = store.verify_pending_wake(DEFAULT_SESSION, bound.id, &delivery)?;
                 (
                     Purpose::Wake,
                     "wake",
+                    wake_profile(&settings, &bound.observation.adapter, chat)
+                        .context("this adapter has no wake profile for the delivery; the receiver can poll its queue")?,
                     BTreeMap::from([("delivery".into(), json!(delivery))]),
                 )
             } else {
-                (Purpose::Focus, "focus", BTreeMap::new())
+                let name = settings.adapters.get(&bound.observation.adapter)
+                    .and_then(|entry| entry.value.lifecycle.as_ref()?.focus_profile.clone())
+                    .unwrap_or_else(|| format!("{}-focus", bound.observation.adapter));
+                (Purpose::Focus, "focus", name, BTreeMap::new())
             };
-            let name = format!("{}-{action}", bound.observation.adapter);
             let entry = settings
                 .command_profiles
                 .get(&name)
@@ -85,6 +91,21 @@ impl HostRequest {
         Effect::Run(profile).run(String::new(), &cancel).await?;
         Ok(())
     }
+}
+
+pub(crate) fn wake_profile(settings: &Settings, adapter: &str, chat: bool) -> Option<String> {
+    let configured = settings.adapters.get(adapter).and_then(|entry| {
+        let lifecycle = entry.value.lifecycle.as_ref()?;
+        if chat {
+            lifecycle.chat_wake_profile.clone()
+        } else {
+            lifecycle.review_wake_profile.clone()
+        }
+    });
+    configured.or_else(|| {
+        let legacy = format!("{adapter}-wake");
+        (chat && settings.command_profiles.contains_key(&legacy)).then_some(legacy)
+    })
 }
 
 pub fn read_targets(input: impl Read) -> Result<Vec<Target>> {
@@ -261,6 +282,10 @@ impl Request {
                 self.id
             )
         })?;
+        ensure!(
+            adapter.value.review_delivery,
+            "adapter does not accept review packet delivery"
+        );
         let source = adapter
             .origin
             .source
