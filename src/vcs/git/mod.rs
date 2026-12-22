@@ -317,6 +317,14 @@ impl GitBackend {
         }
     }
 
+    pub(crate) fn common_dir(&self, workspace: &Workspace) -> io::Result<PathBuf> {
+        path_result(
+            &workspace.root,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?
+        .canonicalize()
+    }
+
     pub(crate) fn completion_refs(&self, workspace: &Workspace) -> io::Result<Vec<String>> {
         let output = checked(run(
             &workspace.root,

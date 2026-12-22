@@ -43,8 +43,9 @@ in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).
 
 For Starlark settings, start with [examples/config.star](examples/config.star).
-Use `remeow config check` to validate settings, `remeow config show` to inspect
-their redacted values, and `:reload` in the shell to apply changes.
+Use `remeow config project-path` to locate your private project config,
+`remeow config check` to validate settings, `remeow config show` to inspect
+their redacted values and origins, and `:reload` in the shell to apply changes.
 
 Use `remeow packet schema` to print the portable review packet schema.
 `remeow packet check [FILE]` validates a JSON packet and

@@ -63,6 +63,8 @@ enum Command {
 enum ConfigAction {
     Check,
     Show,
+    /// Print the path to the user-owned configuration for the current project.
+    ProjectPath,
 }
 
 #[derive(Subcommand)]
@@ -127,10 +129,20 @@ fn config(options: Options, action: ConfigAction) -> anyhow::Result<()> {
     let directory = std::env::current_dir()?;
     let root = workspace_root(&directory).unwrap_or(directory);
     let sources = Sources::new(options, &root)?;
+    if matches!(action, ConfigAction::ProjectPath) {
+        let path = sources.project_config_path(&root)?.ok_or_else(|| {
+            anyhow::anyhow!("set XDG_CONFIG_HOME or HOME to locate project configuration")
+        })?;
+        writeln!(io::stdout().lock(), "{}", remeow::vcs::display_path(&path))?;
+        return Ok(());
+    }
     let settings = sources.load(&root, &CancellationToken::new())?;
     match action {
         ConfigAction::Check => println!("Configuration is valid"),
         ConfigAction::Show => println!("{}", serde_json::to_string_pretty(&settings.redacted())?),
+        ConfigAction::ProjectPath => {
+            unreachable!("project path is available without loading configuration")
+        }
     }
     Ok(())
 }
