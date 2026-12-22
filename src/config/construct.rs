@@ -47,6 +47,7 @@ struct LayerFields {
     language_servers: Vec<Json>,
     command_profiles: Vec<Json>,
     adapters: Vec<Json>,
+    agent_defaults: Option<super::schema::AgentDefaults>,
     backends: Vec<Json>,
 }
 
@@ -157,7 +158,63 @@ fn keymap_patch(value: Json) -> Result<KeymapPatch> {
 
 fn validate_adapter(adapter: &Adapter) -> Result<()> {
     validate_module(&adapter.module, &adapter.profiles)?;
-    let mut name = adapter.entry.bytes();
+    validate_entry(&adapter.entry)?;
+    ensure!(adapter.agents.len() <= 32, "too many registered agents");
+    for (id, agent) in &adapter.agents {
+        super::schema::identifier(id)?;
+        super::schema::identifier(&agent.provider)?;
+        let mut models = std::collections::BTreeSet::new();
+        ensure!(agent.models.len() <= 64, "too many models for agent {id:?}");
+        for model in &agent.models {
+            ensure!(
+                !model.is_empty()
+                    && model.len() <= 256
+                    && !model.starts_with('-')
+                    && !model
+                        .chars()
+                        .any(|ch| ch.is_control() || ch.is_whitespace()),
+                "invalid model ID for agent {id:?}"
+            );
+            ensure!(
+                models.insert(model),
+                "duplicate model {model:?} for agent {id:?}"
+            );
+        }
+        if let Some(model) = &agent.default_model {
+            ensure!(
+                agent.models.contains(model),
+                "unknown default model {model:?} for {id:?}"
+            );
+        }
+    }
+    if let Some(lifecycle) = &adapter.lifecycle {
+        validate_module(&adapter.module, &lifecycle.profiles)?;
+        for entry in [&lifecycle.discover, &lifecycle.launch]
+            .into_iter()
+            .flatten()
+        {
+            validate_entry(entry)?;
+        }
+        for profile in [
+            &lifecycle.focus_profile,
+            &lifecycle.chat_wake_profile,
+            &lifecycle.review_wake_profile,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            super::schema::identifier(profile)?;
+        }
+        ensure!(
+            lifecycle.launch.is_none() || !adapter.agents.is_empty(),
+            "a launch adapter must declare its agents"
+        );
+    }
+    Ok(())
+}
+
+fn validate_entry(entry: &str) -> Result<()> {
+    let mut name = entry.bytes();
     ensure!(
         name.next()
             .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
@@ -262,6 +319,7 @@ fn decode_layer(value: Json) -> Result<Layer> {
             CommandProfile::validate,
         )?,
         adapters: declarations(raw.adapters, "adapter", validate_adapter)?,
+        agent_defaults: raw.agent_defaults,
         backends: declarations(raw.backends, "backend", validate_backend)?,
     })
 }

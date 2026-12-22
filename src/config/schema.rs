@@ -23,6 +23,7 @@ pub(super) struct Layer {
     pub language_servers: Vec<Declaration<LanguageServer>>,
     pub command_profiles: Vec<Declaration<CommandProfile>>,
     pub adapters: Vec<Declaration<Adapter>>,
+    pub agent_defaults: Option<AgentDefaults>,
     pub backends: Vec<Declaration<Backend>>,
 }
 
@@ -290,6 +291,8 @@ impl LanguageServer {
 #[serde(rename_all = "snake_case")]
 pub enum Purpose {
     Delivery,
+    Discover,
+    Launch,
     Focus,
     Wake,
     VcsRead,
@@ -339,6 +342,46 @@ pub struct Adapter {
     pub entry: String,
     #[serde(default)]
     pub profiles: Vec<String>,
+    #[serde(default = "review_delivery")]
+    pub review_delivery: bool,
+    #[serde(default)]
+    pub agents: BTreeMap<String, AgentDefinition>,
+    pub lifecycle: Option<Lifecycle>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentDefaults {
+    pub adapter: Option<String>,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub worktree_base: Option<String>,
+    pub worktree_prefix: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentDefinition {
+    pub provider: String,
+    #[serde(default)]
+    pub models: Vec<String>,
+    pub default_model: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lifecycle {
+    pub discover: Option<String>,
+    pub launch: Option<String>,
+    #[serde(default)]
+    pub profiles: Vec<String>,
+    pub focus_profile: Option<String>,
+    pub chat_wake_profile: Option<String>,
+    pub review_wake_profile: Option<String>,
+}
+
+fn review_delivery() -> bool {
+    true
 }
 
 fn prepare() -> String {
@@ -429,7 +472,7 @@ fn validate_strings(values: &[String], name: &str) -> Result<()> {
     Ok(())
 }
 
-fn identifier(id: &str) -> Result<()> {
+pub(super) fn identifier(id: &str) -> Result<()> {
     ensure!(
         id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
             && id

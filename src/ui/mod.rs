@@ -654,6 +654,60 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Enter confirm binding · Esc cancel"));
             ("Confirm agent binding", lines)
         }
+        Modal::Integrations { offset } => {
+            let catalogue = crate::adapter::lifecycle::Catalogue::from_settings(&app.settings);
+            let mut lines = Vec::new();
+            for adapter in catalogue.adapters.iter().skip(*offset) {
+                let mut actions = Vec::new();
+                if adapter.discover {
+                    actions.push("discover");
+                } else {
+                    actions.push("explicit target");
+                }
+                if adapter.launch {
+                    actions.push("launch");
+                }
+                if adapter.focus {
+                    actions.push("focus");
+                }
+                if adapter.chat_wake {
+                    actions.push("chat wake");
+                }
+                if adapter.review_wake {
+                    actions.push("review wake");
+                }
+                let selected = if catalogue.defaults.adapter.as_ref() == Some(&adapter.id) {
+                    " (default)"
+                } else {
+                    ""
+                };
+                if lines.len() >= usize::from(area.height.saturating_sub(3)) {
+                    break;
+                }
+                lines.push(Line::raw(format!(
+                    "{}{} · {}",
+                    adapter.id,
+                    selected,
+                    actions.join(" · ")
+                )));
+                for (id, agent) in &adapter.agents {
+                    let models = if agent.models.is_empty() {
+                        "provider default".into()
+                    } else {
+                        agent.models.join(", ")
+                    };
+                    if lines.len() >= usize::from(area.height.saturating_sub(3)) {
+                        break;
+                    }
+                    lines.push(Line::raw(format!("  {id} · {models}")));
+                }
+            }
+            if lines.is_empty() {
+                lines.push(Line::raw("No integrations configured"));
+            }
+            lines.push(Line::raw("j/k scroll · Esc return"));
+            ("Agent integrations", lines)
+        }
         Modal::AgentStatus => {
             let mut lines = if let Some(binding) = app.current_agent() {
                 vec![
@@ -757,6 +811,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
+            | Modal::Integrations { .. }
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }
     );

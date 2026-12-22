@@ -8,9 +8,10 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use remeow::{
-    adapter::{Request, read_targets},
+    adapter::{HostRequest, Request, lifecycle, read_targets},
     config::{Options, Sources, workspace_root},
     packet::ReviewPacket,
+    vcs::{VcsBackend, git::GitBackend},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -24,6 +25,20 @@ pub(crate) struct AdapterArgs {
 enum Action {
     /// Evaluate the routing script and print the exact plan and approval token.
     Preview(Inputs),
+    /// List configured agents, models and host capabilities.
+    List,
+    /// Preview or explicitly approve a provider-discovery operation.
+    Discover(LifecycleInputs),
+    /// Preview or explicitly approve launching one agent in this worktree.
+    Launch(LifecycleInputs),
+    /// Request pickup of an existing delivery through the bound adapter's wake profile.
+    Wake {
+        delivery: String,
+        #[arg(long)]
+        binding: i64,
+        #[arg(long)]
+        observed: PathBuf,
+    },
     /// Recompute and execute an explicitly approved plan.
     Execute {
         #[command(flatten)]
@@ -46,8 +61,68 @@ struct Inputs {
     targets: PathBuf,
 }
 
+#[derive(Args)]
+struct LifecycleInputs {
+    /// Registered adapter ID. The project default is used when omitted.
+    adapter: Option<String>,
+    /// Configured agent ID.
+    #[arg(long)]
+    agent: Option<String>,
+    /// Configured model ID.
+    #[arg(long)]
+    model: Option<String>,
+    /// Approval token for exactly the previewed lifecycle operation.
+    #[arg(long)]
+    approve: Option<String>,
+}
+
 pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
     let (inputs, approval) = match args.action {
+        Action::List => {
+            let catalogue = tokio::task::spawn_blocking(move || {
+                let root = workspace_root(&env::current_dir()?)?;
+                let settings =
+                    Sources::new(options, &root)?.load(&root, &CancellationToken::new())?;
+                Ok::<_, anyhow::Error>(lifecycle::Catalogue::from_settings(&settings))
+            })
+            .await??;
+            return print_json(&catalogue);
+        }
+        Action::Discover(inputs) => {
+            return run_lifecycle(inputs, lifecycle::Operation::Discover, options).await;
+        }
+        Action::Launch(inputs) => {
+            return run_lifecycle(inputs, lifecycle::Operation::Launch, options).await;
+        }
+        Action::Wake {
+            delivery,
+            binding,
+            observed,
+        } => {
+            let directory = env::current_dir()?;
+            let (request, settings) = tokio::task::spawn_blocking(move || {
+                let workspace = GitBackend
+                    .discover(&directory)?
+                    .context("run wake from the bound Git worktree")?;
+                let settings = Sources::new(options, &workspace.root)?
+                    .load(&workspace.root, &CancellationToken::new())?;
+                Ok::<_, anyhow::Error>((
+                    HostRequest {
+                        workspace,
+                        binding,
+                        observation: directory.join(observed),
+                        delivery: Some(delivery),
+                    },
+                    settings,
+                ))
+            })
+            .await??;
+            let delivery = request.delivery.clone();
+            request.run(settings, CancellationToken::new()).await?;
+            return print_json(
+                &serde_json::json!({"version": 1, "delivery_id": delivery, "status": "wake_requested"}),
+            );
+        }
         Action::Preview(inputs) => (inputs, None),
         Action::Execute { inputs, approve } => (inputs, Some(approve)),
     };
@@ -93,6 +168,49 @@ pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
         }
     }
     Ok(())
+}
+
+async fn run_lifecycle(
+    inputs: LifecycleInputs,
+    operation: lifecycle::Operation,
+    options: Options,
+) -> Result<()> {
+    let directory = env::current_dir()?;
+    let approval = inputs.approve.clone();
+    let request = tokio::task::spawn_blocking(move || {
+        ensure!(
+            operation == lifecycle::Operation::Launch || inputs.model.is_none(),
+            "model selection applies to launch"
+        );
+        let workspace = GitBackend
+            .discover(&directory)?
+            .context("run agent lifecycle commands from a Git worktree")?;
+        let sources = Sources::new(options, &workspace.root)?;
+        Ok::<_, anyhow::Error>(lifecycle::Request {
+            workspace,
+            sources,
+            operation,
+            adapter: inputs.adapter,
+            agent: inputs.agent,
+            model: inputs.model,
+        })
+    })
+    .await??;
+    let cancel = CancellationToken::new();
+    if let Some(approval) = approval {
+        let signal_token = cancel.clone();
+        let signal = tokio::spawn(async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                signal_token.cancel();
+            }
+        });
+        let receipt = request.execute(&approval, &cancel).await;
+        signal.abort();
+        print_json(&receipt?)
+    } else {
+        let preview = tokio::task::spawn_blocking(move || request.preview(&cancel)).await??;
+        print_json(&preview)
+    }
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {

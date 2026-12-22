@@ -382,3 +382,265 @@ fn rex_example_rejects_host_aliases_and_partial_target_ids() {
         "full Rex session and block IDs",
     );
 }
+
+#[test]
+fn lifecycle_previews_discovery_and_launch_and_validates_the_returned_instance() {
+    let temp = TempDir::new().unwrap();
+    let area = temp.path().canonicalize().unwrap();
+    let root = area.join("worktree");
+    fs::create_dir(&root).unwrap();
+    assert!(
+        Command::new("git")
+            .current_dir(&root)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["init", "--initial-branch=main"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config = area.join("config.star");
+    let script = area.join("fixture.sh");
+    let output = area.join("output.json");
+    let discovery = area.join("discovery.json");
+    let log = area.join("processed");
+    let wake_log = area.join("wake-log");
+    let wake = area.join("wake.sh");
+    let other_output = area.join("other.json");
+    let data = area.join("state");
+    fs::write(
+        &wake,
+        "#!/bin/sh
+set -eu
+printf '%s %s %s\n' \"$1\" \"$2\" \"$3\" >> \"$4\"
+",
+    )
+    .unwrap();
+    fs::set_permissions(&wake, fs::Permissions::from_mode(0o700)).unwrap();
+    let observed = json!({
+        "version":1,"adapter":"external","provider":"pi","instance":"fixture-instance",
+        "label":"Fixture agent","workspace":root,
+        "target":{"id":"fixture-agent","kind":"terminal","fields":{"name":"fixture-host"}}
+    });
+    let mut other = observed.clone();
+    other["adapter"] = json!("manual");
+    other["provider"] = json!("claude");
+    fs::write(&other_output, other.to_string()).unwrap();
+    fs::write(&output, observed.to_string()).unwrap();
+    fs::write(&discovery, json!([observed]).to_string()).unwrap();
+    fs::write(
+        &script,
+        "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$3\" >> \"$4\"\nexec /bin/cat \"$2\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        area.join("agents.star"),
+        r#"
+api_version = 1
+
+def prepare(packet, context):
+    return {"steps": [{
+        "kind": "publish_file",
+        "label": "Write reviewer packet",
+        "target": context["targets"][0]["id"],
+        "payload": packet["content"]["instruction"],
+    }]}
+
+def locate(request, context):
+    return {"profile": "find"}
+
+def launch(request, context):
+    profile = "start" if request["adapter"] == "external" else "other-start"
+    return {"profile": profile, "args": {"model": request["model"] or "default"}}
+"#,
+    )
+    .unwrap();
+    fs::write(&config, format!(r#"
+settings = config(
+    agent_defaults = {{"adapter": "external", "agent": "console", "model": "pi/quick"}},
+    command_profiles = [
+        command_profile(id = "find", purpose = "discover", target_kind = "workspace",
+            argv = [{script:?}, "{{target.path}}", {discovery:?}, "discover", {log:?}]),
+        command_profile(id = "start", purpose = "launch", target_kind = "workspace",
+            parameters = {{"model": "token"}},
+            argv = [{script:?}, "{{target.path}}", {output:?}, "{{arg.model}}", {log:?}]),
+        command_profile(id = "other-start", purpose = "launch", target_kind = "workspace",
+            parameters = {{"model": "token"}},
+            argv = [{script:?}, "{{target.path}}", {other_output:?}, "{{arg.model}}", {log:?}]),
+        command_profile(id = "chat-wake", purpose = "wake", target_kind = "terminal",
+            parameters = {{"delivery": "token"}},
+            argv = [{wake:?}, "chat", "{{target.name}}", "{{arg.delivery}}", {wake_log:?}]),
+        command_profile(id = "review-wake", purpose = "wake", target_kind = "terminal",
+            parameters = {{"delivery": "token"}},
+            argv = [{wake:?}, "review", "{{target.name}}", "{{arg.delivery}}", {wake_log:?}]),
+    ],
+    adapters = [
+        adapter(id = "external", module = "agents.star", agents = {{"console": {{
+            "provider": "pi", "models": ["pi/quick", "pi/slow"],
+        }}}}, lifecycle = {{"discover": "locate", "launch": "launch", "profiles": ["find", "start"], "chat_wake_profile": "chat-wake", "review_wake_profile": "review-wake"}}),
+        adapter(id = "manual", module = "agents.star", agents = {{"console": {{"provider": "claude"}}}},
+            lifecycle = {{"launch": "launch", "profiles": ["other-start"]}}),
+    ],
+)
+"#, script = script.to_str().unwrap(), output = output.to_str().unwrap(),
+        discovery = discovery.to_str().unwrap(), log = log.to_str().unwrap())).unwrap();
+    let invoke = |group: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .current_dir(&root)
+            .env("XDG_CONFIG_HOME", area.join("home"))
+            .env("XDG_STATE_HOME", &data)
+            .args(["--config"])
+            .arg(&config)
+            .arg(group)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let cli = |args: &[&str]| invoke("adapter", args);
+    let catalogue = parse(cli(&["list"]));
+    assert_eq!(catalogue["adapters"][0]["discover"], true);
+    assert_eq!(catalogue["adapters"][1]["discover"], false);
+    assert_eq!(catalogue["defaults"]["model"], "pi/quick");
+    let missing = cli(&["discover", "manual"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("explicit target"));
+    let preview = parse(cli(&["launch"]));
+    assert_eq!(preview["agent"], "console");
+    assert_eq!(preview["model"], "pi/quick");
+    assert!(!log.exists());
+    let wrong_model = cli(&["launch", "--model", "unknown"]);
+    assert!(!wrong_model.status.success());
+    let changed = cli(&[
+        "launch",
+        "--model",
+        "pi/slow",
+        "--approve",
+        preview["approval"].as_str().unwrap(),
+    ]);
+    assert!(!changed.status.success());
+    assert!(!log.exists());
+    let receipt = parse(cli(&[
+        "launch",
+        "--approve",
+        preview["approval"].as_str().unwrap(),
+    ]));
+    assert_eq!(receipt["observations"], json!([observed]));
+    let discover = parse(cli(&["discover", "external"]));
+    let receipt = parse(cli(&[
+        "discover",
+        "external",
+        "--approve",
+        discover["approval"].as_str().unwrap(),
+    ]));
+    assert_eq!(receipt["observations"], json!([observed]));
+    assert_eq!(fs::read_to_string(&log).unwrap(), "pi/quick\ndiscover\n");
+
+    let manual = parse(cli(&["launch", "manual"]));
+    assert!(manual["model"].is_null());
+    let receipt = parse(cli(&[
+        "launch",
+        "manual",
+        "--approve",
+        manual["approval"].as_str().unwrap(),
+    ]));
+    assert_eq!(receipt["observations"], json!([other]));
+    assert!(
+        !cli(&["launch", "manual", "--model", "custom"])
+            .status
+            .success()
+    );
+
+    use remeow::{
+        agent::Observation,
+        store::{DEFAULT_SESSION, GENERAL_THREAD, MessageDraft, Retention, Store},
+        vcs::{VcsBackend, git::GitBackend},
+    };
+    let workspace = GitBackend.discover(&root).unwrap().unwrap();
+    let baseline = GitBackend.resolve_base(&workspace, "HEAD").unwrap();
+    let mut store = Store::open_in(&data.join("remeow"), &workspace, Retention::default()).unwrap();
+    store.open_session(DEFAULT_SESSION, &baseline).unwrap();
+    let parsed = Observation::read(observed.to_string().as_bytes()).unwrap();
+    let bound = store.connect_agent(DEFAULT_SESSION, &parsed).unwrap();
+    let chat = store
+        .send_message(
+            DEFAULT_SESSION,
+            &bound,
+            GENERAL_THREAD,
+            &MessageDraft {
+                body: "Fixture chat".into(),
+                reply_to: None,
+                delivery_id: None,
+            },
+        )
+        .unwrap();
+    let review_plan = parse(invoke(
+        "handoff",
+        &["--json", "preview", "--goal", "Fixture review"],
+    ));
+    let review = parse(invoke(
+        "handoff",
+        &[
+            "--json",
+            "send",
+            "--goal",
+            "Fixture review",
+            "--approve",
+            review_plan["approval"].as_str().unwrap(),
+        ],
+    ));
+    let packet = review["receipt"]["packet_id"].as_str().unwrap();
+    let id = bound.id.to_string();
+    for delivery in [chat.delivery_id.as_str(), packet] {
+        let response = parse(cli(&[
+            "wake",
+            delivery,
+            "--binding",
+            &id,
+            "--observed",
+            output.to_str().unwrap(),
+        ]));
+        assert_eq!(response["status"], "wake_requested");
+        assert_eq!(response["delivery_id"], delivery);
+    }
+    assert_eq!(
+        fs::read_to_string(&wake_log).unwrap(),
+        format!(
+            "chat fixture-host {}\nreview fixture-host {}\n",
+            chat.delivery_id, packet
+        )
+    );
+    assert!(
+        !store
+            .retry_message(DEFAULT_SESSION, chat.message_id)
+            .unwrap()
+            .acknowledged
+    );
+    assert!(
+        !store
+            .queued_handoff(DEFAULT_SESSION, packet)
+            .unwrap()
+            .unwrap()
+            .acknowledged
+    );
+    assert!(
+        !cli(&[
+            "wake",
+            &chat.delivery_id,
+            "--binding",
+            &id,
+            "--observed",
+            other_output.to_str().unwrap()
+        ])
+        .status
+        .success()
+    );
+
+    let mut invalid = observed;
+    invalid["provider"] = json!("unknown");
+    fs::write(&output, invalid.to_string()).unwrap();
+    let mismatch = cli(&["launch", "--approve", preview["approval"].as_str().unwrap()]);
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("undeclared provider"));
+}

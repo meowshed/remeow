@@ -50,6 +50,7 @@ pub enum Command {
     Worktree,
     AgentConnect,
     AgentStatus,
+    Integrations,
     AgentDisconnect,
     OpenAgentTerminal,
     Base,
@@ -185,6 +186,11 @@ impl Command {
             "Connect or change agent",
         ),
         (Self::AgentStatus, "agent_status", "Show worktree agent"),
+        (
+            Self::Integrations,
+            "integrations",
+            "List agent integrations",
+        ),
         (
             Self::OpenAgentTerminal,
             "open_agent_terminal",
@@ -371,6 +377,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("<Leader> c", Command::Directives),
     ("<Leader> a", Command::AgentConnect),
     ("<Leader> g", Command::AgentStatus),
+    ("<Leader> I", Command::Integrations),
     ("Alt-x", Command::AgentDisconnect),
     ("Alt-r", Command::DirectiveResolve),
     ("Alt-t", Command::DirectiveReattach),

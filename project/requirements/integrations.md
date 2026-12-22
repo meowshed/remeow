@@ -141,3 +141,19 @@ Linked Git worktrees MUST share the external project settings while retaining
 the explicit trust boundary for checked-in scripts.
 
 Verification and scope are specified in [#40](https://github.com/meowshed/remeow/issues/40).
+
+## REQ-0031
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/adapters.rs]
+
+ReMeow MUST expose configured agent and model capabilities, route approved
+discovery and launch through typed Starlark plans, and verify any returned
+agent instance against its requested worktree. Optional host wake MUST
+use the exact queued delivery and its active binding.
+
+Verification and scope are specified in [#41](https://github.com/meowshed/remeow/issues/41).

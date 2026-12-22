@@ -21,8 +21,8 @@ use tokio_util::sync::CancellationToken;
 
 pub use keys::{Command, Keymap};
 pub use schema::{
-    Adapter, Backend, CommandProfile, LanguageServer, Mouse, Parameter, Purpose, SCHEMA_VERSION,
-    Storage, Theme, ThemeColor,
+    Adapter, AgentDefaults, AgentDefinition, Backend, CommandProfile, LanguageServer, Lifecycle,
+    Mouse, Parameter, Purpose, SCHEMA_VERSION, Storage, Theme, ThemeColor,
 };
 
 use crate::vcs::{VcsBackend, git::GitBackend};
@@ -91,6 +91,7 @@ pub struct Settings {
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
     pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
     pub adapters: BTreeMap<String, Entry<Adapter>>,
+    pub agent_defaults: AgentDefaults,
     pub backends: BTreeMap<String, Entry<Backend>>,
     pub provenance: BTreeMap<String, Origin>,
 }
@@ -366,6 +367,49 @@ impl Builder {
             &origin,
         );
         merge(&mut self.settings.adapters, layer.adapters, &origin);
+        if let Some(defaults) = layer.agent_defaults {
+            let target = &mut self.settings.agent_defaults;
+            let provenance = &mut self.settings.provenance;
+            if defaults
+                .adapter
+                .as_ref()
+                .is_some_and(|adapter| target.adapter.as_ref() != Some(adapter))
+            {
+                target.agent = None;
+                target.model = None;
+                provenance.remove("agent_defaults.agent");
+                provenance.remove("agent_defaults.model");
+            }
+            if defaults
+                .agent
+                .as_ref()
+                .is_some_and(|agent| target.agent.as_ref() != Some(agent))
+            {
+                target.model = None;
+                provenance.remove("agent_defaults.model");
+            }
+            for (field, slot, value) in [
+                ("adapter", &mut target.adapter, defaults.adapter),
+                ("agent", &mut target.agent, defaults.agent),
+                ("model", &mut target.model, defaults.model),
+                (
+                    "worktree_base",
+                    &mut target.worktree_base,
+                    defaults.worktree_base,
+                ),
+                (
+                    "worktree_prefix",
+                    &mut target.worktree_prefix,
+                    defaults.worktree_prefix,
+                ),
+            ] {
+                if let Some(value) = value {
+                    *slot = Some(value);
+                    provenance.insert(format!("agent_defaults.{field}"), origin.clone());
+                }
+            }
+        }
+
         merge(&mut self.settings.backends, layer.backends, &origin);
         Ok(())
     }
@@ -432,10 +476,64 @@ impl Settings {
     fn check_profiles(&self) -> Result<()> {
         for (id, entry) in &self.adapters {
             self.check_profile_list(id, &entry.value.profiles, Purpose::Delivery, &entry.origin)?;
+            if let Some(lifecycle) = &entry.value.lifecycle {
+                for profile in &lifecycle.profiles {
+                    ensure!(
+                        self.command_profiles
+                            .get(profile)
+                            .is_some_and(|entry| matches!(
+                                entry.value.purpose,
+                                Purpose::Discover | Purpose::Launch
+                            )),
+                        "adapter {id:?} references missing or incompatible lifecycle profile {profile:?}"
+                    );
+                }
+                for (profile, purpose) in [
+                    (&lifecycle.focus_profile, Purpose::Focus),
+                    (&lifecycle.chat_wake_profile, Purpose::Wake),
+                    (&lifecycle.review_wake_profile, Purpose::Wake),
+                ] {
+                    if let Some(profile) = profile {
+                        self.check_profile_list(
+                            id,
+                            std::slice::from_ref(profile),
+                            purpose,
+                            &entry.origin,
+                        )?;
+                    }
+                }
+            }
         }
         for (id, entry) in &self.backends {
             self.check_profile_list(id, &entry.value.profiles, Purpose::VcsRead, &entry.origin)?;
         }
+        let defaults = &self.agent_defaults;
+        if let Some(adapter) = &defaults.adapter {
+            let entry = self
+                .adapters
+                .get(adapter)
+                .with_context(|| format!("unknown default adapter {adapter:?}"))?;
+            if let Some(agent) = &defaults.agent {
+                let definition =
+                    entry.value.agents.get(agent).with_context(|| {
+                        format!("unknown default agent {agent:?} for {adapter:?}")
+                    })?;
+                if let Some(model) = &defaults.model {
+                    ensure!(
+                        definition.models.contains(model),
+                        "unknown default model {model:?} for {agent:?}"
+                    );
+                }
+            }
+        }
+        ensure!(
+            defaults.agent.is_none() || defaults.adapter.is_some(),
+            "agent_defaults.agent requires an adapter"
+        );
+        ensure!(
+            defaults.model.is_none() || defaults.agent.is_some(),
+            "agent_defaults.model requires an agent"
+        );
         Ok(())
     }
 
@@ -488,6 +586,7 @@ impl Settings {
             "language_servers": origins(&self.language_servers),
             "command_profiles": origins(&self.command_profiles),
             "adapters": origins(&self.adapters),
+            "agent_defaults": self.agent_defaults,
             "backends": origins(&self.backends),
             "provenance": self.provenance,
         })
