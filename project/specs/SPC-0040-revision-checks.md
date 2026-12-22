@@ -11,7 +11,7 @@ states: [REQ-0045]
 ## Scope
 
 Leader `k` or `:checks` opens check runs for the current Git commit through
-GitHub. The worktree picker also links to the current worktree's checks.
+GitHub.
 `:checks PROVIDER` selects a configured local or hosted check adapter.
 
 ## Behaviour

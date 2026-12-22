@@ -1462,8 +1462,6 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     modal_actions.push((lines.len(), Invocation::plain(Command::SendAgentTask)));
                     lines.push(Line::raw("Send task to selected worktree"));
                 }
-                modal_actions.push((lines.len(), Invocation::plain(Command::Checks)));
-                lines.push(Line::raw("Show checks for current worktree"));
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewWorktree)));
                 lines.push(Line::raw("New worktree · Leader W"));
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewIssueWorktree)));
