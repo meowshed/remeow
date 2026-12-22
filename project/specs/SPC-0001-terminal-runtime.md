@@ -44,8 +44,10 @@ through its typed result interface.
   reads run away from the terminal loop. Refresh, search, and config reload each retain one
   running and one pending job. A replacement cancels the running request
   cooperatively and replaces pending work. Workspace generation changes
-  invalidate refresh and search. Moving between worktrees invalidates config
-  reloads from the previous worktree.
+  invalidate worktree reads, including live status and revision checks.
+  A worktree switch also cancels the previous session's tracker requests.
+  The configuration loader invalidates earlier worktree settings when a
+  switch resolves to a new checkout.
 - Effects run in FIFO order in a bounded lane. Each accepted effect reports an
   outcome even if the workspace changed in the meantime. Draining cancels reads
   and returns the outstanding effect results.

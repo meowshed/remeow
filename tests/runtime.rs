@@ -220,3 +220,29 @@ async fn timed_out_and_cancelled_children_are_reaped() {
         io::ErrorKind::Interrupted
     );
 }
+
+#[tokio::test]
+async fn workspace_switch_cancels_running_status_and_check_reads() {
+    let mut workers = Workers::<()>::new(WorkspaceVersion::default());
+    let mut acknowledgements = Vec::new();
+    for kind in [ReadKind::LiveStatus, ReadKind::Checks] {
+        let (cancelled_tx, cancelled_rx) = oneshot::channel();
+        workers.read(kind, move |cancel| async move {
+            cancel.cancelled().await;
+            cancelled_tx.send(()).unwrap();
+            Ok(())
+        });
+        acknowledgements.push(cancelled_rx);
+    }
+    workers.set_workspace(WorkspaceVersion {
+        session: 1,
+        generation: 1,
+    });
+    for acknowledgement in acknowledgements {
+        timeout(Duration::from_secs(2), acknowledgement)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    assert!(workers.next_completion().await.is_none());
+}
