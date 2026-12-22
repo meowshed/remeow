@@ -221,3 +221,20 @@ checkout when selected again, and preserve the saved link if refresh
 fails. Sharing issue context with an agent MUST use a separate user action.
 
 Verification and scope are specified in [#48](https://github.com/meowshed/remeow/issues/48).
+
+## REQ-0039
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [tests/opencode.rs]
+
+The OpenCode preset MUST discover and create sessions in the selected
+worktree and honor the selected OpenCode model. Pickup MUST verify the
+server, OpenCode session and worktree against the active ReMeow binding.
+The receiver MUST reuse the durable handoff and comments CLI, including
+cursor checkpoints and idempotent acknowledgement.
+
+Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85).

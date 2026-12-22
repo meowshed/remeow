@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Verify local OpenCode sessions and route them through the ReMeow CLI."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+
+SESSION = re.compile(r"ses_[A-Za-z0-9]{1,100}")
+VERSION = re.compile(r"2\.5\.[0-9]+")
+MODEL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+(?:#[A-Za-z0-9_.-]+)?")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def endpoint(value):
+    parsed = urlsplit(value)
+    require(parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "::1")
+            and parsed.port and not parsed.username and not parsed.password
+            and not parsed.path and not parsed.query and not parsed.fragment,
+            "select an explicit OpenCode loopback server URL with a port")
+    return value
+
+
+class OpenCode:
+    def __init__(self, args):
+        self.workspace = Path(args.workspace).resolve(strict=True)
+        require(Path(args.workspace).is_absolute() and self.workspace.is_dir(),
+                "provide an absolute OpenCode worktree directory")
+        self.server = endpoint(args.server)
+        self.binary = os.environ.get("REMEOW_OPENCODE_BINARY", "opencode")
+        require(bool(os.environ.get("OPENCODE_PASSWORD")), "export OPENCODE_PASSWORD for the local server")
+        info = self.call("server.info")
+        require(self.server in info.get("urls", []),
+                "OpenCode did not identify itself at the configured endpoint")
+        require(VERSION.fullmatch(info.get("version", "")),
+                "the preset requires an OpenCode 2.5 local server")
+        self.remeow = os.environ.get("REMEOW_BINARY", "remeow")
+        self.review_session = args.review_session
+
+    def call(self, operation, *params, body=None):
+        command = [self.binary, "api", operation, "--server", self.server]
+        for param in params:
+            command.extend(["--param", param])
+        if body is not None:
+            command.extend(["--data", json.dumps(body)])
+        result = subprocess.run(command, cwd=self.workspace, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=5)
+        require(result.returncode == 0,
+                f"OpenCode {operation} failed; check the local server, authentication and session")
+        if not result.stdout:
+            return {}
+        require(len(result.stdout) <= 128 * 1024, "OpenCode response exceeded the size limit")
+        value = json.loads(result.stdout)
+        require(isinstance(value, dict), "OpenCode returned an invalid response")
+        return value
+
+    def observation(self, data, expected=None):
+        identity = data["id"]
+        require(SESSION.fullmatch(identity) and (expected is None or expected == identity),
+                "OpenCode returned a different or invalid session ID")
+        directory = Path(data["location"]["directory"])
+        require(directory.is_absolute() and directory.resolve(strict=True) == self.workspace,
+                "OpenCode session belongs to another worktree")
+        project = data["projectID"]
+        require(isinstance(project, str) and 0 < len(project) <= 128 and project.isascii()
+                and all(character.isalnum() or character in "_-" for character in project),
+                "OpenCode session has an invalid project identity")
+        title = "".join(character for character in data.get("title", "") if character.isprintable())
+        title = title.encode()[:120 - len(identity)].decode(errors="ignore").strip() or "OpenCode"
+        return {
+            "version": 1,
+            "adapter": "opencode",
+            "provider": "opencode",
+            "instance": identity,
+            "label": f"{title} · {identity}",
+            "workspace": str(self.workspace),
+            "target": {
+                "id": identity,
+                "kind": "opencode",
+                "fields": {"server": self.server, "session": identity, "project": project},
+            },
+        }
+
+    def discover(self):
+        page = self.call("session.list", "directory=" + str(self.workspace),
+                         "parentID=null", "archived=false", "limit=20")["data"]
+        require(isinstance(page, list) and len(page) <= 20, "invalid OpenCode session list")
+        return [self.observation(item) for item in page]
+
+    def observe(self, identity):
+        require(SESSION.fullmatch(identity), "provide an exact OpenCode session ID")
+        return self.observation(self.call("session.get", "sessionID=" + identity)["data"], identity)
+
+    def launch(self, selected_model):
+        model = None
+        if selected_model != "default":
+            require(MODEL.fullmatch(selected_model), "use a configured provider/model or default")
+            name, _, variant = selected_model.partition("#")
+            provider, model_id = name.split("/", 1)
+            model = {"providerID": provider, "id": model_id}
+            if variant:
+                model["variant"] = variant
+        data = self.call("session.create", body={
+            "location": {"directory": str(self.workspace)},
+            "title": "ReMeow",
+        })["data"]
+        observation = self.observation(data)
+        if model is not None:
+            try:
+                self.call("session.switchModel", "sessionID=" + observation["instance"], body={"model": model})
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                raise ValueError(f"{error}; session {observation['instance']} can be selected in discovery") from error
+        return observation
+
+    def report(self, observation, binding, observed):
+        identity = observation["instance"]
+        permissions = self.call("session.permission.list", "sessionID=" + identity)["data"]
+        active = self.call("session.active")["data"]
+        require(isinstance(permissions, list) and isinstance(active, dict),
+                "OpenCode did not return verifiable activity")
+        if permissions:
+            state = "needs_attention"
+        else:
+            state = "working" if identity in active else "idle"
+        now = time.time_ns()
+        subprocess.run(
+            [self.remeow, "agent", "--session", self.review_session, "--json",
+             "activity", binding, "--observed", observed, "--state", state,
+             "--sequence", str(now), "--observed-at", str(now // 1_000_000_000), "--ttl", "30"],
+            cwd=self.workspace, stdin=subprocess.DEVNULL, check=True, timeout=5,
+        )
+
+    def receive(self, observation, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
+                "choose list, claim, ack, comments or activity")
+        status = subprocess.run(
+            [self.remeow, "agent", "--session", self.review_session, "--json", "status"],
+            cwd=self.workspace, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=5,
+        )
+        binding = json.loads(status.stdout)["binding"]
+        require(binding is not None, "bind this OpenCode session to the worktree in ReMeow first")
+        saved = binding["observation"]
+        require(all(saved[key] == observation[key] for key in
+                    ("version", "adapter", "provider", "instance", "workspace", "target")),
+                "the active ReMeow binding belongs to another OpenCode session")
+        binding_id = str(binding["id"])
+        with tempfile.TemporaryDirectory(prefix="remeow-opencode-") as directory:
+            observed = str(Path(directory) / "target.json")
+            Path(observed).write_text(json.dumps(observation), encoding="utf-8")
+            if action == ["activity"]:
+                self.report(observation, binding_id, observed)
+                return 0
+            require(action[0] != "activity", "activity takes no arguments")
+            env = dict(os.environ, REMEOW_BINARY=self.remeow, REMEOW_BINDING=binding_id,
+                       REMEOW_OBSERVED=observed, REMEOW_SESSION=self.review_session,
+                       REMEOW_CONSUMER=observation["instance"])
+            env.pop("REMEOW_DIRECTORY", None)
+            wrapper = Path(__file__).resolve().with_name("remeow-receiver.sh")
+            return subprocess.run(["bash", wrapper, *action], cwd=self.workspace, env=env).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", required=True)
+    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--review-session", default="default")
+    operations = parser.add_subparsers(dest="operation", required=True)
+    operations.add_parser("discover")
+    launch = operations.add_parser("launch")
+    launch.add_argument("--model", default="default")
+    observe = operations.add_parser("observe")
+    observe.add_argument("session")
+    receive = operations.add_parser("receive")
+    receive.add_argument("session")
+    receive.add_argument("action", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    client = OpenCode(args)
+    if args.operation == "discover":
+        print(json.dumps(client.discover()))
+    elif args.operation == "launch":
+        print(json.dumps(client.launch(args.model)))
+    else:
+        observation = client.observe(args.session)
+        if args.operation == "receive":
+            return client.receive(observation, args.action)
+        print(json.dumps(observation))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        print(f"ReMeow OpenCode: {error}", file=sys.stderr)
+        sys.exit(1)
