@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     packet::{LineRange, Location, MAX_EXCERPT_BYTES, Pin, RepoPath, Side},
     store::{DEFAULT_SESSION, Store},
-    vcs::{Baseline, Revision, VcsBackend, Workspace, WorkspaceId, display_path, git::GitBackend},
+    vcs::{Baseline, Revision, Workspace, WorkspaceId, display_path},
 };
 
 const MAX_PINS: usize = 256;
@@ -39,11 +39,14 @@ pub(crate) struct Document {
 
 impl Document {
     fn open(context: &ContextData, path: PathBuf) -> Result<Self> {
-        let revision = GitBackend
+        let revision = context
+            .workspace
+            .backend()
             .resolve_base(&context.workspace, "HEAD")?
             .revision;
-        let raw = GitBackend
-            .source_text(&context.workspace, &path)
+        let raw = context
+            .workspace
+            .source_text(&path)
             .with_context(|| format!("open {}", display_path(&path)))?;
         let text = std::str::from_utf8(&raw)?;
         let starts = std::iter::once(0)
@@ -254,8 +257,9 @@ fn basket_rows(
             let active = pin.location.side == Side::Current
                 && pin.location.path.to_native().ok().is_some_and(|path| {
                     let observed = identities.entry(path.clone()).or_insert_with(|| {
-                        GitBackend
-                            .source_text(&context.workspace, &path)
+                        context
+                            .workspace
+                            .source_text(&path)
                             .ok()
                             .map(|bytes| blake3::hash(&bytes).to_hex().to_string())
                     });
@@ -316,7 +320,7 @@ impl EditorRequest {
     }
 
     pub(crate) fn run(&self) -> io::Result<()> {
-        GitBackend.source_text(&self.workspace, &self.path)?;
+        self.workspace.source_text(&self.path)?;
         let configured = ["VISUAL", "EDITOR"]
             .into_iter()
             .filter_map(std::env::var_os)

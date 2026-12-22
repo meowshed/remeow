@@ -9,7 +9,7 @@ use super::{API_VERSION, Effect, OperationPreview, Outcome, Profile, Target, val
 use crate::{
     agent::Observation,
     config::{AgentDefaults, AgentDefinition, Purpose, Settings, Sources, load::prepare_adapter},
-    vcs::{VcsBackend, Workspace, git::GitBackend},
+    vcs::Workspace,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -165,14 +165,20 @@ impl Request {
 
     fn prepare(&self, cancel: &CancellationToken) -> Result<Plan> {
         ensure!(
-            GitBackend.discover(&self.workspace.root)?.as_ref() == Some(&self.workspace),
+            self.workspace
+                .backend()
+                .discover(&self.workspace.root)?
+                .as_ref()
+                == Some(&self.workspace),
             "launch or discovery worktree identity changed"
         );
         ensure!(
             self.operation == Operation::Launch || self.model.is_none(),
             "model selection applies to launch"
         );
-        let settings = self.sources.load(&self.workspace.root, cancel)?;
+        let settings =
+            self.sources
+                .load_for(&self.workspace.root, !self.workspace.is_git(), cancel)?;
         let defaults = &settings.agent_defaults;
         let id = self
             .adapter

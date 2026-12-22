@@ -17,9 +17,14 @@ pub(super) struct External {
 }
 
 impl External {
-    pub(super) fn new(config_dir: &Path, worktree: &Path) -> Result<Self> {
+    pub(super) fn new(config_dir: &Path, worktree: &Path, plain: bool) -> Result<Self> {
         let root = worktree.canonicalize()?;
-        let (kind, worktree, project) = match GitBackend.discover(&root) {
+        let detected = if plain {
+            Ok(None)
+        } else {
+            GitBackend.discover(&root)
+        };
+        let (kind, worktree, project) = match detected {
             Ok(Some(workspace)) => {
                 let common = GitBackend.common_dir(&workspace)?;
                 ("git", workspace.root, common)

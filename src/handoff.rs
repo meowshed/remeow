@@ -14,8 +14,7 @@ use crate::{
     },
     store::{AgentBinding, CheckpointMetadata, DirectiveStatus, QueueReceipt, Store},
     vcs::{
-        VcsBackend, Workspace, checkpoint,
-        git::GitBackend,
+        Workspace, checkpoint,
         snapshot::{Manifest, SnapshotFile},
     },
 };
@@ -78,7 +77,7 @@ fn prepare(
         .context("unknown handoff review session")?;
     let previous = store.previous_iteration(session_id)?;
     let previous_source = previous.map(|id| format!("checkpoint-{id}"));
-    let backend = GitBackend;
+    let backend = workspace.backend();
     let mut omissions = Vec::new();
     let mut pins = Vec::new();
     let mut sources = BTreeMap::new();
@@ -108,8 +107,8 @@ fn prepare(
         }
         let path = pin.location.path.to_native()?;
         let digest = sources.entry(path.clone()).or_insert_with(|| {
-            backend
-                .source_text(workspace, &path)
+            workspace
+                .source_text(&path)
                 .ok()
                 .map(|bytes| blake3::hash(&bytes).to_hex().to_string())
         });

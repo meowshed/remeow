@@ -103,7 +103,10 @@ impl App {
             | Command::SwitchMode
             | Command::OpenEditor
             | Command::Send => false,
-            Command::Worktree | Command::Worktrees => self.repository.is_some(),
+            Command::Worktree | Command::Worktrees | Command::Base => self
+                .repository
+                .as_ref()
+                .is_some_and(|view| view.comparison.workspace.is_git()),
             Command::ReviewRow | Command::ReviewRange | Command::ReviewScroll => {
                 self.pane_visible(Pane::Main) && !self.review.is_empty()
             }
@@ -311,6 +314,15 @@ impl App {
                 if let Some(Modal::Worktrees { selected }) = self.modal.take() {
                     return Update::Repository(RepositoryRequest::Worktree(selected + 1));
                 }
+            }
+            (Command::OpenFolder, Argument::Text(value)) => {
+                self.modal = None;
+                return Update::Repository(RepositoryRequest::OpenFolder(value.into()));
+            }
+            (Command::OpenFolder, _) => {
+                let mut prompt = Prompt::default();
+                prompt.paste("open_folder ");
+                self.modal = Some(Modal::Prompt(prompt));
             }
             (Command::Worktree, Argument::Text(value)) => {
                 self.modal = None;

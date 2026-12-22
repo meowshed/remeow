@@ -42,6 +42,7 @@ impl Command {
             | Self::DirectiveResolve
             | Self::DirectiveReattach
             | Self::CreateCheckpoint
+            | Self::OpenFolder
             | Self::NewWorktree
             | Self::NewTaskWorktree
             | Self::SendAgentTask
@@ -70,6 +71,7 @@ impl Command {
             ArgumentKind::Text if self == Self::RetryMessage => " chat-ID",
             ArgumentKind::Text => " NUMBER|PATH",
             ArgumentKind::OptionalText if self == Self::Help => " [QUERY]",
+            ArgumentKind::OptionalText if self == Self::OpenFolder => " [PATH]",
             ArgumentKind::OptionalText
                 if matches!(self, Self::AgentConnect | Self::OpenAgentTerminal) =>
             {

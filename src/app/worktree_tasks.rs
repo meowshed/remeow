@@ -179,7 +179,9 @@ impl App {
             _ => match command {
                 Command::NewWorktree | Command::NewTaskWorktree | Command::SendAgentTask => Some(
                     !pending
-                        && self.repository.is_some()
+                        && self.repository.as_ref().is_some_and(|view| {
+                            command == Command::SendAgentTask || view.comparison.workspace.is_git()
+                        })
                         && (matches!(
                             self.modal,
                             None | Some(Modal::Prompt(_) | Modal::Worktrees { .. })

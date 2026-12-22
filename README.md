@@ -54,6 +54,10 @@ Use `Tab` to review changes since a handoff or a saved filesystem
 checkpoint. Leader `b` chooses the comparison and Leader `C` creates a
 named checkpoint. See [checkpoint comparison](project/specs/SPC-0016-checkpoint-comparison.md).
 
+Run `remeow --directory PATH` or `:open_folder PATH` to review an ordinary
+folder using filesystem checkpoints. See
+[plain-directory review](project/specs/SPC-0022-directory-review.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

@@ -9,7 +9,7 @@ use clap::{Args, Subcommand};
 use remeow::{
     agent::Observation,
     store::{Activity, ActivityReport, CommentAccess, DEFAULT_SESSION, Store},
-    vcs::{VcsBackend, git::GitBackend},
+    vcs::discover_workspace,
 };
 
 #[derive(Args)]
@@ -58,11 +58,9 @@ enum Action {
     Disconnect { binding: i64 },
 }
 
-pub(crate) fn run(args: AgentArgs) -> Result<()> {
-    let backend = GitBackend;
-    let current = backend
-        .discover(&env::current_dir()?)?
-        .context("no Git worktree found")?;
+pub(crate) fn run(args: AgentArgs, directory: Option<&Path>) -> Result<()> {
+    let current = discover_workspace(&env::current_dir()?, directory)?;
+    let backend = current.backend();
     let workspace = if let Some(path) = args.worktree {
         let root = path.canonicalize().context("resolve selected worktree")?;
         ensure!(

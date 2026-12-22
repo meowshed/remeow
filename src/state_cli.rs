@@ -8,7 +8,7 @@ use clap::{Args, Subcommand};
 use remeow::{
     config::{Options, Sources},
     store::Store,
-    vcs::{ChangeKind, VcsBackend, checkpoint, display_path, git::GitBackend},
+    vcs::{ChangeKind, checkpoint, discover_workspace, display_path},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -57,10 +57,8 @@ enum StateAction {
 }
 
 pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
-    let backend = GitBackend;
-    let workspace = backend
-        .discover(&env::current_dir()?)?
-        .context("no Git worktree found")?;
+    let workspace = discover_workspace(&env::current_dir()?, options.directory.as_deref())?;
+    let backend = workspace.backend();
     let cancel = CancellationToken::new();
     let settings = Sources::new(options, &workspace.root)?.load(&workspace.root, &cancel)?;
     let mut budget = settings.storage.retention;

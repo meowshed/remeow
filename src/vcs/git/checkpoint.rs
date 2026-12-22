@@ -6,11 +6,11 @@ use std::{
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use tokio_util::sync::CancellationToken;
 
-use super::{GitBackend, WorkingTree};
+use super::WorkingTree;
 use crate::{
     packet::RepoPath,
     vcs::{
-        Unavailable, VcsBackend, Workspace,
+        Unavailable, Workspace,
         checkpoint::{CaptureScope, CheckpointPolicy, Coverage, IgnoreRules, Observation},
         snapshot::{CaptureLimits, Manifest, OpaqueKind, SnapshotFile},
     },
@@ -25,7 +25,7 @@ pub(crate) fn observe_file(
     path: &Path,
     limit: u64,
 ) -> io::Result<SnapshotFile> {
-    if GitBackend.discover(&workspace.root)?.as_ref() != Some(workspace) {
+    if workspace.backend().discover(&workspace.root)?.as_ref() != Some(workspace) {
         return Err(io::Error::other("checkpoint worktree identity changed"));
     }
     let tree = WorkingTree::open(&workspace.root)?;
@@ -55,7 +55,7 @@ fn observe_between_passes(
     let excludes = scope.paths(false)?;
     for _ in 0..MAX_SCANS {
         check_cancel(cancel)?;
-        let identity = GitBackend.discover(&workspace.root)?;
+        let identity = workspace.backend().discover(&workspace.root)?;
         if identity.as_ref() != Some(workspace) {
             return Err(io::Error::other("checkpoint worktree identity changed"));
         }
@@ -333,6 +333,7 @@ mod tests {
     use std::{fs, process::Command};
 
     use super::*;
+    use crate::vcs::{VcsBackend, git::GitBackend};
 
     #[test]
     fn changing_worktree_requires_a_new_observation() {

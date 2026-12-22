@@ -55,10 +55,13 @@ impl App {
         let Some(view) = &self.repository else {
             return Vec::new();
         };
-        let mut options = vec![(
-            format!("Git base {}", view.git_base.label),
-            Some(RepositoryRequest::Git),
-        )];
+        let mut options = Vec::new();
+        if view.comparison.workspace.is_git() {
+            options.push((
+                format!("Git base {}", view.git_base.label),
+                Some(RepositoryRequest::Git),
+            ));
+        }
         options.push((
             view.previous_handoff.map_or_else(
                 || "Previous handoff · none".into(),
@@ -117,11 +120,18 @@ impl App {
         let view = self.repository.as_ref()?;
         let update = match action.command {
             Command::Compare => {
-                let request = if view.checkpoint.is_some() {
+                let current = view.checkpoint.as_ref().map(|checkpoint| checkpoint.id);
+                let request = if current.is_some() && view.comparison.workspace.is_git() {
                     RepositoryRequest::Git
                 } else if let Some(id) = view
                     .previous_handoff
-                    .or_else(|| view.checkpoints.first().map(|checkpoint| checkpoint.id))
+                    .filter(|id| Some(*id) != current)
+                    .or_else(|| {
+                        view.checkpoints
+                            .iter()
+                            .find(|checkpoint| Some(checkpoint.id) != current)
+                            .map(|checkpoint| checkpoint.id)
+                    })
                 {
                     RepositoryRequest::Checkpoint(id)
                 } else {
@@ -139,7 +149,10 @@ impl App {
                     return None;
                 };
                 let request = if selection == "git" {
-                    Some(RepositoryRequest::Git)
+                    view.comparison
+                        .workspace
+                        .is_git()
+                        .then_some(RepositoryRequest::Git)
                 } else {
                     selection
                         .parse::<i64>()

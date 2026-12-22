@@ -22,6 +22,9 @@ struct Cli {
     /// Path to a user config.star file.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
+    /// Open PATH explicitly as a filesystem review workspace.
+    #[arg(long, global = true)]
+    directory: Option<PathBuf>,
     /// Load .remeow/config.star from this invocation's worktree.
     #[arg(long, global = true)]
     trust_workspace_config: bool,
@@ -82,14 +85,17 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     let options = Options {
         user_config: cli.config,
+        directory: cli.directory,
         trust_workspace_config: cli.trust_workspace_config,
         leader: cli.leader,
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {
         Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
-        Some(Command::Agent(args)) => agent_cli::run(args),
-        Some(Command::Comments(args)) => return comments_cli::run(args),
+        Some(Command::Agent(args)) => agent_cli::run(args, options.directory.as_deref()),
+        Some(Command::Comments(args)) => {
+            return comments_cli::run(args, options.directory.as_deref());
+        }
         Some(Command::Handoff(args)) => return handoff_cli::run(args, options),
         Some(Command::State(args)) => state_cli::run(args, options),
         Some(Command::Config { action }) => config(options, action),
@@ -127,7 +133,11 @@ fn packet(action: PacketAction) -> anyhow::Result<()> {
 
 fn config(options: Options, action: ConfigAction) -> anyhow::Result<()> {
     let directory = std::env::current_dir()?;
-    let root = workspace_root(&directory).unwrap_or(directory);
+    let root = if let Some(path) = &options.directory {
+        path.canonicalize()?
+    } else {
+        workspace_root(&directory).unwrap_or(directory)
+    };
     let sources = Sources::new(options, &root)?;
     if matches!(action, ConfigAction::ProjectPath) {
         let path = sources.project_config_path(&root)?.ok_or_else(|| {

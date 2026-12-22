@@ -1972,3 +1972,131 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
             .is_err()
     );
 }
+
+#[test]
+fn plain_directory_shares_agent_binding_comments_and_handoff_across_processes() {
+    let area = TempDir::new().unwrap();
+    let root = area.path().canonicalize().unwrap().join("folder");
+    let state = area.path().join("state");
+    let target_file = area.path().join("target.json");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("design.md"), "# initial\n").unwrap();
+    let target = observation(&root, "plain-folder-agent");
+    fs::write(&target_file, serde_json::to_vec(&target).unwrap()).unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .current_dir(area.path())
+            .env("XDG_STATE_HOME", &state)
+            .env("XDG_CONFIG_HOME", area.path().join("config"))
+            .arg("--directory")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let agent = json_response(cli(&[
+        "agent",
+        "--json",
+        "connect",
+        target_file.to_str().unwrap(),
+    ]));
+    let id = agent["binding"]["id"].as_i64().unwrap().to_string();
+    let preview = json_response(cli(&[
+        "handoff",
+        "--json",
+        "preview",
+        "--task",
+        "--goal",
+        "Edit design",
+    ]));
+    let receipt = json_response(cli(&[
+        "handoff",
+        "--json",
+        "send",
+        "--task",
+        "--goal",
+        "Edit design",
+        "--approve",
+        preview["approval"].as_str().unwrap(),
+    ]));
+    let delivery = receipt["receipt"]["packet_id"].as_str().unwrap();
+    let claim = json_response(cli(&[
+        "handoff",
+        "--json",
+        "claim",
+        delivery,
+        "--binding",
+        &id,
+        "--observed",
+        target_file.to_str().unwrap(),
+        "--consumer",
+        "folder-fixture",
+    ]));
+    assert_eq!(
+        claim["packet"]["content"]["workspace"]["backend"],
+        "directory"
+    );
+    let source = json_response(cli(&[
+        "comments",
+        "--json",
+        "--binding",
+        &id,
+        "--observed",
+        target_file.to_str().unwrap(),
+        "source",
+        "design.md",
+    ]));
+    fs::write(root.join("design.md"), "# edited\n").unwrap();
+    let replacement = json_response(cli(&[
+        "comments",
+        "--json",
+        "--binding",
+        &id,
+        "--observed",
+        target_file.to_str().unwrap(),
+        "source",
+        "design.md",
+    ]));
+    assert_ne!(source["source_version"], replacement["source_version"]);
+    let post = area.path().join("post.json");
+    fs::write(
+        &post,
+        serde_json::to_vec(&serde_json::json!({
+            "id":"plain-reply", "target":{"kind":"general"}, "body":"Updated plain folder",
+            "delivery_id":delivery,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    json_response(cli(&[
+        "comments",
+        "--json",
+        "--binding",
+        &id,
+        "--observed",
+        target_file.to_str().unwrap(),
+        "post",
+        "--input",
+        post.to_str().unwrap(),
+    ]));
+    let listed = json_response(cli(&[
+        "comments",
+        "--json",
+        "--binding",
+        &id,
+        "--observed",
+        target_file.to_str().unwrap(),
+        "list",
+    ]));
+    assert!(
+        listed["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["message"]["body"] == "Updated plain folder")
+    );
+    let diff = cli(&["state", "diff"]);
+    assert!(diff.status.success());
+    assert_eq!(String::from_utf8_lossy(&diff.stdout), "M design.md\n");
+    assert!(!root.join(".git").exists());
+}

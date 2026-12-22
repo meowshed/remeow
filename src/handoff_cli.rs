@@ -5,14 +5,14 @@ use std::{
     process::ExitCode,
 };
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::{Args, Subcommand};
 use remeow::{
     config::{Options, Sources},
     handoff::{self, Draft},
     packet::Intent,
     store::{DEFAULT_SESSION, Store},
-    vcs::{VcsBackend, display_text, git::GitBackend},
+    vcs::{discover_workspace, display_text},
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -125,9 +125,7 @@ pub(crate) fn run(args: HandoffArgs, options: Options) -> ExitCode {
 }
 
 fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
-    let workspace = GitBackend
-        .discover(&env::current_dir()?)?
-        .context("no Git worktree found")?;
+    let workspace = discover_workspace(&env::current_dir()?, options.directory.as_deref())?;
     let session = args.session.as_str();
     let cancel = CancellationToken::new();
     let storage = || -> Result<_> {

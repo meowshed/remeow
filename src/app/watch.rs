@@ -103,8 +103,12 @@ pub(crate) struct Monitor {
 impl Monitor {
     pub(crate) fn start(workspace: &Workspace) -> Self {
         let signals = Arc::new(Signals::default());
-        let watcher = GitBackend
-            .metadata_paths(workspace)
+        let metadata = if workspace.is_git() {
+            GitBackend.metadata_paths(workspace).map(Some)
+        } else {
+            Ok(None)
+        };
+        let watcher = metadata
             .and_then(|metadata| {
                 WatchPaths {
                     root: workspace.root.clone(),
@@ -156,7 +160,7 @@ enum Signal {
 #[derive(Clone)]
 struct WatchPaths {
     root: PathBuf,
-    metadata: MetadataPaths,
+    metadata: Option<MetadataPaths>,
 }
 
 impl WatchPaths {
@@ -191,14 +195,19 @@ impl WatchPaths {
                 paths.push((entry.path(), RecursiveMode::Recursive));
             }
         }
-        paths.extend(self.metadata.directories().map(|(path, recursive)| {
-            let mode = if recursive {
-                RecursiveMode::Recursive
-            } else {
-                RecursiveMode::NonRecursive
-            };
-            (path, mode)
-        }));
+        paths.extend(
+            self.metadata
+                .iter()
+                .flat_map(|metadata| metadata.directories())
+                .map(|(path, recursive)| {
+                    let mode = if recursive {
+                        RecursiveMode::Recursive
+                    } else {
+                        RecursiveMode::NonRecursive
+                    };
+                    (path, mode)
+                }),
+        );
         paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         paths.dedup_by(|a, b| a.0 == b.0);
         for (path, mode) in paths {
@@ -233,7 +242,11 @@ impl WatchPaths {
                 }
                 continue;
             }
-            match self.metadata.classify(&path, structural) {
+            match self
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.classify(&path, structural))
+            {
                 Some(MetadataEvent::Ignore) => continue,
                 Some(MetadataEvent::Changed) => return Signal::Unknown { restart: false },
                 Some(MetadataEvent::Reattach) => return Signal::Unknown { restart: true },
@@ -269,7 +282,10 @@ mod tests {
     fn paths(root: &Path) -> WatchPaths {
         WatchPaths {
             root: root.join("first"),
-            metadata: MetadataPaths::new(root.join("git/worktrees/first"), root.join("git")),
+            metadata: Some(MetadataPaths::new(
+                root.join("git/worktrees/first"),
+                root.join("git"),
+            )),
         }
     }
 

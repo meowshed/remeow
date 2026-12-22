@@ -34,6 +34,7 @@ const OVERLAY: &str = ".remeow/config.star";
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     pub user_config: Option<PathBuf>,
+    pub directory: Option<PathBuf>,
     pub trust_workspace_config: bool,
     pub leader: Option<String>,
     pub no_mouse: bool,
@@ -45,6 +46,7 @@ pub struct Sources {
     explicit: bool,
     trusted_workspace: Option<PathBuf>,
     config_dir: Option<PathBuf>,
+    explicit_directory: Option<PathBuf>,
     leader: Option<String>,
     no_mouse: bool,
 }
@@ -113,8 +115,17 @@ impl Sources {
                 .as_ref()
                 .map(|directory| directory.join("config.star"))
         });
+        let explicit_directory = options
+            .directory
+            .as_deref()
+            .map(Path::canonicalize)
+            .transpose()?;
         let trusted_workspace = if options.trust_workspace_config {
-            Some(workspace_root(directory)?)
+            Some(if let Some(root) = &explicit_directory {
+                root.clone()
+            } else {
+                workspace_root(directory)?
+            })
         } else {
             None
         };
@@ -123,6 +134,7 @@ impl Sources {
             explicit,
             trusted_workspace,
             config_dir,
+            explicit_directory,
             leader: options.leader,
             no_mouse: options.no_mouse,
         })
@@ -132,7 +144,29 @@ impl Sources {
         Ok(self.load_pair(workspace, cancel)?.effective)
     }
 
+    pub(crate) fn load_for(
+        &self,
+        workspace: &Path,
+        directory: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Settings> {
+        Ok(self.load_pair_for(workspace, directory, cancel)?.effective)
+    }
+
     pub(crate) fn load_pair(&self, workspace: &Path, cancel: &CancellationToken) -> Result<Loaded> {
+        self.load_pair_for(
+            workspace,
+            self.explicit_directory.as_deref() == Some(workspace),
+            cancel,
+        )
+    }
+
+    pub(crate) fn load_pair_for(
+        &self,
+        workspace: &Path,
+        directory: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Loaded> {
         let mut builder = self.user_layers(cancel)?;
         let user = self.finalize(builder.clone())?;
         if self.trusts(workspace) {
@@ -153,7 +187,7 @@ impl Sources {
         }
         let mut project_path = None;
         if workspace.try_exists()?
-            && let Some(external) = self.project_config(workspace)?
+            && let Some(external) = self.project_config(workspace, directory)?
             && let Some((path, layer)) = external.load(cancel)?
         {
             builder.apply(
@@ -173,16 +207,19 @@ impl Sources {
         })
     }
 
-    fn project_config(&self, workspace: &Path) -> Result<Option<project::External>> {
+    fn project_config(&self, workspace: &Path, plain: bool) -> Result<Option<project::External>> {
         self.config_dir
             .as_ref()
-            .map(|directory| project::External::new(directory, workspace))
+            .map(|directory| project::External::new(directory, workspace, plain))
             .transpose()
     }
 
     pub fn project_config_path(&self, workspace: &Path) -> Result<Option<PathBuf>> {
-        self.project_config(workspace)
-            .map(|config| config.map(|external| external.path()))
+        self.project_config(
+            workspace,
+            self.explicit_directory.as_deref() == Some(workspace),
+        )
+        .map(|config| config.map(|external| external.path()))
     }
 
     pub fn trusts(&self, workspace: &Path) -> bool {

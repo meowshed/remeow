@@ -15,7 +15,7 @@ use crate::{
     agent::Observation,
     packet::{LineRange, Location, RepoPath, Side},
     review::anchor::SourceLines,
-    vcs::{Content, VcsBackend, Workspace, git::GitBackend},
+    vcs::{Content, Workspace},
 };
 
 const MAX_PAGE: u32 = 64;
@@ -129,7 +129,7 @@ impl Store {
     ) -> Result<String> {
         self.verify_active_agent(access.session, access.binding, access.observed)?;
         let native = RepoPath::from_relative(path)?.to_native()?;
-        let bytes = GitBackend.source_text(&self.workspace, &native)?;
+        let bytes = self.workspace.source_text(&native)?;
         Ok(format!("blake3:{}", blake3::hash(&bytes).to_hex()))
     }
 
@@ -435,13 +435,14 @@ fn source_anchor(
     let path = RepoPath::from_relative(path)?;
     let native = path.to_native()?;
     let bytes = if let Some(revision) = version.strip_prefix("git:") {
-        let base = GitBackend.resolve_base(workspace, revision)?;
+        let base = workspace.backend().resolve_base(workspace, revision)?;
         let resolved = base
             .revision
             .as_ref()
             .filter(|resolved| resolved.id == revision)
             .context("use a full Git commit ID as the source version")?;
-        let file = GitBackend
+        let file = workspace
+            .backend()
             .read_revision_file(workspace, resolved, &native)?
             .context("file is missing from this Git version")?;
         match file.content {
@@ -452,7 +453,7 @@ fn source_anchor(
         let digest = version
             .strip_prefix("blake3:")
             .context("source_version must be git:<commit> or blake3:<document digest>")?;
-        let bytes = GitBackend.source_text(workspace, &native)?;
+        let bytes = workspace.source_text(&native)?;
         ensure!(
             blake3::hash(&bytes).to_hex().as_str() == digest,
             "source changed; refresh the captured source version"

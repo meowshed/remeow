@@ -1821,3 +1821,123 @@ settings = config(
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let plain = root.join("review folder");
+    let other = area.path().canonicalize()?.join("another");
+    let state = area.path().join("state");
+    let config = area.path().join("config.star");
+    let foreign = area.path().join("external");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("parent.txt"), "PARENT_REPOSITORY_SENTINEL\n")?;
+    fixture_git(&root, &["add", "parent.txt"])?;
+    fixture_git(&root, &["commit", "-m", "parent fixture"])?;
+    for directory in [&plain, &other, &foreign] {
+        fs::create_dir(directory)?;
+    }
+    fs::write(plain.join("edit.txt"), "ORIGINAL_FOLDER_CONTENT\n")?;
+    fs::write(plain.join("delete.txt"), "DELETE_FOLDER_CONTENT\n")?;
+    fs::write(plain.join("pin.txt"), "DIRECTORY_PIN\n")?;
+    fs::write(plain.join("ignored.txt"), "IGNORED_FOLDER_CONTENT\n")?;
+    fs::write(other.join("other.txt"), "OTHER_FOLDER_FILE\n")?;
+    fs::write(foreign.join("external.txt"), "EXTERNAL_ONLY_CONTENT\n")?;
+    std::os::unix::fs::symlink(&foreign, plain.join("outside"))?;
+    fs::write(
+        &config,
+        "settings = config(storage = storage(exclude = [\"ignored.txt\"]))\n",
+    )?;
+    let workspace = remeow::vcs::discover_workspace(&root, Some(&plain))?;
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--directory")
+        .arg(&plain)
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"Directory", 0)?;
+    terminal.send(b":base HEAD\r")?;
+    terminal.expect(b"unavailable", 0)?;
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(b":open pin.txt\r")?;
+    terminal.expect(b"DIRECTORY_PIN", 0)?;
+    terminal.send(b"p")?;
+    let deadline = Instant::now() + WAIT;
+    while !store
+        .session("default")
+        .map_err(io::Error::other)?
+        .is_some_and(|session| session.state.pins.len() == 1)
+    {
+        assert!(Instant::now() < deadline, "directory pin was not saved");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b":checkpoint \"Before folder edits\"\r")?;
+    let deadline = Instant::now() + WAIT;
+    let snapshot = loop {
+        if let Some(snapshot) = store
+            .snapshots("default")
+            .map_err(io::Error::other)?
+            .first()
+        {
+            break snapshot.id;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "directory checkpoint was not saved"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    fs::write(plain.join("edit.txt"), "CHANGED_FOLDER_BODY\n")?;
+    fs::write(plain.join("add.txt"), "ADDED_FOLDER_FILE\n")?;
+    fs::remove_file(plain.join("delete.txt"))?;
+    fs::write(plain.join("ignored.txt"), "IGNORED_REWRITTEN_BODY\n")?;
+    fs::write(foreign.join("external.txt"), "EXTERNAL_CHANGED_BODY\n")?;
+    let cli = Command::new(env!("CARGO_BIN_EXE_remeow"))
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--directory")
+        .arg(&plain)
+        .arg("--config")
+        .arg(&config)
+        .args(["state", "diff", &snapshot.to_string()])
+        .output()?;
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&cli.stdout)
+            .lines()
+            .collect::<Vec<_>>(),
+        ["A add.txt", "D delete.txt", "M edit.txt"]
+    );
+    let after = terminal.output.len();
+    terminal.send(format!(":open_folder \"{}\"\r", other.display()).as_bytes())?;
+    terminal.expect(b"another", after)?;
+    terminal.send(b":open other.txt\r")?;
+    terminal.expect(b"OTHER_FOLDER_FILE", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"CHANGED_FOLDER_BODY", 0)?;
+    terminal.expect(b"ADDED_FOLDER_FILE", 0)?;
+    assert!(position(&terminal.output, b"PARENT_REPOSITORY_SENTINEL").is_none());
+    assert!(position(&terminal.output, b"EXTERNAL_CHANGED_BODY").is_none());
+    let after = terminal.output.len();
+    terminal.send(b":basket\r")?;
+    terminal.expect(b"pin.txt", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+    assert!(!plain.join(".git").exists());
+    Ok(())
+}
