@@ -83,15 +83,22 @@ fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
     let Some(source) = &app.auxiliary.context else {
         return vec![Line::raw("Open source with :context_file PATH")];
     };
-    let mut lines = vec![
-        Line::raw(display_path(source.path())),
-        Line::raw(source.label()),
-    ];
-    let height = usize::from(area.height.saturating_sub(4));
     let selected = app
         .auxiliary
         .context_line
         .min(source.len().saturating_sub(1));
+    let (syntax, start) = source.syntax_site(selected);
+    let crumb = syntax
+        .and_then(|syntax| syntax.markdown.as_ref())
+        .and_then(|markdown| markdown.at(start))
+        .map_or_else(String::new, |heading| {
+            format!(" :: {}", display_text(&heading.breadcrumb))
+        });
+    let mut lines = vec![
+        Line::raw(format!("{}{crumb}", display_path(source.path()))),
+        Line::raw(source.label()),
+    ];
+    let height = usize::from(area.height.saturating_sub(4));
     let first = selected
         .saturating_sub(height / 2)
         .min(source.len().saturating_sub(height));

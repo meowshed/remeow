@@ -435,6 +435,7 @@ impl App {
                     path,
                     line: line.unwrap_or(0),
                     expected: identity,
+                    selection_end: None,
                     navigation: if context {
                         Navigation::Context
                     } else {

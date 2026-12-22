@@ -14,10 +14,21 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
             Line::from("Leader f or :open PATH opens a source file"),
         ];
     };
+    let text = document.line(source.line);
+    let indent = text.len() - text.trim_start_matches([' ', '\t']).len();
     let scope = document
-        .scope(source.line, false)
-        .map_or_else(String::new, |scope| {
-            format!(" · {}", crate::vcs::display_text(&scope.label))
+        .syntax
+        .as_deref()
+        .and_then(|syntax| syntax.markdown.as_ref())
+        .and_then(|markdown| markdown.at(document.line_start(source.line) + indent))
+        .map(|heading| heading.breadcrumb.as_str())
+        .or_else(|| {
+            document
+                .scope(source.line, false)
+                .map(|scope| scope.label.as_str())
+        })
+        .map_or_else(String::new, |label| {
+            format!(" · {}", crate::vcs::display_text(label))
         });
     let mut lines = vec![
         Line::from(display_path(&document.path)),

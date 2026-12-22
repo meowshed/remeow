@@ -53,8 +53,16 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                         let indentation = line.len() - line.trim_start_matches([' ', '\t']).len();
                         let start =
                             file.source_offsets(side, &(number..number + 1))?.start + indentation;
-                        let scope = file.syntax(side)?.scope(start, false)?;
-                        Some(format!(" :: {}", display_text(&scope.label)))
+                        let syntax = file.syntax(side)?;
+                        let label = syntax
+                            .markdown
+                            .as_ref()
+                            .and_then(|markdown| markdown.at(start))
+                            .map(|heading| heading.breadcrumb.as_str())
+                            .or_else(|| {
+                                syntax.scope(start, false).map(|scope| scope.label.as_str())
+                            })?;
+                        Some(format!(" :: {}", display_text(label)))
                     })
                     .unwrap_or_default();
                 format!(

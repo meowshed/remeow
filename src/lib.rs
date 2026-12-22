@@ -7,6 +7,7 @@ pub mod config;
 pub mod domain;
 pub mod handoff;
 mod lsp;
+mod markdown;
 pub mod packet;
 mod review;
 pub mod store;

@@ -465,6 +465,24 @@ impl File {
         Some(*starts.get(lines.start as usize)? as usize..*starts.get(lines.end as usize)? as usize)
     }
 
+    pub(crate) fn source_lines_for_bytes(
+        &self,
+        side: Side,
+        bytes: Range<usize>,
+    ) -> Option<Range<u32>> {
+        let source = self.source(side)?;
+        if bytes.is_empty() || bytes.end > source.bytes.len() {
+            return None;
+        }
+        let line = |byte: usize| {
+            source
+                .starts
+                .partition_point(|&start| start as usize <= byte)
+                .saturating_sub(1) as u32
+        };
+        Some(line(bytes.start)..line(bytes.end - 1) + 1)
+    }
+
     pub(crate) fn syntax(&self, side: Side) -> Option<&Syntax> {
         self.source(side)?.syntax.as_deref()
     }

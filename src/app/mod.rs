@@ -9,6 +9,7 @@ pub(crate) mod explore;
 pub(crate) mod handoff;
 pub(crate) mod language;
 pub(crate) mod launch;
+pub(crate) mod markdown;
 mod pointer;
 mod prompt;
 mod protection;
@@ -109,6 +110,7 @@ pub enum Modal {
     },
     Picker,
     Risk(risk::Panel),
+    Markdown(markdown::Picker),
     LanguageLoading,
     LanguagePreview {
         offset: u16,
@@ -149,6 +151,7 @@ pub enum Modal {
         skipped: usize,
         generation: WorkspaceVersion,
         path: PathBuf,
+        section: Option<markdown::Acceptance>,
     },
     ConfigError {
         message: String,
@@ -187,6 +190,7 @@ pub struct App {
     pub(crate) explore: Explore,
     pub(crate) search: search::State,
     pub(crate) language: language::State,
+    pub(crate) markdown_raw: bool,
     pub(crate) risk: risk::State,
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
@@ -239,6 +243,7 @@ impl App {
             explore: Explore::default(),
             search: search::State::default(),
             language: language::State::default(),
+            markdown_raw: false,
             risk: risk::State::default(),
             directives: directives::State::default(),
             binding_ticket: None,

@@ -126,3 +126,20 @@ original excerpt and report uncertainty when the current target cannot be
 identified.
 
 Verification and scope are specified in [#55](https://github.com/meowshed/remeow/issues/55).
+
+## REQ-0037
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/markdown.rs, src/app/directives/storage.rs, tests/pty.rs]
+
+ReMeow MUST let reviewers read and navigate Markdown specifications, pin
+sections, discuss source ranges and review changed sections through the
+same handoff and checkpoint workflow as code. Rendered and raw views MUST
+preserve source positions. Candidate reattachment MUST retain thread
+history and require confirmation when source evidence is ambiguous.
+
+Verification and scope are specified in [#57](https://github.com/meowshed/remeow/issues/57).

@@ -18,7 +18,7 @@ use crate::{
 };
 
 use crate::packet::LineRange;
-pub use source::{BasketRow, EditorRequest, Request, SourceRequest};
+pub use source::{BasketRow, EditorRequest, FollowRequest, Request, SourceRequest};
 pub(crate) use source::{ContextData, Document, Response};
 
 const HISTORY_LIMIT: usize = 128;
@@ -40,7 +40,7 @@ pub(crate) enum Navigation {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-enum Place {
+pub(super) enum Place {
     Review {
         cursor: Cursor,
         generation: WorkspaceVersion,
@@ -311,7 +311,9 @@ impl App {
                 if request.navigation == Navigation::Context =>
             {
                 self.open_context_document(*document, request.line);
-                self.explore.notice = None;
+                self.explore.notice = request
+                    .selection_end
+                    .map(|end| format!("Reference lines {}–{}", request.line + 1, end + 1));
             }
             Ok(Response::Opened(request, document)) => {
                 let previous = self.current_place();
@@ -363,6 +365,10 @@ impl App {
                     request.line
                 };
                 self.explore.set_line(line, height);
+                if let Some(end) = request.selection_end {
+                    self.explore.selection = Some(end);
+                    self.mode = Mode::Visual;
+                }
                 self.fit_review();
                 self.hits = HitMap::default();
             }
@@ -418,6 +424,7 @@ impl App {
                 line: self.explore.line,
                 navigation: Navigation::Refresh,
                 expected: None,
+                selection_end: None,
             }));
         }
         None
@@ -774,7 +781,7 @@ impl App {
         }
     }
 
-    fn navigate(&mut self, target: Place, motion: Navigation) -> Update {
+    pub(super) fn navigate(&mut self, target: Place, motion: Navigation) -> Update {
         if let Place::Source { path, line } = &target
             && self
                 .explore
@@ -832,6 +839,7 @@ impl App {
             line,
             navigation,
             expected: None,
+            selection_end: None,
         }))
     }
 

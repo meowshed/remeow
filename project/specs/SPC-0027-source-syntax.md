@@ -17,6 +17,9 @@ Rust `.rs` and Markdown `.md` and `.markdown` also accept the template
 suffix `.in`. [Rust grammar](https://docs.rs/tree-sitter-rust/)
 [Markdown grammar](https://docs.rs/tree-sitter-md/)
 
+The [Markdown review workflow](SPC-0031-markdown-review.md) adds an
+outline and a source-line-preserving display for specifications.
+
 ## Boundary
 
 Workers parse small source documents with Tree-sitter. They cache

@@ -212,19 +212,34 @@ impl App {
                     _ => false,
                 });
             }
-            Some(Modal::AcceptFile { ref ids, .. }) => {
+            Some(Modal::AcceptFile {
+                ref ids,
+                ref section,
+                ..
+            }) => {
                 return Some(match command {
                     Command::Choose => !ids.is_empty(),
                     Command::Close | Command::Help => true,
+                    Command::ReviewUp | Command::ReviewDown => section.is_some(),
                     _ => false,
                 });
             }
             Some(Modal::DirectiveHistoryLoading(_)) => {
                 return Some(matches!(command, Command::Close | Command::Help));
             }
-            Some(Modal::DirectiveHistory { ref history, .. }) => {
+            Some(Modal::DirectiveHistory {
+                ref history,
+                candidate,
+                ..
+            }) => {
                 return Some(
                     (command == Command::Compare && history.candidates.len() > 1)
+                        || (command == Command::DirectiveReattach
+                            && history.version.is_some()
+                            && history
+                                .candidates
+                                .get(candidate)
+                                .is_some_and(|item| item.current))
                         || matches!(
                             command,
                             Command::Close
@@ -388,6 +403,20 @@ impl App {
                 })
             }
             Command::DirectiveReattach => {
+                if let Some(Modal::DirectiveHistory {
+                    history, candidate, ..
+                }) = &self.modal
+                {
+                    let id = history.thread.directive_id.as_ref()?.clone();
+                    let version = history.version?;
+                    let candidate = history.candidates.get(*candidate)?.clone();
+                    self.modal = None;
+                    return Some(Update::Directive(Request::ReattachCandidate {
+                        id,
+                        version,
+                        candidate: Box::new(candidate),
+                    }));
+                }
                 let entry = self.selected_directive(&action.argument)?;
                 let (id, version) = (
                     entry.saved.directive.id.clone(),
@@ -531,6 +560,29 @@ impl App {
                 }
                 Update::Redraw
             }
+            Command::ReviewUp | Command::ReviewDown
+                if matches!(
+                    self.modal,
+                    Some(Modal::AcceptFile {
+                        section: Some(_),
+                        ..
+                    })
+                ) =>
+            {
+                if let Some(Modal::AcceptFile {
+                    section: Some(section),
+                    ..
+                }) = &mut self.modal
+                {
+                    if command == Command::ReviewUp {
+                        section.offset = section.offset.saturating_sub(1);
+                    } else {
+                        section.offset =
+                            (section.offset + 1).min(section.hunks.len().saturating_sub(1));
+                    }
+                }
+                Update::Redraw
+            }
             Command::ReviewAcceptHunk | Command::ReviewAcceptFile | Command::ReviewReopen => {
                 if self.explore.mode != MajorMode::Review || self.focus != Pane::Main {
                     return None;
@@ -578,6 +630,7 @@ impl App {
                             skipped,
                             generation: self.repository_version,
                             path: view.review.files[cursor.file].path.clone(),
+                            section: None,
                         });
                         return Some(Update::Redraw);
                     }

@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use tree_sitter::Node;
 
 use super::{File, Row, Side};
-use crate::syntax::Syntax;
+use crate::syntax::{Syntax, nodes};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -696,26 +696,6 @@ fn tokens(root: Node<'_>, text: &str, stop: usize) -> String {
         }
     }
     output
-}
-
-fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
-    let mut cursor = root.walk();
-    let mut available = true;
-    std::iter::from_fn(move || {
-        if !available {
-            return None;
-        }
-        let node = cursor.node();
-        if !cursor.goto_first_child() {
-            while !cursor.goto_next_sibling() {
-                if !cursor.goto_parent() || cursor.node() == root {
-                    available = false;
-                    break;
-                }
-            }
-        }
-        Some(node)
-    })
 }
 
 #[cfg(test)]
