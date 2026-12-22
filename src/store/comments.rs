@@ -279,13 +279,8 @@ impl Store {
             delivery_id: post.delivery_id.clone(),
         };
         if let Some(packet) = &draft.delivery_id {
-            let belongs_to_binding: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM outbox_binding WHERE packet_id = ?1 AND session_id = ?2 AND binding_id = ?3)",
-                params![packet, session, binding.id],
-                |row| row.get(0),
-            )?;
             ensure!(
-                belongs_to_binding,
+                super::conversations::owns_delivery(&tx, session, binding.id, packet)?,
                 "delivery_id is unavailable for this agent binding"
             );
         }

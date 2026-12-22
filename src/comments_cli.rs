@@ -11,7 +11,8 @@ use clap::{Args, Subcommand};
 use remeow::{
     store::{
         CommentAccess, CommentCursorError, CommentEventKind, CommentPage, CommentPost,
-        CommentQuery, CommentReceipt, CommentTarget, DEFAULT_SESSION, GENERAL_THREAD, Store,
+        CommentQuery, CommentReceipt, CommentTarget, ConversationReceipt, DEFAULT_SESSION,
+        GENERAL_THREAD, ImportedReply, Store,
     },
     vcs::{VcsBackend, display_text, git::GitBackend},
 };
@@ -63,6 +64,20 @@ enum Action {
         id: Option<String>,
         #[arg(long, requires = "stdin")]
         reply_to: Option<i64>,
+        /// Reference a delivered chat message or review packet.
+        #[arg(long, requires = "stdin")]
+        delivery_id: Option<String>,
+    },
+    /// Acknowledge one queued conversation message.
+    Ack { delivery_id: String },
+    /// Import a bounded provider completion when a turn has no structured reply.
+    ImportReply {
+        #[arg(long)]
+        delivery_id: String,
+        #[arg(long)]
+        event_id: String,
+        #[arg(long, default_value = "-")]
+        input: PathBuf,
     },
     /// Persist a consumed cursor for an independent agent reader.
     Checkpoint {
@@ -120,6 +135,13 @@ enum Response {
     },
     Source {
         source_version: String,
+    },
+    Acknowledged {
+        receipt: ConversationReceipt,
+    },
+    Imported {
+        #[serde(flatten)]
+        reply: ImportedReply,
     },
 }
 
@@ -180,6 +202,7 @@ fn execute(args: CommentArgs) -> Result<Response> {
             thread,
             id,
             reply_to,
+            delivery_id,
         } => {
             let post = if stdin {
                 CommentPost {
@@ -190,7 +213,7 @@ fn execute(args: CommentArgs) -> Result<Response> {
                     body: String::from_utf8(read_input(Path::new("-"))?)
                         .context("comment stdin must be UTF-8")?,
                     reply_to,
-                    delivery_id: None,
+                    delivery_id,
                 }
             } else {
                 let input = input.context("use --input - for JSON on stdin")?;
@@ -211,6 +234,20 @@ fn execute(args: CommentArgs) -> Result<Response> {
         Action::Source { path } => Ok(Response::Source {
             source_version: store.comment_source_version(&access, &path)?,
         }),
+        Action::Ack { delivery_id } => Ok(Response::Acknowledged {
+            receipt: store.acknowledge_message(&access, &delivery_id)?,
+        }),
+        Action::ImportReply {
+            delivery_id,
+            event_id,
+            input,
+        } => {
+            let body = String::from_utf8(read_input(&input)?)
+                .context("provider completion must be UTF-8")?;
+            Ok(Response::Imported {
+                reply: store.import_unstructured_reply(&access, &delivery_id, &event_id, &body)?,
+            })
+        }
     }
 }
 
@@ -309,6 +346,16 @@ fn output(response: Response, json: bool) -> Result<()> {
         )?,
         Response::Checkpoint { cursor } => writeln!(stdout, "cursor {cursor}")?,
         Response::Source { source_version } => writeln!(stdout, "{source_version}")?,
+        Response::Acknowledged { receipt } => {
+            writeln!(stdout, "Acknowledged {}", receipt.delivery_id)?
+        }
+        Response::Imported { reply } => {
+            if let Some(message) = reply.message_id {
+                writeln!(stdout, "Unstructured reply {message}")?;
+            } else {
+                writeln!(stdout, "Structured reply already recorded")?;
+            }
+        }
     }
     Ok(())
 }

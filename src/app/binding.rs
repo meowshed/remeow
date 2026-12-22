@@ -136,7 +136,9 @@ impl App {
                 can_update
                     && match command {
                         Command::AgentConnect => true,
-                        Command::AgentDisconnect => self.current_agent().is_some(),
+                        Command::AgentDisconnect | Command::OpenAgentTerminal => {
+                            self.current_agent().is_some()
+                        }
                         _ => false,
                     },
             ),

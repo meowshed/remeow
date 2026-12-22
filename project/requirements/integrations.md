@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: integrations
-revised: 2026-12-21
+revised: 2026-12-22
 ---
 
 # Integrations requirements
@@ -108,3 +108,19 @@ Verification and scope are specified in [#37](https://github.com/meowshed/remeow
 Remeow MUST expose a headless versioned agent CLI for worktree-scoped thread deltas, explicit reader checkpoints, and idempotent posts to General or source threads.
 
 Verification and scope are specified in [#36](https://github.com/meowshed/remeow/issues/36).
+
+## REQ-0029
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/store.rs, tests/pty.rs]
+
+ReMeow MUST let the reviewer send and read messages in a worktree's General
+and code threads from the TUI. A message MUST retain its assigned recipient
+and delivery acknowledgement independently of iteration checkpoints. Agent
+activity MUST reflect fresh observations for the active binding.
+
+Verification and scope are specified in [#44](https://github.com/meowshed/remeow/issues/44).

@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use remeow::{
     agent::Observation,
-    store::{DEFAULT_SESSION, Store},
+    store::{Activity, ActivityReport, CommentAccess, DEFAULT_SESSION, Store},
     vcs::{VcsBackend, git::GitBackend},
 };
 
@@ -38,6 +38,21 @@ enum Action {
         binding: i64,
         #[arg(long)]
         observed: PathBuf,
+    },
+    /// Record a fresh activity observation for the explicitly bound instance.
+    Activity {
+        binding: i64,
+        #[arg(long)]
+        observed: PathBuf,
+        #[arg(long)]
+        state: Activity,
+        #[arg(long)]
+        sequence: i64,
+        /// Unix seconds at which the provider observed the state.
+        #[arg(long)]
+        observed_at: i64,
+        #[arg(long, default_value_t = 10)]
+        ttl: u16,
     },
     /// Disconnect a binding after verifying its ID is still active.
     Disconnect { binding: i64 },
@@ -87,24 +102,53 @@ pub(crate) fn run(args: AgentArgs) -> Result<()> {
             Some(store.verify_active_agent(session, binding, &read_target(&observed)?)?),
             "matched",
         ),
+        Action::Activity {
+            binding,
+            observed,
+            state,
+            sequence,
+            observed_at,
+            ttl,
+        } => {
+            let observed = read_target(&observed)?;
+            let access = CommentAccess {
+                session,
+                binding,
+                observed: &observed,
+            };
+            store.report_agent_activity(
+                &access,
+                ActivityReport {
+                    sequence,
+                    state,
+                    observed_at,
+                    ttl,
+                },
+            )?;
+            (store.active_agent(session)?, "matched")
+        }
         Action::Disconnect { binding } => {
             store.disconnect_agent(session, binding)?;
             (None, "disconnected")
         }
     };
+    let activity = store.agent_activity(session)?;
     let mut output = io::stdout().lock();
     if args.json {
         let response = serde_json::json!({
             "version": 1,
             "availability": availability,
+            "activity": activity,
             "binding": binding
         });
         writeln!(output, "{response}")?;
     } else if let Some(binding) = binding {
         writeln!(
             output,
-            "{} · binding {} · {availability}",
-            binding.observation.label, binding.id
+            "{} · binding {} · {availability} · activity {}",
+            binding.observation.label,
+            binding.id,
+            activity.name()
         )?;
     } else {
         writeln!(output, "No agent connected")?;

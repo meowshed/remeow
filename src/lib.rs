@@ -15,6 +15,7 @@ pub mod vcs;
 use std::{
     future::Future,
     io::{self, IsTerminal},
+    time::Duration,
 };
 
 use crossterm::event::EventStream;
@@ -22,7 +23,7 @@ use futures_util::pin_mut;
 use tokio_util::sync::CancellationToken;
 
 use app::{
-    App, RepositoryRequest, Update, binding, directives,
+    App, RepositoryRequest, Update, binding, conversations, directives,
     explore::{Request as ExploreRequest, Response as ExploreResponse},
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
@@ -44,6 +45,8 @@ enum ReadResult {
     Binding(Box<io::Result<binding::Response>>),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
+    ConversationRead(Box<conversations::Reading>),
+    ConversationWrite(conversations::Response),
 }
 
 struct HandoffCompletion {
@@ -86,12 +89,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let mut runtime = Runtime::new(Workers::<ReadResult>::new(Default::default()));
     request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
 
+    let mut chat_tick = tokio::time::interval(Duration::from_millis(750));
+    chat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let result = loop {
         let event = tokio::select! {
             biased;
             signal = &mut stop => break signal,
             () = wait_input_deadline(app.input_deadline()) => Ok(RuntimeEvent::InputDeadline),
             () = app.wait_worktree_change() => Ok(RuntimeEvent::WorktreeChanged),
+            _ = chat_tick.tick() => Ok(RuntimeEvent::PollConversation),
             event = runtime.next(&mut input) => event,
         };
         match event {
@@ -145,6 +151,24 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         Err(error) => {
                             app.finish_handoff(Err(error), retry);
                         }
+                    }
+                    runtime.invalidate();
+                }
+                Update::ConversationRefresh => {
+                    request_conversation(&mut app, &mut runtime);
+                    runtime.invalidate();
+                }
+                Update::Conversation(request) => {
+                    let settings = app.settings.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        request
+                            .run(settings, cancel)
+                            .await
+                            .map_err(io::Error::other)
+                            .map(ReadResult::ConversationWrite)
+                    }) {
+                        Ok(ticket) => app.chat.effect = Some(ticket),
+                        Err(error) => app.chat.notice = Some(error.to_string()),
                     }
                     runtime.invalidate();
                 }
@@ -213,7 +237,25 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             }
             Ok(RuntimeEvent::InputClosed) => break Ok(()),
             Ok(RuntimeEvent::WorktreeChanged) => runtime.invalidate(),
+            Ok(RuntimeEvent::PollConversation) => {
+                if app.chat.poll.is_none() {
+                    request_conversation(&mut app, &mut runtime);
+                }
+            }
             Ok(RuntimeEvent::Worker(completion)) => {
+                if completion.lane == Lane::Read(ReadKind::Conversation) {
+                    if app.chat.poll == Some(completion.ticket) {
+                        app.chat.poll = None;
+                        let reading = completion.result.and_then(|result| match result {
+                            ReadResult::ConversationRead(reading) => Ok(*reading),
+                            _ => Err(io::Error::other("unexpected conversation read")),
+                        });
+                        if app.conversation_read(reading) {
+                            runtime.invalidate();
+                        }
+                    }
+                    continue;
+                }
                 match (completion.lane, completion.result) {
                     (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
                         if let Some(view) = &view
@@ -259,6 +301,14 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if app.finish_directive(completion.ticket, result.outcome, result.draft) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
+                    }
+                    (Lane::Effect, result) if app.chat.effect == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::ConversationWrite(receipt) => Ok(receipt),
+                            _ => Err(io::Error::other("unexpected conversation write")),
+                        });
+                        app.conversation_finish(completion.ticket, outcome);
+                        request_conversation(&mut app, &mut runtime);
                     }
                     (Lane::Effect, result) if app.binding_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {
@@ -378,6 +428,19 @@ fn request_explore(app: &mut App, runtime: &mut Runtime<ReadResult>, request: Ex
     runtime.invalidate();
 }
 
+fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    if let Some((workspace, view)) = app.conversation_poll() {
+        let ticket = runtime
+            .workers
+            .read_blocking(ReadKind::Conversation, move |_| {
+                conversations::read(&workspace, view)
+                    .map(|reading| ReadResult::ConversationRead(Box::new(reading)))
+                    .map_err(io::Error::other)
+            });
+        app.chat.poll = Some(ticket);
+    }
+}
+
 fn request_repository(
     app: &mut App,
     runtime: &mut Runtime<ReadResult>,
@@ -386,6 +449,7 @@ fn request_repository(
     match app.scan(request) {
         Ok((scan, workspace)) => {
             runtime.workers.set_workspace(workspace);
+            app.chat.poll = None;
             let storage = app.settings.storage.clone();
             runtime
                 .workers

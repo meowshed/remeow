@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{OperationPreview, Target};
-use crate::config::{CommandProfile, Entry, Parameter, Purpose};
+use crate::config::{CommandProfile, Entry, Parameter};
 
 pub(super) struct Profile {
     id: String,
@@ -36,10 +36,6 @@ impl Profile {
         cancel: &CancellationToken,
     ) -> Result<Self> {
         let profile = &entry.value;
-        ensure!(
-            profile.purpose == Purpose::Delivery,
-            "profile does not authorize delivery"
-        );
         ensure!(
             profile.target_kind.as_deref() == Some(target.kind.as_str()),
             "profile {id:?} does not authorize target kind {:?}",

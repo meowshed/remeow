@@ -1,0 +1,395 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result, ensure};
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde::Serialize;
+
+use super::{
+    AgentBinding, CommentAccess, Message, MessageDraft, Store, Thread, threads, transaction,
+    validate_id,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConversationPreview {
+    pub thread: Thread,
+    pub unread: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Conversation {
+    pub thread: Thread,
+    pub lines: Vec<ConversationLine>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConversationLine {
+    pub message: Message,
+    pub receipt: Option<ConversationReceipt>,
+    pub unstructured: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ConversationReceipt {
+    pub delivery_id: String,
+    pub message_id: i64,
+    pub binding: i64,
+    pub acknowledged: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Activity {
+    #[default]
+    Unknown,
+    Idle,
+    Working,
+    NeedsAttention,
+    Offline,
+}
+
+impl Activity {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::NeedsAttention => "needs_attention",
+            Self::Offline => "offline",
+        }
+    }
+}
+
+impl std::str::FromStr for Activity {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        Ok(match value {
+            "unknown" => Self::Unknown,
+            "idle" => Self::Idle,
+            "working" => Self::Working,
+            "needs_attention" => Self::NeedsAttention,
+            "offline" => Self::Offline,
+            _ => anyhow::bail!("unknown agent activity"),
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ActivityReport {
+    pub sequence: i64,
+    pub state: Activity,
+    pub observed_at: i64,
+    pub ttl: u16,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ImportedReply {
+    pub message_id: Option<i64>,
+    pub replayed: bool,
+}
+
+impl Store {
+    pub fn conversations(&self, session: &str) -> Result<Vec<ConversationPreview>> {
+        let mut output = Vec::new();
+        let mut after = 0;
+        let mut unread = self.connection.prepare(
+            "SELECT count(*) FROM thread_message m
+             WHERE m.thread_id = ?1 AND m.agent_binding_id IS NOT NULL AND m.id >
+                   coalesce((SELECT message_id FROM thread_read WHERE thread_id = ?1), 0)",
+        )?;
+        loop {
+            let page = self.threads(session, after, 128)?;
+            if page.is_empty() {
+                break;
+            }
+            for thread in page {
+                after = thread.id;
+                let count = unread.query_row([thread.id], |row| row.get::<_, i64>(0))?;
+                output.push(ConversationPreview {
+                    thread,
+                    unread: usize::try_from(count)?,
+                });
+            }
+        }
+        Ok(output)
+    }
+
+    pub fn conversation(&self, session: &str, thread: i64) -> Result<Conversation> {
+        let thread = self.thread(session, thread)?;
+        let messages = self.latest_thread_messages(session, thread.id, 128)?;
+        let mut meta = self.connection.prepare(
+            "SELECT d.binding_id, d.acknowledged,
+                    EXISTS(SELECT 1 FROM provider_reply WHERE message_id = m.id)
+             FROM thread_message m LEFT JOIN conversation_delivery d ON d.message_id = m.id
+             WHERE m.id = ?1",
+        )?;
+        let mut lines = Vec::with_capacity(messages.len());
+        for message in messages {
+            let (binding, acknowledged, unstructured) = meta.query_row([message.id], |row| {
+                Ok((
+                    row.get::<_, Option<i64>>(0)?,
+                    row.get::<_, Option<bool>>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            })?;
+            let receipt = binding.map(|binding| ConversationReceipt {
+                delivery_id: chat_id(message.id),
+                message_id: message.id,
+                binding,
+                acknowledged: acknowledged.unwrap_or(false),
+            });
+            lines.push(ConversationLine {
+                message,
+                receipt,
+                unstructured,
+            });
+        }
+        Ok(Conversation { thread, lines })
+    }
+
+    pub fn unread_messages(&self, session: &str) -> Result<usize> {
+        let count = self.connection.query_row(
+            "SELECT count(*) FROM thread_message m JOIN review_thread t ON t.id = m.thread_id
+             LEFT JOIN thread_read r ON r.thread_id = t.id
+             WHERE (t.session_id IS NULL OR t.session_id = ?1)
+               AND m.agent_binding_id IS NOT NULL AND m.id > coalesce(r.message_id, 0)",
+            [session],
+            |row| row.get::<_, i64>(0),
+        )?;
+        Ok(usize::try_from(count)?)
+    }
+
+    pub fn retry_message(&self, session: &str, message: i64) -> Result<ConversationReceipt> {
+        self.connection.query_row(
+            "SELECT binding_id, acknowledged FROM conversation_delivery WHERE session_id = ?1 AND message_id = ?2",
+            params![session, message], |row| {
+                Ok(ConversationReceipt {
+                    delivery_id: chat_id(message), message_id: message, binding: row.get(0)?, acknowledged: row.get(1)?,
+                })
+            },
+        ).optional()?.context("message is unavailable for retry")
+    }
+
+    pub fn send_message(
+        &mut self,
+        session: &str,
+        binding: &AgentBinding,
+        thread: i64,
+        draft: &MessageDraft,
+    ) -> Result<ConversationReceipt> {
+        let workspace_id = self.packet_workspace().workspace_id;
+        let tx = transaction(&mut self.connection)?;
+        let current = super::bindings::active(&tx, session, &workspace_id)?;
+        ensure!(
+            current.as_ref() == Some(binding),
+            "active agent changed; review the target before sending"
+        );
+        threads::read_thread(&tx, session, thread)?;
+        let message = threads::insert_message(&tx, session, thread, None, draft, false)?;
+        let delivery = chat_id(message);
+        tx.execute(
+            "UPDATE thread_message SET delivery_id = ?1 WHERE id = ?2",
+            params![delivery, message],
+        )?;
+        tx.execute(
+            "INSERT INTO conversation_delivery (message_id, session_id, binding_id) VALUES (?1, ?2, ?3)",
+            params![message, session, binding.id],
+        )?;
+        threads::publish(&tx, session, binding.id, message)?;
+        tx.commit()?;
+        Ok(ConversationReceipt {
+            delivery_id: delivery,
+            message_id: message,
+            binding: binding.id,
+            acknowledged: false,
+        })
+    }
+
+    pub fn acknowledge_message(
+        &mut self,
+        access: &CommentAccess<'_>,
+        delivery_id: &str,
+    ) -> Result<ConversationReceipt> {
+        self.verified_agent(access.session, access.binding, access.observed)?;
+        let message =
+            parse_chat_id(delivery_id).context("use the chat delivery ID from comments list")?;
+        let tx = transaction(&mut self.connection)?;
+        let wrote = tx.execute(
+            "UPDATE conversation_delivery SET acknowledged = 1
+             WHERE message_id = ?1 AND session_id = ?2 AND binding_id = ?3",
+            params![message, access.session, access.binding],
+        )?;
+        ensure!(wrote == 1, "delivery is unavailable for this binding");
+        tx.commit()?;
+        Ok(ConversationReceipt {
+            delivery_id: delivery_id.to_owned(),
+            message_id: message,
+            binding: access.binding,
+            acknowledged: true,
+        })
+    }
+
+    pub fn import_unstructured_reply(
+        &mut self,
+        access: &CommentAccess<'_>,
+        delivery: &str,
+        event: &str,
+        body: &str,
+    ) -> Result<ImportedReply> {
+        validate_id(event)?;
+        validate_id(delivery)?;
+        ensure!(
+            !body.trim().is_empty() && body.len() <= crate::packet::MAX_INSTRUCTION_BYTES,
+            "response must be nonblank and within 16 KiB"
+        );
+        self.verify_active_agent(access.session, access.binding, access.observed)?;
+        let tx = transaction(&mut self.connection)?;
+        threads::require_active(&tx, access.session, access.binding)?;
+        ensure!(
+            owns_delivery(&tx, access.session, access.binding, delivery)?,
+            "delivery is unavailable for this binding"
+        );
+        let previous = tx.query_row(
+            "SELECT delivery_id, body, message_id FROM provider_reply WHERE session_id = ?1 AND binding_id = ?2 AND event_id = ?3",
+            params![access.session, access.binding, event], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get(2)?)),
+        ).optional()?;
+        if let Some((before_delivery, before_body, message_id)) = previous {
+            ensure!(
+                before_delivery == delivery && before_body == body,
+                "provider event ID already belongs to a different response"
+            );
+            return Ok(ImportedReply {
+                message_id,
+                replayed: true,
+            });
+        }
+        let structured: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM thread_message m
+                  WHERE m.session_id = ?1 AND m.agent_binding_id = ?2 AND m.delivery_id = ?3
+                    AND NOT EXISTS(SELECT 1 FROM provider_reply WHERE message_id = m.id))",
+            params![access.session, access.binding, delivery],
+            |row| row.get(0),
+        )?;
+        let message_id = if structured {
+            None
+        } else {
+            let draft = MessageDraft {
+                body: body.to_owned(),
+                reply_to: None,
+                delivery_id: Some(delivery.to_owned()),
+            };
+            Some(threads::post_agent_reply(
+                &tx,
+                access.session,
+                access.binding,
+                threads::GENERAL_THREAD,
+                &draft,
+            )?)
+        };
+        tx.execute(
+            "INSERT INTO provider_reply (session_id, binding_id, event_id, delivery_id, body, message_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![access.session, access.binding, event, delivery, body, message_id],
+        )?;
+        tx.commit()?;
+        Ok(ImportedReply {
+            message_id,
+            replayed: false,
+        })
+    }
+
+    pub fn report_agent_activity(
+        &mut self,
+        access: &CommentAccess<'_>,
+        report: ActivityReport,
+    ) -> Result<()> {
+        self.verify_active_agent(access.session, access.binding, access.observed)?;
+        let now = unix_now();
+        ensure!(
+            report.sequence > 0 && (1..=120).contains(&report.ttl),
+            "activity needs a positive sequence and a TTL from 1 to 120 seconds"
+        );
+        let expires_at = report
+            .observed_at
+            .checked_add(i64::from(report.ttl))
+            .context("invalid observation time")?;
+        ensure!(
+            report.observed_at <= now && expires_at > now,
+            "agent activity observation is stale or in the future"
+        );
+        let tx = transaction(&mut self.connection)?;
+        threads::require_active(&tx, access.session, access.binding)?;
+        let previous: Option<(i64, String, i64, i64)> = tx.query_row(
+            "SELECT sequence, state, observed_at, expires_at FROM provider_activity WHERE session_id = ?1 AND binding_id = ?2",
+            params![access.session, access.binding], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).optional()?;
+        if let Some((sequence, state, observed_at, expiry)) = previous {
+            if sequence == report.sequence {
+                ensure!(
+                    state == report.state.name()
+                        && observed_at == report.observed_at
+                        && expiry == expires_at,
+                    "conflicting agent activity sequence"
+                );
+                return Ok(());
+            }
+            ensure!(
+                sequence < report.sequence && observed_at <= report.observed_at,
+                "agent activity observation is out of order"
+            );
+        }
+        tx.execute(
+            "INSERT INTO provider_activity VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(session_id) DO UPDATE SET binding_id = excluded.binding_id, sequence = excluded.sequence,
+             state = excluded.state, observed_at = excluded.observed_at, expires_at = excluded.expires_at",
+            params![access.session, access.binding, report.sequence, report.state.name(), report.observed_at, expires_at],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn agent_activity(&self, session: &str) -> Result<Activity> {
+        let active: Option<String> = self.connection.query_row(
+            "SELECT p.state FROM provider_activity p JOIN active_agent a ON a.session_id = p.session_id AND a.binding_id = p.binding_id
+             WHERE p.session_id = ?1 AND p.observed_at <= ?2 AND p.expires_at > ?2",
+            params![session, unix_now()], |row| row.get(0),
+        ).optional()?;
+        active.map_or(Ok(Activity::Unknown), |state| state.parse())
+    }
+}
+
+pub(super) fn owns_delivery(
+    tx: &Transaction<'_>,
+    session: &str,
+    binding: i64,
+    delivery: &str,
+) -> Result<bool> {
+    if let Some(message) = parse_chat_id(delivery) {
+        Ok(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversation_delivery WHERE message_id = ?1 AND session_id = ?2 AND binding_id = ?3)",
+            params![message, session, binding], |row| row.get(0),
+        )?)
+    } else {
+        Ok(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM outbox_binding WHERE packet_id = ?1 AND session_id = ?2 AND binding_id = ?3)",
+            params![delivery, session, binding], |row| row.get(0),
+        )?)
+    }
+}
+
+fn chat_id(message: i64) -> String {
+    format!("chat-{message}")
+}
+
+fn parse_chat_id(delivery: &str) -> Option<i64> {
+    let id = delivery.strip_prefix("chat-")?.parse().ok()?;
+    (id > 0 && chat_id(id) == delivery).then_some(id)
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .try_into()
+        .unwrap_or(i64::MAX)
+}

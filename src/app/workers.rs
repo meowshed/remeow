@@ -26,16 +26,23 @@ pub enum ReadKind {
     Refresh,
     Search,
     Config,
+    Conversation,
 }
 
 impl ReadKind {
-    const ALL: [Self; 3] = [Self::Refresh, Self::Search, Self::Config];
+    const ALL: [Self; 4] = [
+        Self::Refresh,
+        Self::Search,
+        Self::Config,
+        Self::Conversation,
+    ];
 
     fn index(self) -> usize {
         match self {
             Self::Refresh => 0,
             Self::Search => 1,
             Self::Config => 2,
+            Self::Conversation => 3,
         }
     }
 }
@@ -94,6 +101,7 @@ impl<T: Send + 'static> Workers<T> {
             self.workspace = workspace;
             self.cancel_read(ReadKind::Refresh);
             self.cancel_read(ReadKind::Search);
+            self.cancel_read(ReadKind::Conversation);
         }
     }
 
