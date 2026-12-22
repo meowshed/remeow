@@ -238,3 +238,21 @@ The receiver MUST reuse the durable handoff and comments CLI, including
 cursor checkpoints and idempotent acknowledgement.
 
 Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85).
+
+## REQ-0040
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [tests/codex.rs]
+
+The Codex CLI preset MUST open a normal interactive Codex session in the
+selected worktree with the selected model and discover existing local
+threads for binding. Pickup MUST verify the
+Codex home, exact thread UUID, and worktree against the active ReMeow
+binding. The receiver MUST reuse the durable handoff and comments CLI.
+A permission request MUST leave the native Codex decision to the user.
+
+Verification and scope are specified in [#86](https://github.com/meowshed/remeow/issues/86).

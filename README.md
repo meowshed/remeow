@@ -106,6 +106,8 @@ token before running the plan. See [the adapter API and examples](project/specs/
 and the [local multiplexer and receiver presets](project/specs/SPC-0032-local-multiplexer-presets.md).
 The [OpenCode preset](project/specs/SPC-0034-opencode-integration.md) covers
 session discovery, launch and pickup through the native `/remeow` command.
+The [Codex CLI preset](project/specs/SPC-0035-codex-integration.md) covers
+thread discovery, interactive terminal launch and native hooks.
 
 Use `remeow state capture` in a Git worktree to save a local snapshot.
 `remeow state status` lists history and storage use, and
