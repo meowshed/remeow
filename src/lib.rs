@@ -12,6 +12,7 @@ pub mod packet;
 mod review;
 pub mod store;
 mod syntax;
+pub(crate) mod tracker;
 pub mod ui;
 pub mod vcs;
 
@@ -60,6 +61,7 @@ enum ReadResult {
             app::worktree_tasks::Form,
         )>,
     ),
+    Tracker(Box<app::tracker::Response>),
     Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
@@ -235,6 +237,27 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             ));
                             app.worktree_task_notice = Some(error.to_string());
                         }
+                    }
+                    runtime.invalidate();
+                }
+                Update::Tracker(request) => {
+                    let settings = app.settings.clone();
+                    let ordered = request.effect();
+                    let job = move |cancel| async move {
+                        request
+                            .run(settings, cancel)
+                            .await
+                            .map(|response| ReadResult::Tracker(Box::new(response)))
+                            .map_err(config_error)
+                    };
+                    let ticket = if ordered {
+                        runtime.workers.effect(job)
+                    } else {
+                        Ok(runtime.workers.read(ReadKind::Tracker, job))
+                    };
+                    match ticket {
+                        Ok(ticket) => app.tracker.ticket = Some(ticket),
+                        Err(error) => app.finish_tracker(None, Err(error)),
                     }
                     runtime.invalidate();
                 }
@@ -477,6 +500,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         });
                         app.conversation_finish(completion.ticket, outcome);
                         request_conversation(&mut app, &mut runtime);
+                    }
+                    (Lane::Read(ReadKind::Tracker) | Lane::Effect, result)
+                        if app.tracker.ticket == Some(completion.ticket) =>
+                    {
+                        let result = result.and_then(|result| match result {
+                            ReadResult::Tracker(result) => Ok(*result),
+                            _ => Err(io::Error::other("unexpected tracker result")),
+                        });
+                        let wrote_link = matches!(result, Ok(app::tracker::Response::Link { .. }));
+                        app.finish_tracker(Some(completion.ticket), result);
+                        if wrote_link && runtime.workers.reading(ReadKind::Refresh) {
+                            reconcile_after_scan = Some(completion.ticket.workspace.session);
+                        }
                     }
                     (Lane::Effect, result)
                         if app.worktree_task_ticket == Some(completion.ticket) =>

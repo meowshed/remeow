@@ -34,7 +34,11 @@ impl App {
                             | Command::Worktree
                             | Command::NewWorktree
                             | Command::NewTaskWorktree
+                            | Command::NewIssueWorktree
+                            | Command::LinkIssue
                     )
+                    || (command == Command::WorktreeIssue
+                        && self.tracker_available(command) == Some(true))
                     || (command == Command::SendAgentTask
                         && self.available_worktree(*selected + 1))
                     || (command == Command::AgentConnect
@@ -51,6 +55,9 @@ impl App {
             _ => {}
         }
         if let Some(available) = self.worktree_task_available(command) {
+            return available;
+        }
+        if let Some(available) = self.tracker_available(command) {
             return available;
         }
         if let Some(available) = self.launch_available(command) {
@@ -239,6 +246,9 @@ impl App {
         if command == Command::Cancel && self.cancel_worktree_task() {
             return Update::Redraw;
         }
+        if command == Command::Cancel && self.cancel_tracker() {
+            return Update::Redraw;
+        }
         if command == Command::Cancel && self.cancel_launch() {
             return Update::Redraw;
         }
@@ -302,6 +312,10 @@ impl App {
             }
         }
         if let Some(update) = self.worktree_task_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.tracker_action(&action) {
             self.hits = HitMap::default();
             return update;
         }

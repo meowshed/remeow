@@ -18,6 +18,7 @@ use crate::{
     handoff::Draft as HandoffDraft,
     packet::{Intent, Pin},
     store::{DEFAULT_SESSION, Store},
+    tracker::LinkedTask,
     vcs::{
         Workspace, WorkspaceId,
         git::{GitBackend, WorktreePlan},
@@ -29,6 +30,7 @@ pub struct Form {
     pub fields: [String; 4],
     pub selected: usize,
     pub with_task: bool,
+    pub(crate) issue: Option<Box<LinkedTask>>,
 }
 
 impl Form {
@@ -60,6 +62,7 @@ impl Form {
             fields: [branch, path.to_string_lossy().into(), base, String::new()],
             selected: usize::from(with_task) * 3,
             with_task,
+            issue: None,
         }
     }
 
@@ -89,6 +92,7 @@ pub struct Preview {
 pub enum Dialog {
     Draft(Form),
     Preview(Box<Preview>),
+    Existing(Workspace),
     Waiting { creating: bool },
 }
 
@@ -100,7 +104,13 @@ pub enum Request {
 
 pub(crate) enum Response {
     Preview(Box<Preview>),
-    Created(Workspace, Option<HandoffDraft>),
+    Created(
+        Workspace,
+        Option<HandoffDraft>,
+        bool,
+        Option<(Box<LinkedTask>, String)>,
+    ),
+    Existing(Workspace),
 }
 
 #[derive(Debug)]
@@ -124,6 +134,11 @@ impl Request {
         anyhow::ensure!(!cancel.is_cancelled(), "worktree request cancelled");
         match self {
             Self::Preview { source, form } => {
+                if let Some(issue) = &form.issue
+                    && let Some(existing) = super::tracker::find_checkout(&source, &issue.task.key)?
+                {
+                    return Ok(Response::Existing(existing));
+                }
                 let plan = GitBackend.preview_worktree(
                     &source,
                     &PathBuf::from(&form.fields[1]),
@@ -146,14 +161,28 @@ impl Request {
                 })))
             }
             Self::Create(preview) => {
-                let workspace = GitBackend.create_worktree(&preview.plan)?;
-                let draft = preview.form.with_task.then(|| {
+                if let Some(issue) = &preview.form.issue
+                    && let Some(existing) =
+                        super::tracker::find_checkout(preview.plan.source(), &issue.task.key)?
+                {
+                    return Ok(Response::Existing(existing));
+                }
+                let Preview { plan, form, pins } = *preview;
+                let workspace = GitBackend.create_worktree(&plan)?;
+                let linked_issue = form.issue.is_some();
+                let retry = form.issue.and_then(|issue| {
+                    Store::open(&workspace)
+                        .and_then(|mut store| store.link_task(&issue, None))
+                        .err()
+                        .map(|error| (issue, format!("{error:#}")))
+                });
+                let draft = form.with_task.then(|| {
                     let mut draft = HandoffDraft::new(Intent::Task);
-                    draft.instruction = preview.form.fields[3].clone();
-                    draft.carried_pins = preview.pins;
+                    draft.instruction = form.fields[3].clone();
+                    draft.carried_pins = pins;
                     draft
                 });
-                Ok(Response::Created(workspace, draft))
+                Ok(Response::Created(workspace, draft, linked_issue, retry))
             }
         }
     }
@@ -170,7 +199,7 @@ impl App {
                         Command::Close | Command::Choose | Command::WorktreeField
                     ),
             ),
-            Some(Modal::WorktreeTask(Dialog::Preview(_))) => {
+            Some(Modal::WorktreeTask(Dialog::Preview(_) | Dialog::Existing(..))) => {
                 Some(!pending && matches!(command, Command::Close | Command::Choose))
             }
             Some(Modal::WorktreeTask(Dialog::Waiting { creating })) => {
@@ -272,6 +301,13 @@ impl App {
                 Some(Modal::WorktreeTask(Dialog::Preview(preview))) => {
                     Request::Create(preview.clone())
                 }
+                Some(Modal::WorktreeTask(Dialog::Existing(workspace))) => {
+                    let workspace = workspace.clone();
+                    self.modal = None;
+                    return Some(Update::Repository(RepositoryRequest::CreatedWorktree(
+                        Box::new(workspace),
+                    )));
+                }
                 _ => return None,
             },
             _ => return None,
@@ -302,7 +338,10 @@ impl App {
             Ok(Response::Preview(preview)) => {
                 self.modal = Some(Modal::WorktreeTask(Dialog::Preview(preview)))
             }
-            Ok(Response::Created(workspace, task)) => {
+            Ok(Response::Existing(workspace)) => {
+                self.modal = Some(Modal::WorktreeTask(Dialog::Existing(workspace)));
+            }
+            Ok(Response::Created(workspace, task, linked_issue, retry)) => {
                 if let Some(task) = task {
                     self.set_pending_task(workspace.root.clone(), task);
                     if let Some(task) = &mut self.pending_task {
@@ -310,7 +349,14 @@ impl App {
                     }
                 }
                 self.modal = None;
-                self.worktree_task_notice = Some("Worktree created".into());
+                self.worktree_task_notice = Some(if let Some((issue, error)) = retry {
+                    self.tracker.retry = Some((workspace.clone(), issue));
+                    format!("Checkout created. Issue link pending · :worktree_issue · {error}")
+                } else if linked_issue {
+                    "Issue worktree created · :worktree_issue to inspect or send".into()
+                } else {
+                    "Worktree created".into()
+                });
                 return Some(RepositoryRequest::CreatedWorktree(Box::new(workspace)));
             }
             Err(error) => {
@@ -334,6 +380,26 @@ impl App {
             auto_launch: true,
             auto_send: true,
         });
+    }
+
+    pub(super) fn open_issue_worktree(&mut self, workspace: &Workspace, issue: LinkedTask) {
+        let prefix = self
+            .settings
+            .agent_defaults
+            .worktree_prefix
+            .as_deref()
+            .unwrap_or("issue-");
+        let branch = format!("{prefix}{}", issue.task.branch_suffix());
+        let mut form = Form::new(self, workspace, false, Some(&branch));
+        form.issue = Some(Box::new(issue));
+        self.worktree_task_notice = None;
+        self.modal = Some(Modal::WorktreeTask(Dialog::Draft(form)));
+    }
+
+    pub(super) fn start_tracker_handoff(&mut self, root: PathBuf, draft: HandoffDraft) {
+        self.set_pending_task(root, draft);
+        self.modal = None;
+        self.continue_task();
     }
 
     pub(crate) fn continue_task(&mut self) {
@@ -412,6 +478,10 @@ impl App {
             Some(Modal::WorktreeTask(Dialog::Waiting { creating: true })) => true,
             Some(Modal::WorktreeTask(Dialog::Preview(preview))) => {
                 self.modal = Some(Modal::WorktreeTask(Dialog::Draft(preview.form.clone())));
+                true
+            }
+            Some(Modal::WorktreeTask(Dialog::Existing(..))) => {
+                self.modal = Some(Modal::Worktrees { selected: 0 });
                 true
             }
             _ => false,

@@ -35,6 +35,9 @@ impl App {
         if let Some(update) = self.worktree_task_text(key) {
             return update;
         }
+        if let Some(update) = self.tracker_text(key) {
+            return update;
+        }
         if let Some(update) = self.conversation_text(key) {
             return update;
         }

@@ -2937,3 +2937,236 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn github_issue_worktrees_keep_the_manual_flow_and_reopen_cached_issues() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let manual = root.with_file_name("manual-fixture");
+    let linked = root.with_file_name("issue-42-fix-router-fixture");
+    let state = area.path().join("state");
+    let bin = area.path().join("bin");
+    let log = area.path().join("gh.log");
+    let offline = area.path().join("offline");
+    fs::create_dir(&root)?;
+    fs::create_dir(&bin)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("design.md"), "# Worktree fixture\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "worktree fixture"])?;
+    fixture_git(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example/project.git",
+        ],
+    )?;
+    fs::write(&offline, "")?;
+    let gh = bin.join("gh");
+    fs::write(
+        &gh,
+        r#"#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "$TRACKER_LOG"
+[ ! -f "$TRACKER_OFFLINE" ] || { printf 'fixture tracker unavailable\n' >&2; exit 1; }
+case "$*" in
+    "issue list --state open --limit 30 --json number,title,url,state --search=router in:title --repo github.com/example/project")
+        printf '%s\n' '[{"number":42,"title":"Fix router fixture","url":"https://github.com/example/project/issues/42","state":"OPEN"}]'
+        ;;
+    "issue view 42 --json number,title,url,state,body --repo github.com/example/project")
+        printf '%s\n' '{"number":42,"title":"Fix router fixture","url":"https://github.com/example/project/issues/42","state":"CLOSED","body":"TRACKER_CRITERION"}'
+        ;;
+    *) exit 2 ;;
+esac
+"#,
+    )?;
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o700))?;
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .map_err(io::Error::other)?;
+    let spawn = |workspace: &Path| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(workspace)
+            .env("XDG_STATE_HOME", &state)
+            .env("PATH", &path)
+            .env("TRACKER_LOG", &log)
+            .env("TRACKER_OFFLINE", &offline);
+        Pty::spawn(&mut command, false)
+    };
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    let mut terminal = spawn(&root)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":worktrees\r")?;
+    terminal.expect(b"Worktrees", 0)?;
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(b":new_worktree manual-fixture\r")?;
+    terminal.expect(b"New worktree", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Verify worktree", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"created", 0)?;
+    assert_eq!(fixture_git(&manual, &["rev-parse", "HEAD"])?, head);
+    assert!(!log.exists(), "manual workflow called the issue tracker");
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    fs::remove_file(&offline)?;
+    let mut terminal = spawn(&root)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":new_issue_worktree router\r")?;
+    terminal.expect(b"OPEN", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"issue-42-fix-router-fixture", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Verify worktree", 0)?;
+    assert!(!linked.exists(), "worktree preview created files");
+    terminal.send(b"\x1b")?;
+    let after = terminal.output.len();
+    terminal.expect(b"Tab field", after)?;
+    assert!(!linked.exists(), "cancelling the preview created files");
+    terminal.send(b"\r")?;
+    terminal.expect(b"Verify worktree", after)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"created", 0)?;
+    assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    fs::write(&offline, "")?;
+    let mut terminal = spawn(&linked)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":worktree_issue\r")?;
+    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    terminal.expect(b"toggle", 0)?;
+    terminal.send(b"r")?;
+    terminal.expect(b"cached", 0)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    fs::remove_file(&offline)?;
+    let mut terminal = spawn(&manual)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":new_issue_worktree https://github.com/example/project/issues/42\r")?;
+    terminal.expect(b"TRACKER_CRITERION", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Tab field", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Open issue worktree", 0)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    let calls = fs::read_to_string(log)?;
+    assert_eq!(calls.lines().count(), 4, "{calls}");
+    Ok(())
+}
+
+#[test]
+fn configured_tracker_can_create_and_refresh_a_linked_worktree() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = root.with_file_name("issue-task-7-check-fixture");
+    let state = area.path().join("state");
+    let config = area.path().join("config.star");
+    let source = area.path().join("tracker-data");
+    let read = area.path().join("fixture-read");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("design.md"), "# Worktree fixture\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "worktree fixture"])?;
+    fs::write(&source, "CRITERIA_BEFORE_REFRESH")?;
+    fs::write(
+        &read,
+        "#!/bin/sh\n[ \"$1\" = example ] && exec /bin/cat \"$2\"\n",
+    )?;
+    fs::set_permissions(&read, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(
+    command_profiles = [command_profile(
+        id = "fixture-read", purpose = "tracker_read", target_kind = "tracker",
+        argv = [{:?}, "{{target.project}}", {:?}],
+    )],
+    adapters = [adapter(
+        id = "fixture", module = "tracker.star", review_delivery = False,
+        tracker = {{"prepare": "prepare", "decode": "decode", "profiles": ["fixture-read"]}},
+    )],
+)
+"#,
+            read.to_string_lossy(),
+            source.to_string_lossy()
+        ),
+    )?;
+    fs::write(
+        area.path().join("tracker.star"),
+        r#"
+api_version = 1
+
+def prepare(request, context):
+    if request["project"] != "example" or request["selection"]["value"] != "task-7":
+        fail("unexpected task lookup")
+    return {"profile": "fixture-read"}
+
+def decode(result, context):
+    request = result["request"]
+    return [{
+        "key": {"provider": "fixture", "project": "example", "issue": "task-7"},
+        "title": "Check fixture",
+        "url": "https://tracker.example/tasks/task-7",
+        "status": "in progress",
+        "description": result["stdout"],
+    }]
+"#,
+    )?;
+
+    let spawn = |workspace: &Path| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(workspace)
+            .env("XDG_STATE_HOME", &state)
+            .arg("--config")
+            .arg(&config);
+        Pty::spawn(&mut command, false)
+    };
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    let mut terminal = spawn(&root)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":new_issue_worktree\r")?;
+    terminal.expect(b"Provider", 0)?;
+    terminal.send(b"=task-7\t\x15fixture\texample\r")?;
+    terminal.expect(b"CRITERIA_BEFORE_REFRESH", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Tab field", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Verify worktree", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"created", 0)?;
+    assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    fs::write(&source, "CRITERIA_REFRESHED")?;
+    let mut terminal = spawn(&linked)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":worktree_issue\r")?;
+    terminal.expect(b"CRITERIA_BEFORE_REFRESH", 0)?;
+    terminal.send(b"r")?;
+    terminal.expect(b"CRITERIA_REFRESHED", 0)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    let mut terminal = spawn(&linked)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":worktree_issue\r")?;
+    terminal.expect(b"CRITERIA_REFRESHED", 0)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)
+}

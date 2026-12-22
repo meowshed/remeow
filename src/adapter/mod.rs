@@ -4,6 +4,7 @@ pub(crate) mod editor;
 mod effects;
 pub mod lifecycle;
 pub(crate) mod profile;
+pub(crate) mod tracker;
 
 use std::{
     collections::{BTreeMap, BTreeSet},

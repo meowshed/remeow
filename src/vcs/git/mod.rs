@@ -308,6 +308,18 @@ impl TextReader {
 }
 
 impl GitBackend {
+    pub(crate) fn github_project(&self, workspace: &Workspace) -> io::Result<Option<String>> {
+        self.verify_workspace(workspace)?;
+        let output = run(&workspace.root, ["config", "--get", "remote.origin.url"])?;
+        if output.status.code() == Some(1) {
+            return Ok(None);
+        }
+        let url = checked(output)?;
+        Ok(std::str::from_utf8(&url)
+            .ok()
+            .and_then(crate::tracker::github_remote))
+    }
+
     pub(crate) fn metadata_paths(&self, workspace: &Workspace) -> io::Result<MetadataPaths> {
         let common = path_result(
             &workspace.root,

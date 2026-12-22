@@ -203,3 +203,21 @@ task in the chosen worktree, using its own binding and checkpoint. A later
 launch or handoff failure MUST leave the created checkout recoverable.
 
 Verification and scope are specified in [#46](https://github.com/meowshed/remeow/issues/46).
+
+## REQ-0038
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/pty.rs]
+
+ReMeow MUST let the reviewer create a Git worktree manually or from a
+chosen tracker issue. The manual path MUST work without tracker access.
+Issue lookup MUST be read-only and initially support GitHub Issues.
+ReMeow MUST persist the issue link per worktree, offer its available
+checkout when selected again, and preserve the saved link if refresh
+fails. Sharing issue context with an agent MUST use a separate user action.
+
+Verification and scope are specified in [#48](https://github.com/meowshed/remeow/issues/48).

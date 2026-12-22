@@ -30,10 +30,11 @@ pub enum ReadKind {
     LanguagePlan,
     Config,
     Conversation,
+    Tracker,
 }
 
 impl ReadKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Refresh,
         Self::Search,
         Self::Config,
@@ -41,6 +42,7 @@ impl ReadKind {
         Self::Picker,
         Self::PickerPreview,
         Self::LanguagePlan,
+        Self::Tracker,
     ];
 
     fn index(self) -> usize {
@@ -52,6 +54,7 @@ impl ReadKind {
             Self::Picker => 4,
             Self::PickerPreview => 5,
             Self::LanguagePlan => 6,
+            Self::Tracker => 7,
         }
     }
 }
@@ -107,6 +110,9 @@ impl<T: Send + 'static> Workers<T> {
 
     pub fn set_workspace(&mut self, workspace: WorkspaceVersion) {
         if self.workspace != workspace {
+            if self.workspace.session != workspace.session {
+                self.cancel_read(ReadKind::Tracker);
+            }
             self.workspace = workspace;
             self.cancel_read(ReadKind::Refresh);
             self.cancel_read(ReadKind::Search);

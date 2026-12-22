@@ -169,6 +169,15 @@ fn keymap_patch(value: Json) -> Result<KeymapPatch> {
 fn validate_adapter(adapter: &Adapter) -> Result<()> {
     validate_module(&adapter.module, &adapter.profiles)?;
     validate_entry(&adapter.entry)?;
+    if let Some(tracker) = &adapter.tracker {
+        validate_module(&adapter.module, &tracker.profiles)?;
+        validate_entry(&tracker.prepare)?;
+        validate_entry(&tracker.decode)?;
+        ensure!(
+            !tracker.profiles.is_empty(),
+            "tracker requires a read profile"
+        );
+    }
     ensure!(adapter.agents.len() <= 32, "too many registered agents");
     for (id, agent) in &adapter.agents {
         super::schema::identifier(id)?;
