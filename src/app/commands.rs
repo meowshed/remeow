@@ -50,6 +50,7 @@ impl App {
                             | Command::NewTaskWorktree
                             | Command::NewIssueWorktree
                             | Command::LinkIssue
+                            | Command::Checks
                     )
                     || (command == Command::WorktreeIssue
                         && self.tracker_available(command) == Some(true))
@@ -66,6 +67,9 @@ impl App {
                 return matches!(command, Command::Close | Command::Help);
             }
             _ => {}
+        }
+        if let Some(available) = self.checks_available(command) {
+            return available;
         }
         if let Some(available) = self.dashboard_available(command) {
             return available;
@@ -336,6 +340,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.checks_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.dashboard_action(&action) {
             self.hits = HitMap::default();

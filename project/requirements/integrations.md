@@ -258,3 +258,19 @@ binding. The receiver MUST reuse the durable handoff and comments CLI.
 A permission request MUST leave the native Codex decision to the user.
 
 Verification and scope are specified in [#86](https://github.com/meowshed/remeow/issues/86).
+
+## REQ-0045
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Review CI evidence product decision
+- tests: [src/checks.rs, tests/pty.rs]
+
+ReMeow MUST show CI results with the exact commit or retained checkpoint
+each provider has identified. Results with unknown coverage MUST be
+distinguishable from results that verify an identified input. Evidence
+for another revision or workspace MUST remain scoped to that input.
+
+Verification and scope are specified in [#49](https://github.com/meowshed/remeow/issues/49).

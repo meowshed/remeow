@@ -1280,6 +1280,69 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             ("Worktree agent", lines)
         }
+        Modal::Checks => {
+            let checks = &app.checks;
+            let mut lines = vec![
+                Line::raw(checks.label().unwrap_or_default()),
+                Line::raw(app.checks_coverage_label()),
+            ];
+            if let Some(notice) = &checks.notice {
+                lines.push(Line::raw(display_text(notice)));
+            } else if let Some(age) = checks.fetched() {
+                lines.push(Line::raw(format!("Fetched {}s ago", age.as_secs())));
+            }
+            let runs = checks.runs();
+            if runs.is_empty() && checks.notice.is_none() {
+                lines.push(Line::raw("No check runs for this endpoint"));
+            }
+            let rows = usize::from(area.height.saturating_sub(12)).clamp(1, 7);
+            let start = checks.selected.saturating_sub(rows.saturating_sub(1));
+            for (index, run) in runs.iter().enumerate().skip(start).take(rows) {
+                let marker = if index == checks.selected { ">" } else { " " };
+                modal_actions.push((
+                    lines.len(),
+                    Invocation {
+                        command: Command::CheckRow,
+                        argument: Argument::Number(index + 1),
+                    },
+                ));
+                lines.push(Line::raw(format!(
+                    "{marker} {} · {} · {}",
+                    display_text(&run.name),
+                    display_text(run.state_label()),
+                    run.endpoint.label()
+                )));
+            }
+            if let Some(run) = runs.get(checks.selected) {
+                if let Some(stamp) = run.completed_at.as_ref().or(run.started_at.as_ref()) {
+                    lines.push(Line::raw(display_text(stamp)));
+                }
+                if let Some(summary) = run
+                    .summary
+                    .as_deref()
+                    .and_then(|text| text.lines().find(|line| !line.trim().is_empty()))
+                {
+                    lines.push(Line::raw(display_text(summary)));
+                }
+                if let Some(location) = &run.location {
+                    modal_actions
+                        .push((lines.len(), Invocation::plain(Command::LanguageDefinition)));
+                    lines.push(Line::raw(format!(
+                        "{}:{} · gd open checked source",
+                        location.path.display(),
+                        location.line
+                    )));
+                }
+                if let Some(url) = &run.url {
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw(display_text(url)));
+                }
+            }
+            lines.push(Line::raw(
+                "j/k select · Tab endpoint · r refresh · Enter open run",
+            ));
+            ("Checks", lines)
+        }
         Modal::Dashboard => unreachable!("dashboard renders in its own frame"),
         Modal::WorkspaceSession(dialog) => {
             let (title, selected, rows, detach) = app.workspace_dialog_rows(dialog);
@@ -1399,6 +1462,8 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     modal_actions.push((lines.len(), Invocation::plain(Command::SendAgentTask)));
                     lines.push(Line::raw("Send task to selected worktree"));
                 }
+                modal_actions.push((lines.len(), Invocation::plain(Command::Checks)));
+                lines.push(Line::raw("Show checks for current worktree"));
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewWorktree)));
                 lines.push(Line::raw("New worktree · Leader W"));
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewIssueWorktree)));
@@ -1420,6 +1485,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         modal,
         Modal::Handoff(_)
             | Modal::WorkspaceSession(_)
+            | Modal::Checks
             | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus

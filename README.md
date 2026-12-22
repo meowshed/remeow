@@ -78,6 +78,9 @@ Use Leader `D` or `:dashboard` to open a recent worktree, resume a saved
 session, or return to review. See the [workspace dashboard](project/specs/SPC-0038-workspace-dashboard.md)
 for profiles and Starlark widgets.
 
+Use Leader `k` or `:checks` to see which commit or checkpoint a CI run
+checked. See [revision checks](project/specs/SPC-0040-revision-checks.md).
+
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 

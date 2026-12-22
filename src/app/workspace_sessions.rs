@@ -714,7 +714,7 @@ impl App {
                             let badge = member
                                 .workspace()
                                 .ok()
-                                .and_then(|workspace| self.live_status.badge(&workspace));
+                                .and_then(|workspace| self.workspace_badge(&workspace));
                             member.label(
                                 !self.sessions.detached
                                     && self.sessions.manifest.active.as_ref()

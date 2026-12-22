@@ -1,9 +1,11 @@
 //! Prepare a user-scripted delivery and execute it against an explicit approval.
 
+pub(crate) mod checks;
 pub(crate) mod editor;
 mod effects;
 pub mod lifecycle;
 pub(crate) mod profile;
+mod reader;
 pub(crate) mod tracker;
 
 use std::{
