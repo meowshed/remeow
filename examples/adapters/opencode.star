@@ -7,5 +7,5 @@ def launch(request, context):
     return {
         "profile": "opencode-launch",
         "args": {"model": request["model"] or "default"},
-        "timeout_ms": 25000,
+        "timeout_ms": 30000,
     }

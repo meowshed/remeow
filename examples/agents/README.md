@@ -46,8 +46,8 @@ configuration stays in the agent's settings.
 
 ## OpenCode
 
-The [OpenCode preset](../adapters/opencode-config.star) configures session
-creation and discovery. Keep the [receiver helper](remeow-opencode) next
+The [OpenCode preset](../adapters/opencode-config.star) opens native interactive sessions
+and discovers existing sessions for binding. Keep the [receiver helper](remeow-opencode) next
 to the existing receiver wrapper. Install the [OpenCode command
 plugin](opencode-plugin/index.js) to make `/remeow` available in bound
 sessions. Setup, explicit resume and verified activity are described in the

@@ -50,14 +50,23 @@ impl Fixture {
         ]);
         git(&["worktree", "add", "-b", "other", other.to_str().unwrap()]);
         let config = root.join("config.star");
+        let terminal = root.join("terminal");
+        fs::write(&terminal, "#!/bin/sh\nexec \"$@\"\n").unwrap();
+        fs::set_permissions(&terminal, fs::Permissions::from_mode(0o700)).unwrap();
+        let sample = include_str!("../examples/adapters/opencode-config.star");
+        let (prefix, rest) = sample.split_once("terminal = [").unwrap();
+        let (_, suffix) = rest.split_once("\n]\n").unwrap();
         fs::write(
             &config,
-            include_str!("../examples/adapters/opencode-config.star")
-                .replace(
-                    "\"remeow-opencode\"",
-                    &format!("{:?}", helper().to_str().unwrap()),
-                )
-                .replace("[\"default\"]", "[\"default\", \"fixture/reviewer#fast\"]"),
+            format!(
+                "{prefix}terminal = [{:?}]\n{suffix}",
+                terminal.to_str().unwrap()
+            )
+            .replace(
+                "\"remeow-opencode\"",
+                &format!("{:?}", helper().to_str().unwrap()),
+            )
+            .replace("[\"default\"]", "[\"default\", \"fixture/reviewer#fast\"]"),
         )
         .unwrap();
         fs::write(
@@ -181,6 +190,26 @@ fn opencode_binds_exact_sessions_and_resumes_a_durable_review() {
     assert_eq!(
         selected,
         json!({"providerID":"fixture","id":"reviewer","variant":"fast"})
+    );
+    let opened: Value =
+        serde_json::from_slice(&fs::read(fixture.root.join("opened-primary")).unwrap()).unwrap();
+    assert_eq!(
+        opened,
+        json!([
+            "--server",
+            "http://127.0.0.1:4096",
+            "--session",
+            "ses_primary"
+        ])
+    );
+    let failed = fixture
+        .receiver(primary, &["launch", "--", "/no-such-terminal"])
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr)
+            .contains("reopen saved OpenCode session ses_primary")
     );
     assert_eq!(fixture.lifecycle(primary, &["discover", "opencode"]), first);
     let second = fixture.lifecycle(other, &["launch", "opencode"]);
