@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Use the ReMeow CLI from an exact native Pi session."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
+VERSION = re.compile(r"1\.8\.[0-9]+")
+STATES = ("idle", "working", "offline")
+LIMIT = 64 * 1024
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def directory(path):
+    path = Path(path)
+    require(path.is_absolute(), "provide an absolute Pi workspace path")
+    path = path.resolve(strict=True)
+    require(path.is_dir(), "Pi workspace is unavailable")
+    return path
+
+
+def local_state():
+    return Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "remeow" / "pi"
+
+
+def load_record(path):
+    with path.open("rb") as source:
+        line = source.readline(LIMIT + 1)
+    require(len(line) <= LIMIT, "Pi session record exceeds the size limit")
+    value = json.loads(line)
+    require(isinstance(value, dict), "invalid Pi session record")
+    return value
+
+
+class Pi:
+    def __init__(self, args):
+        self.workspace = directory(args.workspace)
+        self.review_session = args.review_session
+        raw = args.agent_dir or os.environ.get("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent")
+        self.agent_dir = Path(raw).expanduser().resolve()
+        native = args.session_dir or os.environ.get("PI_CODING_AGENT_SESSION_DIR")
+        self.session_override = Path(native).expanduser().resolve() if native else None
+        self.sessions = self.session_override or self.agent_dir / "sessions"
+        self.binary = str(Path(shutil.which(os.environ.get("REMEOW_PI_BINARY", "pi")) or "/missing-pi"))
+        self.remeow = os.environ.get("REMEOW_BINARY", "remeow")
+        self.extension = Path(__file__).resolve().with_name("remeow-pi-extension.ts")
+        if args.operation in ("discover", "launch", "open", "start"):
+            version = subprocess.run([self.binary, "--version"], check=True, text=True,
+                                     capture_output=True, timeout=5).stdout.strip()
+            require(VERSION.fullmatch(version), "the preset requires Pi 1.8")
+
+    def record_path(self, identity):
+        require(UUID.fullmatch(identity), "provide an exact Pi session UUID")
+        return local_state() / (identity + ".json")
+
+    def observation(self, identity):
+        record = load_record(self.record_path(identity))
+        require(record.get("id") == identity and directory(record["cwd"]) == self.workspace,
+                "Pi session belongs to another workspace")
+        require(Path(record["agent_dir"]).resolve() == self.agent_dir
+                and Path(record["session_dir"]).resolve() == self.sessions,
+                "Pi session belongs to different native settings")
+        native = Path(record["session_file"]).resolve()
+        require(native.is_relative_to(self.sessions), "invalid Pi session file")
+        if native.exists():
+            header = load_record(native)
+            require(header.get("type") == "session" and header["id"] == identity
+                    and directory(header["cwd"]) == self.workspace,
+                    "the native Pi session identity changed")
+        else:
+            require(not record.get("persisted") and time.time() - record["registered_at"] <= 120,
+                    "the native Pi session file is unavailable")
+        title = "".join(character for character in record.get("title", "") if character.isprintable())
+        title = title.encode()[:75].decode(errors="ignore").strip() or "Pi"
+        return {
+            "version": 1, "adapter": "pi", "provider": "pi", "instance": identity,
+            "workspace": str(self.workspace), "label": f"{title} · {identity}",
+            "target": {
+                "id": identity, "kind": "pi",
+                "fields": {"session": identity, "agent_dir": str(self.agent_dir),
+                           "session_dir": str(self.sessions), "file": str(native)},
+            },
+        }
+
+    def discover(self):
+        state = local_state()
+        if not state.is_dir():
+            return []
+        rows = sorted(state.glob("*.json"), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+        output = []
+        for record in rows[:200]:
+            try:
+                output.append(self.observation(record.stem))
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if len(output) == 20:
+                break
+        return output
+
+    def start(self, identity, model):
+        require(UUID.fullmatch(identity), "provide an exact Pi session UUID")
+        require(model == "default" or MODEL.fullmatch(model), "select a configured Pi model")
+        require(self.extension.is_file(), "the ReMeow Pi extension is missing")
+        env = dict(os.environ, REMEOW_PI_HELPER=str(Path(__file__).resolve()),
+                   REMEOW_PI_AGENT_DIR=str(self.agent_dir),
+                   REMEOW_PI_REVIEW_SESSION=self.review_session)
+        env.pop("REMEOW_PI_SESSION_DIR", None)
+        command = [self.binary, "--agent-dir", str(self.agent_dir),
+                   "--session-id", identity, "--extension", str(self.extension)]
+        if self.session_override:
+            self.session_override.mkdir(mode=0o700, parents=True, exist_ok=True)
+            command.extend(["--session-dir", str(self.session_override)])
+            env["REMEOW_PI_SESSION_DIR"] = str(self.session_override)
+        if model != "default":
+            command.extend(["--model", model])
+        os.chdir(self.workspace)
+        os.execvpe(self.binary, command, env)
+
+    def launch(self, model, terminal):
+        require(terminal and terminal[0] != "--", "configure an interactive terminal launcher")
+        identity = str(uuid.uuid4())
+        command = [*terminal, str(Path(__file__).resolve()), "--workspace", str(self.workspace),
+                   "--review-session", self.review_session, "--agent-dir", str(self.agent_dir)]
+        if self.session_override:
+            command.extend(["--session-dir", str(self.session_override)])
+        command.extend(["start", identity, "--model", model])
+        subprocess.run(command, cwd=self.workspace, stdin=subprocess.DEVNULL,
+                       capture_output=True, check=True, timeout=8)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                return self.observation(identity)
+            except FileNotFoundError:
+                time.sleep(.1)
+        raise ValueError(f"Pi did not confirm startup for {identity}; check the native terminal")
+
+    def register(self, identity, native, title):
+        path = self.record_path(identity)
+        file = Path(native).resolve()
+        require(file.is_relative_to(self.sessions), "Pi reported a session outside its configured directory")
+        for state in (path.parent.parent, path.parent):
+            state.mkdir(mode=0o700, parents=True, exist_ok=True)
+            mode = state.lstat()
+            require(stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid()
+                    and mode.st_mode & (stat.S_IRWXG | stat.S_IRWXO) == 0,
+                    "Pi observations require a private state directory")
+        record = {"id": identity, "cwd": str(self.workspace), "title": title,
+                  "agent_dir": str(self.agent_dir), "session_dir": str(self.sessions),
+                  "session_file": str(file), "registered_at": time.time(),
+                  "persisted": file.is_file()}
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as handle:
+            temp = Path(handle.name)
+            json.dump(record, handle)
+        try:
+            if path.exists():
+                existing = load_record(path)
+                require(all(existing.get(key) == record[key] for key in
+                            ("id", "cwd", "agent_dir", "session_dir", "session_file")),
+                        "the Pi session was observed in a different workspace")
+                require(not existing.get("persisted") or record["persisted"],
+                        "the native Pi session file is unavailable")
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def receive(self, observation, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
+                "choose list, claim, ack, comments or activity")
+        status = subprocess.run([self.remeow, "agent", "--session", self.review_session,
+                                 "--json", "status"], cwd=self.workspace,
+                                capture_output=True, check=True, timeout=5)
+        binding = json.loads(status.stdout)["binding"]
+        require(binding is not None, "bind this Pi session in ReMeow first")
+        saved = binding["observation"]
+        require(all(saved[key] == observation[key] for key in
+                    ("version", "adapter", "provider", "instance", "workspace", "target")),
+                "the active ReMeow binding belongs to another Pi session")
+        with tempfile.TemporaryDirectory(prefix="remeow-pi-observation-") as temp:
+            path = Path(temp) / "target.json"
+            path.write_text(json.dumps(observation))
+            if action[0] == "activity":
+                require(len(action) == 2 and action[1] in STATES, "unsupported Pi activity")
+                now = time.time_ns()
+                return subprocess.run([self.remeow, "agent", "--session", self.review_session, "--json",
+                                       "activity", str(binding["id"]), "--observed", str(path),
+                                       "--state", action[1], "--sequence", str(now),
+                                       "--observed-at", str(now // 1_000_000_000), "--ttl", "30"],
+                                      cwd=self.workspace, check=True, timeout=5).returncode
+            env = dict(os.environ, REMEOW_BINARY=self.remeow, REMEOW_BINDING=str(binding["id"]),
+                       REMEOW_OBSERVED=str(path), REMEOW_SESSION=self.review_session,
+                       REMEOW_CONSUMER=observation["instance"])
+            env.pop("REMEOW_DIRECTORY", None)
+            wrapper = Path(__file__).resolve().with_name("remeow-receiver.sh")
+            return subprocess.run(["bash", wrapper, *action], cwd=self.workspace, env=env).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--review-session", default="default")
+    parser.add_argument("--agent-dir")
+    parser.add_argument("--session-dir")
+    commands = parser.add_subparsers(dest="operation", required=True)
+    commands.add_parser("discover")
+    launch = commands.add_parser("launch")
+    launch.add_argument("--model", default="default")
+    launch.add_argument("terminal", nargs=argparse.REMAINDER)
+    observe = commands.add_parser("observe")
+    observe.add_argument("identity")
+    for action in ("open", "start"):
+        command = commands.add_parser(action)
+        command.add_argument("identity")
+        command.add_argument("--model", default="default")
+    receive = commands.add_parser("receive")
+    receive.add_argument("identity")
+    receive.add_argument("action", nargs=argparse.REMAINDER)
+    register = commands.add_parser("register")
+    register.add_argument("identity")
+    register.add_argument("file")
+    register.add_argument("title")
+    args = parser.parse_args()
+    client = Pi(args)
+    if args.operation == "discover":
+        print(json.dumps(client.discover()))
+    elif args.operation == "launch":
+        terminal = args.terminal[1:] if args.terminal[:1] == ["--"] else args.terminal
+        print(json.dumps(client.launch(args.model, terminal)))
+    elif args.operation == "register":
+        client.register(args.identity, args.file, args.title)
+    elif args.operation == "start":
+        client.start(args.identity, args.model)
+    else:
+        observation = client.observation(args.identity)
+        if args.operation == "receive":
+            return client.receive(observation, args.action)
+        if args.operation == "open":
+            client.start(args.identity, args.model)
+        print(json.dumps(observation))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f"ReMeow Pi: {error}", file=sys.stderr)
+        sys.exit(1)

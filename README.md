@@ -129,6 +129,8 @@ The [OpenCode preset](project/specs/SPC-0034-opencode-integration.md) covers
 session discovery, launch and pickup through the native `/remeow` command.
 The [Codex CLI preset](project/specs/SPC-0035-codex-integration.md) covers
 thread discovery, interactive terminal launch and native hooks.
+The [Pi preset](project/specs/SPC-0047-pi-integration.md) opens a native
+interactive Pi session with a `/remeow` command for queue pickup.
 
 Use `remeow agents list` to inspect installed integration pieces. Use
 `remeow agents install PRESET --scope user --dry-run` to preview Codex or
