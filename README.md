@@ -27,6 +27,9 @@ pin it with `p`, or select lines with `V` and pin the selection. Leader `p`
 opens your saved pins. See the [Explore guide](project/specs/SPC-0009-explore-source.md).
 Rust and Markdown have [syntax context](project/specs/SPC-0027-source-syntax.md).
 In Visual mode use `if` or `af` to select a function or section.
+Use Leader `/` for live grep and `Ctrl-s` to switch between source, changed
+files, diff lines and directives. `Ctrl-q` sends the current results to the
+[Quickfix drawer](project/specs/SPC-0028-search-and-quickfix.md).
 
 Press `c` on source or a diff to write a directive. Leader `c` opens the
 checklist. See [review directives](project/specs/SPC-0011-review-directives.md).

@@ -274,23 +274,36 @@ fn verify_revision(workspace: &Workspace, revision: &Revision) -> io::Result<()>
 }
 
 pub(super) fn read_worktree_text(workspace: &Workspace, path: &Path) -> io::Result<Arc<[u8]>> {
-    plumbing::validate_path(path)?;
-    let file = WorkingTree::open(&workspace.root)?
-        .read(path, None, false, true)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "source file is missing"))?;
-    match file.content {
-        Content::Text(bytes) => Ok(bytes),
-        Content::Oversized { .. } => Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            "source exceeds the 1 MiB reader limit",
-        )),
-        Content::Binary(_) => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "source is binary or is not UTF-8",
-        )),
-        _ => Err(io::Error::other(
-            "source is unavailable or is not a regular file",
-        )),
+    TextReader::open(workspace)?.read(path)
+}
+
+pub(crate) struct TextReader(WorkingTree);
+
+impl TextReader {
+    pub(crate) fn open(workspace: &Workspace) -> io::Result<Self> {
+        WorkingTree::open(&workspace.root).map(Self)
+    }
+
+    pub(crate) fn read(&self, path: &Path) -> io::Result<Arc<[u8]>> {
+        plumbing::validate_path(path)?;
+        let file = self
+            .0
+            .read(path, None, false, true)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "source file is missing"))?;
+        match file.content {
+            Content::Text(bytes) => Ok(bytes),
+            Content::Oversized { .. } => Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "source exceeds the 1 MiB reader limit",
+            )),
+            Content::Binary(_) => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "source is binary or is not UTF-8",
+            )),
+            _ => Err(io::Error::other(
+                "source is unavailable or is not a regular file",
+            )),
+        }
     }
 }
 

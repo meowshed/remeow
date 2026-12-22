@@ -50,6 +50,9 @@ impl App {
         if let Some(update) = self.checkpoint_text(key) {
             return update;
         }
+        if let Some(update) = self.picker_key(key) {
+            return update;
+        }
         if let Some(update) = self.explore_text(key) {
             return update;
         }

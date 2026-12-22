@@ -28,6 +28,7 @@ use app::{
     explore::{Request as ExploreRequest, Response as ExploreResponse},
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
+    search,
     workers::{Lane, ReadKind, Workers},
 };
 use config::{Loaded, Options, Sources};
@@ -42,6 +43,8 @@ enum ReadResult {
     Repository(Option<Box<RepositoryView>>),
     Config(Box<Loaded>),
     Explore(Box<ExploreResponse>),
+    Picker,
+    PickerPreview(Box<search::Preview>),
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
@@ -112,6 +115,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let mut chat_tick = tokio::time::interval(Duration::from_millis(750));
     chat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut reconcile_after_scan = None;
+    let (picker_sender, mut picker_receiver) = tokio::sync::mpsc::unbounded_channel();
     let result = loop {
         let event = tokio::select! {
             biased;
@@ -119,6 +123,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             () = wait_input_deadline(app.input_deadline()) => Ok(RuntimeEvent::InputDeadline),
             () = app.wait_worktree_change() => Ok(RuntimeEvent::WorktreeChanged),
             _ = chat_tick.tick() => Ok(RuntimeEvent::PollConversation),
+            Some(batch) = picker_receiver.recv() => {
+                match app.picker_batch(batch) {
+                    Update::Search(search::Work::Preview) => request_picker_preview(&mut app, &mut runtime),
+                    Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
+                    Update::Directive(request) => request_directive(&mut app, &mut runtime, request),
+                    Update::Unchanged => {}
+                    _ => runtime.invalidate(),
+                }
+                continue;
+            },
             event = runtime.next(&mut input) => event,
         };
         match event {
@@ -137,6 +151,36 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
                 Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
+                Update::Search(search::Work::Query) => {
+                    runtime.workers.cancel_read(ReadKind::PickerPreview);
+                    if let Some((query, lifetime)) = app.picker_query() {
+                        let sender = picker_sender.clone();
+                        // The modal cancels queries on close, and the worker lane
+                        // cancels them when the workspace changes.
+                        runtime
+                            .workers
+                            .read(ReadKind::Picker, move |cancel| async move {
+                                let task_cancel = lifetime.clone();
+                                let mut job = tokio::task::spawn_blocking(move || {
+                                    search::run(query, &task_cancel, |batch| {
+                                        let _ = sender.send(batch);
+                                    });
+                                });
+                                tokio::select! {
+                                    result = &mut job => result.map_err(io::Error::other)?,
+                                    () = cancel.cancelled() => {
+                                        lifetime.cancel();
+                                        job.await.map_err(io::Error::other)?;
+                                    }
+                                }
+                                Ok(ReadResult::Picker)
+                            });
+                    }
+                    runtime.invalidate();
+                }
+                Update::Search(search::Work::Preview) => {
+                    request_picker_preview(&mut app, &mut runtime)
+                }
                 Update::Directive(request) => request_directive(&mut app, &mut runtime, request),
                 Update::Agent(request) => {
                     match runtime.workers.effect(move |_| async move {
@@ -534,6 +578,20 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             request_repository(&mut app, &mut runtime, request);
                         }
                     }
+                    (Lane::Read(ReadKind::Picker), result) => {
+                        if let Err(error) = result
+                            && let Some(picker) = &mut app.search.picker
+                        {
+                            picker.status = search::Status::Error(error.to_string());
+                        }
+                    }
+                    (Lane::Read(ReadKind::PickerPreview), result) => {
+                        let preview = result.and_then(|result| match result {
+                            ReadResult::PickerPreview(preview) => Ok(*preview),
+                            _ => Err(io::Error::other("unexpected picker preview completion")),
+                        });
+                        app.finish_picker_preview(completion.ticket, preview);
+                    }
                     (lane @ (Lane::Read(ReadKind::Search) | Lane::Effect), result) => {
                         let outcome = result.and_then(|result| match result {
                             ReadResult::Explore(response) => Ok(*response),
@@ -660,6 +718,22 @@ fn request_explore(app: &mut App, runtime: &mut Runtime<ReadResult>, request: Ex
                 .workers
                 .read_blocking(ReadKind::Search, move |cancel| run(request, cancel)),
         );
+    }
+    runtime.invalidate();
+}
+
+fn request_picker_preview(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    if let Some(request) = app.picker_preview() {
+        let ticket = runtime
+            .workers
+            .read_blocking(ReadKind::PickerPreview, move |cancel| {
+                request
+                    .run(&cancel)
+                    .map(|preview| ReadResult::PickerPreview(Box::new(preview)))
+            });
+        if let Some(picker) = &mut app.search.picker {
+            picker.preview_ticket = Some(ticket);
+        }
     }
     runtime.invalidate();
 }

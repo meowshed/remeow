@@ -410,6 +410,61 @@ impl ReviewView {
         }
     }
 
+    pub(crate) fn reveal(&mut self, review: &Review, cursor: Cursor, side: Side, height: usize) {
+        let marks = &mut self.marks[cursor.file];
+        marks.file.folded = false;
+        if let Some(hunk) = cursor.row.hunk() {
+            marks.hunks[hunk].folded = false;
+        }
+        self.clear_selection();
+        self.cursor = cursor;
+        self.column = side;
+        self.fallback = None;
+        self.rebuild(review);
+        self.fit(height);
+    }
+
+    pub(crate) fn find(
+        &mut self,
+        review: &Review,
+        text: &str,
+        backwards: bool,
+        height: usize,
+    ) -> bool {
+        let Some(start) = self.position() else {
+            return false;
+        };
+        let len = self.projection.len;
+        for offset in 1..=len {
+            let position = if backwards {
+                (start + len - offset) % len
+            } else {
+                (start + offset) % len
+            };
+            let preferred = self.projection.at(position, self.column);
+            let alternate_side = if self.column == Side::Base {
+                Side::Current
+            } else {
+                Side::Base
+            };
+            let alternate = self.projection.at(position, alternate_side);
+            for cursor in [preferred, alternate] {
+                let Row::Line(hunk, line) = cursor.row else {
+                    continue;
+                };
+                let file = &review.files[cursor.file];
+                let line = file.hunks[hunk].lines[line];
+                if file.text(line).contains(text) {
+                    self.cursor = cursor;
+                    self.column = self.line_side(line);
+                    self.fit(height);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(crate) fn cursor(&self) -> Cursor {
         self.cursor
     }

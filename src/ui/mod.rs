@@ -3,6 +3,7 @@ mod conversations;
 mod explore;
 mod protections;
 mod review;
+mod search;
 mod syntax;
 pub mod terminal;
 
@@ -327,6 +328,10 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
 }
 
 fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits: &mut HitMap) {
+    if matches!(modal, Modal::Picker) {
+        search::draw(frame, app, area);
+        return;
+    }
     if let Modal::Prompt(prompt) = modal {
         draw_prompt(frame, app, prompt, area);
         return;
@@ -560,28 +565,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Click compare · j/k scroll · Esc close"));
             ("Handoffs", lines)
         }
-        Modal::Files { query, selected } => {
-            let paths = app.file_choices();
-            let available = usize::from(area.height.saturating_sub(4));
-            let first = selected.saturating_sub(available.saturating_sub(1));
-            let mut lines = vec![Line::raw(format!("> {}", display_text(query)))];
-            lines.extend(
-                paths
-                    .into_iter()
-                    .enumerate()
-                    .skip(first)
-                    .take(available)
-                    .map(|(index, path)| {
-                        let marker = if index == *selected { "›" } else { " " };
-                        Line::raw(format!("{marker} {}", display_path(path)))
-                    }),
-            );
-            if lines.len() == 1 {
-                lines.push(Line::raw("No matching source files"));
-            }
-            lines.push(Line::raw("↑/↓ select · Enter open · Esc close"));
-            ("Repository files", lines)
-        }
+        Modal::Picker => unreachable!("picker uses its own layout"),
         Modal::Basket { selected, rows } => {
             let available = usize::from(area.height.saturating_sub(3));
             let first = selected.saturating_sub(available.saturating_sub(1));
@@ -610,7 +594,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Context Basket", lines)
         }
         Modal::SourceSearch { query } => (
-            "Find in source",
+            "Find in viewport",
             vec![
                 Line::raw(format!("/{}", display_text(query))),
                 Line::raw("Enter find · Esc cancel"),

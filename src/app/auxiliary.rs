@@ -104,7 +104,7 @@ impl App {
         self.install_context(ContextSource::Explore(document), line);
     }
 
-    fn install_context(&mut self, source: ContextSource, line: usize) {
+    pub(super) fn install_context(&mut self, source: ContextSource, line: usize) {
         self.auxiliary.context_line = line.min(source.len().saturating_sub(1));
         self.auxiliary.context = Some(source);
         self.context = true;
@@ -132,13 +132,9 @@ impl App {
         match command {
             Command::OpenContext => Some(self.repository.is_some()),
             Command::SidebarFile => Some(has_files && self.pane_visible(Pane::Sidebar)),
-            Command::DrawerItem => {
-                Some(self.pane_visible(Pane::Drawer) && self.drawer_entries().next().is_some())
-            }
+            Command::DrawerItem => Some(self.pane_visible(Pane::Drawer) && self.drawer_count() > 0),
             Command::Choose if self.focus == Pane::Sidebar => Some(has_files),
-            Command::Choose if self.focus == Pane::Drawer => {
-                Some(self.drawer_entries().next().is_some())
-            }
+            Command::Choose if self.focus == Pane::Drawer => Some(self.drawer_count() > 0),
             Command::ReviewUp
             | Command::ReviewDown
             | Command::ReviewHalfUp
@@ -193,6 +189,9 @@ impl App {
     }
 
     fn open_drawer_item(&mut self, index: usize) -> Option<Update> {
+        if self.search.quickfix.is_some() {
+            return self.open_quickfix(index);
+        }
         let anchor = self.drawer_entries().nth(index)?.location().clone();
         let path = anchor.path.to_native().ok()?;
         let line = anchor
@@ -221,6 +220,13 @@ impl App {
         Some(Update::Redraw)
     }
 
+    fn drawer_count(&self) -> usize {
+        self.search
+            .quickfix
+            .as_ref()
+            .map_or_else(|| self.drawer_entries().count(), Vec::len)
+    }
+
     fn move_auxiliary(&mut self, command: Command) -> Option<Update> {
         let count = match self.focus {
             Pane::Sidebar => self
@@ -232,7 +238,7 @@ impl App {
                 .context
                 .as_ref()
                 .map_or(0, ContextSource::len),
-            Pane::Drawer => self.drawer_entries().count(),
+            Pane::Drawer => self.drawer_count(),
             Pane::Main => return None,
         };
         let page = if self.focus == Pane::Drawer {

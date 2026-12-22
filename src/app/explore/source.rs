@@ -39,7 +39,11 @@ pub(crate) struct Document {
 }
 
 impl Document {
-    fn open(context: &ContextData, path: PathBuf, cancel: &CancellationToken) -> Result<Self> {
+    pub(crate) fn open(
+        context: &ContextData,
+        path: PathBuf,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
         let revision = context
             .workspace
             .backend()
@@ -49,7 +53,16 @@ impl Document {
             .workspace
             .source_text(&path)
             .with_context(|| format!("open {}", display_path(&path)))?;
-        let text = std::str::from_utf8(&raw)?;
+        Self::from_bytes(path, &raw, revision, cancel)
+    }
+
+    pub(crate) fn from_bytes(
+        path: PathBuf,
+        raw: &[u8],
+        revision: Option<Revision>,
+        cancel: &CancellationToken,
+    ) -> Result<Self> {
+        let text = std::str::from_utf8(raw)?;
         let syntax = crate::syntax::Syntax::analyse(&path, text, cancel);
         let starts = std::iter::once(0)
             .chain(text.bytes().enumerate().filter_map(|(index, ch)| {
@@ -60,7 +73,7 @@ impl Document {
             path,
             text: Arc::from(text),
             starts,
-            identity: blake3::hash(&raw),
+            identity: blake3::hash(raw),
             revision,
             syntax,
         })
@@ -141,7 +154,8 @@ impl Document {
 pub struct SourceRequest {
     pub path: PathBuf,
     pub line: usize,
-    pub(super) navigation: super::Navigation,
+    pub(in crate::app) navigation: super::Navigation,
+    pub(in crate::app) expected: Option<blake3::Hash>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -149,6 +163,7 @@ pub enum Request {
     Open(SourceRequest),
     Basket,
     Toggle(SourceLocation),
+    AddPin(SourceLocation),
     Unpin(String),
 }
 
@@ -175,9 +190,16 @@ impl Request {
 
     fn run(self, context: ContextData, cancel: &CancellationToken) -> Result<Response> {
         ensure!(!cancel.is_cancelled(), "source request cancelled");
+        let toggle = matches!(self, Self::Toggle(_));
         match self {
             Self::Open(request) => {
                 let document = Document::open(&context, request.path.clone(), cancel)?;
+                ensure!(
+                    request
+                        .expected
+                        .is_none_or(|identity| document.identity == identity),
+                    "Search result changed on disk; run the search again"
+                );
                 Ok(Response::Opened(request, Box::new(document)))
             }
             Self::Basket => {
@@ -188,11 +210,21 @@ impl Request {
                     .unwrap_or_default();
                 Ok(Response::Basket(basket_rows(&context, saved, cancel)?))
             }
-            Self::Toggle(location) => {
+            Self::Toggle(location) | Self::AddPin(location) => {
                 ensure!(
                     location.workspace == context.workspace.id && location.side == Side::Current,
                     "source belongs to another workspace or revision side"
                 );
+                if !toggle {
+                    ensure!(
+                        context
+                            .workspace
+                            .source_paths()?
+                            .binary_search(&location.path)
+                            .is_ok(),
+                        "Search pin is outside the tracked or nonignored catalog"
+                    );
+                }
                 let document = Document::open(&context, location.path.clone(), cancel)?;
                 ensure!(
                     document.identity == location.identity,
@@ -232,8 +264,13 @@ impl Request {
                     |pins| {
                         if let Some(index) = pins.iter().position(|existing| existing.id == pin.id)
                         {
-                            pins.remove(index);
-                            Ok("Pin removed")
+                            if toggle {
+                                pins.remove(index);
+                                Ok("Pin removed")
+                            } else {
+                                pins[index] = pin.clone();
+                                Ok("Pinned to Context Basket")
+                            }
                         } else {
                             ensure!(pins.len() < MAX_PINS, "context basket is full");
                             pins.push(pin.clone());

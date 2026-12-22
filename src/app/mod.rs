@@ -14,6 +14,7 @@ mod protection;
 pub(crate) mod reject;
 pub(crate) mod repository;
 pub mod runtime;
+pub(crate) mod search;
 pub(crate) mod watch;
 pub mod workers;
 pub(crate) mod worktree_tasks;
@@ -104,10 +105,7 @@ pub enum Modal {
         selected: usize,
         offset: usize,
     },
-    Files {
-        query: String,
-        selected: usize,
-    },
+    Picker,
     SourceSearch {
         query: String,
     },
@@ -150,6 +148,7 @@ pub enum Update {
     ReloadConfig,
     MouseCapture(bool),
     Explore(explore::Request),
+    Search(search::Work),
     Editor(explore::EditorRequest),
     Directive(directives::Request),
     Agent(Box<binding::Request>),
@@ -169,6 +168,7 @@ pub struct App {
     pub(crate) paired_requested: bool,
     pub(crate) auxiliary: auxiliary::Auxiliary,
     pub(crate) explore: Explore,
+    pub(crate) search: search::State,
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
@@ -218,6 +218,7 @@ impl App {
             paired_requested: false,
             auxiliary: auxiliary::Auxiliary::default(),
             explore: Explore::default(),
+            search: search::State::default(),
             directives: directives::State::default(),
             binding_ticket: None,
             launch_ticket: None,
@@ -279,6 +280,7 @@ impl App {
             self.repository_version.session += 1;
         }
         self.reject_preview = None;
+        self.close_picker();
         self.repository_version.generation += 1;
         self.explore.read = None;
         self.invalidate_context();
@@ -304,6 +306,7 @@ impl App {
                 if !same_workspace {
                     self.explore = Explore::default();
                     self.auxiliary = auxiliary::Auxiliary::default();
+                    self.search.quickfix = None;
                     self.directives = directives::State::default();
                     self.reattach_directive = None;
                     self.draft_retry = None;
@@ -343,6 +346,7 @@ impl App {
             Ok(None) => {
                 self.repository = None;
                 self.auxiliary = auxiliary::Auxiliary::default();
+                self.search.quickfix = None;
                 self.review = ReviewView::default();
                 self.explore = Explore::default();
                 self.directives = directives::State::default();
@@ -475,6 +479,9 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if let Some(update) = self.picker_paste(&value) {
+                    return update;
+                }
                 if self.worktree_task_paste(&value) {
                     return Update::Redraw;
                 }
@@ -507,10 +514,6 @@ impl App {
                     return Update::Redraw;
                 }
                 let destination = match &mut self.modal {
-                    Some(Modal::Files { query, selected }) => {
-                        *selected = 0;
-                        Some(query)
-                    }
                     Some(Modal::SourceSearch { query }) => Some(query),
                     _ => None,
                 };

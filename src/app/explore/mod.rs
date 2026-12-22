@@ -1,5 +1,7 @@
 mod source;
 
+pub(crate) use source::SourceLocation;
+
 use std::{io, ops::Range, path::PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -415,19 +417,13 @@ impl App {
                 path,
                 line: self.explore.line,
                 navigation: Navigation::Refresh,
+                expected: None,
             }));
         }
         None
     }
 
     pub(super) fn explore_available(&self, command: Command) -> Option<bool> {
-        if let Some(Modal::Files { selected, .. }) = &self.modal {
-            return Some(match command {
-                Command::Choose => self.file_choices().get(*selected).is_some(),
-                Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => true,
-                _ => false,
-            });
-        }
         if let Some(Modal::Basket { selected, rows }) = &self.modal {
             return Some(match command {
                 Command::Choose => rows.get(*selected).is_some_and(|row| row.active),
@@ -451,14 +447,15 @@ impl App {
         let explore = self.explore.mode == MajorMode::Explore;
         let source = explore && self.explore.document.is_some() && self.focus == Pane::Main;
         Some(match command {
-            Command::OpenSource | Command::FindFiles | Command::SwitchMode | Command::Basket => {
+            Command::OpenSource | Command::SwitchMode | Command::Basket => {
                 self.repository.is_some()
             }
             Command::JumpBack => !self.explore.back.is_empty(),
             Command::JumpForward => !self.explore.forward.is_empty(),
-            Command::SourceSearch | Command::Pin => source,
+            Command::Pin => source,
+            Command::SourceSearch => source || self.searchable_review_or_context(),
             Command::SearchNext | Command::SearchPrevious => {
-                source && !self.explore.query.is_empty()
+                (source || self.searchable_review_or_context()) && !self.explore.query.is_empty()
             }
             Command::OpenEditor => self.editor_target().is_some(),
             Command::ReviewToggleFold | Command::ReviewFoldAll | Command::ReviewUnfoldAll
@@ -506,25 +503,6 @@ impl App {
 
     pub(super) fn explore_command(&mut self, action: &Invocation) -> Option<Update> {
         let height = self.explore_height();
-        if let Some(Modal::Files { selected, .. }) = &self.modal {
-            let count = self.file_choices().len();
-            if action.command == Command::Choose {
-                let path = self
-                    .file_choices()
-                    .get(*selected)
-                    .map(|path| (*path).to_owned())?;
-                self.modal = None;
-                return Some(self.open_source(path, 0, Navigation::New));
-            }
-            if let Some(step) = direction(action.command)
-                && let Some(Modal::Files { selected, .. }) = &mut self.modal
-            {
-                *selected = selected
-                    .saturating_add_signed(step)
-                    .min(count.saturating_sub(1));
-                return Some(Update::Redraw);
-            }
-        }
         if let Some(Modal::Basket { rows, selected }) = &mut self.modal {
             if let Some(step) = direction(action.command) {
                 *selected = selected
@@ -553,7 +531,7 @@ impl App {
                 Some(Modal::SourceSearch { query }) => {
                     self.explore.query.clone_from(query);
                     self.modal = None;
-                    self.explore.search(false, height);
+                    self.search_viewport(false);
                     return Some(Update::Redraw);
                 }
                 Some(Modal::HistoricalEditor { path, line }) => {
@@ -618,13 +596,6 @@ impl App {
                 };
                 self.open_source(path, 0, Navigation::New)
             }
-            Command::FindFiles => {
-                self.modal = Some(Modal::Files {
-                    query: String::new(),
-                    selected: 0,
-                });
-                Update::Redraw
-            }
             Command::Basket => Update::Explore(Request::Basket),
             Command::Pin => {
                 let document = self.explore.document.as_ref()?;
@@ -652,8 +623,7 @@ impl App {
                 Update::Redraw
             }
             Command::SearchNext | Command::SearchPrevious => {
-                self.explore
-                    .search(action.command == Command::SearchPrevious, height);
+                self.search_viewport(action.command == Command::SearchPrevious);
                 Update::Redraw
             }
             Command::Visual
@@ -678,24 +648,6 @@ impl App {
         Some(update)
     }
 
-    pub(crate) fn file_choices(&self) -> Vec<&PathBuf> {
-        let Some(Modal::Files { query, .. }) = &self.modal else {
-            return Vec::new();
-        };
-        let query = query.to_lowercase();
-        self.repository
-            .iter()
-            .flat_map(|view| view.files.iter())
-            .filter(|path| {
-                query.is_empty()
-                    || crate::vcs::display_path(path)
-                        .to_lowercase()
-                        .contains(&query)
-            })
-            .take(512)
-            .collect()
-    }
-
     pub(crate) fn explore_height(&self) -> usize {
         let body = self.height.saturating_sub(1);
         usize::from(body.saturating_sub(self.drawer_height(body) + 4))
@@ -711,22 +663,6 @@ impl App {
             return None;
         }
         let text = match &mut self.modal {
-            Some(Modal::Files { query, selected }) => {
-                let character = match key.code {
-                    KeyCode::Char(ch) if !ch.is_control() => Some(ch),
-                    KeyCode::Backspace => None,
-                    _ => return None,
-                };
-                if let Some(ch) = character {
-                    if query.len() + ch.len_utf8() <= 256 {
-                        query.push(ch);
-                    }
-                } else {
-                    query.pop();
-                }
-                *selected = 0;
-                return Some(Update::Redraw);
-            }
             Some(Modal::SourceSearch { query }) => query,
             _ => return None,
         };
@@ -740,6 +676,60 @@ impl App {
             _ => return None,
         }
         Some(Update::Redraw)
+    }
+
+    pub(super) fn remember_search_jump(&mut self, cursor: Cursor) {
+        let previous = self.current_place();
+        let target = Place::Review {
+            cursor,
+            generation: self.repository_version,
+        };
+        self.record_navigation(Navigation::New, previous, &target);
+    }
+
+    fn searchable_review_or_context(&self) -> bool {
+        match self.focus {
+            Pane::Context => self.auxiliary.context.is_some(),
+            Pane::Main => self.explore.mode == MajorMode::Review && !self.review.is_empty(),
+            _ => false,
+        }
+    }
+
+    fn search_viewport(&mut self, backwards: bool) {
+        let query = &self.explore.query;
+        if query.is_empty() {
+            return;
+        }
+        if self.focus == Pane::Context {
+            let Some(context) = &self.auxiliary.context else {
+                return;
+            };
+            let count = context.len();
+            let start = self.auxiliary.context_line;
+            let result = (1..=count)
+                .map(|offset| {
+                    if backwards {
+                        (start + count - offset) % count
+                    } else {
+                        (start + offset) % count
+                    }
+                })
+                .find(|&line| context.line(line).is_some_and(|text| text.contains(query)));
+            self.explore.notice = if let Some(line) = result {
+                self.auxiliary.context_line = line;
+                None
+            } else {
+                Some("Text not found".into())
+            };
+        } else if self.explore.mode == MajorMode::Review {
+            let height = self.review_height();
+            if let Some(view) = &self.repository {
+                self.explore.notice = (!self.review.find(&view.review, query, backwards, height))
+                    .then(|| "Text not found".into());
+            }
+        } else {
+            self.explore.search(backwards, self.explore_height());
+        }
     }
 
     fn review_place(&self) -> Place {
@@ -841,6 +831,7 @@ impl App {
             path,
             line,
             navigation,
+            expected: None,
         }))
     }
 
