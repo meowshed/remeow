@@ -93,6 +93,8 @@ impl From<DraftArgs> for Draft {
             instruction: args.goal.unwrap_or_default(),
             pins: !args.no_pins,
             directives: !args.no_directives,
+            carried_pins: Vec::new(),
+            source_context: None,
         }
     }
 }

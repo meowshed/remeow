@@ -1,6 +1,6 @@
 //! Shared preview and publication for review handoffs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
 use tokio_util::sync::CancellationToken;
@@ -9,8 +9,8 @@ use crate::{
     app::directives,
     config::Storage,
     packet::{
-        ComparisonScope, Exclusion, Intent, Location, OmissionReason, PacketContent, ReviewPacket,
-        Section, Selection, Side,
+        ComparisonScope, Exclusion, Intent, Location, OmissionReason, PacketContent, Pin,
+        ReviewPacket, Section, Selection, Side,
     },
     store::{AgentBinding, CheckpointMetadata, DirectiveStatus, QueueReceipt, Store},
     vcs::{
@@ -26,6 +26,8 @@ pub struct Draft {
     pub instruction: String,
     pub pins: bool,
     pub directives: bool,
+    pub carried_pins: Vec<Pin>,
+    pub source_context: Option<Workspace>,
 }
 
 impl Draft {
@@ -35,6 +37,8 @@ impl Draft {
             instruction: String::new(),
             pins: true,
             directives: true,
+            carried_pins: Vec::new(),
+            source_context: None,
         }
     }
 }
@@ -78,7 +82,25 @@ fn prepare(
     let mut omissions = Vec::new();
     let mut pins = Vec::new();
     let mut sources = BTreeMap::new();
-    for pin in &session.state.pins {
+    let mut inherited = Vec::new();
+    if draft.pins
+        && let Some(source) = &draft.source_context
+        && let Some(source_store) = Store::existing(source)?
+        && let Some(source_session) = source_store.session(session_id)?
+    {
+        inherited = source_session.state.pins;
+    }
+    let mut identities = BTreeSet::new();
+    for pin in session
+        .state
+        .pins
+        .iter()
+        .chain(&draft.carried_pins)
+        .chain(&inherited)
+    {
+        if !identities.insert(&pin.id) {
+            continue;
+        }
         ensure!(!cancel.is_cancelled(), "handoff preview cancelled");
         if !draft.pins {
             pins.push(pin.clone());

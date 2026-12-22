@@ -1601,3 +1601,223 @@ def open_editor(location, context):
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn create_worktree_and_send_task_keeps_checkout_binding_and_context_distinct() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = area.path().canonicalize()?.join("work-fixture");
+    let state = area.path().join("state");
+    let config = area.path().join("config.star");
+    let shell = area.path().join("launch.sh");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("design.md"), "# TASK_CONTEXT_PIN\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "task base"])?;
+    let base = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(root.join("later"), "absent at selected base\n")?;
+    fixture_git(&root, &["add", "later"])?;
+    fixture_git(&root, &["commit", "-m", "later source change"])?;
+    fs::write(root.join("staged"), "source index stays intact\n")?;
+    fixture_git(&root, &["add", "staged"])?;
+    let source_index = fixture_git(&root, &["diff", "--cached", "--raw"])?;
+    fs::write(
+        &shell,
+        r#"#!/bin/sh
+set -eu
+printf '{"version":1,"adapter":"local","provider":"fixture","instance":"%s","label":"WORKTREE_FIXTURE_AGENT","workspace":"%s","target":{"id":"fixture-agent","kind":"terminal","fields":{"name":"%s"}}}\n' "$2" "$1" "$2"
+"#,
+    )?;
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        area.path().join("launch.star"),
+        r#"
+api_version = 1
+
+def launch(request, context):
+    return {"profile": "fixture-launch", "args": {"model": request["model"]}}
+"#,
+    )?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(
+    agent_defaults = {{"adapter": "local", "agent": "console", "model": "worktree-model", "worktree_base": "HEAD^"}},
+    command_profiles = [command_profile(
+        id = "fixture-launch", purpose = "launch", target_kind = "workspace",
+        parameters = {{"model": "token"}},
+        argv = [{:?}, "{{target.path}}", "{{arg.model}}"],
+    )],
+    adapters = [adapter(
+        id = "local", module = "launch.star", review_delivery = False,
+        agents = {{"console": {{"provider": "fixture", "models": ["worktree-model"]}}}},
+        lifecycle = {{"launch": "launch", "profiles": ["fixture-launch"]}},
+    )],
+)
+"#,
+            shell.to_string_lossy()
+        ),
+    )?;
+    let workspace = GitBackend
+        .discover(&root)?
+        .expect("origin fixture worktree");
+    let original = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":open design.md\r")?;
+    terminal.expect(b"TASK_CONTEXT_PIN", 0)?;
+    terminal.send(b"Vp")?;
+    let deadline = Instant::now() + WAIT;
+    while !original
+        .session("default")
+        .map_err(io::Error::other)?
+        .is_some_and(|session| !session.state.pins.is_empty())
+    {
+        assert!(Instant::now() < deadline, "source pin was not saved");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let after = terminal.output.len();
+    terminal.send(b":open later\r")?;
+    terminal.expect(b"absent at selected base", after)?;
+    terminal.send(b"p")?;
+    let deadline = Instant::now() + WAIT;
+    while !original
+        .session("default")
+        .map_err(io::Error::other)?
+        .is_some_and(|session| session.state.pins.len() == 2)
+    {
+        assert!(Instant::now() < deadline, "second source pin was not saved");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let after = terminal.output.len();
+    terminal.send(b":new_task_worktree work/fixture\r")?;
+    terminal.expect(b"Create worktree and send task", after)?;
+    terminal.send(b"Implement the synthetic task\r")?;
+    terminal.expect(b"Verify worktree", after)?;
+    assert!(!linked.exists(), "worktree preview created files");
+    terminal.send(b"\r")?;
+    terminal.expect(b"New agent session", after)?;
+    assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, base);
+    assert!(!linked.join("later").exists());
+    let after = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"[Launch]", after)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"WORKTREE_FIXTURE_AGENT", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"Directives", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"publish", after)?;
+    terminal.send(b"\r")?;
+
+    let destination = GitBackend.discover(&linked)?.expect("created worktree");
+    let mut opened = Store::open_in(&state.join("remeow"), &destination, Retention::default())
+        .map_err(io::Error::other)?;
+    let limit = Instant::now() + WAIT;
+    let receipt = loop {
+        if let Some(receipt) = opened
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?
+            .first()
+        {
+            break receipt.clone();
+        }
+        assert!(Instant::now() < limit, "worktree task was not published");
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    let agent = opened
+        .active_agent("default")
+        .map_err(io::Error::other)?
+        .unwrap();
+    assert_eq!(agent.observation.instance, "worktree-model");
+    let snapshot = opened
+        .previous_iteration("default")
+        .map_err(io::Error::other)?;
+    assert_eq!(snapshot, Some(receipt.snapshot_id));
+    let claim = opened
+        .claim_handoff(
+            "default",
+            agent.id,
+            &agent.observation,
+            &receipt.packet_id,
+            "fixture",
+        )
+        .map_err(io::Error::other)?;
+    assert_eq!(
+        claim.packet.content().instruction.as_deref(),
+        Some("Implement the synthetic task")
+    );
+    assert_eq!(claim.packet.content().pins.len(), 1);
+    assert_eq!(
+        claim.packet.content().pins[0].location.excerpt.as_deref(),
+        Some("# TASK_CONTEXT_PIN\n")
+    );
+    assert!(claim.packet.content().exclusions.iter().any(|entry| matches!(entry,
+        remeow::packet::Exclusion::Item { reason: remeow::packet::OmissionReason::Stale, path: Some(path), .. }
+            if path.display() == "later"
+    )));
+    terminal.expect(b"awaiting", after)?;
+    let after = terminal.output.len();
+    terminal.send(b":worktree 1\r")?;
+    terminal.expect(b"staged", after)?;
+    let after = terminal.output.len();
+    terminal.send(b":send_agent_task 2\r")?;
+    terminal.expect(b"Goal", after)?;
+    terminal.send(b"Follow-up in existing checkout\r")?;
+    terminal.expect(b"publish", after)?;
+    terminal.send(b"\r")?;
+    let limit = Instant::now() + WAIT;
+    loop {
+        let queue = opened
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?;
+        if let [_, second] = queue.as_slice() {
+            assert_eq!(second.binding_id, agent.id);
+            let claim = opened
+                .claim_handoff(
+                    "default",
+                    agent.id,
+                    &agent.observation,
+                    &second.packet_id,
+                    "fixture",
+                )
+                .map_err(io::Error::other)?;
+            assert_eq!(
+                claim.packet.content().instruction.as_deref(),
+                Some("Follow-up in existing checkout")
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < limit,
+            "existing worktree task did not reach its bound agent"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    assert!(
+        original
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?
+            .is_empty()
+    );
+    assert_eq!(
+        fixture_git(&root, &["diff", "--cached", "--raw"])?,
+        source_index
+    );
+    assert!(fixture_git(&linked, &["diff", "--cached", "--raw"])?.is_empty());
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

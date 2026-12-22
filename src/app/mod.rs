@@ -13,6 +13,7 @@ pub(crate) mod repository;
 pub mod runtime;
 pub(crate) mod watch;
 pub mod workers;
+pub(crate) mod worktree_tasks;
 
 use std::{
     io,
@@ -79,6 +80,7 @@ pub enum Modal {
     },
     AgentStatus,
     Launch(launch::Dialog),
+    WorktreeTask(worktree_tasks::Dialog),
     Integrations {
         offset: usize,
     },
@@ -143,6 +145,7 @@ pub enum Update {
     Conversation(Box<conversations::Request>),
     ConversationRefresh,
     Launch(Box<launch::Request>),
+    WorktreeTask(Box<worktree_tasks::Request>),
 }
 
 pub struct App {
@@ -154,6 +157,9 @@ pub struct App {
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
     pub(crate) editor_ticket: Option<Ticket>,
+    pub(crate) worktree_task_ticket: Option<Ticket>,
+    pub(crate) worktree_task_notice: Option<String>,
+    pub(crate) pending_task: Option<worktree_tasks::PendingTask>,
     pub(crate) launch_notice: Option<String>,
     pub(crate) binding_notice: Option<String>,
     pub(crate) chat: conversations::State,
@@ -196,6 +202,9 @@ impl App {
             binding_ticket: None,
             launch_ticket: None,
             editor_ticket: None,
+            worktree_task_ticket: None,
+            worktree_task_notice: None,
+            pending_task: None,
             launch_notice: None,
             binding_notice: None,
             handoff_ticket: None,
@@ -415,6 +424,9 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if self.worktree_task_paste(&value) {
+                    return Update::Redraw;
+                }
                 if self.conversation_paste(&value) {
                     return Update::Redraw;
                 }

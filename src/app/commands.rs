@@ -27,7 +27,16 @@ impl App {
         match &self.modal {
             Some(Modal::Worktrees { selected }) => {
                 return dialog_motion
-                    || matches!(command, Command::Close | Command::Help | Command::Worktree)
+                    || matches!(
+                        command,
+                        Command::Close
+                            | Command::Help
+                            | Command::Worktree
+                            | Command::NewWorktree
+                            | Command::NewTaskWorktree
+                    )
+                    || (command == Command::SendAgentTask
+                        && self.available_worktree(*selected + 1))
                     || (command == Command::AgentConnect
                         && self.binding_ticket.is_none()
                         && self.available_worktree(*selected + 1))
@@ -40,6 +49,9 @@ impl App {
                 return matches!(command, Command::Close | Command::Help);
             }
             _ => {}
+        }
+        if let Some(available) = self.worktree_task_available(command) {
+            return available;
         }
         if let Some(available) = self.launch_available(command) {
             return available;
@@ -106,7 +118,7 @@ impl App {
             .is_some_and(|entry| entry.available)
     }
 
-    fn worktree_number(&self, value: &str) -> Option<usize> {
+    pub(super) fn worktree_number(&self, value: &str) -> Option<usize> {
         if let Ok(number) = value.parse() {
             return self.available_worktree(number).then_some(number);
         }
@@ -132,7 +144,9 @@ impl App {
                     .entries
                     .iter()
                     .any(|entry| entry.saved.directive.id == *id),
-                (Command::Worktree, Argument::Text(value)) => self.worktree_number(value).is_some(),
+                (Command::Worktree | Command::SendAgentTask, Argument::Text(value)) => {
+                    self.worktree_number(value).is_some()
+                }
                 (Command::ReviewRow, Argument::Number(row)) => self.review.contains_row(*row),
                 (Command::ReviewRange, Argument::Range(start, end)) => self.review.can_select(
                     *start,
@@ -167,6 +181,9 @@ impl App {
             && command == Command::Cancel
             && prompt.completion.take().is_some()
         {
+            return Update::Redraw;
+        }
+        if command == Command::Cancel && self.cancel_worktree_task() {
             return Update::Redraw;
         }
         if command == Command::Cancel && self.cancel_launch() {
@@ -220,6 +237,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.worktree_task_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.launch_action(&action) {
             self.hits = HitMap::default();

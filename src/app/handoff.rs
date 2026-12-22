@@ -246,6 +246,16 @@ impl App {
                 self.modal = Some(Modal::Handoff(Dialog::Queue { entries, offset: 0 }));
             }
             Ok(Response::Published(receipt)) => {
+                if draft
+                    .as_ref()
+                    .is_some_and(|draft| draft.intent == Intent::Task)
+                    && self
+                        .pending_task
+                        .as_ref()
+                        .is_some_and(|task| task.root == self.workspace)
+                {
+                    self.pending_task = None;
+                }
                 if waiting {
                     self.modal = None;
                 }

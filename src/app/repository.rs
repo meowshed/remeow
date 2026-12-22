@@ -13,7 +13,8 @@ use crate::{
     review::Review,
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
     vcs::{
-        Baseline, Comparison, VcsBackend, WorkspaceLocation, checkpoint::Coverage, git::GitBackend,
+        Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
+        checkpoint::Coverage, git::GitBackend,
     },
 };
 
@@ -22,6 +23,7 @@ pub enum RepositoryRequest {
     Refresh,
     Base(String),
     Worktree(usize),
+    CreatedWorktree(Box<Workspace>),
     Checkpoint(i64),
     Git,
 }
@@ -63,6 +65,7 @@ pub(crate) struct RepositoryScan {
     baseline: Selection,
     checkpoint: Option<i64>,
     previous: Option<PreviousView>,
+    expected_workspace: Option<WorkspaceId>,
 }
 
 struct PreviousView {
@@ -102,6 +105,15 @@ impl RepositoryScan {
             RepositoryRequest::Base(revision) => (current, Selection::Resolve(revision), None),
             RepositoryRequest::Checkpoint(id) => (current, current_base(), Some(id)),
             RepositoryRequest::Git => (current, current_base(), None),
+            RepositoryRequest::CreatedWorktree(workspace) => {
+                return Ok(Self {
+                    directory: workspace.root,
+                    baseline: Selection::Resolve("HEAD".into()),
+                    checkpoint: None,
+                    previous: None,
+                    expected_workspace: Some(workspace.id),
+                });
+            }
             RepositoryRequest::Worktree(number) => {
                 let unavailable =
                     || io::Error::other("Choose an available worktree from :worktrees");
@@ -123,6 +135,7 @@ impl RepositoryScan {
             directory: directory.to_owned(),
             baseline,
             checkpoint,
+            expected_workspace: None,
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
                 .map(|view| PreviousView {
@@ -146,6 +159,15 @@ impl RepositoryScan {
         let Some(workspace) = backend.discover(&self.directory)? else {
             return Ok(None);
         };
+        if self
+            .expected_workspace
+            .as_ref()
+            .is_some_and(|expected| expected != &workspace.id)
+        {
+            return Err(io::Error::other(
+                "created worktree identity changed before it could be opened",
+            ));
+        }
         let previous = self
             .previous
             .filter(|view| view.comparison.workspace.id == workspace.id);

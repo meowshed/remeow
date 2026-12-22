@@ -359,6 +359,7 @@ pub struct AgentDefaults {
     pub model: Option<String>,
     pub worktree_base: Option<String>,
     pub worktree_prefix: Option<String>,
+    pub worktree_directory: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
