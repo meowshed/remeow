@@ -668,9 +668,12 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
         Some("# WORKFLOW_FIXTURE\n")
     );
     let mut restarted = Pty::spawn(&mut command, false)?;
-    restarted.expect(revision, 0)?;
+    restarted.expect_visible("Explore · read-only")?;
+    restarted.expect_visible("WORKFLOW_FIXTURE")?;
+    restarted.send(b"R")?;
+    restarted.expect_visible(std::str::from_utf8(revision).map_err(io::Error::other)?)?;
     restarted.send(b":handoffs\r")?;
-    restarted.expect(b"claimed", 0)?;
+    restarted.expect_visible("claimed")?;
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()
