@@ -1253,3 +1253,75 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     restarted.finish(true)?;
     restarted.restored()
 }
+
+#[test]
+fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = area.path().canonicalize()?.join("linked");
+    let state_home = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::create_dir(root.join(".remeow"))?;
+    fs::write(
+        root.join(".remeow/config.star"),
+        "fail(\"untrusted config ran\")\n",
+    )?;
+    fs::write(root.join("base"), "project base\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fixture_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "secondary",
+            linked.to_str().unwrap(),
+        ],
+    )?;
+    fs::write(root.join("first.txt"), "ROOT_WORKTREE_FIXTURE\n")?;
+    fs::write(linked.join("second.txt"), "SECONDARY_SOURCE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"ROOT_WORKTREE_FIXTURE", 0)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_remeow"))
+        .current_dir(&root)
+        .env("XDG_CONFIG_HOME", terminal._config_home.path())
+        .args(["config", "project-path"])
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let path = std::path::PathBuf::from(
+        String::from_utf8(output.stdout)
+            .map_err(io::Error::other)?
+            .trim(),
+    );
+    fs::create_dir_all(path.parent().unwrap())?;
+    fs::write(&path, "settings = config(mouse_capture = True)\n")?;
+    let after = terminal.output.len();
+    terminal.send(b":reload\r")?;
+    terminal.expect(b"\x1b[?1000h", after)?;
+    let after = terminal.output.len();
+    terminal.send(b":worktree 2\r")?;
+    terminal.expect(b"second", after)?;
+    terminal.expect(b"\x1b[?1000h", after)?;
+    let after = terminal.output.len();
+    fs::write(&path, "settings = config(version = 99)\n")?;
+    terminal.send(b":reload\r")?;
+    terminal.expect(b"schema", after)?;
+    assert!(position(&terminal.output[after..], b"\x1b[?1000l").is_none());
+    fs::write(&path, "settings = config(mouse_capture = False)\n")?;
+    let after = terminal.output.len();
+    terminal.send(b"q:reload\r")?;
+    terminal.expect(b"\x1b[?1000l", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

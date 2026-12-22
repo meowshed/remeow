@@ -124,3 +124,20 @@ and delivery acknowledgement independently of iteration checkpoints. Agent
 activity MUST reflect fresh observations for the active binding.
 
 Verification and scope are specified in [#44](https://github.com/meowshed/remeow/issues/44).
+
+
+## REQ-0030
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/config.rs, tests/pty.rs]
+
+ReMeow MUST load global settings, trusted checked-in project settings and
+user-owned project settings outside the repository in a deterministic order.
+Linked Git worktrees MUST share the external project settings while retaining
+the explicit trust boundary for checked-in scripts.
+
+Verification and scope are specified in [#40](https://github.com/meowshed/remeow/issues/40).

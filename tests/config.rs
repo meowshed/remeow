@@ -302,3 +302,164 @@ fn example_registers_settings_without_loading_the_adapter_module() {
     );
     assert_eq!(settings["adapters"]["review"]["layer"], "user");
 }
+
+#[test]
+fn external_overrides_share_a_git_project_and_isolate_namesakes_and_plain_directories() {
+    let area = TempDir::new().unwrap();
+    let home = area.path().join("config");
+    let global = home.join("remeow/config.star");
+    let first = area.path().join("one/review");
+    let second = area.path().join("two/review");
+    let plain = area.path().join("plain/review");
+    let linked = area.path().join("linked");
+    let git = |root: &Path, args: &[&str]| {
+        let mut command = Command::new("git");
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let output = command
+            .current_dir(root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "user.name=ReMeow Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    fs::create_dir_all(global.parent().unwrap()).unwrap();
+    fs::write(
+        &global,
+        "settings = config(theme = theme(text = \"blue\"))\n",
+    )
+    .unwrap();
+    for root in [&first, &second] {
+        fs::create_dir_all(root.join(".remeow")).unwrap();
+        git(root, &["init", "--initial-branch=main"]);
+    }
+    fs::write(
+        first.join(".remeow/config.star"),
+        r#"
+settings = config(
+    theme = theme(text = "green", status = "yellow"),
+    keymap = keymap(leader = ";"),
+    command_profiles = [command_profile(id = "repo", purpose = "delivery", argv = ["cat"])],
+)
+"#,
+    )
+    .unwrap();
+    git(&first, &["add", "--all"]);
+    git(&first, &["commit", "-m", "fixture"]);
+    git(
+        &first,
+        &["worktree", "add", "-b", "linked", linked.to_str().unwrap()],
+    );
+    fs::create_dir_all(&plain).unwrap();
+    let path = |dir: &Path| {
+        let output = cli(&home, dir, &["config", "project-path"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        std::path::PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+    };
+    let first_config = path(&first);
+    assert_eq!(path(&linked), first_config);
+    assert_eq!(path(&first.join(".remeow")), first_config);
+    let second_config = path(&second);
+    let plain_config = path(&plain);
+    assert_ne!(first_config, second_config);
+    assert_ne!(first_config, plain_config);
+    assert_ne!(second_config, plain_config);
+
+    for (overlay, leader, color) in [
+        (&first_config, ",", "magenta"),
+        (&second_config, ";", "red"),
+        (&plain_config, "@", "cyan"),
+    ] {
+        fs::create_dir_all(overlay.parent().unwrap()).unwrap();
+        fs::write(
+            overlay.parent().unwrap().join("palette.star"),
+            format!("palette = theme(text = \"{color}\")\n"),
+        )
+        .unwrap();
+        fs::write(overlay, format!(r#"
+load("palette.star", "palette")
+settings = config(
+    theme = palette,
+    keymap = keymap(leader = "{leader}"),
+    command_profiles = [command_profile(id = "private", purpose = "delivery", argv = ["cat", "private-transport-secret"])],
+)
+"#)).unwrap();
+    }
+    let linked_config = json(&cli(&home, &linked, &["config", "show"]));
+    assert_eq!(linked_config["theme"]["text"]["color"], "Magenta");
+    assert_eq!(linked_config["keymap"]["leader"], ",");
+    assert!(linked_config["command_profiles"].get("repo").is_none());
+    assert_eq!(
+        linked_config["command_profiles"]["private"]["layer"],
+        "project"
+    );
+    let effective = cli(
+        &home,
+        &first,
+        &[
+            "--trust-workspace-config",
+            "--leader",
+            "@",
+            "config",
+            "show",
+        ],
+    );
+    let settings = json(&effective);
+    assert_eq!(settings["theme"]["text"]["color"], "Magenta");
+    assert_eq!(settings["theme"]["status"]["color"], "Yellow");
+    assert_eq!(settings["keymap"]["leader"], "@");
+    assert_eq!(settings["provenance"]["theme.text"]["layer"], "project");
+    assert_eq!(settings["provenance"]["theme.status"]["layer"], "worktree");
+    assert_eq!(settings["provenance"]["keymap.leader"]["layer"], "cli");
+    assert!(
+        settings["provenance"]["theme.text"]["source"]
+            .as_str()
+            .unwrap()
+            .ends_with(first_config.file_name().unwrap().to_str().unwrap())
+    );
+    assert!(
+        !String::from_utf8(effective.stdout)
+            .unwrap()
+            .contains("private-transport-secret")
+    );
+    assert_eq!(
+        json(&cli(&home, &second, &["config", "show"]))["theme"]["text"]["color"],
+        "Red"
+    );
+    assert_eq!(
+        json(&cli(&home, &plain, &["config", "show"]))["theme"]["text"]["color"],
+        "Cyan"
+    );
+
+    fs::write(&plain_config, "settings = config(unknown_setting = True)\n").unwrap();
+    let invalid = cli(&home, &plain, &["config", "check"]);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("external project config"));
+    assert_eq!(path(&plain), plain_config);
+    assert!(cli(&home, &first, &["config", "check"]).status.success());
+}

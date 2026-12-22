@@ -266,9 +266,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             terminal.mouse_capture(user_settings.mouse.capture)?;
                             app.configure(user_settings.clone(), truecolor);
                             app.config_notice = None;
-                            if sources.trusts(&config_root) {
-                                request_config(&mut app, &mut runtime, &sources, &config_root);
-                            }
+                            request_config(&mut app, &mut runtime, &sources, &config_root);
                         }
                         app.scanned(Ok(view.map(|view| *view)));
                         if let Some(request) = app.expire_review_marks() {
@@ -288,7 +286,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         app.config_notice = Some(if lsp_changed {
                             "Configuration reloaded. LSP changes apply at next server start.".into()
                         } else {
-                            "Configuration reloaded".into()
+                            loaded.project_path.as_ref().map_or_else(
+                                || "Configuration reloaded".into(),
+                                |path| {
+                                    format!(
+                                        "Configuration reloaded · {}",
+                                        crate::vcs::display_path(path)
+                                    )
+                                },
+                            )
                         });
                     }
                     (Lane::Read(ReadKind::Config), Err(error)) => {

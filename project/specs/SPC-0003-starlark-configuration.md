@@ -2,8 +2,8 @@
 id: SPC-0003
 artifact: spec
 status: live
-revised: 2026-12-20
-states: [REQ-0003]
+revised: 2026-12-22
+states: [REQ-0003, REQ-0030]
 ---
 
 # Starlark configuration
@@ -26,9 +26,10 @@ Language server definitions include argument vectors, filetypes and globs,
 root markers, priority, JSON initialization options and settings, names of
 permitted environment variables, and absolute workspace opt-in paths.
 Opt-in determines eligibility for a separately authorized launch. Profiles
-declare an argument vector, environment allowance, and a delivery or VCS-read
-purpose. Adapter and backend declarations can reference profiles of the
-matching purpose. Delivery profiles declare a recipient kind and optional
+declare an argument vector, environment allowance, and a purpose. Adapter
+and backend declarations reference delivery and VCS-read profiles respectively.
+Worktree conversation host actions use focus and wake profiles. See
+[SPC-0017](SPC-0017-worktree-conversations.md). Delivery profiles declare a recipient kind and optional
 typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
 
 ## Behaviour
@@ -39,8 +40,20 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   `--trust-workspace-config` to opt in to `.remeow/config.star` for the
   invocation's current workspace. Switching worktrees removes that overlay
   until the trusted workspace is selected again.
-- User values override built-ins, the trusted overlay overrides user values,
-  and `--leader KEY` and `--no-mouse` apply last. Theme roles replace
+- The external project overlay is
+  `$XDG_CONFIG_HOME/remeow/projects/<project-id>/config.star` or the same path
+  under `~/.config`. Run `remeow config project-path` from the project to find
+  the file to create or edit. It works before the overlay has been created
+  and while a configuration file contains errors. `--config PATH` chooses
+  the global file and the external project overlay still uses the usual
+  user configuration directory.
+- Linked Git worktrees share the project ID derived from the canonical
+  Git common directory. Separate repositories have separate IDs, including
+  repositories with the same basename. A plain directory uses its canonical
+  root. Moving the canonical project identity changes its ID.
+- The load order is built-ins, global user file, trusted worktree file,
+  external project overlay, then `--leader KEY` and `--no-mouse`. The external
+  overlay applies even when the checked-in overlay is untrusted. Theme roles replace
   individual colors. Keymap bindings use one to eight strokes and can use
   `<Leader>`. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
@@ -52,14 +65,18 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   [SPC-0008](SPC-0008-command-ergonomics.md) for input behavior.
 - `remeow config check` validates the effective settings. `remeow config show`
   prints redacted JSON, including layer provenance and declaration IDs.
+  External settings report the `project` layer and the source path.
+  Switching worktrees reevaluates the eligible layers for the destination.
   `:reload` reevaluates settings off the terminal loop. On success it updates
   theme, bindings, capture, and registries as one configuration. A change to
   language server settings is reported for the next server start.
 
 ## Failure paths
 
-An untrusted worktree overlay is not evaluated. Relative `load()` imports
-stay under the defining source root. Parent paths, absolute imports and
+An untrusted worktree overlay is not evaluated. The external overlay
+directory belongs under the user configuration directory and outside the
+worktree and Git data. Relative `load()` imports stay under each defining
+source root. Parent paths, absolute imports and
 symlink escapes are rejected. Evaluation bounds source size, import depth,
 module count, evaluation ticks, and converted configuration data. These are
 limits for trusted scripts. Process execution permissions belong to the

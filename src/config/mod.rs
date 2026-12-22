@@ -5,6 +5,7 @@ mod construct;
 pub(crate) mod invocation;
 pub(crate) mod keys;
 pub(crate) mod load;
+mod project;
 mod schema;
 
 use std::{
@@ -42,6 +43,7 @@ pub struct Sources {
     user: Option<PathBuf>,
     explicit: bool,
     trusted_workspace: Option<PathBuf>,
+    config_dir: Option<PathBuf>,
     leader: Option<String>,
     no_mouse: bool,
 }
@@ -96,12 +98,18 @@ pub struct Settings {
 pub(crate) struct Loaded {
     pub user: Settings,
     pub effective: Settings,
+    pub project_path: Option<PathBuf>,
 }
 
 impl Sources {
     pub fn new(options: Options, directory: &Path) -> Result<Self> {
         let explicit = options.user_config.is_some();
-        let user = options.user_config.or_else(user_path);
+        let config_dir = user_directory();
+        let user = options.user_config.or_else(|| {
+            config_dir
+                .as_ref()
+                .map(|directory| directory.join("config.star"))
+        });
         let trusted_workspace = if options.trust_workspace_config {
             Some(workspace_root(directory)?)
         } else {
@@ -111,6 +119,7 @@ impl Sources {
             user,
             explicit,
             trusted_workspace,
+            config_dir,
             leader: options.leader,
             no_mouse: options.no_mouse,
         })
@@ -137,16 +146,40 @@ impl Sources {
                         location: None,
                     },
                 )?;
-                return Ok(Loaded {
-                    user,
-                    effective: self.finalize(builder)?,
-                });
             }
         }
+        let mut project_path = None;
+        if workspace.try_exists()?
+            && let Some(external) = self.project_config(workspace)?
+            && let Some((path, layer)) = external.load(cancel)?
+        {
+            builder.apply(
+                layer,
+                Origin {
+                    layer: "project",
+                    source: Some(path.clone()),
+                    location: None,
+                },
+            )?;
+            project_path = Some(path);
+        }
         Ok(Loaded {
-            effective: user.clone(),
+            effective: self.finalize(builder)?,
             user,
+            project_path,
         })
+    }
+
+    fn project_config(&self, workspace: &Path) -> Result<Option<project::External>> {
+        self.config_dir
+            .as_ref()
+            .map(|directory| project::External::new(directory, workspace))
+            .transpose()
+    }
+
+    pub fn project_config_path(&self, workspace: &Path) -> Result<Option<PathBuf>> {
+        self.project_config(workspace)
+            .map(|config| config.map(|external| external.path()))
     }
 
     pub fn trusts(&self, workspace: &Path) -> bool {
@@ -212,17 +245,17 @@ pub fn workspace_root(directory: &Path) -> Result<PathBuf> {
     }
 }
 
-fn user_path() -> Option<PathBuf> {
+fn user_directory() -> Option<PathBuf> {
     if let Some(root) = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
     {
-        return Some(root.join("remeow/config.star"));
+        return Some(root.join("remeow"));
     }
     env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .map(|root| root.join(".config/remeow/config.star"))
+        .map(|root| root.join(".config/remeow"))
 }
 
 fn cli_origin() -> Origin {
