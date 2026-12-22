@@ -42,6 +42,10 @@ pub enum Command {
     ReviewNextUnreviewed,
     ReviewFileScope,
     ReviewProjection,
+    InnerFunction,
+    OuterFunction,
+    InnerHunk,
+    OuterHunk,
     ReviewBaseColumn,
     ReviewCurrentColumn,
     ReviewToggleFold,
@@ -159,6 +163,26 @@ impl Command {
         (Self::ReloadConfig, "reload_config", "Reload configuration"),
         (Self::ReviewUp, "review_up", "Move up a review row"),
         (Self::ReviewDown, "review_down", "Move down a review row"),
+        (
+            Self::InnerFunction,
+            "inner_function",
+            "Select the function or section body",
+        ),
+        (
+            Self::OuterFunction,
+            "outer_function",
+            "Select the function or section",
+        ),
+        (
+            Self::InnerHunk,
+            "inner_hunk",
+            "Select the changed lines of the hunk",
+        ),
+        (
+            Self::OuterHunk,
+            "outer_hunk",
+            "Select the hunk with its context",
+        ),
         (
             Self::ReviewProjection,
             "review_projection",
@@ -491,6 +515,10 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("] u", Command::ReviewNextUnreviewed),
     ("f", Command::ReviewFileScope),
     ("v", Command::ReviewProjection),
+    ("i f", Command::InnerFunction),
+    ("a f", Command::OuterFunction),
+    ("i h", Command::InnerHunk),
+    ("a h", Command::OuterHunk),
     ("h", Command::ReviewBaseColumn),
     ("l", Command::ReviewCurrentColumn),
     ("z a", Command::ReviewToggleFold),
@@ -684,7 +712,8 @@ impl Keymap {
                     &existing.keys,
                     &spelling,
                     &keys,
-                    chord_timeout_ms.is_some(),
+                    chord_timeout_ms.is_some()
+                        || accept_and_text_object(existing.invocation.command, invocation.command),
                 )?;
             }
             resolved.push(Binding {
@@ -764,6 +793,20 @@ fn default_leader() -> Stroke {
         code: KeyCode::Char(' '),
         modifiers: KeyModifiers::NONE,
     }
+}
+
+fn accept_and_text_object(left: Command, right: Command) -> bool {
+    let visual = |command| {
+        matches!(
+            command,
+            Command::InnerFunction
+                | Command::OuterFunction
+                | Command::InnerHunk
+                | Command::OuterHunk
+        )
+    };
+    left == Command::ReviewAcceptHunk && visual(right)
+        || right == Command::ReviewAcceptHunk && visual(left)
 }
 
 fn validate_chords(

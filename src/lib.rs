@@ -9,6 +9,7 @@ pub mod handoff;
 pub mod packet;
 mod review;
 pub mod store;
+mod syntax;
 pub mod ui;
 pub mod vcs;
 

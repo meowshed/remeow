@@ -44,8 +44,21 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         Line::from(review.files.get(app.review.cursor().file).map_or_else(
             || display_path(&app.workspace),
             |file| {
+                let context = app
+                    .review
+                    .source_range(review)
+                    .and_then(|(_, side, range)| {
+                        let number = range.start - 1;
+                        let line = file.source_line(side, number)?;
+                        let indentation = line.len() - line.trim_start_matches([' ', '\t']).len();
+                        let start =
+                            file.source_offsets(side, &(number..number + 1))?.start + indentation;
+                        let scope = file.syntax(side)?.scope(start, false)?;
+                        Some(format!(" :: {}", display_text(&scope.label)))
+                    })
+                    .unwrap_or_default();
                 format!(
-                    "{} · {}",
+                    "{}{context} · {}",
                     display_path(&file.path),
                     display_path(&app.workspace)
                 )
@@ -187,7 +200,18 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
                 }
                 _ => ' ',
             };
-            code_row(pointer, marker, line, file.text(line), width)
+            if selected || app.review.in_selection(cursor, file) {
+                style = style.add_modifier(Modifier::REVERSED);
+            }
+            return Line::from(code_spans(
+                app,
+                file,
+                line,
+                app.review.line_side(line),
+                code_prefix(pointer, marker, line, width),
+                style,
+                width,
+            ));
         }
     };
     if selected || app.review.in_selection(cursor, file) {
@@ -214,7 +238,7 @@ fn paired_line(
             },
         ) = cursors[side.index()]
         else {
-            return Span::raw(" ".repeat(usize::from(width)));
+            return vec![Span::raw(" ".repeat(usize::from(width)))];
         };
         let row = file.hunks[index].lines[line];
         let number = match side {
@@ -240,34 +264,20 @@ fn paired_line(
             style
         };
         let pointer = if active { '›' } else { ' ' };
-        let mut output = format!("{pointer}{marker} {:>4} ", number + 1);
-        let source = file.text(row);
-        let text = source.strip_suffix('\n').unwrap_or(source);
-        if append_source(&mut output, text, width) && !source.ends_with('\n') {
-            output.push_str(" [no newline]");
-        }
-        Span::styled(fit_column(&output, width), style)
+        let prefix = format!("{pointer}{marker} {:>4} ", number + 1);
+        super::syntax::fit(
+            code_spans(app, file, row, side, prefix, style, width),
+            width,
+            style,
+        )
     };
-    Line::from(vec![
-        cell(Side::Base, left),
-        Span::styled("│", Style::new().fg(theme.border.resolve(app.truecolor))),
-        cell(Side::Current, width.saturating_sub(left + 1)),
-    ])
-}
-
-fn fit_column(text: &str, width: u16) -> String {
-    let mut remaining = usize::from(width);
-    let mut fitted = String::new();
-    for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
-        let size = Span::raw(grapheme.symbol).width();
-        let Some(next) = remaining.checked_sub(size) else {
-            break;
-        };
-        fitted.push_str(grapheme.symbol);
-        remaining = next;
-    }
-    fitted.extend(std::iter::repeat_n(' ', remaining));
-    fitted
+    let mut spans = cell(Side::Base, left);
+    spans.push(Span::styled(
+        "│",
+        Style::new().fg(theme.border.resolve(app.truecolor)),
+    ));
+    spans.extend(cell(Side::Current, width.saturating_sub(left + 1)));
+    Line::from(spans)
 }
 
 fn header(hunk: &Hunk) -> String {
@@ -279,22 +289,53 @@ fn header(hunk: &Hunk) -> String {
     format!("@@ -{base},{removed} +{current},{added} @@")
 }
 
-fn code_row(pointer: &str, marker: char, line: ReviewLine, source: &str, width: u16) -> String {
+fn code_prefix(pointer: &str, marker: char, line: ReviewLine, width: u16) -> String {
     let number = |value: Option<u32>| value.map_or_else(String::new, |line| (line + 1).to_string());
     let before = number(line.base);
     let current = number(line.current);
-    let mut output = if width >= 24 {
+    if width >= 24 {
         format!("{pointer}{marker} {before:>4} {current:>4} │ ")
     } else {
         let visible = line.current.or(line.base);
         format!("{pointer}{marker} {} ", number(visible))
-    };
+    }
+}
+
+fn code_spans(
+    app: &App,
+    file: &File,
+    row: ReviewLine,
+    side: Side,
+    prefix: String,
+    style: Style,
+    width: u16,
+) -> Vec<Span<'static>> {
+    let number = match side {
+        Side::Base => row.base,
+        Side::Current => row.current,
+    }
+    .expect("a rendered source line has a line number");
+    let source = file
+        .source_line(side, number)
+        .expect("a rendered source line has bytes");
+    let start = file
+        .source_offsets(side, &(number..number + 1))
+        .map_or(0, |bytes| bytes.start);
     let terminated = source.ends_with('\n');
     let text = source.strip_suffix('\n').unwrap_or(source);
-    if append_source(&mut output, text, width) && !terminated {
-        output.push_str(" [no newline]");
+    let mut spans = vec![Span::styled(prefix, style)];
+    spans.extend(super::syntax::source_spans(
+        app,
+        text,
+        start,
+        file.syntax(side),
+        style,
+        width,
+    ));
+    if !terminated && text.char_indices().nth(usize::from(width) * 2).is_none() {
+        spans.push(Span::styled(" [no newline]", style));
     }
-    output
+    spans
 }
 
 /// Append terminal-safe source and report whether it fit the formatting budget.

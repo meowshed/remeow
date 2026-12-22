@@ -20,6 +20,7 @@ use crate::{
         DEFAULT_SESSION, DirectiveEvidence, DirectiveStatus, Message, ReviewMark, ReviewState,
         Session, Store, StoredDirective, Thread,
     },
+    syntax::Syntax,
     vcs::{Comparison, Content, FileVersion},
 };
 
@@ -55,6 +56,21 @@ impl Capture {
             provenance: None,
         };
         Ok(Self { location, evidence })
+    }
+
+    pub(crate) fn with_syntax(mut self, text: &str, syntax: Option<&Syntax>) -> Self {
+        if let Some(syntax) = syntax
+            && let Some(range) = self.location.range
+            && let Some(bytes) = SourceLines::new(text).byte_range(range)
+            && let Some(scope) = syntax.anchor(text, bytes)
+        {
+            let label: String = scope.label.chars().filter(|ch| !ch.is_control()).collect();
+            if !label.trim().is_empty() {
+                self.location.symbol = Some(label);
+            }
+            self.evidence.syntax_key = Some(scope.key.clone());
+        }
+        self
     }
 }
 
@@ -113,7 +129,7 @@ impl State {
             if cancel.is_cancelled() {
                 return Self::default();
             }
-            let attached = attach(comparison, &saved, &mut sources);
+            let attached = attach(comparison, &saved, &mut sources, cancel);
             entries.push(Entry { saved, attached });
         }
         Self {
@@ -164,6 +180,7 @@ fn attach(
     comparison: &Comparison,
     saved: &StoredDirective,
     sources: &mut HashMap<(PathBuf, Side), Option<Arc<[u8]>>>,
+    cancel: &CancellationToken,
 ) -> Option<Location> {
     let AnchorProjection::Exact(location) = project_anchor(
         comparison,
@@ -171,6 +188,7 @@ fn attach(
         saved.evidence.as_ref(),
         sources,
         false,
+        cancel,
     )?
     else {
         return None;
@@ -182,10 +200,16 @@ fn find_candidates(
     comparison: &Comparison,
     location: &Location,
     evidence: Option<&DirectiveEvidence>,
-) -> Vec<(RepoPath, LineRange)> {
-    if let Some(AnchorProjection::Unbound(candidates)) =
-        project_anchor(comparison, location, evidence, &mut HashMap::new(), true)
-    {
+    cancel: &CancellationToken,
+) -> Vec<Candidate> {
+    if let Some(AnchorProjection::Unbound(candidates)) = project_anchor(
+        comparison,
+        location,
+        evidence,
+        &mut HashMap::new(),
+        true,
+        cancel,
+    ) {
         return candidates;
     }
     Vec::new()
@@ -193,7 +217,7 @@ fn find_candidates(
 
 enum AnchorProjection {
     Exact(Location),
-    Unbound(Vec<(RepoPath, LineRange)>),
+    Unbound(Vec<Candidate>),
 }
 
 fn project_anchor(
@@ -202,6 +226,7 @@ fn project_anchor(
     evidence: Option<&DirectiveEvidence>,
     sources: &mut HashMap<(PathBuf, Side), Option<Arc<[u8]>>>,
     include_candidates: bool,
+    cancel: &CancellationToken,
 ) -> Option<AnchorProjection> {
     let original = location.range?;
     let mut path = location.path.to_native().ok()?;
@@ -240,15 +265,33 @@ fn project_anchor(
         .entry((path.clone(), side))
         .or_insert_with(|| read(comparison, &path, side))
         .as_ref()?;
-    let source = SourceLines::new(std::str::from_utf8(bytes).ok()?);
+    let text = std::str::from_utf8(bytes).ok()?;
+    let source = SourceLines::new(text);
     let excerpt = location.excerpt.as_deref()?;
     let repo_path = RepoPath::from_relative(&path).ok()?;
-    let Attachment::Exact(range) = source.locate(original, excerpt, evidence) else {
+    let ordinary = source.locate(original, excerpt, evidence);
+    let attached = if let Some(key) = evidence.and_then(|evidence| evidence.syntax_key.as_deref())
+        && let Some(syntax) = Syntax::analyse(&path, text, cancel)
+    {
+        syntax_attachment(&syntax, &source, text, excerpt, key, ordinary)
+    } else {
+        ordinary
+    };
+    let Attachment::Exact(range) = attached else {
         let candidates = if include_candidates {
             source
                 .candidates(excerpt)
                 .take(16)
-                .map(|range| (repo_path.clone(), range))
+                .map(|range| Candidate {
+                    path: repo_path.clone(),
+                    range,
+                    context: source
+                        .surrounding_text(range)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(768)
+                        .collect(),
+                })
                 .collect()
         } else {
             Vec::new()
@@ -261,6 +304,45 @@ fn project_anchor(
     location.range = Some(range);
     location.source_generation = format!("{revision}:{}", evidence.document);
     Some(AnchorProjection::Exact(location))
+}
+
+fn syntax_attachment(
+    syntax: &Syntax,
+    source: &SourceLines<'_>,
+    text: &str,
+    excerpt: &str,
+    key: &str,
+    ordinary: Attachment,
+) -> Attachment {
+    let Some(scope) = syntax.unique_scope(key) else {
+        if syntax.parsed_without_errors() || syntax.scopes().any(|scope| scope.key == key) {
+            return Attachment::Unbound;
+        }
+        return ordinary;
+    };
+    let matches_scope = |range| {
+        source.byte_range(range).is_some_and(|bytes| {
+            crate::syntax::trimmed(text, bytes.clone()).is_some_and(|trimmed| {
+                trimmed.start >= scope.outer.start
+                    && trimmed.end <= scope.outer.end
+                    && syntax
+                        .anchor(text, bytes)
+                        .is_some_and(|candidate| candidate.key == scope.key)
+            })
+        })
+    };
+    if let Attachment::Exact(range) = ordinary
+        && matches_scope(range)
+    {
+        return Attachment::Exact(range);
+    }
+    let mut candidates = source
+        .candidates(excerpt)
+        .filter(|range| matches_scope(*range));
+    match (candidates.next(), candidates.next()) {
+        (Some(range), None) => Attachment::Exact(range),
+        _ => Attachment::Unbound,
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -336,7 +418,14 @@ pub enum Request {
 pub struct History {
     pub thread: Thread,
     pub messages: Vec<Message>,
-    pub candidates: Vec<(RepoPath, LineRange)>,
+    pub candidates: Vec<Candidate>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct Candidate {
+    pub path: RepoPath,
+    pub range: LineRange,
+    pub context: String,
 }
 
 pub(crate) enum Response {
@@ -374,7 +463,12 @@ impl Request {
                 let thread = store.directive_thread(DEFAULT_SESSION, &id)?;
                 let messages = store.latest_thread_messages(DEFAULT_SESSION, thread.id, 128)?;
                 let candidates = if let Some(anchor) = &thread.confirmed_anchor {
-                    find_candidates(comparison, &anchor.location, anchor.evidence.as_ref())
+                    find_candidates(
+                        comparison,
+                        &anchor.location,
+                        anchor.evidence.as_ref(),
+                        cancel,
+                    )
                 } else {
                     Vec::new()
                 };
@@ -531,5 +625,50 @@ impl Request {
             Self::Expire { .. } => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod syntax_tests {
+    use super::*;
+
+    #[test]
+    fn syntax_moves_an_exact_excerpt_only_within_the_unique_saved_symbol() {
+        let path = Path::new("demo.rs");
+        let cancel = CancellationToken::new();
+        let before = "fn target() {\n    let value = 5;\n}\n";
+        let tree = Syntax::analyse(path, before, &cancel).unwrap();
+        let captured = Capture::new(
+            path,
+            Side::Current,
+            "disk",
+            before,
+            LineRange { start: 2, end: 2 },
+        )
+        .unwrap()
+        .with_syntax(before, Some(&tree));
+        let key = captured.evidence.syntax_key.as_deref().unwrap();
+        let excerpt = captured.location.excerpt.as_deref().unwrap();
+        let classify = |text| {
+            let syntax = Syntax::analyse(path, text, &cancel).unwrap();
+            let source = SourceLines::new(text);
+            let ordinary = source.locate(
+                LineRange { start: 2, end: 2 },
+                excerpt,
+                Some(&captured.evidence),
+            );
+            syntax_attachment(&syntax, &source, text, excerpt, key, ordinary)
+        };
+        let moved = "fn other() {\n    let value = 5;\n}\nfn target() {\n    let value = 5;\n}\n";
+        assert_eq!(
+            classify(moved),
+            Attachment::Exact(LineRange { start: 5, end: 5 })
+        );
+        assert_eq!(
+            classify("fn other() {\n    let value = 5;\n}\n"),
+            Attachment::Unbound
+        );
+        let duplicate = format!("{before}{before}");
+        assert_eq!(classify(&duplicate), Attachment::Unbound);
     }
 }

@@ -36,6 +36,20 @@ impl<'a> SourceLines<'a> {
         (excerpt.len() <= MAX_EXCERPT_BYTES).then_some(excerpt)
     }
 
+    pub(crate) fn byte_range(&self, range: LineRange) -> Option<Range<usize>> {
+        let lines = as_indices(range)?;
+        Some(*self.starts.get(lines.start)?..*self.starts.get(lines.end)?)
+    }
+
+    pub(crate) fn surrounding_text(&self, range: LineRange) -> Option<&'a str> {
+        let lines = as_indices(range)?;
+        let start = lines.start.saturating_sub(2);
+        let end = (lines.end + 2)
+            .min(self.starts.len().saturating_sub(1))
+            .min(start + 7);
+        self.lines(start..end)
+    }
+
     pub(crate) fn capture(&self, range: LineRange) -> Option<DirectiveEvidence> {
         let lines = as_indices(range)?;
         self.excerpt(range)?;
@@ -44,6 +58,7 @@ impl<'a> SourceLines<'a> {
             document: blake3::hash(self.text.as_bytes()).to_hex().to_string(),
             before,
             after,
+            syntax_key: None,
         })
     }
 
