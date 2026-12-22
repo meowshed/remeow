@@ -55,8 +55,9 @@ real source locations. See [worktree creation and task send](https://github.com/
 
 ## v1 release validation
 
-Support guarded Reject and Undo where a backend passes the write conformance
-suite, explicit Git staging, responsive unified and split projections,
+Provide exact reverse patch previews and recovery evidence. Enable guarded
+Reject and Undo when a backend proves write coordination. Deliver explicit
+Git staging, responsive unified and split projections,
 context/drawer navigation, syntax and LSP, search and explainable risk views.
 Provide verified CLI receivers and local presets for Rex, tmux, zellij, file
 and clipboard. Exercise the full flow with live worktree changes,

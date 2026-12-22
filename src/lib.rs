@@ -53,6 +53,7 @@ enum ReadResult {
     Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
+    Reject(Box<app::reject::Response>),
     ConversationRead(Box<conversations::Reading>),
     ConversationWrite(conversations::Response),
 }
@@ -109,6 +110,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
 
     let mut chat_tick = tokio::time::interval(Duration::from_millis(750));
     chat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut reconcile_after_scan = None;
     let result = loop {
         let event = tokio::select! {
             biased;
@@ -221,6 +223,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }) {
                         Ok(ticket) => app.chat.effect = Some(ticket),
                         Err(error) => app.chat.notice = Some(error.to_string()),
+                    }
+                    runtime.invalidate();
+                }
+                Update::Reject(request) => {
+                    match runtime.workers.effect(move |cancel| async move {
+                        tokio::task::spawn_blocking(move || request.run(&cancel))
+                            .await
+                            .map_err(io::Error::other)?
+                            .map(|response| ReadResult::Reject(Box::new(response)))
+                            .map_err(io::Error::other)
+                    }) {
+                        Ok(ticket) => app.reject_ticket = Some(ticket),
+                        Err(error) => app.reject_failed(error),
                     }
                     runtime.invalidate();
                 }
@@ -337,8 +352,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if let Some(request) = app.refresh_source() {
                             request_explore(&mut app, &mut runtime, request);
                         }
+                        if reconcile_after_scan.take() == Some(completion.ticket.workspace.session)
+                        {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
                     }
-                    (Lane::Read(ReadKind::Refresh), Err(error)) => app.scanned(Err(error)),
+                    (Lane::Read(ReadKind::Refresh), Err(error)) => {
+                        app.scanned(Err(error));
+                        reconcile_after_scan = None;
+                    }
                     (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded))) => {
                         let lsp_changed =
                             app.settings.language_servers != loaded.effective.language_servers;
@@ -368,7 +390,17 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     (Lane::Effect, Ok(ReadResult::Directive(result))) => {
                         if app.finish_directive(completion.ticket, result.outcome, result.draft) {
-                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                            if runtime.workers.reading(ReadKind::Refresh) {
+                                // A refresh uses the installed endpoint. Wait for the
+                                // explicitly requested endpoint before reconciling.
+                                reconcile_after_scan = Some(completion.ticket.workspace.session);
+                            } else {
+                                request_repository(
+                                    &mut app,
+                                    &mut runtime,
+                                    RepositoryRequest::Refresh,
+                                );
+                            }
                         }
                     }
                     (Lane::Effect, result) if app.chat.effect == Some(completion.ticket) => {
@@ -466,6 +498,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if app.finish_handoff(outcome, draft) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
+                    }
+                    (Lane::Effect, result) if app.reject_ticket == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Reject(response) => Ok(*response),
+                            _ => Err(io::Error::other("unexpected reverse patch completion")),
+                        });
+                        app.finish_reject(completion.ticket, outcome);
                     }
                     (Lane::Effect, result) if app.checkpoint_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {

@@ -294,7 +294,7 @@ impl App {
         if let Some(Modal::Basket { selected, rows }) = &self.modal {
             return Some(match command {
                 Command::Choose => rows.get(*selected).is_some_and(|row| row.active),
-                Command::Unpin => rows.get(*selected).is_some(),
+                Command::Unpin | Command::Reject => rows.get(*selected).is_some(),
                 Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => true,
                 _ => false,
             });
@@ -391,7 +391,7 @@ impl App {
                 return Some(Update::Redraw);
             }
             if let Some(row) = rows.get(*selected) {
-                if action.command == Command::Unpin {
+                if matches!(action.command, Command::Unpin | Command::Reject) {
                     return Some(Update::Explore(Request::Unpin(row.pin.id.clone())));
                 }
                 if action.command == Command::Choose {

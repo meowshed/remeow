@@ -36,7 +36,8 @@ impl Command {
             | Self::Worktree
             | Self::OpenSource
             | Self::UseCheckpoint
-            | Self::RetryMessage => ArgumentKind::Text,
+            | Self::RetryMessage
+            | Self::ExportReject => ArgumentKind::Text,
             Self::Help
             | Self::Directive
             | Self::DirectiveResolve
@@ -66,7 +67,7 @@ impl Command {
         let suffix = match self.argument() {
             ArgumentKind::None => "",
             ArgumentKind::Text if self == Self::Base => " REV",
-            ArgumentKind::Text if self == Self::OpenSource => " PATH",
+            ArgumentKind::Text if matches!(self, Self::OpenSource | Self::ExportReject) => " PATH",
             ArgumentKind::Text if self == Self::UseCheckpoint => " git|ID",
             ArgumentKind::Text if self == Self::RetryMessage => " chat-ID",
             ArgumentKind::Text => " NUMBER|PATH",
