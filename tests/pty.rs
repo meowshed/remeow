@@ -1973,7 +1973,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     );
     let after = terminal.output.len();
     terminal.send(format!(":open_folder \"{}\"\r", other.display()).as_bytes())?;
-    terminal.expect(b"another", after)?;
+    terminal.expect(b"Create a checkpoint", after)?;
     terminal.send(b":open other.txt\r")?;
     terminal.expect(b"OTHER_FOLDER_FILE", after)?;
     terminal.send(b"\x03")?;
@@ -2315,6 +2315,203 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
         );
         terminal.receive(Duration::from_millis(20))?;
     }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let design = root.join("design.md");
+    let baseline = concat!(
+        "# DESIGN_SPEC\n\n## CONTRACT_SECTION\n\n",
+        "REVIEW_OLD_RULE\n\n",
+        "For implementation see [code](./engine.rs#symbol=run).\n\n",
+        "Boundary context one.\n\nBoundary context two.\n\n",
+        "Boundary context three.\n\nBoundary context four.\n\n",
+        "## OTHER_SECTION\n\nOTHER_OLD_RULE\n",
+    );
+    fs::write(&design, baseline)?;
+    fs::write(root.join("engine.rs"), "fn run() { let run = 1; }\n")?;
+    fs::write(
+        root.join("references.md"),
+        "# REFERENCES\n\nSee [range](./design.md#L5-L7).\n",
+    )?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    let current = baseline
+        .replace("REVIEW_OLD_RULE", "REVIEW_NEW_RULE")
+        .replace("OTHER_OLD_RULE", "OTHER_NEW_RULE");
+    fs::write(&design, &current)?;
+    fs::write(
+        root.join("engine.rs"),
+        "fn run() { let RUST_CHANGES_MARKER = 2; }\n",
+    )?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let base = GitBackend.resolve_base(&workspace, "HEAD")?;
+    store
+        .open_session("default", &base)
+        .map_err(io::Error::other)?;
+    let observed = serde_json::json!({
+        "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "unique",
+        "label": "SPEC_RECEIVER", "workspace": root,
+        "target": {"id": "pane-fixture", "kind": "pane", "fields": {"pane":"%2"}}
+    });
+    let observed = remeow::agent::Observation::read(serde_json::to_vec(&observed)?.as_slice())
+        .map_err(io::Error::other)?;
+    let binding = store
+        .connect_agent("default", &observed)
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"REVIEW_NEW_RULE", 0)?;
+    let after = terminal.output.len();
+    terminal.send(b"/REVIEW_NEW_RULE\r:accept_section\r")?;
+    terminal.expect(b"eligible", after)?;
+    terminal.send(b"\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let session = store.session("default").map_err(io::Error::other)?.unwrap();
+        if !session.state.marks.is_empty() {
+            assert_eq!(session.state.marks.len(), 1);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "section acceptance was not persisted"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+
+    let after = terminal.output.len();
+    terminal.send(b":open design.md\r")?;
+    terminal.expect(b"Explore", after)?;
+    let after = terminal.output.len();
+    terminal.send(b" o")?;
+    terminal.expect(b"Markdown outline", after)?;
+    terminal.send(b"j\r")?;
+    let after = terminal.output.len();
+    terminal.send(b":pin_section\r")?;
+    terminal.expect(b"to Context Basket", after)?;
+    let pin = store
+        .session("default")
+        .map_err(io::Error::other)?
+        .unwrap()
+        .state
+        .pins
+        .remove(0);
+    assert_eq!(pin.location.range, Some(LineRange { start: 3, end: 16 }));
+    terminal.send(b"zaza")?;
+    let after = terminal.output.len();
+    terminal.send(b":open references.md\r")?;
+    terminal.expect(b"REFERENCES", after)?;
+    let after = terminal.output.len();
+    terminal.send(b"Ggd")?;
+    terminal.expect(b"VISU", after)?;
+    terminal.send(b" McSPEC_KEEP_CONTRACT\r")?;
+    let deadline = Instant::now() + WAIT;
+    let id = loop {
+        let session = store.session("default").map_err(io::Error::other)?.unwrap();
+        if let Some(entry) = session.state.directives.first() {
+            assert_eq!(
+                entry.directive.location.range,
+                Some(LineRange { start: 5, end: 7 })
+            );
+            assert_eq!(entry.directive.location.path.display(), "design.md");
+            break entry.directive.id.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "range-directed feedback was not persisted"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    terminal.send(b"SSpec review round one\r")?;
+    terminal.expect(b"publish", 0)?;
+    terminal.send(b"\r")?;
+    let deadline = Instant::now() + WAIT;
+    let receipt = loop {
+        let receipts = store.queued_handoffs("default").map_err(io::Error::other)?;
+        if let Some(receipt) = receipts.into_iter().next() {
+            break receipt;
+        }
+        assert!(Instant::now() < deadline, "spec handoff was not published");
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    terminal.expect(b"awaiting", 0)?;
+    let claim = store
+        .claim_handoff("default", binding.id, &observed, &receipt.packet_id, "spec")
+        .map_err(io::Error::other)?;
+    assert_eq!(claim.packet.content().pins.len(), 1);
+    assert_eq!(claim.packet.content().directives[0].id, id);
+    let before = store
+        .directive_thread("default", &id)
+        .map_err(io::Error::other)?;
+    let messages = store
+        .latest_thread_messages("default", before.id, 128)
+        .map_err(io::Error::other)?;
+    let revision = current.replace(
+        "REVIEW_NEW_RULE\n\nFor implementation see [code](./engine.rs#symbol=run).",
+        "AGENT_REVISED_CONTRACT\n\nUse the new implementation.",
+    );
+    fs::write(&design, &revision)?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "second spec revision"])?;
+    let after = terminal.output.len();
+    terminal.send(b"R\t")?;
+    terminal.expect(b"Checkpoint", after)?;
+    terminal.expect(b"AGENT_REVISED_CONTRACT", after)?;
+    let checkpoint = after + position(&terminal.output[after..], b"Checkpoint").unwrap();
+    assert!(position(&terminal.output[checkpoint..], b"OTHER_NEW_RULE").is_none());
+    let after = terminal.output.len();
+    terminal.send(format!(":directive_thread {id}\r").as_bytes())?;
+    terminal.expect(b"boundaries", after)?;
+    terminal.send(b"\x1bt")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let thread = store
+            .directive_thread("default", &id)
+            .map_err(io::Error::other)?;
+        if thread.confirmed_anchor != before.confirmed_anchor {
+            assert_eq!(thread.id, before.id);
+            assert_eq!(thread.original_anchor, before.original_anchor);
+            let anchor = thread.confirmed_anchor.unwrap();
+            assert_eq!(anchor.location.range, Some(LineRange { start: 5, end: 7 }));
+            assert!(
+                anchor
+                    .location
+                    .excerpt
+                    .unwrap()
+                    .contains("AGENT_REVISED_CONTRACT")
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "explicit candidate repair was not persisted"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    assert_eq!(
+        store
+            .latest_thread_messages("default", before.id, 128)
+            .map_err(io::Error::other)?,
+        messages
+    );
+    let after = terminal.output.len();
+    terminal.send(b"\t")?;
+    terminal.expect("engine.rs · modified".as_bytes(), after)?;
+    let after = terminal.output.len();
+    terminal.send(b"/RUST_CHANGES_MARKER\r:context_file design.md\r")?;
+    terminal.expect(b"DESIGN_SPEC", after)?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -2713,8 +2910,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     terminal.send(b":risk_summary\r")?;
     terminal.expect(b"Structural", before)?;
     terminal.expect(b"REVISIT_REQUIREMENT", before)?;
-    terminal.send(b"j\r")?;
-    terminal.send(b"]r]rcVERIFY_RISK_JUMP\r")?;
+    terminal.send(b"j\rgg]r]rcVERIFY_RISK_JUMP\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
         if let Some(session) = store.session("default").map_err(io::Error::other)?

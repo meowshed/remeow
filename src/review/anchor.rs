@@ -41,13 +41,15 @@ impl<'a> SourceLines<'a> {
         Some(*self.starts.get(lines.start)?..*self.starts.get(lines.end)?)
     }
 
-    pub(crate) fn surrounding_text(&self, range: LineRange) -> Option<&'a str> {
-        let lines = as_indices(range)?;
-        let start = lines.start.saturating_sub(2);
-        let end = (lines.end + 2)
-            .min(self.starts.len().saturating_sub(1))
-            .min(start + 7);
-        self.lines(start..end)
+    pub(crate) fn line_range(&self, bytes: Range<usize>) -> Option<LineRange> {
+        if bytes.is_empty() || bytes.end > self.text.len() {
+            return None;
+        }
+        let line = |byte| self.starts.partition_point(|start| *start <= byte);
+        Some(LineRange {
+            start: u32::try_from(line(bytes.start)).ok()?,
+            end: u32::try_from(line(bytes.end - 1)).ok()?,
+        })
     }
 
     pub(crate) fn capture(&self, range: LineRange) -> Option<DirectiveEvidence> {

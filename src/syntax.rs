@@ -56,6 +56,7 @@ pub(crate) struct Syntax {
     tree: Tree,
     highlights: Vec<Highlight>,
     scopes: Vec<Scope>,
+    pub(crate) markdown: Option<crate::markdown::Metadata>,
 }
 
 struct Queries {
@@ -211,10 +212,31 @@ impl Syntax {
             return None;
         }
 
-        let scopes = scopes(grammar, &tree, text, interrupted)?;
         let highlights = flatten(captures);
+        let markdown = (grammar == Grammar::Markdown)
+            .then(|| crate::markdown::Metadata::build(tree.root_node(), text, interrupted))
+            .flatten();
+        let scopes = match grammar {
+            Grammar::Rust => scopes(&tree, text, interrupted)?,
+            Grammar::Markdown => markdown
+                .as_ref()
+                .map(|meta| {
+                    meta.headings
+                        .iter()
+                        .map(|heading| Scope {
+                            key: heading.key.clone(),
+                            label: heading.title.clone(),
+                            outer: heading.section.clone(),
+                            inner: heading.bytes.end..heading.section.end,
+                            is_block: true,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
         let syntax = Arc::new(Self {
             tree,
+            markdown,
             highlights,
             scopes,
         });
@@ -245,7 +267,15 @@ impl Syntax {
     }
 
     pub(crate) fn unique_scope(&self, key: &str) -> Option<&Scope> {
-        let mut matching = self.scopes.iter().filter(|scope| scope.key == key);
+        let legacy = self
+            .markdown
+            .as_ref()
+            .and_then(|_| key.strip_prefix("section:"))
+            .map(|title| title.trim_start_matches('#').trim());
+        let mut matching = self
+            .scopes
+            .iter()
+            .filter(|scope| scope.key == key || legacy == Some(scope.label.as_str()));
         let scope = matching.next()?;
         matching.next().is_none().then_some(scope)
     }
@@ -274,7 +304,7 @@ impl Syntax {
     }
 
     pub(crate) fn rust_scope(node: Node<'_>, source: &str) -> Option<Scope> {
-        scope_for(Grammar::Rust, node, source)
+        scope_for(node, source)
     }
 }
 
@@ -338,19 +368,14 @@ fn flatten(highlights: Vec<Highlight>) -> Vec<Highlight> {
     result
 }
 
-fn scopes(
-    grammar: Grammar,
-    tree: &Tree,
-    text: &str,
-    interrupted: impl Fn() -> bool,
-) -> Option<Vec<Scope>> {
+fn scopes(tree: &Tree, text: &str, interrupted: impl Fn() -> bool) -> Option<Vec<Scope>> {
     let mut scopes = Vec::new();
     let mut cursor = tree.walk();
     loop {
         if interrupted() {
             return None;
         }
-        if let Some(scope) = scope_for(grammar, cursor.node(), text) {
+        if let Some(scope) = scope_for(cursor.node(), text) {
             scopes.push(scope);
         }
         if cursor.goto_first_child() {
@@ -364,73 +389,48 @@ fn scopes(
     }
 }
 
-fn scope_for(grammar: Grammar, node: Node<'_>, source: &str) -> Option<Scope> {
+fn scope_for(node: Node<'_>, source: &str) -> Option<Scope> {
     if node.has_error() {
         return None;
     }
-    match grammar {
-        Grammar::Markdown if node.kind() == "section" => {
-            let heading = node.named_child(0)?;
-            if !matches!(heading.kind(), "atx_heading" | "setext_heading") {
-                return None;
-            }
-            let heading_text = source.get(heading.byte_range())?.lines().next()?.trim();
-            let label = limited(heading_text);
-            Some(Scope {
-                key: format!("section:{label}"),
-                label,
-                outer: node.byte_range(),
-                inner: heading.end_byte()..node.end_byte(),
-                is_block: true,
-            })
-        }
-        Grammar::Rust => {
-            let kind = node.kind();
-            if !matches!(
-                kind,
-                "function_item"
-                    | "struct_item"
-                    | "enum_item"
-                    | "trait_item"
-                    | "impl_item"
-                    | "mod_item"
-            ) {
-                return None;
-            }
-            let name = name_in(node, source)?;
-            let label = limited(name);
-            let prefix = std::iter::successors(node.parent(), |parent| parent.parent())
-                .filter(|parent| matches!(parent.kind(), "impl_item" | "trait_item" | "mod_item"))
-                .take(3)
-                .filter_map(|parent| name_in(parent, source))
-                .map(limited)
-                .collect::<Vec<_>>()
-                .join("::");
-            let outer = node.byte_range();
-            let inner = node.child_by_field_name("body").map_or_else(
-                || outer.clone(),
-                |body| {
-                    let start = body.start_byte();
-                    let end = body.end_byte();
-                    if source.as_bytes().get(start) == Some(&b'{')
-                        && source.as_bytes().get(end - 1) == Some(&b'}')
-                    {
-                        start + 1..end - 1
-                    } else {
-                        body.byte_range()
-                    }
-                },
-            );
-            Some(Scope {
-                key: format!("{kind}:{prefix}:{label}"),
-                label,
-                outer,
-                inner,
-                is_block: kind == "function_item",
-            })
-        }
-        _ => None,
+    let kind = node.kind();
+    if !matches!(
+        kind,
+        "function_item" | "struct_item" | "enum_item" | "trait_item" | "impl_item" | "mod_item"
+    ) {
+        return None;
     }
+    let name = name_in(node, source)?;
+    let label = limited(name);
+    let prefix = std::iter::successors(node.parent(), |parent| parent.parent())
+        .filter(|parent| matches!(parent.kind(), "impl_item" | "trait_item" | "mod_item"))
+        .take(3)
+        .filter_map(|parent| name_in(parent, source))
+        .map(limited)
+        .collect::<Vec<_>>()
+        .join("::");
+    let outer = node.byte_range();
+    let inner = node.child_by_field_name("body").map_or_else(
+        || outer.clone(),
+        |body| {
+            let start = body.start_byte();
+            let end = body.end_byte();
+            if source.as_bytes().get(start) == Some(&b'{')
+                && source.as_bytes().get(end - 1) == Some(&b'}')
+            {
+                start + 1..end - 1
+            } else {
+                body.byte_range()
+            }
+        },
+    );
+    Some(Scope {
+        key: format!("{kind}:{prefix}:{label}"),
+        label,
+        outer,
+        inner,
+        is_block: kind == "function_item",
+    })
 }
 
 fn name_in<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
@@ -447,6 +447,26 @@ fn name_in<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
 
 fn limited(text: &str) -> String {
     text.chars().take(64).collect()
+}
+
+pub(crate) fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+    let mut cursor = root.walk();
+    let mut available = true;
+    std::iter::from_fn(move || {
+        if !available {
+            return None;
+        }
+        let node = cursor.node();
+        if !cursor.goto_first_child() {
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() || cursor.node() == root {
+                    available = false;
+                    break;
+                }
+            }
+        }
+        Some(node)
+    })
 }
 
 #[cfg(test)]
@@ -483,7 +503,7 @@ mod tests {
         let syntax = Syntax::analyse(Path::new("spec.markdown"), markdown, &cancel).unwrap();
         let body = markdown.find("Protect").unwrap();
         let section = syntax.scope(body, true).unwrap();
-        assert_eq!(section.label, "## Contract");
+        assert_eq!(section.label, "Contract");
         assert!(markdown[section.inner.clone()].contains("Protect existing work."));
         assert!(!markdown[section.outer.clone()].contains("## Plan"));
         assert!(

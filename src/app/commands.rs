@@ -80,6 +80,9 @@ impl App {
         if let Some(available) = self.search_available(command) {
             return available;
         }
+        if let Some(available) = self.markdown_available(command) {
+            return available;
+        }
         if let Some(available) = self.language_available(command) {
             return available;
         }
@@ -334,6 +337,9 @@ impl App {
             return update;
         }
         if let Some(update) = self.search_command(command) {
+            return update;
+        }
+        if let Some(update) = self.markdown_action(command) {
             return update;
         }
         if let Some(update) = self.language_action(&action) {

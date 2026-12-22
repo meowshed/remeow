@@ -574,6 +574,56 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Click compare · j/k scroll · Esc close"));
             ("Handoffs", lines)
         }
+        Modal::Markdown(picker) => {
+            let visible = usize::from(area.height.saturating_sub(4));
+            let start = picker.selected.saturating_sub(visible.saturating_sub(1));
+            let mut lines = vec![Line::raw(app.markdown_path().unwrap_or_default())];
+            lines.extend(
+                picker
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(visible)
+                    .map(|(index, choice)| {
+                        let selected = index == picker.selected;
+                        let pointer = if selected { '›' } else { ' ' };
+                        let text = match choice {
+                            crate::app::markdown::Choice::Heading(heading) => format!(
+                                "{}{}  {}",
+                                "  ".repeat(heading.level.saturating_sub(1)),
+                                heading.line + 1,
+                                display_text(&heading.title)
+                            ),
+                            crate::app::markdown::Choice::Link(link) => format!(
+                                "{} · {}",
+                                display_text(&link.title),
+                                display_text(&link.destination)
+                            ),
+                        };
+                        let line = Line::raw(format!("{pointer} {text}"));
+                        if selected {
+                            line.style(
+                                Style::new().add_modifier(ratatui::style::Modifier::REVERSED),
+                            )
+                        } else {
+                            line
+                        }
+                    }),
+            );
+            if picker.rows.is_empty() {
+                lines.push(Line::raw("No headings in the parsed source"));
+            }
+            lines.push(Line::raw("↑/↓ select · Enter open · Esc close"));
+            (
+                if picker.outline {
+                    "Markdown outline"
+                } else {
+                    "Repository references"
+                },
+                lines,
+            )
+        }
         Modal::Risk(panel) => {
             let details = panel.title == "Risk evidence";
             let visible = usize::from(area.height.saturating_sub(5 + u16::from(details)));
@@ -789,12 +839,14 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 )));
                 if let Some(proposed) = history.candidates.get(*candidate) {
                     let label = format!(
-                        "Candidate {}/{} · {}:{}",
+                        "Candidate {}/{} · {}:{}–{}",
                         *candidate + 1,
                         history.candidates.len(),
                         proposed.path.display(),
                         proposed.range.start,
+                        proposed.range.end,
                     );
+                    lines.push(Line::raw(proposed.reason));
                     let excerpt = anchor.location.excerpt.as_deref().unwrap_or_default();
                     let width = area.width.min(86).saturating_sub(2);
                     if width >= 46 && area.height >= 13 {
@@ -807,7 +859,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                         let half = (width - 1) / 2;
                         for (old, new) in left
                             .zip(right)
-                            .take(6.min(usize::from(area.height.saturating_sub(8))))
+                            .take(5.min(usize::from(area.height.saturating_sub(9))))
                         {
                             let mut cells =
                                 syntax::fit(vec![Span::raw(display_text(old))], half, Style::new());
@@ -849,26 +901,67 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     .take(visible),
             );
             modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-            lines.push(Line::raw(if history.candidates.len() > 1 {
-                "[Conversation] · Enter open · Tab candidate · Esc close"
-            } else {
-                "[Conversation] · Enter open · j/k scroll · Esc close"
+            let has_candidates = history.candidates.len() > 1;
+            let can_attach = history.version.is_some()
+                && history
+                    .candidates
+                    .get(*candidate)
+                    .is_some_and(|item| item.current);
+            lines.push(Line::raw(match (has_candidates, can_attach) {
+                (true, true) => "Enter conversation · Tab candidate · Alt-t attach",
+                (false, true) => "Enter conversation · Alt-t attach · Esc close",
+                (true, false) => "Enter conversation · Tab candidate · Esc close",
+                (false, false) => "Enter conversation · j/k scroll · Esc close",
             }));
             ("Directive thread", lines)
         }
         Modal::AcceptFile {
-            ids, skipped, path, ..
-        } => (
-            "Accept file",
-            vec![
-                Line::raw(display_path(path)),
-                Line::raw(format!(
+            ids,
+            skipped,
+            path,
+            section,
+            ..
+        } => {
+            let mut lines = vec![Line::raw(display_path(path))];
+            if let Some(section) = section {
+                lines.push(Line::raw(display_text(&section.title)));
+                lines.push(Line::raw(format!(
+                    "{} eligible · {skipped} with open fixes · {} crossing the section",
+                    ids.len(),
+                    section.mixed
+                )));
+                let visible = usize::from(area.height.saturating_sub(6));
+                let start = section
+                    .offset
+                    .min(section.hunks.len().saturating_sub(visible));
+                lines.extend(
+                    section
+                        .hunks
+                        .iter()
+                        .skip(start)
+                        .take(visible)
+                        .map(|row| Line::raw(row.clone())),
+                );
+            } else {
+                lines.push(Line::raw(format!(
                     "{} eligible · {skipped} with open fixes",
                     ids.len()
-                )),
-                Line::raw("Enter accept · Esc cancel"),
-            ],
-        ),
+                )));
+            }
+            lines.push(Line::raw(if section.is_some() {
+                "Enter accept · j/k scroll · Esc cancel"
+            } else {
+                "Enter accept · Esc cancel"
+            }));
+            (
+                if section.is_some() {
+                    "Accept Markdown section"
+                } else {
+                    "Accept file"
+                },
+                lines,
+            )
+        }
         Modal::AgentTarget { selected, path } => {
             modal_actions.push((2, Invocation::plain(Command::Choose)));
             let mut lines = vec![
@@ -1236,6 +1329,11 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::ProtectionEvidence { .. }
             | Modal::LanguageHover { .. }
             | Modal::Risk(_)
+            | Modal::Markdown(_)
+            | Modal::AcceptFile {
+                section: Some(_),
+                ..
+            }
     );
     let width = area.width.min(if diagnostic {
         92

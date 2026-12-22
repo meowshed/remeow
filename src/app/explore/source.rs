@@ -160,11 +160,21 @@ pub struct SourceRequest {
     pub line: usize,
     pub(in crate::app) navigation: super::Navigation,
     pub(in crate::app) expected: Option<blake3::Hash>,
+    pub(in crate::app) selection_end: Option<usize>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FollowRequest {
+    pub(in crate::app) origin: PathBuf,
+    pub(in crate::app) identity: blake3::Hash,
+    pub(in crate::app) destination: crate::markdown::Destination,
+    pub(in crate::app) navigation: super::Navigation,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Request {
     Open(SourceRequest),
+    Follow(FollowRequest),
     Basket,
     Toggle(SourceLocation),
     AddPin(SourceLocation),
@@ -175,12 +185,13 @@ impl Request {
     pub(crate) fn navigation(&self) -> Option<super::Navigation> {
         match self {
             Self::Open(request) => Some(request.navigation),
+            Self::Follow(request) => Some(request.navigation),
             _ => None,
         }
     }
 
     pub(crate) fn is_ordered(&self) -> bool {
-        !matches!(self, Self::Open(_))
+        !matches!(self, Self::Open(_) | Self::Follow(_))
     }
 
     pub(crate) fn execute(
@@ -205,6 +216,39 @@ impl Request {
                     "Search result changed on disk; run the search again"
                 );
                 Ok(Response::Opened(request, Box::new(document)))
+            }
+            Self::Follow(FollowRequest {
+                origin,
+                identity,
+                destination,
+                navigation,
+            }) => {
+                let raw = context.workspace.source_text(&origin)?;
+                ensure!(
+                    blake3::hash(&raw) == identity,
+                    "Reference source changed; refresh it before following links"
+                );
+                let path = destination.path;
+                ensure!(
+                    context
+                        .workspace
+                        .source_paths()?
+                        .binary_search(&path)
+                        .is_ok(),
+                    "Reference is outside the tracked or nonignored catalog"
+                );
+                let document = Document::open(&context, path.clone(), cancel)?;
+                let (line, selection_end) = reference_line(&document, destination.fragment)?;
+                Ok(Response::Opened(
+                    SourceRequest {
+                        path,
+                        line,
+                        navigation,
+                        expected: None,
+                        selection_end,
+                    },
+                    Box::new(document),
+                ))
             }
             Self::Basket => {
                 let store = Store::open(&context.workspace)?;
@@ -301,6 +345,46 @@ impl Request {
 pub(crate) struct ContextData {
     pub workspace: Workspace,
     pub baseline: Baseline,
+}
+
+fn reference_line(
+    document: &Document,
+    fragment: crate::markdown::Fragment,
+) -> Result<(usize, Option<usize>)> {
+    use crate::markdown::Fragment;
+    match fragment {
+        Fragment::Start => Ok((0, None)),
+        Fragment::Line(line) => {
+            ensure!(line < document.len(), "Reference line is outside the file");
+            Ok((line, None))
+        }
+        Fragment::Lines { start, end } => {
+            ensure!(end < document.len(), "Reference range is outside the file");
+            Ok((start, Some(end)))
+        }
+        Fragment::Name(name) => {
+            let syntax = document
+                .syntax
+                .as_deref()
+                .context("Reference requires parsed source")?;
+            if let Some(markdown) = &syntax.markdown {
+                return markdown
+                    .fragment(&name)
+                    .map(|heading| (heading.line, None))
+                    .context("No unique Markdown heading for this fragment");
+            }
+            let name = name.strip_prefix("symbol=").unwrap_or(&name);
+            let mut matching = syntax
+                .scopes()
+                .filter(|scope| scope.label == name || scope.key == name);
+            let scope = matching.next().context("No matching source symbol")?;
+            ensure!(
+                matching.next().is_none(),
+                "Reference matches more than one source symbol"
+            );
+            Ok((document.lines_for_bytes(scope.outer.clone()).start, None))
+        }
+    }
 }
 
 #[derive(Debug)]

@@ -270,27 +270,38 @@ fn project_anchor(
     let excerpt = location.excerpt.as_deref()?;
     let repo_path = RepoPath::from_relative(&path).ok()?;
     let ordinary = source.locate(original, excerpt, evidence);
-    let attached = if let Some(key) = evidence.and_then(|evidence| evidence.syntax_key.as_deref())
-        && let Some(syntax) = Syntax::analyse(&path, text, cancel)
-    {
-        syntax_attachment(&syntax, &source, text, excerpt, key, ordinary)
-    } else {
-        ordinary
+    let key = evidence.and_then(|evidence| evidence.syntax_key.as_deref());
+    let syntax = key.and_then(|_| Syntax::analyse(&path, text, cancel));
+    let attached = match (key, &syntax) {
+        (Some(key), Some(syntax)) => {
+            syntax_attachment(syntax, &source, text, excerpt, key, ordinary)
+        }
+        (Some(key), None) if markdown_key(key) => {
+            if evidence.is_some_and(|item| item.document == blake3::hash(bytes).to_hex().as_str()) {
+                ordinary
+            } else {
+                Attachment::Unbound
+            }
+        }
+        _ => ordinary,
     };
     let Attachment::Exact(range) = attached else {
         let candidates = if include_candidates {
-            source
-                .candidates(excerpt)
-                .take(16)
-                .map(|range| Candidate {
+            let identity = blake3::hash(bytes);
+            candidate_ranges(&source, excerpt, evidence, syntax.as_deref(), cancel)
+                .into_iter()
+                .map(|(range, reason)| Candidate {
                     path: repo_path.clone(),
                     range,
                     context: source
-                        .surrounding_text(range)
+                        .excerpt(range)
                         .unwrap_or_default()
                         .chars()
                         .take(768)
                         .collect(),
+                    reason,
+                    current: side == Side::Current,
+                    identity,
                 })
                 .collect()
         } else {
@@ -306,6 +317,64 @@ fn project_anchor(
     Some(AnchorProjection::Exact(location))
 }
 
+fn candidate_ranges(
+    source: &SourceLines<'_>,
+    excerpt: &str,
+    evidence: Option<&DirectiveEvidence>,
+    syntax: Option<&Syntax>,
+    cancel: &CancellationToken,
+) -> Vec<(LineRange, &'static str)> {
+    let mut ranked = Vec::new();
+    for range in source.candidates(excerpt).take(16) {
+        let contextual = evidence.is_some_and(|evidence| source.shares_context(range, evidence));
+        ranked.push(if contextual {
+            (0, range, "Same text and nearby context")
+        } else {
+            (2, range, "Same text")
+        });
+    }
+    if let Some(evidence) = evidence
+        && let Some(markdown) = syntax.and_then(|syntax| syntax.markdown.as_ref())
+        && !cancel.is_cancelled()
+    {
+        if let Some((_, bytes)) = source.bracket(evidence)
+            && let Some(range) = source.line_range(bytes)
+        {
+            ranked.push((1, range, "Rewritten text between saved boundaries"));
+        }
+        if let Some(key) = evidence.syntax_key.as_deref() {
+            for heading in markdown
+                .headings
+                .iter()
+                .filter(|heading| {
+                    heading.key == key
+                        || key.strip_prefix("section:").is_some_and(|title| {
+                            title.trim_start_matches('#').trim() == heading.title
+                        })
+                })
+                .take(16)
+            {
+                if let Some(range) = source.line_range(heading.bytes.clone()) {
+                    ranked.push((3, range, "Same heading; select its line"));
+                }
+            }
+        }
+    }
+    ranked.sort_by_key(|(priority, range, _)| (*priority, range.start, range.end));
+    let mut seen = HashSet::new();
+    ranked
+        .into_iter()
+        .filter(|(_, range, _)| {
+            source
+                .excerpt(*range)
+                .is_some_and(|text| !text.trim().is_empty())
+                && seen.insert((range.start, range.end))
+        })
+        .take(16)
+        .map(|(_, range, reason)| (range, reason))
+        .collect()
+}
+
 fn syntax_attachment(
     syntax: &Syntax,
     source: &SourceLines<'_>,
@@ -315,7 +384,10 @@ fn syntax_attachment(
     ordinary: Attachment,
 ) -> Attachment {
     let Some(scope) = syntax.unique_scope(key) else {
-        if syntax.parsed_without_errors() || syntax.scopes().any(|scope| scope.key == key) {
+        if markdown_key(key)
+            || syntax.parsed_without_errors()
+            || syntax.scopes().any(|scope| scope.key == key)
+        {
             return Attachment::Unbound;
         }
         return ordinary;
@@ -343,6 +415,10 @@ fn syntax_attachment(
         (Some(range), None) => Attachment::Exact(range),
         _ => Attachment::Unbound,
     }
+}
+
+fn markdown_key(key: &str) -> bool {
+    key.starts_with("markdown:") || key.starts_with("section:")
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -404,6 +480,11 @@ pub enum Request {
         version: u64,
         capture: Box<Capture>,
     },
+    ReattachCandidate {
+        id: String,
+        version: u64,
+        candidate: Box<Candidate>,
+    },
     Mark {
         ids: Vec<String>,
         accept: bool,
@@ -419,13 +500,17 @@ pub struct History {
     pub thread: Thread,
     pub messages: Vec<Message>,
     pub candidates: Vec<Candidate>,
+    pub version: Option<u64>,
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Candidate {
     pub path: RepoPath,
     pub range: LineRange,
     pub context: String,
+    pub reason: &'static str,
+    pub current: bool,
+    identity: blake3::Hash,
 }
 
 pub(crate) enum Response {
@@ -460,6 +545,14 @@ impl Request {
             }
             let mut store = Store::open(&comparison.workspace)?;
             if let Self::ReadThread(id) = self {
+                let version = store.session(DEFAULT_SESSION)?.and_then(|session| {
+                    session
+                        .state
+                        .directives
+                        .into_iter()
+                        .find(|entry| entry.directive.id == id)
+                        .map(|entry| entry.delivery_version)
+                });
                 let thread = store.directive_thread(DEFAULT_SESSION, &id)?;
                 let messages = store.latest_thread_messages(DEFAULT_SESSION, thread.id, 128)?;
                 let candidates = if let Some(anchor) = &thread.confirmed_anchor {
@@ -476,15 +569,57 @@ impl Request {
                     thread,
                     messages,
                     candidates,
+                    version,
                 })));
             }
+            let request = match self {
+                Self::ReattachCandidate {
+                    id,
+                    version,
+                    candidate,
+                } => {
+                    ensure!(candidate.current, "Choose a current source range");
+                    let path = candidate.path.to_native()?;
+                    let workspace = &comparison.workspace;
+                    ensure!(
+                        workspace.source_paths()?.binary_search(&path).is_ok(),
+                        "Candidate is outside the current source catalog"
+                    );
+                    let raw = workspace.source_text(&path)?;
+                    ensure!(
+                        blake3::hash(&raw) == candidate.identity,
+                        "Candidate source changed; reopen the directive thread"
+                    );
+                    let text = std::str::from_utf8(&raw)?;
+                    let syntax = Syntax::analyse(&path, text, cancel);
+                    ensure!(!cancel.is_cancelled(), "review edit cancelled");
+                    let revision = workspace
+                        .backend()
+                        .resolve_base(workspace, "HEAD")?
+                        .revision;
+                    let capture = Capture::new(
+                        &path,
+                        Side::Current,
+                        revision.as_ref().map_or("empty", |revision| &revision.id),
+                        text,
+                        candidate.range,
+                    )?
+                    .with_syntax(text, syntax.as_deref());
+                    Self::Reattach {
+                        id,
+                        version,
+                        capture: Box::new(capture),
+                    }
+                }
+                request => request,
+            };
             let (session, retired) = store.edit_default(&comparison.base, |session| {
                 let count = session.state.marks.len();
-                self.apply(session)?;
+                request.apply(session)?;
                 Ok(session.state.marks.len() < count)
             })?;
             let mut state = State::from_session(comparison, session, cancel);
-            state.notice = match self {
+            state.notice = match request {
                 Self::Save(_) => Some("Directive saved"),
                 Self::Resolution { resolve: true, .. } => Some("Directive resolved"),
                 Self::Resolution { resolve: false, .. } => Some("Directive reopened"),
@@ -495,7 +630,7 @@ impl Request {
                     Some("Changed accepted content returned to review")
                 }
                 Self::Expire { .. } | Self::ReadThread(_) => None,
-                Self::Protect(_) | Self::Unprotect(_) => {
+                Self::Protect(_) | Self::Unprotect(_) | Self::ReattachCandidate { .. } => {
                     unreachable!("protection writes return above")
                 }
             }
@@ -603,6 +738,7 @@ impl Request {
                 }
                 entry.delivery_version += 1;
             }
+            Self::ReattachCandidate { .. } => unreachable!("candidate verified before edit"),
             Self::Mark { ids, accept } => {
                 let ids: HashSet<_> = ids.iter().collect();
                 let marks = &mut session.state.marks;
@@ -631,6 +767,67 @@ impl Request {
 #[cfg(test)]
 mod syntax_tests {
     use super::*;
+
+    #[test]
+    fn markdown_rewrite_candidates_require_confirmation_even_if_the_heading_survives() {
+        let path = Path::new("design.md");
+        let cancel = CancellationToken::new();
+        let text =
+            "# Design\n\n## Contract\n\nKeep this requirement.\n\n## Tests\n\nExercise it.\n";
+        let original = LineRange { start: 5, end: 5 };
+        let tree = Syntax::analyse(path, text, &cancel).unwrap();
+        let captured = Capture::new(path, Side::Current, "disk", text, original)
+            .unwrap()
+            .with_syntax(text, Some(&tree));
+        let key = captured.evidence.syntax_key.as_deref().unwrap();
+        let excerpt = captured.location.excerpt.as_deref().unwrap();
+        let variants = [
+            (
+                text.replacen("# Design", "# Design\n\nNew introduction.", 1),
+                true,
+            ),
+            (text.replace("## Contract", "## Interface"), false),
+            (
+                text.replace("## Tests", "## Contract")
+                    .replace("Exercise it.", "Keep this requirement."),
+                false,
+            ),
+            (
+                text.replace("Keep this requirement.", "- Revised rule.\n- More detail."),
+                false,
+            ),
+        ];
+        let mut auto = 0;
+        for (index, (text, expected_exact)) in variants.iter().enumerate() {
+            let syntax = Syntax::analyse(path, text, &cancel).unwrap();
+            let source = SourceLines::new(text);
+            let ordinary = source.locate(original, excerpt, Some(&captured.evidence));
+            let attachment = syntax_attachment(&syntax, &source, text, excerpt, key, ordinary);
+            let exact = matches!(attachment, Attachment::Exact(_));
+            assert_eq!(exact, *expected_exact, "fixture {index}");
+            auto += usize::from(exact);
+            if exact {
+                continue;
+            }
+            let candidates = candidate_ranges(
+                &source,
+                excerpt,
+                Some(&captured.evidence),
+                Some(&syntax),
+                &cancel,
+            );
+            assert!(!candidates.is_empty(), "fixture {index}");
+            if index == 3 {
+                let (range, reason) = candidates[0];
+                assert_eq!(range, LineRange { start: 5, end: 6 });
+                assert_eq!(reason, "Rewritten text between saved boundaries");
+            }
+        }
+        assert_eq!(
+            auto, 1,
+            "one automatic attachment across four synthetic variations"
+        );
+    }
 
     #[test]
     fn syntax_moves_an_exact_excerpt_only_within_the_unique_saved_symbol() {

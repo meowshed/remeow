@@ -30,6 +30,9 @@ pin it with `p`, or select lines with `V` and pin the selection. Leader `p`
 opens your saved pins. See the [Explore guide](project/specs/SPC-0009-explore-source.md).
 Rust and Markdown have [syntax context](project/specs/SPC-0027-source-syntax.md).
 In Visual mode use `if` or `af` to select a function or section.
+In Markdown use Leader `o` for the outline, `:pin_section` to keep a
+section in the next handoff and Leader `A` to preview section acceptance.
+See [Markdown review](project/specs/SPC-0031-markdown-review.md).
 Use Leader `/` for live grep and `Ctrl-s` to switch between source, changed
 files, diff lines and directives. `Ctrl-q` sends the current results to the
 [Quickfix drawer](project/specs/SPC-0028-search-and-quickfix.md).

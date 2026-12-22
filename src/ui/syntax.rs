@@ -21,6 +21,27 @@ pub(super) fn source_spans(
         .nth(usize::from(width) * 2)
         .map_or(text.len(), |(offset, _)| offset);
     let slice = &text[..end];
+    if !app.markdown_raw
+        && let Some(markdown) = syntax.and_then(|tree| tree.markdown.as_ref())
+        && let Some(pretty) = markdown.render(slice, offset)
+    {
+        let heading = markdown
+            .headings
+            .iter()
+            .any(|heading| heading.bytes.start < offset + end && offset < heading.bytes.end);
+        let style = if heading {
+            style
+                .fg(app.settings.theme.active_border.resolve(app.truecolor))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            style
+        };
+        let mut spans = vec![escaped(&pretty, style, width)];
+        if end < text.len() {
+            spans.push(Span::styled("…", style));
+        }
+        return spans;
+    }
     let highlights = syntax.map_or(&[][..], |tree| tree.highlights(offset..offset + end));
     let mut spans = Vec::new();
     let mut start = 0;
