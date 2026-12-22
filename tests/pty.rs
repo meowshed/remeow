@@ -2235,3 +2235,54 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let source = root.join("source.txt");
+    fs::write(&source, "HISTORICAL_SOURCE\n")?;
+    fs::write(root.join("design.md"), "# ADJACENT_DESIGN_SPEC\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(&source, "CURRENT_SOURCE\n")?;
+
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"CURRENT_SOURCE", 0)?;
+    terminal.send(b"]cjv:context_file design.md\r")?;
+    terminal.expect(b"ADJACENT_DESIGN", 0)?;
+    terminal.send(b"qcCHECK_HISTORICAL_LINE\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(session) = store.session("default").map_err(io::Error::other)?
+            && let Some(entry) = session.state.directives.first()
+        {
+            assert_eq!(
+                entry.directive.location.side,
+                remeow::packet::Side::Baseline
+            );
+            assert_eq!(
+                entry.directive.location.excerpt.as_deref(),
+                Some("HISTORICAL_SOURCE\n")
+            );
+            assert_eq!(entry.directive.instruction, "CHECK_HISTORICAL_LINE");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "directive was not saved at the historical cursor"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

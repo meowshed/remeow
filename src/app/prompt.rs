@@ -221,7 +221,7 @@ impl App {
                         detail: entry.saved.region.location.path.display(),
                     })
                     .collect(),
-                Command::OpenSource => self
+                Command::OpenSource | Command::OpenContext => self
                     .repository
                     .as_ref()?
                     .files

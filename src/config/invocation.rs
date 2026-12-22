@@ -35,6 +35,7 @@ impl Command {
             Self::Base
             | Self::Worktree
             | Self::OpenSource
+            | Self::OpenContext
             | Self::UseCheckpoint
             | Self::RetryMessage
             | Self::ExportReject => ArgumentKind::Text,
@@ -60,7 +61,9 @@ impl Command {
             | Self::ResizeContext
             | Self::ResizeDrawer
             | Self::ChooseAgent
-            | Self::WorktreeField => ArgumentKind::Number,
+            | Self::WorktreeField
+            | Self::SidebarFile
+            | Self::DrawerItem => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,
             Self::ReviewRange => ArgumentKind::Range,
             _ => ArgumentKind::None,
@@ -71,7 +74,14 @@ impl Command {
         let suffix = match self.argument() {
             ArgumentKind::None => "",
             ArgumentKind::Text if self == Self::Base => " REV",
-            ArgumentKind::Text if matches!(self, Self::OpenSource | Self::ExportReject) => " PATH",
+            ArgumentKind::Text
+                if matches!(
+                    self,
+                    Self::OpenSource | Self::OpenContext | Self::ExportReject
+                ) =>
+            {
+                " PATH"
+            }
             ArgumentKind::Text if self == Self::UseCheckpoint => " git|ID",
             ArgumentKind::Text if self == Self::RetryMessage => " chat-ID",
             ArgumentKind::Text => " NUMBER|PATH",
@@ -91,7 +101,14 @@ impl Command {
             ArgumentKind::OptionalText if self == Self::CreateCheckpoint => " [NAME]",
             ArgumentKind::OptionalText if self == Self::OpenThread => " [general|ID]",
             ArgumentKind::OptionalText => " [ID]",
-            ArgumentKind::Number if matches!(self, Self::ReviewRow | Self::ChooseAgent) => " ROW",
+            ArgumentKind::Number
+                if matches!(
+                    self,
+                    Self::ReviewRow | Self::ChooseAgent | Self::SidebarFile | Self::DrawerItem
+                ) =>
+            {
+                " ROW"
+            }
             ArgumentKind::Number => " CELLS",
             ArgumentKind::Signed => " ROWS",
             ArgumentKind::Range => " START:END",

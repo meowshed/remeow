@@ -9,7 +9,7 @@ use crate::{
         Command,
         invocation::{Argument, Invocation},
     },
-    review::Motion,
+    review::{Motion, Side},
 };
 
 impl App {
@@ -77,6 +77,9 @@ impl App {
         if let Some(available) = self.reject_available(command) {
             return available;
         }
+        if let Some(available) = self.auxiliary_available(command) {
+            return available;
+        }
         if let Some(available) = self.explore_available(command) {
             return available;
         }
@@ -91,6 +94,14 @@ impl App {
         }
         match command {
             Command::FocusMain => self.pane_visible(Pane::Main),
+            Command::ReviewProjection => {
+                self.repository.is_some() && self.explore.mode == super::explore::MajorMode::Review
+            }
+            Command::ReviewBaseColumn | Command::ReviewCurrentColumn => {
+                self.explore.mode == super::explore::MajorMode::Review
+                    && self.focus == Pane::Main
+                    && self.review.paired()
+            }
             Command::FocusSidebar => self.pane_visible(Pane::Sidebar),
             Command::FocusContext => self.pane_visible(Pane::Context),
             Command::FocusDrawer => self.pane_visible(Pane::Drawer),
@@ -298,6 +309,10 @@ impl App {
             self.hits = HitMap::default();
             return update;
         }
+        if let Some(update) = self.auxiliary_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
         if let Some(update) = self.explore_command(&action) {
             return update;
         }
@@ -371,13 +386,34 @@ impl App {
                 self.review.clear_selection();
             }
             (Command::Zoom, _) => self.zoom = !self.zoom,
+            (Command::ReviewProjection, _) => self.paired_requested = !self.paired_requested,
+            (Command::ReviewBaseColumn | Command::ReviewCurrentColumn, _) => {
+                let side = if command == Command::ReviewBaseColumn {
+                    Side::Base
+                } else {
+                    Side::Current
+                };
+                self.review.choose_column(side);
+                self.mode = Mode::Normal;
+            }
             (Command::ToggleSidebar, _) => self.toggle(Pane::Sidebar),
             (Command::ToggleContext, _) => self.toggle(Pane::Context),
             (Command::ToggleDrawer, _) => self.toggle(Pane::Drawer),
-            (Command::FocusMain, _) => self.focus = Pane::Main,
-            (Command::FocusSidebar, _) => self.focus = Pane::Sidebar,
-            (Command::FocusContext, _) => self.focus = Pane::Context,
-            (Command::FocusDrawer, _) => self.focus = Pane::Drawer,
+            (
+                Command::FocusMain
+                | Command::FocusSidebar
+                | Command::FocusContext
+                | Command::FocusDrawer,
+                _,
+            ) => {
+                self.auxiliary.restore_focus = None;
+                self.focus = match command {
+                    Command::FocusSidebar => Pane::Sidebar,
+                    Command::FocusContext => Pane::Context,
+                    Command::FocusDrawer => Pane::Drawer,
+                    _ => Pane::Main,
+                };
+            }
             (Command::Refresh, _) => return Update::Repository(RepositoryRequest::Refresh),
             (Command::MouseToggle, _) => {
                 self.settings.mouse.capture = !self.settings.mouse.capture;
@@ -417,7 +453,7 @@ impl App {
             _ => return Update::Unchanged,
         }
         self.hits = HitMap::default();
-        self.review.fit(self.review_height());
+        self.fit_review();
         self.fit_explore();
         Update::Redraw
     }
@@ -483,6 +519,7 @@ impl App {
         }
         self.hits = HitMap::default();
         self.drag = None;
+        self.fit_review();
         Update::Redraw
     }
 
@@ -494,10 +531,21 @@ impl App {
             Pane::Drawer => &mut self.drawer,
         };
         *open = !*open;
-        if self.focus == pane && !*open {
+        let opened = *open;
+        if opened && pane == Pane::Sidebar {
+            self.auxiliary.sidebar = self.review.cursor().file;
+        }
+        if opened
+            && pane == Pane::Context
+            && let Some((source, line)) = self.initial_context()
+        {
+            self.auxiliary.context = Some(source);
+            self.auxiliary.context_line = line;
+        }
+        if self.focus == pane && !opened {
             self.focus = Pane::Main;
             self.zoom = false;
-        } else if *open && self.pane_visible(pane) {
+        } else if opened && self.pane_visible(pane) {
             self.focus = pane;
         }
     }

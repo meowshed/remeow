@@ -17,7 +17,7 @@ use crate::{
 
 use crate::packet::LineRange;
 pub use source::{BasketRow, EditorRequest, Request, SourceRequest};
-pub(crate) use source::{ContextData, Response};
+pub(crate) use source::{ContextData, Document, Response};
 
 const HISTORY_LIMIT: usize = 128;
 
@@ -34,6 +34,7 @@ pub(crate) enum Navigation {
     Back,
     Forward,
     Refresh,
+    Context,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -184,6 +185,12 @@ impl App {
             self.explore.read_navigation.take()
         };
         match result {
+            Ok(Response::Opened(request, document))
+                if request.navigation == Navigation::Context =>
+            {
+                self.open_context_document(*document, request.line);
+                self.explore.notice = None;
+            }
             Ok(Response::Opened(request, document)) => {
                 let previous = self.current_place();
                 let destination = Place::Source {
@@ -225,6 +232,7 @@ impl App {
                     request.line
                 };
                 self.explore.set_line(line, height);
+                self.fit_review();
                 self.hits = HitMap::default();
             }
             Ok(Response::Basket(rows)) => {
@@ -671,6 +679,7 @@ impl App {
                 MajorMode::Explore
             }
         };
+        self.fit_review();
         Update::Redraw
     }
 
@@ -705,10 +714,13 @@ impl App {
                 let (line, historical) = match cursor.row {
                     Row::Line(hunk, line) => {
                         let entry = file.hunks.get(hunk)?.lines.get(line)?;
-                        (
-                            entry.current.or(entry.base).unwrap_or_default() as usize,
-                            entry.current.is_none(),
-                        )
+                        let historical = self.review.line_side(*entry) == crate::review::Side::Base;
+                        let line = if historical {
+                            entry.base
+                        } else {
+                            entry.current
+                        };
+                        (line.unwrap_or_default() as usize, historical)
                     }
                     Row::Hunk(index) => (file.hunks.get(index)?.current.start as usize, false),
                     _ => (0, false),

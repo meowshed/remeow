@@ -2,12 +2,12 @@ use std::{fmt::Write as _, ops::Range};
 
 use ratatui::{
     style::{Modifier, Style},
-    text::Line,
+    text::{Line, Span},
 };
 
 use crate::{
     app::App,
-    review::{Cursor, File, Hunk, ReviewLine, Row},
+    review::{Cursor, File, Hunk, ReviewLine, Row, Side},
     vcs::{ChangeKind, display_path, display_text},
 };
 
@@ -33,6 +33,13 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     } else {
         "all"
     };
+    let projection = if app.review.paired() {
+        "Side-by-side · "
+    } else if app.paired_requested {
+        "Unified (narrow) · "
+    } else {
+        ""
+    };
     let mut lines = vec![
         Line::from(review.files.get(app.review.cursor().file).map_or_else(
             || display_path(&app.workspace),
@@ -52,7 +59,7 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                     format!(" · {}s old", meta.age_seconds())
                 });
             Line::from(format!(
-                "Checkpoint #{} · {label}{age} → disk · {} included, {} excluded, {} unavailable · {scope}",
+                "{projection}Checkpoint #{} · {label}{age} → disk · {} included, {} excluded, {} unavailable · {scope}",
                 checkpoint.id,
                 checkpoint.coverage.included,
                 checkpoint.coverage.excluded,
@@ -60,7 +67,7 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
             ))
         } else if repository.comparison.workspace.is_git() {
             Line::from(format!(
-                "{backend} · Base {label} ({revision}) → current · {scope}"
+                "{projection}{backend} · Base {label} ({revision}) → current · {scope}"
             ))
         } else {
             Line::from("Directory · Create a checkpoint to review changes")
@@ -75,7 +82,11 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     let body = height.saturating_sub(lines.len());
     lines.extend(app.review.rows(body).map(|(cursor, selected)| {
         let file = &review.files[cursor.file];
-        row_line(app, cursor, file, selected, width)
+        if let Some(columns) = app.review.paired_cursors(cursor) {
+            paired_line(app, file, cursor, columns, selected, width)
+        } else {
+            row_line(app, cursor, file, selected, width)
+        }
     }));
     lines
 }
@@ -183,6 +194,80 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
         style = style.add_modifier(Modifier::REVERSED);
     }
     Line::from(value).style(style)
+}
+
+fn paired_line(
+    app: &App,
+    file: &File,
+    current: Cursor,
+    cursors: [Option<Cursor>; 2],
+    selected: bool,
+    width: u16,
+) -> Line<'static> {
+    let theme = &app.settings.theme;
+    let left = width.saturating_sub(1) / 2;
+    let cell = |side: Side, width: u16| {
+        let Some(
+            cursor @ Cursor {
+                row: Row::Line(index, line),
+                ..
+            },
+        ) = cursors[side.index()]
+        else {
+            return Span::raw(" ".repeat(usize::from(width)));
+        };
+        let row = file.hunks[index].lines[line];
+        let number = match side {
+            Side::Base => row.base,
+            Side::Current => row.current,
+        }
+        .expect("a paired cell has a source line");
+        let active = selected && current == cursor && app.review.line_side(row) == side;
+        let (marker, style) = match (row.base, row.current) {
+            (_, None) => (
+                '-',
+                Style::new().fg(theme.diff_removed.resolve(app.truecolor)),
+            ),
+            (None, _) => (
+                '+',
+                Style::new().fg(theme.diff_added.resolve(app.truecolor)),
+            ),
+            _ => (' ', Style::new()),
+        };
+        let style = if active || app.review.selected_in_column(cursor, file, side) {
+            style.add_modifier(Modifier::REVERSED)
+        } else {
+            style
+        };
+        let pointer = if active { '›' } else { ' ' };
+        let mut output = format!("{pointer}{marker} {:>4} ", number + 1);
+        let source = file.text(row);
+        let text = source.strip_suffix('\n').unwrap_or(source);
+        if append_source(&mut output, text, width) && !source.ends_with('\n') {
+            output.push_str(" [no newline]");
+        }
+        Span::styled(fit_column(&output, width), style)
+    };
+    Line::from(vec![
+        cell(Side::Base, left),
+        Span::styled("│", Style::new().fg(theme.border.resolve(app.truecolor))),
+        cell(Side::Current, width.saturating_sub(left + 1)),
+    ])
+}
+
+fn fit_column(text: &str, width: u16) -> String {
+    let mut remaining = usize::from(width);
+    let mut fitted = String::new();
+    for grapheme in Span::raw(text).styled_graphemes(Style::new()) {
+        let size = Span::raw(grapheme.symbol).width();
+        let Some(next) = remaining.checked_sub(size) else {
+            break;
+        };
+        fitted.push_str(grapheme.symbol);
+        remaining = next;
+    }
+    fitted.extend(std::iter::repeat_n(' ', remaining));
+    fitted
 }
 
 fn header(hunk: &Hunk) -> String {
@@ -385,6 +470,113 @@ mod tests {
 
     fn snapshot(actual: &str, expected: &str) {
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn paired_projection_keeps_the_source_side_through_switches_and_resize() {
+        let mut app = App::new("/demo", 94, 14);
+        load(&mut app, sample());
+        keys(&mut app, "]cjj");
+        let historical = app.review.cursor();
+        assert_eq!(selected(&app), Some("old λ\n"));
+        keys(&mut app, "v");
+        assert!(app.review.paired());
+        assert_eq!(app.review.cursor(), historical);
+        let paired = render(&app, 94, 14);
+        snapshot(
+            &paired,
+            include_str!("../../tests/fixtures/review/paired.txt"),
+        );
+        keys(&mut app, "l");
+        let current = app.review.cursor();
+        assert_eq!(selected(&app), Some("новая 東京\n"));
+        assert_ne!(historical, current);
+        let view = app.repository.as_ref().unwrap();
+        assert_eq!(
+            app.review.source_range(&view.review).unwrap().1,
+            Side::Current
+        );
+        keys(&mut app, "v");
+        assert!(!app.review.paired());
+        assert_eq!(app.review.cursor(), current);
+        keys(&mut app, "v");
+        app.handle(Event::Resize(52, 14));
+        assert!(render(&app, 52, 14).contains("Unified"));
+        assert_eq!(app.review.cursor(), current);
+        app.handle(Event::Resize(94, 14));
+        assert!(app.review.paired());
+        assert_eq!(app.review.cursor(), current);
+        keys(&mut app, "h");
+        assert_eq!(app.review.cursor(), historical);
+    }
+
+    #[test]
+    fn semantic_panes_show_source_and_directives_and_restore_focus() {
+        use crate::{
+            app::{Pane, directives::Entry},
+            packet::{Directive, DirectiveKind, LineRange, Location, RepoPath, Side},
+            store::{DirectiveStatus, StoredDirective},
+        };
+        let mut app = App::new("/demo", 150, 25);
+        load(&mut app, sample());
+        let location = Location {
+            path: RepoPath::from_relative(std::path::Path::new("alpha.rs")).unwrap(),
+            side: Side::Current,
+            range: Some(LineRange { start: 2, end: 2 }),
+            symbol: None,
+            source_generation: "disk".into(),
+            excerpt: None,
+            provenance: None,
+        };
+        app.directives.entries.push(Entry {
+            saved: StoredDirective {
+                directive: Directive {
+                    id: "d-1".into(),
+                    kind: DirectiveKind::Fix,
+                    location: location.clone(),
+                    instruction: "Confirm the new name".into(),
+                },
+                status: DirectiveStatus::Open,
+                evidence: None,
+                original_location: None,
+                delivery_version: 0,
+            },
+            attached: Some(location),
+        });
+        keys(&mut app, "]cjjve");
+        assert_eq!(app.focus, Pane::Sidebar);
+        named(&mut app, "toggle_context");
+        named(&mut app, "toggle_drawer");
+        assert_eq!(app.focus, Pane::Drawer);
+        let text = render(&app, 150, 25);
+        for value in [
+            "Side-by-side",
+            "[Context basket]",
+            "Historical source",
+            "Confirm the new name",
+            "[needs fix]",
+        ] {
+            assert!(text.contains(value), "{value} missing in {text}");
+        }
+        let cursor = app.review.cursor();
+        app.handle(Event::Resize(40, 10));
+        assert_eq!(app.focus, Pane::Main);
+        app.handle(Event::Resize(150, 25));
+        assert_eq!(app.focus, Pane::Drawer);
+        assert_eq!(app.review.cursor(), cursor);
+        keys(&mut app, "q");
+        assert_eq!(app.focus, Pane::Main);
+        assert!(!render(&app, 150, 25).contains("Confirm the new name"));
+        named(&mut app, "focus_sidebar");
+        keys(&mut app, "j");
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(
+            app.review.cursor(),
+            Cursor {
+                file: 1,
+                row: Row::File
+            }
+        );
     }
 
     #[test]
