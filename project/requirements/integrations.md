@@ -61,10 +61,11 @@ Verification and scope are specified in [#14](https://github.com/meowshed/remeow
 ## REQ-0019
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [tests/adapters.rs, tests/store.rs, tests/fixtures/multiplexer_smoke.py, tests/fixtures/rex_adapter_smoke.py, tests/fixtures/claude_hook_smoke.py]
 
 Remeow MUST report each transport outcome at the level of acknowledgement the receiver actually provides.
 
