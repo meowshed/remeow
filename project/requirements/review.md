@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: review
-revised: 2026-12-21
+revised: 2026-12-22
 ---
 
 # Review requirements
@@ -106,3 +106,20 @@ Verification and scope are specified in [#20](https://github.com/meowshed/remeow
 Remeow MUST expose context-appropriate commands through command and argument completion, hints for all incomplete chords, and equivalent pointer actions where useful.
 
 Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22).
+
+## REQ-0036
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [tests/pty.rs, tests/packet.rs]
+
+ReMeow MUST keep acceptance and explicit protection separate. It MUST
+verify protected regions against observed source and include only verified
+protections as preserve instructions in new handoffs. It MUST retain the
+original excerpt and report uncertainty when the current target cannot be
+identified.
+
+Verification and scope are specified in [#55](https://github.com/meowshed/remeow/issues/55).

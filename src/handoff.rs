@@ -12,6 +12,7 @@ use crate::{
         ComparisonScope, Exclusion, Intent, Location, OmissionReason, PacketContent, Pin,
         ReviewPacket, Section, Selection, Side,
     },
+    review::protection::{self, Status as ProtectionStatus},
     store::{AgentBinding, CheckpointMetadata, DirectiveStatus, QueueReceipt, Store},
     vcs::{
         Workspace, checkpoint,
@@ -175,6 +176,28 @@ fn prepare(
         );
     }
     ensure!(!cancel.is_cancelled(), "handoff preview cancelled");
+    let mut protected = Vec::new();
+    for mut saved in session.state.protections {
+        ensure!(!cancel.is_cancelled(), "handoff preview cancelled");
+        let status = protection::observe(workspace, &saved)
+            .map_or(ProtectionStatus::Unavailable, |(_, status)| status);
+        if let ProtectionStatus::Verified(mut location) = status {
+            location.excerpt = None;
+            saved.region.location = location;
+            protected.push(saved.region);
+        } else {
+            omissions.push(Exclusion::Item {
+                section: Section::Protected,
+                reason: if status == ProtectionStatus::Unavailable {
+                    OmissionReason::Unavailable
+                } else {
+                    OmissionReason::Stale
+                },
+                id: saved.region.id,
+                path: Some(saved.region.location.path),
+            });
+        }
+    }
     let instruction = draft.instruction.trim();
     let content = PacketContent {
         packet_id: "preview".into(),
@@ -190,12 +213,12 @@ fn prepare(
         pins,
         directives: session_directives,
         accepted: Vec::new(),
+        protected,
         exclusions: omissions,
     };
     let selection = Selection {
         pins: draft.pins,
         directives: draft.directives,
-        accepted: false,
         ..Selection::default()
     };
     let packet = ReviewPacket::build(content, selection)?;
@@ -252,12 +275,18 @@ pub fn publish(
         !cancel.is_cancelled(),
         "handoff cancelled before queue publication"
     );
-    for location in content.pins.iter().map(|pin| &pin.location).chain(
-        content
-            .directives
-            .iter()
-            .map(|directive| &directive.location),
-    ) {
+    let locations = content
+        .pins
+        .iter()
+        .map(|pin| &pin.location)
+        .chain(
+            content
+                .directives
+                .iter()
+                .map(|directive| &directive.location),
+        )
+        .chain(content.protected.iter().map(|region| &region.location));
+    for location in locations {
         if location.side == Side::Current {
             ensure!(
                 in_snapshot(manifest, location)?,

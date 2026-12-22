@@ -1,5 +1,6 @@
 mod conversations;
 mod explore;
+mod protections;
 mod review;
 pub mod terminal;
 
@@ -60,7 +61,10 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .or(app.directives.notice.as_deref())
         .or(app.review.fallback)
         .or(app.config_notice.as_deref());
-    let selected_notice = notice.filter(|_| app.chord_label().is_none());
+    let protection = protections::activity(app);
+    let selected_notice = notice
+        .or(protection.as_deref())
+        .filter(|_| app.chord_label().is_none());
     let fs = match app.watch_status() {
         Some(watch::Status::Changed(count)) => Some(format!("FS changed (+{count} files)")),
         Some(watch::Status::Unknown) => Some("FS changed (count unknown)".into()),
@@ -360,6 +364,14 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Create checkpoint · Leader C"));
             ("Compare against", lines)
         }
+        Modal::Protections { selected } => (
+            "Protected regions",
+            protections::list(app, *selected, area.height, &mut modal_actions),
+        ),
+        Modal::ProtectionEvidence { selected, offset } => (
+            "Protection evidence",
+            protections::evidence(app, *selected, *offset, area.height, &mut modal_actions),
+        ),
         Modal::CheckpointName(name) => {
             modal_actions.push((1, Invocation::plain(Command::Choose)));
             (
@@ -1066,6 +1078,8 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }
             | Modal::Reject(_)
+            | Modal::Protections { .. }
+            | Modal::ProtectionEvidence { .. }
     );
     let width = area.width.min(if diagnostic {
         92

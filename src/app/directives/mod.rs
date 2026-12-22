@@ -268,7 +268,7 @@ impl App {
         Some(Update::Redraw)
     }
 
-    fn directive_capture(&self) -> Result<Capture> {
+    pub(super) fn directive_capture(&self) -> Result<Capture> {
         let view = self.repository.as_ref().context("Open a worktree first")?;
         if self.explore.mode == MajorMode::Explore {
             let (path, text, range) = self

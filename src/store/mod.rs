@@ -90,6 +90,14 @@ pub struct SessionState {
     pub marks: Vec<ReviewMark>,
     pub directives: Vec<StoredDirective>,
     pub pins: Vec<Pin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protections: Vec<StoredProtection>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StoredProtection {
+    pub region: crate::packet::ProtectedRegion,
+    pub evidence: DirectiveEvidence,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

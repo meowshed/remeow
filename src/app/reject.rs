@@ -10,8 +10,8 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     domain::Ticket,
-    review::{File, Row, reject},
-    store::{DEFAULT_SESSION, Mutation, Store},
+    review::{File, Row, protection, reject},
+    store::{DEFAULT_SESSION, Mutation, Store, StoredProtection},
     vcs::{Baseline, Workspace},
 };
 
@@ -37,6 +37,7 @@ enum Operation {
     Preview(Box<Selection>),
     Export(Arc<reject::Plan>, PathBuf),
     History(Workspace),
+    Restore(Workspace, Box<StoredProtection>),
 }
 
 #[derive(Clone)]
@@ -60,6 +61,10 @@ impl std::fmt::Debug for Request {
                 .debug_tuple("UndoHistory")
                 .field(&workspace.root)
                 .finish(),
+            Operation::Restore(_, saved) => out
+                .debug_tuple("RestoreRegion")
+                .field(&saved.region.id)
+                .finish(),
         }
     }
 }
@@ -76,6 +81,7 @@ impl PartialEq for Request {
             }
             (Operation::Export(a, ap), Operation::Export(b, bp)) => a == b && ap == bp,
             (Operation::History(a), Operation::History(b)) => a == b,
+            (Operation::Restore(a, ap), Operation::Restore(b, bp)) => a == b && ap == bp,
             _ => false,
         }
     }
@@ -89,6 +95,10 @@ pub(crate) enum Response {
 }
 
 impl Request {
+    pub(super) fn restore(workspace: Workspace, saved: StoredProtection) -> Self {
+        Self(Operation::Restore(workspace, Box::new(saved)))
+    }
+
     pub(crate) fn run(self, cancel: &CancellationToken) -> Result<Response> {
         match self.0 {
             Operation::Preview(selection) => reject::prepare(
@@ -101,6 +111,8 @@ impl Request {
             )
             .map(|plan| Response::Preview(Arc::new(plan))),
             Operation::Export(plan, path) => plan.export(&path).map(Response::Exported),
+            Operation::Restore(workspace, saved) => protection::restore(&workspace, &saved)
+                .map(|plan| Response::Preview(Arc::new(plan))),
             Operation::History(workspace) => {
                 let records = Store::existing(&workspace)?
                     .map(|store| store.mutations(DEFAULT_SESSION))

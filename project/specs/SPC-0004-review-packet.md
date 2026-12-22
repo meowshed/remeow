@@ -2,7 +2,7 @@
 id: SPC-0004
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states: [REQ-0004]
 ---
 
@@ -21,9 +21,11 @@ packet in the Send preview and report the exact formatted bytes and recipient.
 ## Boundary
 
 The [v1 JSON Schema](../../schemas/review-packet-v1.json) describes the
-envelope and its content. A consumer checks `schema_version` before using the
-content. Version 1 rejects unknown fields. Readers accept omitted or null
-optional fields. The Rust writer uses null for missing optional values.
+original envelope and its content. The
+[v2 JSON Schema](../../schemas/review-packet-v2.json) adds explicit
+protection instructions. A consumer checks `schema_version` before using
+the content. Both versions reject unknown fields. Readers accept omitted
+or null optional locations and comparison fields.
 
 - `packet_id` and `session_id` are opaque producer-issued IDs. A workspace is
   identified by the pair `backend` and `workspace_id`. The workspace identity
@@ -48,11 +50,14 @@ optional fields. The Rust writer uses null for missing optional values.
   `windows_utf16_hex` encodes Windows code units as four lowercase hex
   digits each, most significant digit first. Consumers should preserve the
   tagged components. Resolve them on a compatible backend and filesystem.
-- Pins, directives and accepted regions retain their supplied order.
-  Directives have a kind and written instruction. Accepted regions identify
-  the reviewed content and produce an advisory instruction to leave it
-  unchanged. Markdown displays reviewer instructions apart from source
-  excerpts and escapes terminal control characters for display.
+- Pins, directives and region lists retain their supplied order.
+  Directives have a kind and written instruction. Version 1 `accepted`
+  entries retain the preservation instruction supplied by the producer.
+  Version 2 uses `protected` for current locations with line ranges and
+  carries an empty legacy list. ReMeow uses version 2 when a new handoff
+  includes protection instructions or protection omissions. Ordinary
+  accepted marks stay local. Markdown displays instructions apart from
+  source excerpts and escapes terminal control characters.
 
 ## Behaviour
 
@@ -69,7 +74,7 @@ location and any reviewer instruction are retained.
 Packets from external producers must already satisfy the limits.
 The reader reports invalid input without changing it.
 
-A packet can include up to 256 pins, 256 directives, 256 accepted regions and
+A packet can include up to 256 pins, 256 directives, 256 regions and
 1,024 exclusions. An identifier or symbol is nonblank, has no control
 characters and uses at most 256 UTF-8 bytes. Each instruction and source
 excerpt has a 16 KiB UTF-8 limit. A path has at most 256 components and
@@ -85,6 +90,7 @@ encodings and consistency of disabled sections.
 
 ```sh
 remeow packet schema
+remeow packet schema --version 2
 remeow packet check examples/packets/task.json
 remeow packet markdown examples/packets/revision.json
 ```

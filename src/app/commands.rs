@@ -71,6 +71,9 @@ impl App {
         if let Some(available) = self.checkpoint_available(command) {
             return available;
         }
+        if let Some(available) = self.protection_available(command) {
+            return available;
+        }
         if let Some(available) = self.reject_available(command) {
             return available;
         }
@@ -150,6 +153,13 @@ impl App {
                     .entries
                     .iter()
                     .any(|entry| entry.saved.directive.id == *id),
+                (
+                    Command::RestoreRegion
+                    | Command::Unprotect
+                    | Command::InspectProtection
+                    | Command::ProtectionSource,
+                    argument,
+                ) => self.selected_protection(argument).is_some(),
                 (Command::Worktree | Command::SendAgentTask, Argument::Text(value)) => {
                     self.worktree_number(value).is_some()
                 }
@@ -196,6 +206,15 @@ impl App {
             return Update::Redraw;
         }
         if command == Command::Cancel && self.cancel_conversation_draft() {
+            return Update::Redraw;
+        }
+        if command == Command::Cancel
+            && let Some(Modal::ProtectionEvidence { selected, .. }) = &self.modal
+        {
+            self.modal = Some(Modal::Protections {
+                selected: *selected,
+            });
+            self.hits = HitMap::default();
             return Update::Redraw;
         }
         if self.modal.is_some()
@@ -268,6 +287,10 @@ impl App {
             return update;
         }
         if let Some(update) = self.checkpoint_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.protection_action(&action) {
             self.hits = HitMap::default();
             return update;
         }

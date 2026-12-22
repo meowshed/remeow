@@ -133,6 +133,15 @@ impl Monitor {
         self.signals.pending.lock().unwrap().status()
     }
 
+    pub(crate) fn might_affect(&self, path: &Path) -> bool {
+        let pending = self.signals.pending.lock().unwrap();
+        pending.unknown
+            || pending
+                .paths
+                .iter()
+                .any(|changed| path.starts_with(changed))
+    }
+
     pub(crate) fn reusable(&self) -> bool {
         let pending = self.signals.pending.lock().unwrap();
         !pending.manual && !pending.restart

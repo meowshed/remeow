@@ -42,6 +42,10 @@ impl Command {
             | Self::Directive
             | Self::DirectiveResolve
             | Self::DirectiveReattach
+            | Self::ProtectionSource
+            | Self::InspectProtection
+            | Self::RestoreRegion
+            | Self::Unprotect
             | Self::CreateCheckpoint
             | Self::OpenFolder
             | Self::NewWorktree

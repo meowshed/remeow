@@ -1,0 +1,536 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Remeow review packet v2",
+  "description": "Portable review content. Additional byte limits and cross-field validation are specified in SPC-0004.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "content"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "content": {
+      "$ref": "#/$defs/content"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "instruction": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    },
+    "section": {
+      "enum": [
+        "instruction",
+        "pins",
+        "directives",
+        "protected"
+      ]
+    },
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "id"
+      ],
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/identifier"
+        },
+        "id": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "workspace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "workspace_id"
+      ],
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/identifier"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "baseline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/revision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previous_snapshot_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "snapshot_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "path": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/path_component"
+      }
+    },
+    "path_component": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "utf8"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[^/\\u0000]+$",
+              "not": {
+                "enum": [
+                  ".",
+                  ".."
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "unix_hex"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192,
+              "pattern": "^(?:[0-9a-f]{2})+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "encoding",
+            "value"
+          ],
+          "properties": {
+            "encoding": {
+              "const": "windows_utf16_hex"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192,
+              "pattern": "^(?:[0-9a-f]{4})+$"
+            }
+          }
+        }
+      ]
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "index_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "staged",
+        "unstaged"
+      ],
+      "properties": {
+        "staged": {
+          "type": "boolean"
+        },
+        "unstaged": {
+          "type": "boolean"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incomplete"
+      ],
+      "properties": {
+        "index": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/index_provenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "untracked": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "incomplete": {
+          "type": "boolean"
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "side",
+        "source_generation"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "side": {
+          "enum": [
+            "baseline",
+            "previous_snapshot",
+            "current"
+          ]
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/range"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symbol": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_generation": {
+          "$ref": "#/$defs/identifier"
+        },
+        "excerpt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 16384
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/provenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "location"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        }
+      }
+    },
+    "directive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "location",
+        "instruction"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "fix",
+            "design",
+            "question",
+            "constraint"
+          ]
+        },
+        "location": {
+          "$ref": "#/$defs/location"
+        },
+        "instruction": {
+          "$ref": "#/$defs/instruction"
+        }
+      }
+    },
+    "exclusion": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "section",
+            "omitted"
+          ],
+          "properties": {
+            "scope": {
+              "const": "section_disabled"
+            },
+            "section": {
+              "$ref": "#/$defs/section"
+            },
+            "omitted": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "section",
+            "reason",
+            "id"
+          ],
+          "properties": {
+            "scope": {
+              "const": "item"
+            },
+            "section": {
+              "enum": [
+                "pins",
+                "directives",
+                "protected"
+              ]
+            },
+            "reason": {
+              "enum": [
+                "ignored",
+                "oversize",
+                "excerpt_too_large",
+                "stale",
+                "unavailable"
+              ]
+            },
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "path": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/path"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "packet_id",
+        "session_id",
+        "intent",
+        "workspace",
+        "comparison",
+        "pins",
+        "directives",
+        "accepted",
+        "exclusions"
+      ],
+      "properties": {
+        "packet_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "session_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "intent": {
+          "enum": [
+            "task",
+            "revision"
+          ]
+        },
+        "workspace": {
+          "$ref": "#/$defs/workspace"
+        },
+        "comparison": {
+          "$ref": "#/$defs/comparison"
+        },
+        "instruction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/instruction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pins": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/region"
+          }
+        },
+        "directives": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/directive"
+          }
+        },
+        "accepted": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 0,
+          "items": {
+            "$ref": "#/$defs/region"
+          }
+        },
+        "exclusions": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 1024,
+          "items": {
+            "$ref": "#/$defs/exclusion"
+          }
+        },
+        "protected": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/region"
+              },
+              {
+                "properties": {
+                  "location": {
+                    "required": [
+                      "range"
+                    ],
+                    "properties": {
+                      "side": {
+                        "const": "current"
+                      },
+                      "range": {
+                        "$ref": "#/$defs/range"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

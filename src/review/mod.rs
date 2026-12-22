@@ -1,5 +1,6 @@
 pub(crate) mod anchor;
 mod model;
+pub(crate) mod protection;
 pub(crate) mod reject;
 mod view;
 

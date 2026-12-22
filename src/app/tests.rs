@@ -70,6 +70,7 @@ fn review_app() -> App {
         files: Vec::new(),
         watch: None,
         directives: None,
+        protections: Vec::new(),
         binding: None,
         worktrees: vec![
             worktree("/demo", true),

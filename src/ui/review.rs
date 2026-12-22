@@ -106,6 +106,23 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
                 |old| format!("{} ← {}", display_path(&file.path), display_path(old)),
             );
             let mut line = format!("{pointer}{icon} {state}{endpoint} · {kind}");
+            let protected_changes = app
+                .protection_entries()
+                .iter()
+                .filter(|entry| {
+                    entry.status.changed()
+                        && entry
+                            .saved
+                            .region
+                            .location
+                            .path
+                            .to_native()
+                            .is_ok_and(|path| path == file.path)
+                })
+                .count();
+            if protected_changes > 0 {
+                write!(line, " · protection changed ({protected_changes})").unwrap();
+            }
             if file.added != 0 || file.removed != 0 {
                 write!(line, " +{} -{}", file.added, file.removed).unwrap();
             }
@@ -302,6 +319,7 @@ mod tests {
             files: Vec::new(),
             watch: None,
             directives: None,
+            protections: Vec::new(),
             binding: None,
         })));
     }
