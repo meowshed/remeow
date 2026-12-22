@@ -86,7 +86,7 @@ pub struct Revision {
     pub id: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Baseline {
     pub label: String,
     /// None is the empty tree used by an unborn workspace.

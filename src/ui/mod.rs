@@ -255,6 +255,12 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
             Hit::Action(Invocation::plain(Command::OpenFolder)),
         );
     }
+    if pane == Pane::Main && app.command_available(Command::Worktrees) && area.height > 2 {
+        hits.insert(
+            Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 1),
+            Hit::Action(Invocation::plain(Command::Worktrees)),
+        );
+    }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         let rows = usize::from(area.height.saturating_sub(4));
         for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {
@@ -1259,17 +1265,26 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             ("Worktree agent", lines)
         }
-        Modal::Worktrees { selected } => {
+        Modal::Worktrees(picker) => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
                 let send_task = app.command_available(Command::SendAgentTask);
                 let show_issue = app.command_available(Command::WorktreeIssue);
                 let footer = 4 + u16::from(send_task) + u16::from(show_issue);
-                let visible = usize::from(area.height.saturating_sub(2 + footer)).max(1);
-                let first = selected.saturating_sub(visible.saturating_sub(1));
-                for (index, workspace) in
-                    view.worktrees.iter().enumerate().skip(first).take(visible)
-                {
+                let visible = usize::from(area.height.saturating_sub(3 + footer)).max(1);
+                let first = picker.selected.saturating_sub(visible.saturating_sub(1));
+                lines.push(Line::from(if picker.editing {
+                    format!("Filter: {} · Esc finish", display_text(&picker.query.text))
+                } else if picker.query.text.is_empty() {
+                    "/ search branches and paths".into()
+                } else {
+                    format!("Filter: {} · / edit", display_text(&picker.query.text))
+                }));
+                if picker.rows.is_empty() {
+                    lines.push(Line::raw("No matching worktrees"));
+                }
+                for (row, &index) in picker.rows.iter().enumerate().skip(first).take(visible) {
+                    let workspace = &view.worktrees[index];
                     let active = workspace.root == view.comparison.workspace.root;
                     let state = if !workspace.available {
                         " · unavailable"
@@ -1303,11 +1318,31 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                             },
                         ));
                     }
-                    lines.push(Line::from(format!(
-                        "{} {}  {} ({branch}){state}",
-                        if index == *selected { ">" } else { " " },
-                        index + 1,
+                    let selected = if row == picker.selected { ">" } else { " " };
+                    let path = if area.width < 65 {
+                        workspace
+                            .root
+                            .file_name()
+                            .map(|name| display_path(std::path::Path::new(name)))
+                            .unwrap_or_else(|| display_path(&workspace.root))
+                    } else {
                         display_path(&workspace.root)
+                    };
+                    let context = if active {
+                        let label = app.worktree_context();
+                        if label.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {label}")
+                        }
+                    } else {
+                        app.navigation
+                            .cached_context(&workspace.root)
+                            .map_or_else(String::new, |label| format!(" · last seen {label}"))
+                    };
+                    lines.push(Line::from(format!(
+                        "{selected} {} {branch}{state} · {path}{context}",
+                        index + 1,
                     )));
                 }
                 if app.command_available(Command::AgentConnect) {

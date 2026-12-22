@@ -36,6 +36,7 @@ pub(crate) enum Navigation {
     Back,
     Forward,
     Refresh,
+    Restore,
     Context,
 }
 
@@ -355,7 +356,9 @@ impl App {
                 if !refresh {
                     self.mode = Mode::Normal;
                     self.review.clear_selection();
-                    self.focus = Pane::Main;
+                    if request.navigation != Navigation::Restore {
+                        self.focus = Pane::Main;
+                    }
                     self.zoom = false;
                 }
                 let height = self.explore_height();

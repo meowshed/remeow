@@ -1,0 +1,437 @@
+use std::path::{Path, PathBuf};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use serde::{Deserialize, Serialize};
+
+use super::{
+    App, HitMap, Modal, Pane, Prompt, Update, conversations,
+    explore::{MajorMode, Navigation, Request, SourceRequest},
+    repository::RepositoryView,
+};
+use crate::{
+    review::{Cursor, Row, Side},
+    store::{Store, decode_path, encode_path},
+    vcs::{Baseline, VcsBackend, Workspace, display_text, git::GitBackend},
+};
+
+const HISTORY_LIMIT: usize = 32;
+
+#[derive(Debug, Default, Eq, PartialEq)]
+pub struct Picker {
+    pub(crate) selected: usize,
+    pub(crate) rows: Vec<usize>,
+    pub(crate) query: Prompt,
+    pub(crate) editing: bool,
+}
+
+impl Picker {
+    pub(crate) fn number(&self) -> Option<usize> {
+        self.rows.get(self.selected).map(|row| row + 1)
+    }
+
+    fn refresh(&mut self, view: &RepositoryView, history: &History, selected: Option<usize>) {
+        let terms: Vec<_> = self
+            .query
+            .text
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        self.rows = view
+            .worktrees
+            .iter()
+            .enumerate()
+            .filter_map(|(index, tree)| {
+                let path = tree.root.to_string_lossy().to_lowercase();
+                let branch = tree.branch.as_deref().unwrap_or_default().to_lowercase();
+                terms
+                    .iter()
+                    .all(|term| {
+                        super::search::fuzzy_score(&path, term).is_some()
+                            || super::search::fuzzy_score(&branch, term).is_some()
+                    })
+                    .then_some(index)
+            })
+            .collect();
+        self.rows.sort_by_key(|&index| {
+            let tree = &view.worktrees[index];
+            (
+                tree.root != view.comparison.workspace.root,
+                history
+                    .entries
+                    .iter()
+                    .position(|saved| saved.is_path(&tree.root))
+                    .unwrap_or(usize::MAX),
+                index,
+            )
+        });
+        self.selected = selected
+            .and_then(|number| self.rows.iter().position(|&index| index + 1 == number))
+            .unwrap_or_default();
+    }
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub(crate) struct History {
+    entries: Vec<Bookmark>,
+    #[serde(skip)]
+    origin: Option<Workspace>,
+    #[serde(skip)]
+    pub(crate) source: Option<SourceRequest>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct Bookmark {
+    root: Vec<u8>,
+    identity: Vec<u8>,
+    pub(super) base: Baseline,
+    pub(super) checkpoint: Option<i64>,
+    place: Place,
+    focus: Pane,
+    sidebar: bool,
+    #[serde(default)]
+    paired: bool,
+    #[serde(default)]
+    single_file: bool,
+    drawer: bool,
+    context: bool,
+    thread: Option<i64>,
+    #[serde(default)]
+    context_label: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+enum Place {
+    Review(Option<ReviewLocation>),
+    Source { path: Vec<u8>, line: usize },
+    Explore,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct ReviewLocation {
+    path: Vec<u8>,
+    line: Option<usize>,
+    base: bool,
+}
+
+impl Bookmark {
+    fn is_path(&self, path: &Path) -> bool {
+        self.root == encode_path(path.as_os_str())
+    }
+
+    pub(super) fn matches(&self, workspace: &Workspace) -> bool {
+        workspace.is_git() && self.identity == encode_path(workspace.id.identity.as_os_str())
+    }
+}
+
+impl History {
+    pub(crate) fn open(root: &Path) -> (Self, PathBuf) {
+        let Some(origin) = GitBackend.discover(root).ok().flatten() else {
+            return (Self::default(), root.to_owned());
+        };
+        let mut history: Self = Store::existing(&origin)
+            .ok()
+            .flatten()
+            .and_then(|store| store.navigation().ok().flatten())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        history.entries.truncate(HISTORY_LIMIT);
+        let restored = history
+            .entries
+            .first()
+            .and_then(|saved| decode_path(saved.root.clone()).ok().map(PathBuf::from))
+            .filter(|target| {
+                GitBackend.workspaces(&origin).is_ok_and(|trees| {
+                    trees
+                        .iter()
+                        .any(|tree| tree.available && tree.root == *target)
+                }) && GitBackend
+                    .discover(target)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|workspace| {
+                        history
+                            .entries
+                            .first()
+                            .is_some_and(|saved| saved.matches(&workspace))
+                    })
+            })
+            .unwrap_or_else(|| origin.root.clone());
+        history.origin = Some(origin);
+        (history, restored)
+    }
+
+    pub(crate) fn save(self) -> anyhow::Result<()> {
+        if let Some(origin) = &self.origin
+            && !self.entries.is_empty()
+        {
+            Store::open(origin)?.save_navigation(&serde_json::to_vec(&self)?)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn retained_views(&self) -> Vec<Bookmark> {
+        self.entries.clone()
+    }
+
+    fn remember(&mut self, view: Bookmark) {
+        self.entries.retain(|saved| saved.identity != view.identity);
+        self.entries.insert(0, view);
+        self.entries.truncate(HISTORY_LIMIT);
+    }
+
+    pub(crate) fn cached_context(&self, root: &Path) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|view| view.is_path(root) && !view.context_label.is_empty())
+            .map(|view| view.context_label.as_str())
+    }
+
+    fn previous(&self, view: &RepositoryView) -> Option<usize> {
+        self.entries
+            .iter()
+            .filter(|saved| !saved.is_path(&view.comparison.workspace.root))
+            .find_map(|saved| {
+                view.worktrees
+                    .iter()
+                    .position(|tree| tree.available && saved.is_path(&tree.root))
+            })
+            .map(|index| index + 1)
+    }
+}
+
+impl App {
+    pub(super) fn open_worktree_picker(&mut self) {
+        let mut picker = Picker::default();
+        if let Some(view) = &self.repository {
+            picker.refresh(view, &self.navigation, None);
+        }
+        self.modal = Some(Modal::Worktrees(picker));
+    }
+
+    pub(super) fn refresh_worktree_picker(&mut self) {
+        if let (Some(Modal::Worktrees(picker)), Some(view)) = (&mut self.modal, &self.repository) {
+            picker.refresh(view, &self.navigation, picker.number());
+        }
+    }
+
+    pub(super) fn previous_worktree(&self) -> Option<usize> {
+        self.navigation.previous(self.repository.as_ref()?)
+    }
+
+    pub(crate) fn selected_worktree_number(&self) -> Option<usize> {
+        if let Some(Modal::Worktrees(picker)) = &self.modal {
+            picker.number()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn worktree_picker_paste(&mut self, text: &str) -> Option<Update> {
+        let (Some(Modal::Worktrees(picker)), Some(view)) = (&mut self.modal, &self.repository)
+        else {
+            return None;
+        };
+        if !picker.editing {
+            return None;
+        }
+        picker.query.paste(text);
+        picker.refresh(view, &self.navigation, None);
+        self.hits = HitMap::default();
+        Some(Update::Redraw)
+    }
+
+    pub(super) fn worktree_picker_text(&mut self, key: KeyEvent) -> Option<Update> {
+        let (Some(Modal::Worktrees(picker)), Some(view)) = (&mut self.modal, &self.repository)
+        else {
+            return None;
+        };
+        match key.code {
+            KeyCode::Esc if picker.editing => picker.editing = false,
+            KeyCode::Char('/') if !picker.editing && key.modifiers == KeyModifiers::NONE => {
+                picker.editing = true;
+            }
+            _ if picker.editing && picker.query.edit(key) => {
+                picker.refresh(view, &self.navigation, None);
+            }
+            _ => return None,
+        }
+        self.hits = HitMap::default();
+        Some(Update::Redraw)
+    }
+
+    pub(crate) fn worktree_context(&self) -> String {
+        let Some(view) = &self.repository else {
+            return String::new();
+        };
+        let mut context = Vec::new();
+        if let Some(link) = &view.linked_task {
+            context.push(format!("#{}", display_text(&link.task.key.issue)));
+        }
+        if let Some(agent) = &view.binding {
+            context.push(display_text(&agent.observation.label));
+        }
+        if self.chat.status.unread > 0 {
+            context.push(format!("{} unread", self.chat.status.unread));
+        }
+        context.join(" · ")
+    }
+
+    pub(crate) fn remember_worktree(&mut self) {
+        if self.navigation.source.is_some()
+            || self.explore.read.is_some()
+                && self.explore.read_navigation == Some(Navigation::Restore)
+        {
+            return;
+        }
+        let Some(view) = &self.repository else { return };
+        let workspace = &view.comparison.workspace;
+        if !workspace.is_git() {
+            return;
+        }
+        let place = if self.explore.mode == MajorMode::Explore {
+            match &self.explore.document {
+                Some(document) => Place::Source {
+                    path: encode_path(document.path.as_os_str()),
+                    line: self.explore.line,
+                },
+                None => Place::Explore,
+            }
+        } else {
+            let cursor = self.review.cursor();
+            Place::Review(view.review.files.get(cursor.file).map(|file| {
+                let (line, base) = if let Row::Line(hunk, index) = cursor.row {
+                    let row = file.hunks[hunk].lines[index];
+                    if self.review.line_side(row) == Side::Base {
+                        (row.base, true)
+                    } else {
+                        (row.current, false)
+                    }
+                } else {
+                    (None, false)
+                };
+                ReviewLocation {
+                    path: encode_path(file.path.as_os_str()),
+                    line: line.map(|line| line as usize),
+                    base,
+                }
+            }))
+        };
+        self.navigation.remember(Bookmark {
+            root: encode_path(workspace.root.as_os_str()),
+            identity: encode_path(workspace.id.identity.as_os_str()),
+            base: view.git_base.clone(),
+            checkpoint: view.checkpoint.as_ref().map(|checkpoint| checkpoint.id),
+            place,
+            focus: self.focus,
+            sidebar: self.sidebar,
+            paired: self.paired_requested,
+            single_file: self.review.single_file(),
+            drawer: self.drawer,
+            context: self.context,
+            context_label: self.worktree_context(),
+            thread: match &self.modal {
+                Some(Modal::Conversation(conversations::Dialog::Thread { id, .. })) => Some(*id),
+                _ => None,
+            },
+        });
+    }
+
+    pub(super) fn restore_worktree(&mut self) {
+        self.navigation.source = None;
+        let Some(view) = &self.repository else { return };
+        let Some(saved) = self
+            .navigation
+            .entries
+            .iter()
+            .find(|saved| saved.matches(&view.comparison.workspace))
+            .cloned()
+        else {
+            self.focus = Pane::Main;
+            return;
+        };
+        self.navigation.remember(saved.clone());
+        self.sidebar = saved.sidebar;
+        self.paired_requested = saved.paired;
+        self.drawer = saved.drawer;
+        self.context = saved.context;
+        self.focus = if self.pane_visible(saved.focus) {
+            saved.focus
+        } else {
+            Pane::Main
+        };
+        match saved.place {
+            Place::Review(Some(saved)) => {
+                if let Ok(path) = decode_path(saved.path)
+                    && let Some(file) = view
+                        .review
+                        .files
+                        .iter()
+                        .position(|file| file.path == Path::new(&path))
+                {
+                    let side = if saved.base {
+                        Side::Base
+                    } else {
+                        Side::Current
+                    };
+                    let row = saved
+                        .line
+                        .and_then(|number| {
+                            view.review.files[file].hunks.iter().enumerate().find_map(
+                                |(hunk, item)| {
+                                    item.lines
+                                        .iter()
+                                        .position(|line| {
+                                            let line =
+                                                if saved.base { line.base } else { line.current };
+                                            line.map(|line| line as usize) == Some(number)
+                                        })
+                                        .map(|line| Row::Line(hunk, line))
+                                },
+                            )
+                        })
+                        .unwrap_or(Row::File);
+                    self.review.reveal(
+                        &view.review,
+                        Cursor { file, row },
+                        side,
+                        self.review_height(),
+                    );
+                }
+            }
+            Place::Review(None) => {}
+            Place::Source { path, line } => {
+                if let Ok(path) = decode_path(path) {
+                    self.navigation.source = Some(SourceRequest {
+                        path: path.into(),
+                        line,
+                        navigation: Navigation::Restore,
+                        expected: None,
+                        selection_end: None,
+                    });
+                }
+            }
+            Place::Explore => {
+                self.explore.mode = MajorMode::Explore;
+            }
+        }
+        if saved.single_file && !self.review.single_file() {
+            self.review.apply(
+                &view.review,
+                crate::review::Motion::FileScope,
+                self.review_height(),
+            );
+        }
+        if let Some(id) = saved.thread {
+            self.modal = Some(Modal::Conversation(conversations::Dialog::Thread {
+                id,
+                room: None,
+                offset_from_bottom: 0,
+                draft: None,
+            }));
+        }
+    }
+
+    pub(crate) fn worktree_source(&mut self) -> Option<Request> {
+        self.navigation.source.take().map(Request::Open)
+    }
+}

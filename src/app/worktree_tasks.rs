@@ -213,7 +213,7 @@ impl App {
                         })
                         && (matches!(
                             self.modal,
-                            None | Some(Modal::Prompt(_) | Modal::Worktrees { .. })
+                            None | Some(Modal::Prompt(_) | Modal::Worktrees(_))
                         ) || (command == Command::SendAgentTask
                             && matches!(
                                 self.modal,
@@ -251,7 +251,7 @@ impl App {
             Command::SendAgentTask => {
                 let destination = match (&action.argument, &self.modal) {
                     (Argument::Text(value), _) => self.worktree_number(value),
-                    (_, Some(Modal::Worktrees { selected })) => Some(*selected + 1),
+                    (_, Some(Modal::Worktrees(picker))) => picker.number(),
                     _ => None,
                 };
                 if let Some(number) = destination {
@@ -481,7 +481,7 @@ impl App {
                 true
             }
             Some(Modal::WorktreeTask(Dialog::Existing(..))) => {
-                self.modal = Some(Modal::Worktrees { selected: 0 });
+                self.open_worktree_picker();
                 true
             }
             _ => false,

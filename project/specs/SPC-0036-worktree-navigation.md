@@ -1,0 +1,56 @@
+---
+id: SPC-0036
+artifact: spec
+status: live
+revised: 2026-12-22
+states: [REQ-0041]
+---
+
+# Worktree navigation
+
+## Scope
+
+From Review or Explore, open the Git worktree picker with Leader `v`,
+`:worktrees` or the clickable workspace header. Switch to the most recent
+available worktree other than the current one with Leader `V` or
+`:previous_worktree`. Both bindings use the command registry.
+
+## Boundary
+
+The picker uses the linked worktrees reported by the active Git repository.
+Review state, agent identities and conversation data remain scoped to
+their existing worktree stores.
+
+## Behaviour
+
+- Start the picker at the active worktree. It lists recently visited
+  worktrees before the rest of the current Git worktree list. Press `/`
+  to enter a fuzzy search by branch name or path. Enter opens the selected
+  result. Esc returns focus to the list while retaining the search. Use
+  `j` and `k` to move in the list or click a row to open it.
+- `:worktree` accepts its original Git list number, an absolute path, or
+  an unambiguous branch name. Filtering changes row order and keeps the
+  original numeric targets. An unavailable worktree is marked in the list.
+- On a switch, the reviewer returns to the selected worktree's pinned
+  Git base or retained filesystem checkpoint, projected view, source
+  position, pane focus and open thread where available. Agent bindings,
+  linked issues and General threads load through the selected worktree's
+  existing store.
+- The active row shows the known task, bound agent and unread count when
+  available. Visits to other worktrees can supply these fields as
+  last-seen context. Switching and searching use the existing workspace
+  list without scanning every inactive checkout.
+- Up to 32 visited worktrees are retained by backend identity. On exit,
+  one local SQLite record in the starting checkout's store saves the
+  navigation history. Launching again from that checkout reopens the most
+  recent matching worktree in the current Git worktree list. Plain folder
+  launches use their own existing review workflow.
+
+## Failure paths
+
+If the last worktree was removed, launch uses the starting checkout.
+If a saved base revision or checkpoint disappeared, the worktree remains
+available for Git review. A saved review line outside the current diff
+returns to its file header when that file still exists. Unavailable source
+reads use the ordinary Explore diagnostic. Reads superseded by another
+worktree request cannot publish into the selected workspace.

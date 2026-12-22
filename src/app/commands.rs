@@ -17,6 +17,17 @@ impl App {
         if command == Command::Quit || command == Command::Cancel {
             return true;
         }
+        if command == Command::PreviousWorktree
+            && matches!(
+                self.modal,
+                Some(Modal::Conversation(
+                    super::conversations::Dialog::Thread { draft: None, .. }
+                        | super::conversations::Dialog::List { .. },
+                ))
+            )
+        {
+            return self.previous_worktree().is_some();
+        }
         let dialog_motion = matches!(
             command,
             Command::ReviewUp
@@ -25,7 +36,10 @@ impl App {
                 | Command::ReviewHalfDown
         );
         match &self.modal {
-            Some(Modal::Worktrees { selected }) => {
+            Some(Modal::Worktrees(picker)) => {
+                let available = picker
+                    .number()
+                    .is_some_and(|number| self.available_worktree(number));
                 return dialog_motion
                     || matches!(
                         command,
@@ -39,12 +53,11 @@ impl App {
                     )
                     || (command == Command::WorktreeIssue
                         && self.tracker_available(command) == Some(true))
-                    || (command == Command::SendAgentTask
-                        && self.available_worktree(*selected + 1))
+                    || (command == Command::SendAgentTask && available)
                     || (command == Command::AgentConnect
                         && self.binding_ticket.is_none()
-                        && self.available_worktree(*selected + 1))
-                    || (command == Command::Choose && self.available_worktree(*selected + 1));
+                        && available)
+                    || (command == Command::Choose && available);
             }
             Some(Modal::Integrations { .. } | Modal::Help { .. }) => {
                 return dialog_motion || matches!(command, Command::Close | Command::Help);
@@ -153,6 +166,7 @@ impl App {
             | Command::SwitchMode
             | Command::OpenEditor
             | Command::Send => false,
+            Command::PreviousWorktree => self.previous_worktree().is_some(),
             Command::Worktree | Command::Worktrees | Command::Base => self
                 .repository
                 .as_ref()
@@ -175,12 +189,21 @@ impl App {
         if let Ok(number) = value.parse() {
             return self.available_worktree(number).then_some(number);
         }
-        self.repository
-            .as_ref()?
-            .worktrees
+        let trees = &self.repository.as_ref()?.worktrees;
+        if let Some(index) = trees
             .iter()
             .position(|entry| entry.available && entry.root == Path::new(value))
-            .map(|index| index + 1)
+        {
+            return Some(index + 1);
+        }
+        let mut branches = trees.iter().enumerate().filter(|(_, entry)| {
+            entry.available
+                && entry.branch.as_deref().is_some_and(|branch| {
+                    branch == value || branch.strip_prefix("refs/heads/") == Some(value)
+                })
+        });
+        let (index, _) = branches.next()?;
+        branches.next().is_none().then_some(index + 1)
     }
 
     pub(super) fn action_available(&self, action: &Invocation) -> bool {
@@ -297,14 +320,11 @@ impl App {
                         .min(count.saturating_sub(1));
                     return Update::Redraw;
                 }
-                Some(Modal::Worktrees { selected }) => {
-                    let count = self
-                        .repository
-                        .as_ref()
-                        .map_or(0, |view| view.worktrees.len());
-                    *selected = selected
+                Some(Modal::Worktrees(picker)) => {
+                    picker.selected = picker
+                        .selected
                         .saturating_add_signed(step)
-                        .min(count.saturating_sub(1));
+                        .min(picker.rows.len().saturating_sub(1));
                     self.hits = HitMap::default();
                     return Update::Redraw;
                 }
@@ -397,21 +417,16 @@ impl App {
             }
             (Command::Integrations, _) => self.modal = Some(Modal::Integrations { offset: 0 }),
             (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
-            (Command::Worktrees, _) => {
-                let selected = self
-                    .repository
-                    .as_ref()
-                    .and_then(|view| {
-                        view.worktrees
-                            .iter()
-                            .position(|tree| tree.root == view.comparison.workspace.root)
-                    })
-                    .unwrap_or(0);
-                self.modal = Some(Modal::Worktrees { selected });
+            (Command::Worktrees, _) => self.open_worktree_picker(),
+            (Command::PreviousWorktree, _) => {
+                if let Some(number) = self.previous_worktree() {
+                    return Update::Repository(RepositoryRequest::Worktree(number));
+                }
             }
             (Command::Choose, _) => {
-                if let Some(Modal::Worktrees { selected }) = self.modal.take() {
-                    return Update::Repository(RepositoryRequest::Worktree(selected + 1));
+                if let Some(number) = self.selected_worktree_number() {
+                    self.modal = None;
+                    return Update::Repository(RepositoryRequest::Worktree(number));
                 }
             }
             (Command::OpenFolder, Argument::Text(value)) => {

@@ -381,6 +381,22 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
 }
 
 #[test]
+fn worktree_search_keeps_the_original_number_for_pointer_actions() {
+    let mut app = review_app();
+    app.repository.as_mut().unwrap().worktrees[1].branch = Some("refs/heads/another-topic".into());
+    named(&mut app, "mouse_toggle");
+    named(&mut app, "worktrees");
+    for key in "/anthtopic".chars() {
+        press(&mut app, key);
+    }
+    assert_eq!(app.selected_worktree_number(), Some(2));
+    assert_eq!(
+        click_dialog_row(&mut app, "another-topic"),
+        Update::Repository(RepositoryRequest::Worktree(2)),
+    );
+}
+
+#[test]
 fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     let mut app = review_app();
     named(&mut app, "mouse_toggle");
@@ -396,7 +412,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
         KeyModifiers::CONTROL,
         Instant::now(),
     );
-    assert!(matches!(app.modal, Some(Modal::Worktrees { selected: 0 })));
+    assert_eq!(app.selected_worktree_number(), Some(1));
     press(&mut app, 'j');
     click_dialog_row(&mut app, "Connect agent to selected worktree");
     assert!(matches!(

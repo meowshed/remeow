@@ -83,30 +83,37 @@ struct DirectiveCompletion {
 /// Run the shell with explicit configuration discovery and CLI overrides.
 pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
-    let (sources, mut config_root, mut directory_mode, loaded) = tokio::task::spawn_blocking({
-        let workspace = workspace.clone();
-        move || {
-            let directory_mode = options.directory.is_some();
-            let root = if let Some(directory) = &options.directory {
-                directory.canonicalize()?
-            } else {
-                config::workspace_root(&workspace).unwrap_or(workspace)
-            };
-            let sources = Sources::new(options, &root).map_err(config_error)?;
-            let loaded = sources
-                .load_pair(&root, &CancellationToken::new())
-                .map_err(config_error)?;
-            Ok::<_, io::Error>((sources, root, directory_mode, loaded))
-        }
-    })
-    .await
-    .map_err(io::Error::other)??;
+    let (sources, mut config_root, mut directory_mode, loaded, navigation) =
+        tokio::task::spawn_blocking({
+            let workspace = workspace.clone();
+            move || {
+                let directory_mode = options.directory.is_some();
+                let root = if let Some(directory) = &options.directory {
+                    directory.canonicalize()?
+                } else {
+                    config::workspace_root(&workspace).unwrap_or(workspace)
+                };
+                let sources = Sources::new(options, &root).map_err(config_error)?;
+                let (navigation, root) = if directory_mode {
+                    (app::worktree_navigation::History::default(), root)
+                } else {
+                    app::worktree_navigation::History::open(&root)
+                };
+                let loaded = sources
+                    .load_pair_for(&root, directory_mode, &CancellationToken::new())
+                    .map_err(config_error)?;
+                Ok::<_, io::Error>((sources, root, directory_mode, loaded, navigation))
+            }
+        })
+        .await
+        .map_err(io::Error::other)??;
     let stop = stop_signal()?;
     pin_mut!(stop);
     let mut terminal = TerminalSession::enter()?;
     let mut input = EventStream::new();
     let size = terminal.size()?;
-    let mut app = App::new(workspace, size.width, size.height);
+    let mut app = App::new(&config_root, size.width, size.height);
+    app.navigation = navigation;
     let truecolor = std::env::var("COLORTERM")
         .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
     let mut user_settings = loaded.user;
@@ -439,7 +446,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if let Some(request) = app.expire_review_marks() {
                             request_directive(&mut app, &mut runtime, request);
                         }
-                        if let Some(request) = app.refresh_source() {
+                        if let Some(request) =
+                            app.worktree_source().or_else(|| app.refresh_source())
+                        {
                             request_explore(&mut app, &mut runtime, request);
                         }
                         if reconcile_after_scan.take() == Some(completion.ticket.workspace.session)
@@ -699,6 +708,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     language_clients.shutdown().await;
     // Finish accepted pin writes even if their view is no longer visible.
     let _ = runtime.workers.shutdown().await;
+    app.remember_worktree();
+    let navigation = app.navigation;
+    if let Err(error) = tokio::task::spawn_blocking(move || navigation.save())
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|saved| saved)
+    {
+        eprintln!("Could not save worktree navigation: {error:#}");
+    }
     result
 }
 

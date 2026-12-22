@@ -267,7 +267,7 @@ impl App {
         );
         let allowed = matches!(
             &self.modal,
-            None | Some(Modal::Prompt(_) | Modal::Worktrees { .. })
+            None | Some(Modal::Prompt(_) | Modal::Worktrees(_))
         ) || general;
         match command {
             Command::NewIssueWorktree => {

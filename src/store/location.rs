@@ -126,7 +126,7 @@ fn check_private(metadata: &fs::Metadata) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn encode(value: &OsStr) -> Vec<u8> {
+pub(crate) fn encode(value: &OsStr) -> Vec<u8> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt as _;
@@ -141,7 +141,7 @@ pub(super) fn encode(value: &OsStr) -> Vec<u8> {
     value.to_string_lossy().as_bytes().to_vec()
 }
 
-pub(super) fn decode(value: Vec<u8>) -> Result<OsString> {
+pub(crate) fn decode(value: Vec<u8>) -> Result<OsString> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt as _;

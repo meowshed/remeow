@@ -21,6 +21,7 @@ pub(crate) mod search;
 pub(crate) mod tracker;
 pub(crate) mod watch;
 pub mod workers;
+pub(crate) mod worktree_navigation;
 pub(crate) mod worktree_tasks;
 
 use std::{
@@ -47,7 +48,7 @@ pub(crate) const MIN_SIDE_WIDTH: u16 = 80;
 pub(crate) const MIN_DRAWER_HEIGHT: u16 = 14;
 pub(crate) const MIN_PAIRED_WIDTH: u16 = 72;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum Pane {
     #[default]
     Main,
@@ -80,9 +81,7 @@ pub enum Modal {
         entries: Vec<String>,
     },
     Prompt(Prompt),
-    Worktrees {
-        selected: usize,
-    },
+    Worktrees(worktree_navigation::Picker),
     AgentTarget {
         selected: Option<PathBuf>,
         path: String,
@@ -215,6 +214,7 @@ pub struct App {
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
+    pub(crate) navigation: worktree_navigation::History,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
@@ -269,6 +269,7 @@ impl App {
             reattach_directive: None,
             draft_retry: None,
             repository_notice: None,
+            navigation: worktree_navigation::History::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,
@@ -303,7 +304,15 @@ impl App {
         &mut self,
         request: RepositoryRequest,
     ) -> io::Result<(RepositoryScan, WorkspaceVersion)> {
-        let scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
+        let mut scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
+        if self
+            .repository
+            .as_ref()
+            .is_none_or(|view| view.comparison.workspace.root != scan.directory())
+            && !scan.directory_mode()
+        {
+            scan.restore(self.navigation.retained_views());
+        }
         if scan.directory() != self.workspace
             || self
                 .repository
@@ -341,7 +350,9 @@ impl App {
                     .as_ref()
                     .is_some_and(|old| old.comparison.workspace.id == view.comparison.workspace.id);
                 if !same_workspace {
+                    self.remember_worktree();
                     self.explore = Explore::default();
+                    self.zoom = false;
                     self.auxiliary = auxiliary::Auxiliary::default();
                     self.search.quickfix = None;
                     self.directives = directives::State::default();
@@ -374,11 +385,13 @@ impl App {
                     watch.monitor.scanned(watch.sequence);
                 }
                 self.workspace.clone_from(&view.comparison.workspace.root);
-                if let Some(Modal::Worktrees { selected }) = &mut self.modal {
-                    *selected = (*selected).min(view.worktrees.len().saturating_sub(1));
-                }
                 self.repository = Some(view);
                 self.repository_notice = None;
+                if !same_workspace {
+                    self.restore_worktree();
+                    self.remember_worktree();
+                }
+                self.refresh_worktree_picker();
                 self.risk_scanned(same_workspace, filtered);
                 self.fit_review();
             }
@@ -518,6 +531,9 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if let Some(update) = self.worktree_picker_paste(&value) {
+                    return update;
+                }
                 if let Some(update) = self.picker_paste(&value) {
                     return update;
                 }
