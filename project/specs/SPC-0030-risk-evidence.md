@@ -26,8 +26,9 @@ diff to reported findings and hunks with open directives.
 | `DEPENDENCY` | A single-line version string in a supported Cargo dependency table changes. |
 | `UNTRACKED` | Git reports a working file outside the index. |
 
-Rust syntax analysis uses the same bounded source parses as Review. Ambiguous
-symbol names and unavailable sources limit evidence. UI labels distinguish
+Rust syntax analysis uses the same bounded source parses as Review. Shared
+Tree-sitter queries are prepared before the comparison's analysis deadline.
+Ambiguous symbol names and unavailable sources limit evidence. UI labels distinguish
 supported Rust or Cargo rules, incomplete source analysis and unsupported
 file types. Cargo coverage includes simple quoted versions under
 `dependencies`, `dev-dependencies`, `build-dependencies` and

@@ -122,6 +122,23 @@ impl Grammar {
 }
 
 impl Syntax {
+    pub(crate) fn prepare<'a>(
+        paths: impl Iterator<Item = &'a Path> + Clone,
+        cancel: &CancellationToken,
+    ) {
+        for grammar in [Grammar::Rust, Grammar::Markdown] {
+            if cancel.is_cancelled() {
+                return;
+            }
+            if paths
+                .clone()
+                .any(|path| Grammar::for_path(path) == Some(grammar))
+            {
+                grammar.queries();
+            }
+        }
+    }
+
     pub(crate) fn supports(path: &Path) -> bool {
         Grammar::for_path(path).is_some()
     }

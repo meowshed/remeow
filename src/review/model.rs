@@ -225,7 +225,6 @@ impl Review {
         }
         let mut remaining = REVIEW_LINE_BUDGET;
         let mut syntax_remaining = crate::syntax::MAX_BYTES * 4;
-        let syntax_deadline = Instant::now() + Duration::from_millis(220);
         let mut changes: Vec<_> = comparison.changes.iter().collect();
         let (old_changes, old_files) =
             previous.map_or_else(Default::default, |(comparison, review)| {
@@ -243,6 +242,15 @@ impl Review {
                 )
             });
         changes.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        // One-time grammar queries are shared across comparisons. Charge the
+        // review budget only for analysis of the files in this comparison.
+        Syntax::prepare(
+            changes.iter().flat_map(|change| {
+                std::iter::once(change.path.as_path()).chain(change.renamed_from.as_deref())
+            }),
+            cancel,
+        );
+        let syntax_deadline = Instant::now() + Duration::from_millis(220);
         let mut files = Vec::with_capacity(changes.len());
         for change in changes {
             if cancel.is_cancelled() {
