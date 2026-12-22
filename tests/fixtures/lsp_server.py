@@ -62,10 +62,14 @@ def diagnose(version, text):
 while message := receive():
     method = message.get("method")
     if method == "initialize":
+        references = (message["params"].get("initializationOptions") or {}).get(
+            "testReferences", False
+        )
         reply(message, {"capabilities": {
             "positionEncoding": encoding,
             "textDocumentSync": {"openClose": True, "change": 2},
             "definitionProvider": True,
+            "referencesProvider": references,
             "hoverProvider": True,
             "workspaceSymbolProvider": True,
         }})
@@ -93,6 +97,10 @@ while message := receive():
         ])
     elif method == "textDocument/hover":
         reply(message, {"contents": {"kind": "plaintext", "value": "MOCK_HOVER"}})
+    elif method == "textDocument/references" and references:
+        record({"references": message["params"]["context"]["includeDeclaration"]})
+        location = {"uri": uri.rsplit("/", 1)[0] + "/extra.rs", "range": range_at_start}
+        reply(message, [{"uri": uri, "range": range_at_start}, location, location])
     elif method == "workspace/symbol":
         query = message["params"]["query"]
         if query == "crash":

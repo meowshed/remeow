@@ -574,6 +574,35 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Click compare · j/k scroll · Esc close"));
             ("Handoffs", lines)
         }
+        Modal::Risk(panel) => {
+            let details = panel.title == "Risk evidence";
+            let visible = usize::from(area.height.saturating_sub(5 + u16::from(details)));
+            let first = panel.selected.saturating_sub(visible.saturating_sub(1));
+            let mut lines = vec![Line::raw(panel.coverage.clone())];
+            if details {
+                lines.push(Line::raw(app.blast_status()));
+            }
+            lines.extend(panel.rows.iter().enumerate().skip(first).take(visible).map(
+                |(index, row)| {
+                    let selected = panel.selected == index;
+                    let line = Line::raw(format!(
+                        "{} {}",
+                        if selected { '›' } else { ' ' },
+                        row.label
+                    ));
+                    if selected {
+                        line.style(Style::new().add_modifier(ratatui::style::Modifier::REVERSED))
+                    } else {
+                        line
+                    }
+                },
+            ));
+            if panel.rows.is_empty() {
+                lines.push(Line::raw("No reported findings in this scope"));
+            }
+            lines.push(Line::raw(panel.footer.clone()));
+            (panel.title, lines)
+        }
         Modal::LanguageLoading => (
             "Language server",
             vec![Line::raw("Preparing the configured language server…")],
@@ -1206,6 +1235,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::Protections { .. }
             | Modal::ProtectionEvidence { .. }
             | Modal::LanguageHover { .. }
+            | Modal::Risk(_)
     );
     let width = area.width.min(if diagnostic {
         92

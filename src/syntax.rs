@@ -268,6 +268,14 @@ impl Syntax {
     pub(crate) fn parsed_without_errors(&self) -> bool {
         !self.tree.root_node().has_error()
     }
+
+    pub(crate) fn root(&self) -> Node<'_> {
+        self.tree.root_node()
+    }
+
+    pub(crate) fn rust_scope(node: Node<'_>, source: &str) -> Option<Scope> {
+        scope_for(Grammar::Rust, node, source)
+    }
 }
 
 pub(crate) fn trimmed(text: &str, bytes: Range<usize>) -> Option<Range<usize>> {

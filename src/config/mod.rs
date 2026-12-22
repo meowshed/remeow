@@ -19,6 +19,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+pub use crate::review::risk::{Preferences as RiskPreferences, Rule as RiskRule};
 pub use keys::{Command, Keymap};
 pub use schema::{
     Adapter, AgentDefaults, AgentDefinition, Backend, CommandProfile, EditorAdapter,
@@ -91,6 +92,7 @@ pub struct Settings {
     pub keymap: Keymap,
     pub mouse: Mouse,
     pub storage: Storage,
+    pub risk: RiskPreferences,
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
     pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
     pub adapters: BTreeMap<String, Entry<Adapter>>,
@@ -395,6 +397,20 @@ impl Builder {
             storage.apply(&mut self.settings.storage);
             self.origin("storage", &origin);
         }
+        if let Some(risk) = layer.risk {
+            if let Some(value) = risk.disabled {
+                self.settings.risk.disabled = value;
+                self.origin("risk.disabled", &origin);
+            }
+            if let Some(value) = risk.summary_hunks {
+                self.settings.risk.summary_hunks = value;
+                self.origin("risk.summary_hunks", &origin);
+            }
+            if let Some(value) = risk.assertion_drop_min {
+                self.settings.risk.assertion_drop_min = value;
+                self.origin("risk.assertion_drop_min", &origin);
+            }
+        }
         merge(
             &mut self.settings.language_servers,
             layer.language_servers,
@@ -646,6 +662,7 @@ impl Settings {
                 "manifest_rows": self.storage.retention.manifest_rows, "blob_bytes": self.storage.retention.blob_bytes,
             },
             "language_servers": origins(&self.language_servers),
+            "risk": self.risk,
             "command_profiles": origins(&self.command_profiles),
             "adapters": origins(&self.adapters),
             "agent_defaults": self.agent_defaults,

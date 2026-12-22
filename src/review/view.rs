@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::Path,
     sync::Arc,
 };
@@ -105,6 +105,24 @@ struct SourceObject {
     range: LineRange,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RiskFilter {
+    pub rows: BTreeMap<usize, BTreeSet<usize>>,
+    pub order: Option<Vec<usize>>,
+}
+
+impl RiskFilter {
+    fn contains(&self, cursor: Cursor) -> bool {
+        self.rows
+            .get(&cursor.file)
+            .is_some_and(|hunks| cursor.row.hunk().is_none_or(|hunk| hunks.contains(&hunk)))
+    }
+
+    pub(crate) fn hunk_count(&self) -> usize {
+        self.rows.values().map(BTreeSet::len).sum()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ReviewView {
     cursor: Cursor,
@@ -117,6 +135,8 @@ pub(crate) struct ReviewView {
     pub fallback: Option<&'static str>,
     selection: Option<SourceSelection>,
     object: Option<SourceObject>,
+    risk_filter: Option<RiskFilter>,
+    risk_fallback: Option<(Cursor, Cursor)>,
 }
 
 impl ReviewView {
@@ -125,6 +145,8 @@ impl ReviewView {
         let mut marks: Vec<_> = next.files.iter().map(|file| FileMarks::new(file)).collect();
         self.fallback = None;
         let previous_selection = self.selection.take();
+        self.risk_filter = None;
+        self.risk_fallback = None;
         let object = self.object.take();
         let mut mapped_range = None;
         if let Some(old) = old {
@@ -411,6 +433,14 @@ impl ReviewView {
     }
 
     pub(crate) fn reveal(&mut self, review: &Review, cursor: Cursor, side: Side, height: usize) {
+        if self
+            .risk_filter
+            .as_ref()
+            .is_some_and(|filter| !filter.contains(cursor))
+        {
+            self.risk_filter = None;
+            self.risk_fallback = None;
+        }
         let marks = &mut self.marks[cursor.file];
         marks.file.folded = false;
         if let Some(hunk) = cursor.row.hunk() {
@@ -475,6 +505,14 @@ impl ReviewView {
             row: Row::File,
         };
         if review.files.get(file).is_some() {
+            if self
+                .risk_filter
+                .as_ref()
+                .is_some_and(|filter| !filter.contains(next))
+            {
+                self.risk_filter = None;
+                self.risk_fallback = None;
+            }
             self.cursor = next;
             self.clear_selection();
             self.fallback = None;
@@ -841,12 +879,74 @@ impl ReviewView {
     }
 
     fn rebuild(&mut self, review: &Review) {
-        let files = if self.single_file && !review.files.is_empty() {
+        let order = self
+            .risk_filter
+            .as_ref()
+            .and_then(|filter| filter.order.as_ref())
+            .filter(|_| !self.single_file);
+        let range = if self.single_file && !review.files.is_empty() {
             self.cursor.file..self.cursor.file + 1
+        } else if order.is_some() {
+            0..0
         } else {
             0..review.files.len()
         };
-        self.projection = Projection::build(review, &self.marks, files, self.paired);
+        let files = order.into_iter().flatten().copied().chain(range);
+        self.projection = Projection::build(
+            review,
+            &self.marks,
+            files,
+            self.paired,
+            self.risk_filter.as_ref(),
+        );
+    }
+
+    pub(crate) fn risk_filter(&self) -> Option<&RiskFilter> {
+        self.risk_filter.as_ref()
+    }
+
+    pub(crate) fn fold_noise(&mut self, review: &Review, files: &[usize], height: usize) {
+        self.clear_selection();
+        for &index in files {
+            self.marks[index].file.folded = true;
+        }
+        if files.contains(&self.cursor.file) {
+            self.cursor.row = Row::File;
+        }
+        self.rebuild(review);
+        self.fit(height);
+    }
+
+    pub(crate) fn filter_risk(
+        &mut self,
+        review: &Review,
+        filter: Option<RiskFilter>,
+        height: usize,
+    ) {
+        if self.risk_filter == filter {
+            return;
+        }
+        let clear = filter.is_none();
+        if clear
+            && let Some((original, fallback)) = self.risk_fallback.take()
+            && self.cursor == fallback
+        {
+            self.cursor = original;
+        }
+        self.clear_selection();
+        self.risk_filter = filter;
+        self.rebuild(review);
+        if self
+            .risk_filter
+            .as_ref()
+            .is_some_and(|filter| !filter.contains(self.cursor))
+            && self.projection.len > 0
+        {
+            let first = self.projection.at(0, self.column);
+            self.risk_fallback = Some((self.cursor, first));
+            self.cursor = first;
+        }
+        self.fit(height);
     }
 
     pub(crate) fn fit(&mut self, height: usize) {
@@ -872,6 +972,7 @@ impl ReviewView {
 #[derive(Default)]
 struct Projection {
     files: Vec<ProjectedFile>,
+    file_positions: HashMap<usize, usize>,
     targets: Vec<(usize, Cursor)>,
     len: usize,
 }
@@ -884,6 +985,7 @@ struct ProjectedFile {
 }
 
 struct ProjectedHunk {
+    index: usize,
     start: usize,
     lines: usize,
     paired: Option<Arc<PairedLines>>,
@@ -895,9 +997,14 @@ impl Projection {
         marks: &[FileMarks],
         files: impl Iterator<Item = usize>,
         paired: bool,
+        filter: Option<&RiskFilter>,
     ) -> Self {
         let mut projection = Self::default();
         for index in files {
+            let included = filter.and_then(|filter| filter.rows.get(&index));
+            if filter.is_some() && included.is_none() {
+                continue;
+            }
             let file = &review.files[index];
             let state = &marks[index];
             let start = projection.len;
@@ -910,7 +1017,10 @@ impl Projection {
                 detail,
                 hunks: Vec::new(),
             };
-            if state.file.folded || file.hunks.is_empty() {
+            if state.file.folded
+                || file.hunks.is_empty()
+                || included.is_some_and(BTreeSet::is_empty)
+            {
                 projection.targets.push((
                     start,
                     Cursor {
@@ -920,6 +1030,9 @@ impl Projection {
                 ));
             } else {
                 for (hunk, item) in file.hunks.iter().enumerate() {
+                    if included.is_some_and(|hunks| !hunks.contains(&hunk)) {
+                        continue;
+                    }
                     let start = projection.len;
                     let open = !state.hunks[hunk].folded;
                     let pairs = (open && paired).then(|| Arc::clone(&item.paired));
@@ -938,6 +1051,7 @@ impl Projection {
                         },
                     ));
                     projected.hunks.push(ProjectedHunk {
+                        index: hunk,
                         start,
                         lines,
                         paired: pairs,
@@ -945,6 +1059,9 @@ impl Projection {
                     projection.len += 1 + lines;
                 }
             }
+            projection
+                .file_positions
+                .insert(index, projection.files.len());
             projection.files.push(projected);
         }
         projection
@@ -959,20 +1076,18 @@ impl Projection {
             Row::Detail
         } else {
             let hunk = file.hunks.partition_point(|hunk| hunk.start <= row) - 1;
-            let offset = row - file.hunks[hunk].start;
+            let hunk = &file.hunks[hunk];
+            let offset = row - hunk.start;
             if offset == 0 {
-                Row::Hunk(hunk)
+                Row::Hunk(hunk.index)
             } else {
-                let line = file.hunks[hunk]
-                    .paired
-                    .as_ref()
-                    .map_or(offset - 1, |paired| {
-                        let pair = paired.row(offset - 1);
-                        pair[side.index()]
-                            .or(pair[1 - side.index()])
-                            .expect("paired row has a source")
-                    });
-                Row::Line(hunk, line)
+                let line = hunk.paired.as_ref().map_or(offset - 1, |paired| {
+                    let pair = paired.row(offset - 1);
+                    pair[side.index()]
+                        .or(pair[1 - side.index()])
+                        .expect("paired row has a source")
+                });
+                Row::Line(hunk.index, line)
             }
         };
         Cursor {
@@ -991,11 +1106,8 @@ impl Projection {
         let Row::Line(hunk, line) = cursor.row else {
             return None;
         };
-        let index = self
-            .files
-            .binary_search_by_key(&cursor.file, |file| file.index)
-            .ok()?;
-        let pairs = self.files[index].hunks.get(hunk)?.paired.as_ref()?;
+        let index = *self.file_positions.get(&cursor.file)?;
+        let pairs = self.files[index].hunk(hunk)?.paired.as_ref()?;
         Some(pairs.row(pairs.position(line)?).map(|item| {
             item.map(|line| Cursor {
                 file: cursor.file,
@@ -1005,15 +1117,14 @@ impl Projection {
     }
 
     fn position(&self, cursor: Cursor) -> Option<usize> {
-        let index = self
-            .files
-            .binary_search_by_key(&cursor.file, |file| file.index)
-            .ok()?;
+        let index = *self.file_positions.get(&cursor.file)?;
         let file = &self.files[index];
         let row = match cursor.row {
             Row::Detail if file.detail => file.start + 1,
-            Row::Hunk(hunk) | Row::Line(hunk, _) if hunk < file.hunks.len() => {
-                let projection = &file.hunks[hunk];
+            Row::Hunk(hunk) | Row::Line(hunk, _) => {
+                let Some(projection) = file.hunk(hunk) else {
+                    return Some(file.start);
+                };
                 match cursor.row {
                     Row::Line(_, line) => {
                         let physical = match &projection.paired {
@@ -1028,6 +1139,16 @@ impl Projection {
             _ => file.start,
         };
         Some(row)
+    }
+}
+
+impl ProjectedFile {
+    fn hunk(&self, index: usize) -> Option<&ProjectedHunk> {
+        let slot = self
+            .hunks
+            .binary_search_by_key(&index, |hunk| hunk.index)
+            .ok()?;
+        self.hunks.get(slot)
     }
 }
 

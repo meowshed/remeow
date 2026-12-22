@@ -56,10 +56,11 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         } else {
             ' '
         };
-        let risk = file
-            .risk_priority
-            .map_or_else(String::new, |priority| format!(" · risk {priority}"));
-        let text = format!("{status} {}{risk}", display_path(&file.path));
+        let tag = app
+            .risk_labels(file, Row::File)
+            .first()
+            .map_or_else(String::new, |tag| format!(" [{tag}]"));
+        let text = format!("{status} {}{tag}", display_path(&file.path));
         let style = selected_style(app, Pane::Sidebar, index == selected);
         row_hit(
             hits,

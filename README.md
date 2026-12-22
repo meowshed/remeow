@@ -11,6 +11,9 @@ comparison, and `:worktrees` to switch between existing worktrees.
 In the unified review stream, use `]c` / `[c` to move between hunks, `f` to
 focus the current file, and `za` to fold or unfold. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
+Use Leader `z` for the structural summary, Leader `Z` for evidence at
+the cursor and `]r` / `[r` to visit findings. See
+[risk-focused review](project/specs/SPC-0030-risk-evidence.md).
 Press `v` to switch to [side-by-side](project/specs/SPC-0025-review-panes.md)
 at the same source location. Use `e` for the file list and
 `:context_file PATH` to read another file beside the review.

@@ -83,6 +83,9 @@ impl App {
         if let Some(available) = self.language_available(command) {
             return available;
         }
+        if let Some(available) = self.risk_available(command) {
+            return available;
+        }
         if let Some(available) = self.auxiliary_available(command) {
             return available;
         }
@@ -335,6 +338,9 @@ impl App {
         }
         if let Some(update) = self.language_action(&action) {
             self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.risk_action(command) {
             return update;
         }
         if let Some(update) = self.auxiliary_action(&action) {

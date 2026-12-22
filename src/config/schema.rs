@@ -17,6 +17,7 @@ pub const SCHEMA_VERSION: i32 = 1;
 pub(super) struct Layer {
     pub theme: Option<ThemePatch>,
     pub storage: Option<StoragePatch>,
+    pub risk: Option<RiskPatch>,
     pub keymap: Option<KeymapPatch>,
     pub mouse_capture: Option<bool>,
     pub mouse_scroll_lines: Option<u8>,
@@ -26,6 +27,29 @@ pub(super) struct Layer {
     pub agent_defaults: Option<AgentDefaults>,
     pub editor: Option<EditorAdapter>,
     pub backends: Vec<Declaration<Backend>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RiskPatch {
+    pub disabled: Option<std::collections::BTreeSet<crate::review::risk::Rule>>,
+    pub summary_hunks: Option<usize>,
+    pub assertion_drop_min: Option<usize>,
+}
+
+impl RiskPatch {
+    pub(super) fn validate(&self) -> Result<()> {
+        ensure!(
+            self.summary_hunks.is_none_or(|count| count <= 300_000),
+            "risk summary_hunks must be between 0 and 300000"
+        );
+        ensure!(
+            self.assertion_drop_min
+                .is_none_or(|count| (1..=100).contains(&count)),
+            "risk assertion_drop_min must be between 1 and 100"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Default)]

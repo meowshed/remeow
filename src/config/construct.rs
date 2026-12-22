@@ -41,6 +41,7 @@ struct LayerFields {
     version: Option<i32>,
     theme: Option<Json>,
     storage: Option<Json>,
+    risk: Option<super::schema::RiskPatch>,
     keymap: Option<Json>,
     mouse_capture: Option<bool>,
     mouse_scroll_lines: Option<u8>,
@@ -308,7 +309,11 @@ fn decode_layer(value: Json) -> Result<Layer> {
             "mouse_scroll_lines must be between 1 and 20"
         );
     }
+    if let Some(risk) = &raw.risk {
+        risk.validate()?;
+    }
     Ok(Layer {
+        risk: raw.risk,
         storage: raw
             .storage
             .map(|value| storage_patch(tagged(value, "storage")?))
