@@ -15,8 +15,11 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    config::{Sources, load::prepare_adapter},
+    agent::Observation,
+    config::{Purpose, Settings, Sources, load::prepare_adapter},
     packet::ReviewPacket,
+    store::{DEFAULT_SESSION, Store},
+    vcs::Workspace,
 };
 use effects::{Effect, PublishFile};
 use profile::Profile;
@@ -34,6 +37,54 @@ pub struct Target {
     pub id: String,
     pub kind: String,
     pub fields: BTreeMap<String, String>,
+}
+
+pub(crate) struct HostRequest {
+    pub workspace: Workspace,
+    pub binding: i64,
+    pub observation: PathBuf,
+    pub delivery: Option<String>,
+}
+
+impl HostRequest {
+    pub async fn run(self, settings: Settings, cancel: CancellationToken) -> Result<()> {
+        let prepare_cancel = cancel.clone();
+        let profile = tokio::task::spawn_blocking(move || {
+            let store = Store::open(&self.workspace)?;
+            let observed = Observation::from_file(&self.observation)?;
+            let bound = store.verify_active_agent(DEFAULT_SESSION, self.binding, &observed)?;
+            let (purpose, action, arguments) = if let Some(delivery) = self.delivery {
+                (
+                    Purpose::Wake,
+                    "wake",
+                    BTreeMap::from([("delivery".into(), json!(delivery))]),
+                )
+            } else {
+                (Purpose::Focus, "focus", BTreeMap::new())
+            };
+            let name = format!("{}-{action}", bound.observation.adapter);
+            let entry = settings
+                .command_profiles
+                .get(&name)
+                .with_context(|| format!("configure command profile {name:?}"))?;
+            ensure!(
+                entry.value.purpose == purpose,
+                "profile does not authorize agent {action}"
+            );
+            Profile::resolve(
+                &name,
+                entry,
+                &bound.observation.target,
+                arguments,
+                5_000,
+                &self.workspace.root,
+                &prepare_cancel,
+            )
+        })
+        .await??;
+        Effect::Run(profile).run(String::new(), &cancel).await?;
+        Ok(())
+    }
 }
 
 pub fn read_targets(input: impl Read) -> Result<Vec<Target>> {
@@ -281,6 +332,10 @@ impl Request {
                         .command_profiles
                         .get(&profile)
                         .context("missing command profile")?;
+                    ensure!(
+                        entry.value.purpose == Purpose::Delivery,
+                        "profile does not authorize delivery"
+                    );
                     let resolved = Profile::resolve(
                         &profile,
                         entry,

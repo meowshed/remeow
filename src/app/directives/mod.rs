@@ -220,7 +220,11 @@ impl App {
             Some(Modal::DirectiveHistory { .. }) => {
                 return Some(matches!(
                     command,
-                    Command::Close | Command::Help | Command::ReviewUp | Command::ReviewDown
+                    Command::Close
+                        | Command::Help
+                        | Command::ReviewUp
+                        | Command::ReviewDown
+                        | Command::Choose
                 ));
             }
             Some(Modal::Prompt(_)) | None => {}

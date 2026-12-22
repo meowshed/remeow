@@ -13,6 +13,7 @@ pub enum RuntimeEvent<T> {
     InputClosed,
     InputDeadline,
     WorktreeChanged,
+    PollConversation,
     Worker(Completion<T>),
     Render,
 }

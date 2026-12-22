@@ -3,6 +3,7 @@
 mod bindings;
 mod checkpoints;
 mod comments;
+mod conversations;
 mod handoff;
 mod history;
 mod location;
@@ -24,6 +25,10 @@ pub use self::{
         CommentAccess, CommentCursorError, CommentEvent, CommentEventKind, CommentPage,
         CommentPost, CommentQuery, CommentReceipt, CommentTarget, CommentThread,
     },
+    conversations::{
+        Activity, ActivityReport, Conversation, ConversationLine, ConversationPreview,
+        ConversationReceipt, ImportedReply,
+    },
     handoff::{QueueClaim, QueueReceipt},
     history::{CaptureOutcome, Snapshot, SnapshotInfo, StorageStats},
     operations::{
@@ -39,7 +44,7 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -373,6 +378,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 6 {
         tx.execute_batch(include_str!("checkpoints.sql"))?;
+    }
+    if version < 7 {
+        tx.execute_batch(include_str!("conversations.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

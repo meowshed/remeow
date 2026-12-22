@@ -2,6 +2,7 @@ pub(crate) mod binding;
 pub(crate) mod checkpoints;
 mod chord;
 mod commands;
+pub(crate) mod conversations;
 pub(crate) mod directives;
 pub(crate) mod explore;
 pub(crate) mod handoff;
@@ -79,6 +80,7 @@ pub enum Modal {
     AgentPending,
     AgentPreview(Box<binding::Preview>),
     Handoff(handoff::Dialog),
+    Conversation(conversations::Dialog),
     CompareAgainst {
         selected: usize,
     },
@@ -133,6 +135,8 @@ pub enum Update {
     Agent(Box<binding::Request>),
     Handoff(Box<handoff::Request>),
     Checkpoint(Box<checkpoints::Request>),
+    Conversation(Box<conversations::Request>),
+    ConversationRefresh,
 }
 
 pub struct App {
@@ -143,6 +147,7 @@ pub struct App {
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) binding_notice: Option<String>,
+    pub(crate) chat: conversations::State,
     pub(crate) handoff_ticket: Option<Ticket>,
     pub(crate) handoff_notice: Option<String>,
     pub(crate) checkpoint_ticket: Option<Ticket>,
@@ -182,6 +187,7 @@ impl App {
             binding_ticket: None,
             binding_notice: None,
             handoff_ticket: None,
+            chat: conversations::State::default(),
             handoff_notice: None,
             checkpoint_ticket: None,
             checkpoint_notice: None,
@@ -252,6 +258,10 @@ impl App {
                     self.reattach_directive = None;
                     self.draft_retry = None;
                     self.handoff_notice = None;
+                    self.chat = conversations::State::default();
+                    if matches!(self.modal, Some(Modal::Conversation(_))) {
+                        self.modal = None;
+                    }
                     self.checkpoint_notice = None;
                     self.mode = Mode::Normal;
                 } else if self.explore.mode == explore::MajorMode::Review
@@ -393,6 +403,9 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if self.conversation_paste(&value) {
+                    return Update::Redraw;
+                }
                 if let Some(Modal::CheckpointName(name)) = &mut self.modal {
                     checkpoints::append_name(name, &value);
                     return Update::Redraw;

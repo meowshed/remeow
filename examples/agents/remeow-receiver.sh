@@ -18,8 +18,27 @@ case "${1:-}" in
     [[ $# -eq 2 ]]
     exec "$binary" handoff --session "$session" --json "$1" "${receiver[@]}" --consumer "$REMEOW_CONSUMER" "$2"
     ;;
+  comments)
+    shift
+    case "${1:-}" in
+      list|show)
+        action=$1
+        shift
+        exec "$binary" comments --session "$session" --json "${receiver[@]}" "$action" --consumer "$REMEOW_CONSUMER" "$@"
+        ;;
+      checkpoint)
+        shift
+        exec "$binary" comments --session "$session" --json "${receiver[@]}" checkpoint --consumer "$REMEOW_CONSUMER" "$@"
+        ;;
+      post|ack|source|import-reply)
+        exec "$binary" comments --session "$session" --json "${receiver[@]}" "$@"
+        ;;
+    esac
+    printf '%s\n' 'Usage: remeow-receiver.sh comments list | show | checkpoint | post | ack | source | import-reply' >&2
+    exit 2
+    ;;
   *)
-    printf '%s\n' 'Usage: remeow-receiver.sh list | claim DELIVERY | ack DELIVERY' >&2
+    printf '%s\n' 'Usage: remeow-receiver.sh list | claim DELIVERY | ack DELIVERY | comments COMMAND' >&2
     exit 2
     ;;
 esac

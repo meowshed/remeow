@@ -380,7 +380,10 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE editor_window;
+        "DROP TABLE provider_reply;
+         DROP TABLE provider_activity;
+         DROP TABLE conversation_delivery;
+         DROP TABLE editor_window;
          DROP TABLE checkpoint_metadata;
          DROP TABLE queued_handoff;
          DROP TABLE comment_consumer;
@@ -1105,7 +1108,10 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE editor_window;
+        "DROP TABLE provider_reply;
+         DROP TABLE provider_activity;
+         DROP TABLE conversation_delivery;
+         DROP TABLE editor_window;
          DROP TABLE checkpoint_metadata;
          DROP TABLE queued_handoff;
          DROP TABLE comment_consumer;
@@ -1772,4 +1778,197 @@ fn starlark_budgets_are_used_by_the_state_cli() {
         }
     }
     panic!("second capture did not report automatic pruning");
+}
+
+#[test]
+fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
+    use remeow::store::{Activity, ActivityReport, CommentAccess};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let fixture = Fixture::new();
+    fixture.write("spec.md", b"# Spec\n");
+    fixture.commit_all();
+    let target = observation(&fixture.root, "conversation-target");
+    let target_path = fixture.area.path().join("observed.json");
+    fs::write(&target_path, serde_json::to_vec(&target).unwrap()).unwrap();
+    let data = fixture.area.path().join("cli-state/remeow");
+    let mut store = Store::open_in(&data, &fixture.workspace, Retention::default()).unwrap();
+    store.open_session("default", &fixture.baseline()).unwrap();
+    let binding = store.connect_agent("default", &target).unwrap();
+    let access = CommentAccess {
+        session: "default",
+        binding: binding.id,
+        observed: &target,
+    };
+    let id = binding.id.to_string();
+    let cli = |args: &[&str]| {
+        let mut command = fixture.command(&[]);
+        command
+            .args(["comments", "--json", "--binding", &id, "--observed"])
+            .arg(&target_path)
+            .args(args);
+        command
+    };
+    let before = store.session("default").unwrap().unwrap().state;
+    let first = store
+        .send_message(
+            "default",
+            &binding,
+            GENERAL_THREAD,
+            &message("First question", None),
+        )
+        .unwrap();
+    let second = store
+        .send_message(
+            "default",
+            &binding,
+            GENERAL_THREAD,
+            &message("Second question", None),
+        )
+        .unwrap();
+    let page = json_response(cli(&["list"]).output().unwrap());
+    assert_eq!(
+        page["events"][0]["message"]["delivery_id"],
+        first.delivery_id
+    );
+    assert_eq!(
+        page["events"][1]["message"]["delivery_id"],
+        second.delivery_id
+    );
+    assert_eq!(store.unread_messages("default").unwrap(), 0);
+    let response_path = fixture.area.path().join("reply.txt");
+    fs::write(&response_path, "FALLBACK_REPLY").unwrap();
+    let imported = |delivery: &str, event: &str| {
+        json_response(
+            cli(&[
+                "import-reply",
+                "--delivery-id",
+                delivery,
+                "--event-id",
+                event,
+                "--input",
+            ])
+            .arg(&response_path)
+            .output()
+            .unwrap(),
+        )
+    };
+    let first_import = imported(&first.delivery_id, "turn-1");
+    assert!(first_import["message_id"].is_number());
+    assert_eq!(imported(&first.delivery_id, "turn-1")["replayed"], true);
+    let post_path = fixture.area.path().join("post.json");
+    fs::write(
+        &post_path,
+        serde_json::to_vec(&serde_json::json!({
+            "id": "structured-2", "target": {"kind":"general"}, "body":"STRUCTURED_REPLY",
+            "delivery_id": second.delivery_id
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    json_response(cli(&["post", "--input"]).arg(&post_path).output().unwrap());
+    assert!(imported(&second.delivery_id, "turn-2")["message_id"].is_null());
+    let current = store.conversation("default", GENERAL_THREAD).unwrap();
+    assert_eq!(current.lines.len(), 4);
+    assert_eq!(
+        current
+            .lines
+            .iter()
+            .filter(|line| line.unstructured)
+            .count(),
+        1
+    );
+    assert_eq!(store.unread_messages("default").unwrap(), 2);
+    assert_eq!(store.session("default").unwrap().unwrap().state, before);
+
+    let now = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
+    let report = ActivityReport {
+        sequence: 10,
+        state: Activity::NeedsAttention,
+        observed_at: now,
+        ttl: 30,
+    };
+    assert_eq!(store.agent_activity("default").unwrap(), Activity::Unknown);
+    assert!(
+        store
+            .report_agent_activity(
+                &access,
+                ActivityReport {
+                    observed_at: now - 60,
+                    ..report
+                }
+            )
+            .is_err()
+    );
+    store.report_agent_activity(&access, report).unwrap();
+    store.report_agent_activity(&access, report).unwrap();
+    assert_eq!(
+        store.agent_activity("default").unwrap(),
+        Activity::NeedsAttention
+    );
+    assert!(
+        store
+            .report_agent_activity(
+                &access,
+                ActivityReport {
+                    state: Activity::Idle,
+                    ..report
+                }
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .report_agent_activity(
+                &access,
+                ActivityReport {
+                    sequence: 9,
+                    ..report
+                }
+            )
+            .is_err()
+    );
+
+    let replacement = observation(&fixture.root, "replacement");
+    let new_id = store.connect_agent("default", &replacement).unwrap().id;
+    let new_access = CommentAccess {
+        session: "default",
+        binding: new_id,
+        observed: &replacement,
+    };
+    assert_eq!(store.agent_activity("default").unwrap(), Activity::Unknown);
+    assert!(
+        store
+            .acknowledge_message(&new_access, &first.delivery_id)
+            .is_err()
+    );
+    assert!(
+        !store
+            .retry_message("default", first.message_id)
+            .unwrap()
+            .acknowledged
+    );
+    let ack = json_response(cli(&["ack", &first.delivery_id]).output().unwrap());
+    assert_eq!(ack["receipt"]["acknowledged"], true);
+    assert_eq!(
+        json_response(cli(&["ack", &first.delivery_id]).output().unwrap()),
+        ack
+    );
+    assert!(
+        store
+            .retry_message("default", first.message_id)
+            .unwrap()
+            .acknowledged
+    );
+    assert!(
+        store
+            .import_unstructured_reply(&access, &second.delivery_id, "turn-late", "late completion")
+            .is_err()
+    );
 }

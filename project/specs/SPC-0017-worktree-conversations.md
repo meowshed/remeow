@@ -1,0 +1,102 @@
+---
+id: SPC-0017
+artifact: spec
+status: live
+revised: 2026-12-22
+states: [REQ-0029]
+---
+
+# Worktree conversations
+
+## Scope
+
+Leader `t` and `:threads` show General first, then the current review
+session's code threads. The list identifies each thread and shows unread
+agent messages. The status bar opens the same list. Enter opens a thread.
+`:thread general` and `:thread ID` open one directly. Press Enter in a
+directive's history to open its conversation. Esc returns to the current
+code view. Each worktree has its own General thread and review history.
+
+Press `c` in a conversation to compose, Alt-Enter to insert a newline and
+Enter to queue the message. The sender sees the active recipient before
+sending. The new message and publication commit together for the exact
+binding. A plain message leaves review marks, the Git index and the last
+iteration checkpoint intact. `S` opens the separate review handoff preview.
+Replies appear while the TUI is open. The human read position and agent
+cursors are independent.
+
+## Boundary
+
+The existing versioned [comments CLI](SPC-0014-comments-cli.md) publishes
+messages with stable `chat-ID` delivery references. A receiver can read with
+`comments list --consumer ID`, load an individual thread with `comments show`,
+and checkpoint the saved cursor only after consuming the page. It acknowledges
+an exact message with `comments ack chat-ID` and can correlate a reply with
+`comments post --thread ID --id REPLY --stdin --delivery-id chat-ID`. The same
+reply field can reference a review packet. The reference
+[receiver wrapper](../../examples/agents/remeow-receiver.sh) supports these
+commands. The agent's shell runs in the bound worktree.
+
+A provider hook may submit an explicit final response as UTF-8 through
+`comments import-reply --delivery-id ID --event-id TURN --input -`. It
+appears in General as **Unstructured reply**. The store verifies the active
+binding and accepts one import per event. If a structured response already
+exists for that delivery, the event is recorded without adding a fallback
+message. A replay returns the earlier result for the same event and body.
+Resolving a directive remains a human action.
+
+## Behaviour
+
+Queue publication, a requested wake and acknowledgement are separate.
+The message stays visible across restart. The receiver can reclaim it by
+reading its thread or replaying a known cursor. `:retry_message chat-ID`
+checks the original receipt and can invoke a configured wake profile.
+Retries reuse the same delivery ID and recipient. A replacement binding
+cannot pick up another instance's queued message.
+
+A provider may report `idle`, `working`, `needs_attention`, `offline` or
+`unknown` with `agent activity BINDING --observed TARGET_FILE --state STATE
+--sequence N --observed-at UNIX_SECONDS --ttl SECONDS`. Observations are
+scoped to the active instance. Sequences increase with observation time.
+Expired or absent evidence displays `unknown`. File changes appear in the
+filesystem status independently.
+
+Leader `T`, the conversation and Agent Status provide the **Open agent
+terminal** action. `:open_agent_terminal TARGET_FILE` accepts an explicit
+provider observation path. The default comes from the bound target's
+`observation_file` field. The operation reads the provider observation and
+verifies the active worktree and instance before invoking the typed command
+profile. The profile uses the observed host address and the provider wrapper
+should reject a missing or recycled host target.
+
+Configure `<adapter>-focus` with purpose `focus`, and optionally
+`<adapter>-wake` with purpose `wake`. Both require the target kind and at
+least one `{target.FIELD}` argument. The wake profile declares a `delivery`
+token and receives `{arg.delivery}`. Profiles get the worktree as their
+directory and receive arguments as separate values. Configure a wrapper that
+uses a native focus or receiver operation for the host. Permission prompts
+stay in the host terminal.
+
+```python
+settings = config(command_profiles = [
+    command_profile(
+        id = "team-focus",
+        purpose = "focus",
+        target_kind = "pane",
+        argv = ["/path/to/focus-agent", "{target.pane}"],
+    ),
+    command_profile(
+        id = "team-wake",
+        purpose = "wake",
+        target_kind = "pane",
+        parameters = {"delivery": "token"},
+        argv = ["/path/to/wake-agent", "{target.pane}", "{arg.delivery}"],
+    ),
+])
+```
+
+## Failure paths
+
+Disconnected or stale recipients leave their existing deliveries pending.
+A bad profile or failed wake reports its error and the recorded delivery stays
+available to the original receiver.

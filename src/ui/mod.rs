@@ -1,3 +1,4 @@
+mod conversations;
 mod explore;
 mod review;
 pub mod terminal;
@@ -53,6 +54,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .or(app.handoff_notice.as_deref())
         .or(app.checkpoint_notice.as_deref())
         .or(app.binding_notice.as_deref())
+        .or(app.chat.notice.as_deref())
         .or(app.explore.notice.as_deref())
         .or(app.directives.notice.as_deref())
         .or(app.review.fallback)
@@ -104,16 +106,43 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             || "[Connect agent]".into(),
             |binding| {
                 format!(
-                    "[{} · status unknown]",
-                    display_text(&binding.observation.label)
+                    "[{} · status {}]",
+                    display_text(&binding.observation.label),
+                    if app.chat.status.binding == Some(binding.id) {
+                        app.chat.status.activity.name()
+                    } else {
+                        "unknown"
+                    }
                 )
             },
         );
+        let chat = if app.chat.status.unread > 0 {
+            format!("[{} new]", app.chat.status.unread)
+        } else if app.current_agent().is_some() {
+            "[Threads]".into()
+        } else {
+            String::new()
+        };
+        let chat_width = u16::try_from(Line::raw(chat.as_str()).width()).unwrap_or(u16::MAX);
+        let gap = u16::from(chat_width > 0);
         let width = u16::try_from(Line::raw(label.as_str()).width()).unwrap_or(u16::MAX);
-        if Line::raw(status_text.as_str()).width() + usize::from(width) + 2
-            <= usize::from(status.width)
-        {
-            let rect = Rect::new(status.right() - width, status.y, width, status.height);
+        let chat_rect = Rect::new(
+            status.right().saturating_sub(chat_width),
+            status.y,
+            chat_width.min(status.width),
+            status.height,
+        );
+        hits.insert(chat_rect, Hit::Action(Invocation::plain(Command::Threads)));
+        if usize::from(status.width.saturating_sub(chat_width + gap)) >= usize::from(width) + 18 {
+            let rect = Rect::new(chat_rect.x - width - gap, status.y, width, status.height);
+            let clipped = Rect::new(
+                status.x,
+                status.y,
+                rect.x.saturating_sub(status.x + 1),
+                status.height,
+            );
+            frame.render_widget(Clear, status);
+            frame.render_widget(Paragraph::new(status_text).style(style), clipped);
             frame.render_widget(Paragraph::new(label).style(style), rect);
             let command = if app.current_agent().is_some() {
                 Command::AgentStatus
@@ -121,6 +150,9 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
                 Command::AgentConnect
             };
             hits.insert(rect, Hit::Action(Invocation::plain(command)));
+        }
+        if chat_width > 0 {
+            frame.render_widget(Paragraph::new(chat).style(style), chat_rect);
         }
     }
     if let Some(modal) = &app.modal {
@@ -248,6 +280,13 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     }
     let mut modal_actions = Vec::new();
     let (title, lines) = match modal {
+        Modal::Conversation(dialog) => conversations::lines(
+            app,
+            dialog,
+            area.width.min(86).saturating_sub(2),
+            area.height,
+            &mut modal_actions,
+        ),
         Modal::Help { offset, entries } => {
             let visible = usize::from(area.height.saturating_sub(2));
             let offset = (*offset).min(entries.len().saturating_sub(visible));
@@ -557,7 +596,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     .skip(*offset)
                     .take(visible),
             );
-            lines.push(Line::raw("j/k scroll · Esc close"));
+            modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+            lines.push(Line::raw(
+                "[Conversation] · Enter open · j/k scroll · Esc close",
+            ));
             ("Directive thread", lines)
         }
         Modal::AcceptFile {
@@ -616,7 +658,15 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             let mut lines = if let Some(binding) = app.current_agent() {
                 vec![
                     Line::raw(display_path(&binding.observation.workspace)),
-                    Line::raw(format!("{} · status unknown", binding.observation.label)),
+                    Line::raw(format!(
+                        "{} · status {}",
+                        binding.observation.label,
+                        if app.chat.status.binding == Some(binding.id) {
+                            app.chat.status.activity.name()
+                        } else {
+                            "unknown"
+                        }
+                    )),
                     Line::raw(format!(
                         "{} · binding {} · {}",
                         binding.observation.provider, binding.id, binding.observation.instance
@@ -625,6 +675,13 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             } else {
                 vec![Line::raw("No agent connected")]
             };
+            if app.current_agent().is_some() {
+                modal_actions.push((lines.len(), Invocation::plain(Command::OpenAgentTerminal)));
+                lines.push(Line::raw("[Open agent terminal] · <Leader>T"));
+                if let Some(notice) = &app.chat.notice {
+                    lines.push(Line::raw(display_text(notice)));
+                }
+            }
             modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
             lines.push(Line::raw("Change agent · Leader a"));
             if app.current_agent().is_some() {
@@ -697,6 +754,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let binding = matches!(
         modal,
         Modal::Handoff(_)
+            | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
             | Modal::AgentPreview(_)

@@ -290,6 +290,8 @@ impl LanguageServer {
 #[serde(rename_all = "snake_case")]
 pub enum Purpose {
     Delivery,
+    Focus,
+    Wake,
     VcsRead,
 }
 

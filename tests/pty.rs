@@ -1054,3 +1054,202 @@ fn pty_fixture() -> io::Result<()> {
     drop(terminal);
     result
 }
+
+#[test]
+fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state_home = area.path().join("state");
+    let observed = area.path().join("target.json");
+    let focused = area.path().join("focused");
+    let focus_script = area.path().join("focus.sh");
+    let config = area.path().join("config.star");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("design.md"), "# CONVERSATION_SOURCE\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(
+        &focus_script,
+        "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$1\" >> \"$2\"\n",
+    )?;
+    fs::set_permissions(&focus_script, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        &config,
+        format!(
+            "settings = config(command_profiles = [command_profile(id = \"fixture-focus\", purpose = \"focus\", target_kind = \"pane\", argv = [{:?}, \"{{target.pane}}\", {:?}])])\n",
+            focus_script.to_string_lossy(),
+            focused.to_string_lossy(),
+        ),
+    )?;
+    let workspace = GitBackend.discover(&root)?.expect("conversation worktree");
+    let mut store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let base = GitBackend.resolve_base(&workspace, "HEAD")?;
+    store
+        .open_session("default", &base)
+        .map_err(io::Error::other)?;
+    let target = serde_json::json!({
+        "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "unique",
+        "label": "CONVERSATION_AGENT", "workspace": root,
+        "target": {"id": "pane-fixture", "kind": "pane", "fields": {
+            "pane": "%27", "observation_file": observed
+        }}
+    });
+    let target_bytes = serde_json::to_vec(&target)?;
+    fs::write(&observed, &target_bytes)?;
+    let observation =
+        remeow::agent::Observation::read(target_bytes.as_slice()).map_err(io::Error::other)?;
+    let binding = store
+        .connect_agent("default", &observation)
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home)
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"CONVERSATION_AGENT", 0)?;
+    terminal.send(b" t")?;
+    terminal.expect(b"General", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"Compose", 0)?;
+    terminal.send(b"cFIRST_QUESTION\r")?;
+    let deadline = Instant::now() + WAIT;
+    let delivery = loop {
+        if let Some(line) = store
+            .conversation("default", 1)
+            .map_err(io::Error::other)?
+            .lines
+            .last()
+        {
+            assert_eq!(line.message.body, "FIRST_QUESTION");
+            break line.receipt.as_ref().unwrap().delivery_id.clone();
+        }
+        assert!(Instant::now() < deadline, "reviewer message was not queued");
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    let run = |subcommand: &str, args: &[&str]| -> io::Result<serde_json::Value> {
+        let output = Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state_home)
+            .args([
+                "comments",
+                "--binding",
+                &binding.id.to_string(),
+                "--observed",
+            ])
+            .arg(&observed)
+            .arg("--json")
+            .arg(subcommand)
+            .args(args)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let page = run("list", &[])?;
+    assert_eq!(page["events"][0]["message"]["delivery_id"], delivery);
+    run("ack", &[&delivery])?;
+    let after = terminal.output.len();
+    let reply = area.path().join("post.json");
+    fs::write(
+        &reply,
+        serde_json::to_vec(&serde_json::json!({
+            "id": "reply", "target": {"kind": "general"},
+            "body": "AGENT_RESPONSE", "delivery_id": delivery
+        }))?,
+    )?;
+    run("post", &["--input", reply.to_str().unwrap()])?;
+    terminal.expect(b"AGENT_RESPONSE", after)?;
+    terminal.send(b"cFOLLOWUP_MESSAGE\r")?;
+    let followup = format!(
+        "chat-{}",
+        page["events"][0]["message"]["id"].as_i64().unwrap() + 2
+    );
+    terminal.expect(followup.as_bytes(), after)?;
+    let delta = run("list", &["--after", page["next_cursor"].as_str().unwrap()])?;
+    assert!(
+        delta["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["message"]["body"] == "FOLLOWUP_MESSAGE")
+    );
+    assert!(
+        store
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?
+            .is_empty()
+    );
+
+    terminal.send(b"\x1b")?;
+    let source = run("source", &["design.md"])?;
+    fs::write(
+        &reply,
+        serde_json::to_vec(&serde_json::json!({
+            "id": "code-question", "target": {"kind": "code", "path": "design.md", "start": 1,
+                "source_version": source["source_version"]},
+            "body": "INLINE_RESPONSE",
+        }))?,
+    )?;
+    let receipt = run("post", &["--input", reply.to_str().unwrap()])?;
+    let thread = receipt["thread_id"].as_i64().unwrap();
+    let after = terminal.output.len();
+    terminal.send(format!(":thread {thread}\r").as_bytes())?;
+    terminal.expect(b"INLINE_RESPONSE", after)?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_secs()
+        .to_string();
+    let activity = Command::new(env!("CARGO_BIN_EXE_remeow"))
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home)
+        .args(["agent", "activity", &binding.id.to_string(), "--observed"])
+        .arg(&observed)
+        .args([
+            "--state",
+            "needs_attention",
+            "--sequence",
+            "1",
+            "--observed-at",
+            &timestamp,
+        ])
+        .output()?;
+    assert!(
+        activity.status.success(),
+        "{}",
+        String::from_utf8_lossy(&activity.stderr)
+    );
+    terminal.expect(b"needs_attention", after)?;
+    terminal.send(b" T")?;
+    let deadline = Instant::now() + WAIT;
+    while !focused.is_file() {
+        assert!(Instant::now() < deadline, "host focus profile did not run");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    assert_eq!(fs::read_to_string(&focused)?, "%27\n");
+    let mut stale = target.clone();
+    stale["instance"] = serde_json::json!("replacement");
+    fs::write(&observed, serde_json::to_vec(&stale)?)?;
+    let after = terminal.output.len();
+    terminal.send(b" T")?;
+    terminal.expect(b"instance", after)?;
+    assert_eq!(fs::read_to_string(&focused)?, "%27\n");
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    fs::write(&observed, target_bytes)?;
+
+    let mut restarted = Pty::spawn(&mut command, false)?;
+    restarted.expect(b"CONVERSATION_AGENT", 0)?;
+    restarted.send(b":thread general\r")?;
+    restarted.expect(b"FOLLOWUP_MESSAGE", 0)?;
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
+}
