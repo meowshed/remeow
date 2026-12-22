@@ -55,6 +55,7 @@ enum ReadResult {
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
+    WorkspaceSession(Box<app::workspace_sessions::ResultView>),
     WorktreeTask(
         Box<(
             io::Result<app::worktree_tasks::Response>,
@@ -114,6 +115,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let size = terminal.size()?;
     let mut app = App::new(&config_root, size.width, size.height);
     app.navigation = navigation;
+    app.sessions.seed(&app.navigation);
     let truecolor = std::env::var("COLORTERM")
         .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
     let mut user_settings = loaded.user;
@@ -224,6 +226,23 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         Err(error) => {
                             app.finish_binding(Err(error));
                         }
+                    }
+                    runtime.invalidate();
+                }
+                Update::WorkspaceSession(request) => {
+                    let result = runtime.workers.effect(move |_| async move {
+                        tokio::task::spawn_blocking(move || request.run())
+                            .await
+                            .map_err(io::Error::other)?
+                            .map(|result| ReadResult::WorkspaceSession(Box::new(result)))
+                            .map_err(config_error)
+                    });
+                    match result {
+                        Ok(ticket) => {
+                            app.sessions.ticket = Some(ticket);
+                            app.sessions.notice = Some("Reading workspace sessions…".into());
+                        }
+                        Err(error) => app.sessions.notice = Some(error.to_string()),
                     }
                     runtime.invalidate();
                 }
@@ -405,6 +424,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
             }
             Ok(RuntimeEvent::Worker(completion)) => {
+                if app.sessions.ticket == Some(completion.ticket) {
+                    app.sessions.ticket = None;
+                    let reply = completion.result.and_then(|result| match result {
+                        ReadResult::WorkspaceSession(result) => Ok(*result),
+                        _ => Err(io::Error::other("unexpected workspace session completion")),
+                    });
+                    if let Some(request) = app.finished_workspace_session(completion.ticket, reply)
+                    {
+                        request_repository(&mut app, &mut runtime, request);
+                    }
+                    runtime.invalidate();
+                    continue;
+                }
                 if completion.lane == Lane::Read(ReadKind::Conversation) {
                     if app.chat.poll == Some(completion.ticket) {
                         app.chat.poll = None;
@@ -709,11 +741,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     // Finish accepted pin writes even if their view is no longer visible.
     let _ = runtime.workers.shutdown().await;
     app.remember_worktree();
+    let saved_session = app.saved_workspace_session();
     let navigation = app.navigation;
-    if let Err(error) = tokio::task::spawn_blocking(move || navigation.save())
-        .await
-        .map_err(anyhow::Error::from)
-        .and_then(|saved| saved)
+    if let Err(error) = tokio::task::spawn_blocking(move || match saved_session? {
+        Some(saved) => saved.save(),
+        None => navigation.save(),
+    })
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|saved| saved)
     {
         eprintln!("Could not save worktree navigation: {error:#}");
     }

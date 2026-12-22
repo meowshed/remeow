@@ -58,6 +58,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .as_deref()
         .or(app.handoff_notice.as_deref())
         .or(app.worktree_task_notice.as_deref())
+        .or(app.sessions.notice.as_deref())
         .or(app.checkpoint_notice.as_deref())
         .or(app.binding_notice.as_deref())
         .or(app.chat.notice.as_deref())
@@ -357,6 +358,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         return;
     }
     let mut modal_actions = Vec::new();
+    let mut workspace_title = None;
     let (title, lines) = match modal {
         Modal::Conversation(dialog) => conversations::lines(
             app,
@@ -1265,6 +1267,34 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             ("Worktree agent", lines)
         }
+        Modal::WorkspaceSession(dialog) => {
+            let (title, selected, rows, detach) = app.workspace_dialog_rows(dialog);
+            let visible =
+                usize::from(area.height.saturating_sub(4 + u16::from(detach.is_some()))).max(1);
+            let start = selected.saturating_sub(visible.saturating_sub(1));
+            let mut lines = Vec::new();
+            for (index, label) in rows.iter().enumerate().skip(start).take(visible) {
+                modal_actions.push((
+                    lines.len(),
+                    Invocation {
+                        command: Command::WorkspaceSessionRow,
+                        argument: Argument::Number(index + 1),
+                    },
+                ));
+                let marker = if index == selected { ">" } else { " " };
+                lines.push(Line::raw(format!("{marker} {label}")));
+            }
+            if rows.is_empty() {
+                lines.push(Line::raw("No saved workspace sessions"));
+            }
+            if let Some(label) = detach {
+                modal_actions.push((lines.len(), Invocation::plain(Command::WorkspaceDetach)));
+                lines.push(Line::raw(label));
+            }
+            lines.push(Line::raw("j/k select · Enter open or toggle · Esc close"));
+            workspace_title = Some(title);
+            ("Workspace", lines)
+        }
         Modal::Worktrees(picker) => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
@@ -1375,6 +1405,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let binding = matches!(
         modal,
         Modal::Handoff(_)
+            | Modal::WorkspaceSession(_)
             | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
@@ -1431,7 +1462,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
         .block(
             Block::default()
-                .title(title)
+                .title(workspace_title.as_deref().unwrap_or(title))
                 .borders(Borders::ALL)
                 .border_style(
                     Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)),

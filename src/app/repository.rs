@@ -23,6 +23,8 @@ pub enum RepositoryRequest {
     Refresh,
     Base(String),
     Worktree(usize),
+    OpenWorktree(PathBuf),
+    ResumeWorkspace(Box<Workspace>),
     CreatedWorktree(Box<Workspace>),
     OpenFolder(PathBuf),
     Checkpoint(i64),
@@ -33,6 +35,7 @@ pub(crate) struct RepositoryView {
     pub comparison: Arc<Comparison>,
     pub review: Arc<Review>,
     pub worktrees: Vec<WorkspaceLocation>,
+    pub project: Option<PathBuf>,
     pub refs: Vec<String>,
     pub files: Arc<[PathBuf]>,
     pub watch: Option<WatchRead>,
@@ -69,6 +72,7 @@ pub(crate) struct RepositoryScan {
     checkpoint: Option<i64>,
     previous: Option<PreviousView>,
     expected_workspace: Option<WorkspaceId>,
+    require_workspace: bool,
     directory_mode: bool,
     retained: Vec<super::worktree_navigation::Bookmark>,
 }
@@ -115,13 +119,27 @@ impl RepositoryScan {
             RepositoryRequest::Base(revision) => (current, Selection::Resolve(revision), None),
             RepositoryRequest::Checkpoint(id) => (current, current_base(), Some(id)),
             RepositoryRequest::Git => (current, current_base(), None),
-            RepositoryRequest::CreatedWorktree(workspace) => {
+            RepositoryRequest::CreatedWorktree(workspace)
+            | RepositoryRequest::ResumeWorkspace(workspace) => {
                 return Ok(Self {
                     directory: workspace.root,
                     baseline: Selection::Resolve("HEAD".into()),
                     checkpoint: None,
                     previous: None,
                     expected_workspace: Some(workspace.id),
+                    require_workspace: true,
+                    directory_mode: false,
+                    retained: Vec::new(),
+                });
+            }
+            RepositoryRequest::OpenWorktree(path) => {
+                return Ok(Self {
+                    directory: current.join(path).canonicalize()?,
+                    baseline: Selection::Resolve("HEAD".into()),
+                    checkpoint: None,
+                    previous: None,
+                    expected_workspace: None,
+                    require_workspace: true,
                     directory_mode: false,
                     retained: Vec::new(),
                 });
@@ -133,6 +151,7 @@ impl RepositoryScan {
                     checkpoint: None,
                     expected_workspace: None,
                     previous: None,
+                    require_workspace: false,
                     directory_mode: true,
                     retained: Vec::new(),
                 });
@@ -159,6 +178,7 @@ impl RepositoryScan {
             baseline,
             checkpoint,
             expected_workspace: None,
+            require_workspace: false,
             directory_mode,
             retained: Vec::new(),
             previous: view
@@ -190,6 +210,9 @@ impl RepositoryScan {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let Some(workspace) = backend.discover(&self.directory)? else {
+            if self.require_workspace {
+                return Err(io::Error::other("selected worktree is no longer available"));
+            }
             return Ok(None);
         };
         if self
@@ -306,6 +329,10 @@ impl RepositoryScan {
             }
         }
         let worktrees = backend.workspaces(&workspace)?;
+        let project = workspace
+            .is_git()
+            .then(|| GitBackend.common_dir(&workspace).ok())
+            .flatten();
         let prior = previous
             .as_ref()
             .map(|view| (view.comparison.as_ref(), view.review.as_ref()));
@@ -348,6 +375,7 @@ impl RepositoryScan {
             comparison: Arc::new(comparison),
             review: Arc::new(review),
             worktrees,
+            project,
             refs,
             files,
             watch: Some(WatchRead { monitor, sequence }),

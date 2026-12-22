@@ -472,6 +472,7 @@ mod tests {
             comparison: comparison.into(),
             review: review.into(),
             worktrees: Vec::new(),
+            project: None,
             refs: Vec::new(),
             files: Default::default(),
             watch: None,

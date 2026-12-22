@@ -72,7 +72,7 @@ impl Picker {
 
 #[derive(Default, Deserialize, Serialize)]
 pub(crate) struct History {
-    entries: Vec<Bookmark>,
+    pub(super) entries: Vec<Bookmark>,
     #[serde(skip)]
     origin: Option<Workspace>,
     #[serde(skip)]
@@ -81,8 +81,12 @@ pub(crate) struct History {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Bookmark {
-    root: Vec<u8>,
-    identity: Vec<u8>,
+    pub(super) root: Vec<u8>,
+    pub(super) identity: Vec<u8>,
+    #[serde(default)]
+    pub(super) project: Vec<u8>,
+    #[serde(default)]
+    pub(super) branch: Option<String>,
     pub(super) base: Baseline,
     pub(super) checkpoint: Option<i64>,
     place: Place,
@@ -96,7 +100,7 @@ pub(super) struct Bookmark {
     context: bool,
     thread: Option<i64>,
     #[serde(default)]
-    context_label: String,
+    pub(super) context_label: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -158,6 +162,22 @@ impl History {
             .unwrap_or_else(|| origin.root.clone());
         history.origin = Some(origin);
         (history, restored)
+    }
+
+    pub(super) fn origin(&self) -> Option<&Workspace> {
+        self.origin.as_ref()
+    }
+
+    pub(super) fn snapshot(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn apply(&mut self, snapshot: &Self) {
+        self.entries.clone_from(&snapshot.entries);
+        self.source = None;
     }
 
     pub(crate) fn save(self) -> anyhow::Result<()> {
@@ -281,7 +301,8 @@ impl App {
     }
 
     pub(crate) fn remember_worktree(&mut self) {
-        if self.navigation.source.is_some()
+        if self.sessions.detached
+            || self.navigation.source.is_some()
             || self.explore.read.is_some()
                 && self.explore.read_navigation == Some(Navigation::Restore)
         {
@@ -320,9 +341,26 @@ impl App {
                 }
             }))
         };
-        self.navigation.remember(Bookmark {
+        let saved = Bookmark {
             root: encode_path(workspace.root.as_os_str()),
             identity: encode_path(workspace.id.identity.as_os_str()),
+            project: encode_path(
+                view.project
+                    .as_deref()
+                    .unwrap_or(&workspace.root)
+                    .as_os_str(),
+            ),
+            branch: view
+                .worktrees
+                .iter()
+                .find(|tree| tree.root == workspace.root)
+                .and_then(|tree| tree.branch.as_deref())
+                .map(|branch| {
+                    branch
+                        .strip_prefix("refs/heads/")
+                        .unwrap_or(branch)
+                        .to_owned()
+                }),
             base: view.git_base.clone(),
             checkpoint: view.checkpoint.as_ref().map(|checkpoint| checkpoint.id),
             place,
@@ -337,7 +375,9 @@ impl App {
                 Some(Modal::Conversation(conversations::Dialog::Thread { id, .. })) => Some(*id),
                 _ => None,
             },
-        });
+        };
+        self.sessions.visit(&saved);
+        self.navigation.remember(saved);
     }
 
     pub(super) fn restore_worktree(&mut self) {

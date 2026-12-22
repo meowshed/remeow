@@ -87,3 +87,20 @@ comparison and review location for the selected worktree, and restore the
 last active worktree when reopened from the same starting checkout.
 
 Verification and scope are specified in [#51](https://github.com/meowshed/remeow/issues/51).
+
+
+## REQ-0042
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/app/tests.rs, tests/pty.rs, tests/store.rs]
+
+ReMeow MUST save and resume aggregate workspace sessions with independent
+worktree membership, group layout and review context. It MUST preserve
+worktree-local review data and agent bindings and allow the remaining
+worktrees to open when a saved checkout is unavailable.
+
+Verification and scope are specified in [#52](https://github.com/meowshed/remeow/issues/52).

@@ -66,6 +66,7 @@ fn review_app() -> App {
         previous_handoff: None,
         comparison: comparison.into(),
         review: review.into(),
+        project: None,
         refs: vec!["feature/one".into(), "feature/two".into()],
         files: Default::default(),
         watch: None,
@@ -378,6 +379,19 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
     );
     let action = click_dialog_row(&mut app, "/demo/other tree");
     assert_eq!(action, Update::Repository(RepositoryRequest::Worktree(2)));
+}
+
+#[test]
+fn workspace_tree_groups_toggle_through_pointer_actions_at_compact_width() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    named(&mut app, "workspace_tree");
+    assert!(render(&mut app).contains("* demo"));
+    click_dialog_row(&mut app, "− demo");
+    assert!(!render(&mut app).contains("* demo"));
+    app.handle(Event::Resize(46, 14));
+    click_dialog_row(&mut app, "+ demo");
+    assert!(render(&mut app).contains("* demo"));
 }
 
 #[test]
