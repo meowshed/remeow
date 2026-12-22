@@ -90,7 +90,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             } else {
                 " "
             };
-            let mut line = Line::from(format!("{arrow} {}", &item.text));
+            let mut line = Line::from(format!("{arrow} {}", item.text));
             if active {
                 line = line.style(
                     Style::new()

@@ -74,6 +74,10 @@ Use `:worktree_issue` to read the saved task and choose what to send to an
 agent. See [worktree issues](project/specs/SPC-0033-worktree-issues.md) and
 the [worktree task workflow](project/specs/SPC-0021-worktree-task-workflow.md).
 
+Use Leader `D` or `:dashboard` to open a recent worktree, resume a saved
+session, or return to review. See the [workspace dashboard](project/specs/SPC-0038-workspace-dashboard.md)
+for profiles and Starlark widgets.
+
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 
