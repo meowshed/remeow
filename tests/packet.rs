@@ -125,8 +125,8 @@ fn invalid_packets_fail_with_diagnostics() {
     for (pointer, value, diagnostic) in [
         (
             "/schema_version",
-            json!(3),
-            "unsupported packet schema version 3",
+            json!(u32::MAX),
+            "unsupported packet schema version 4294967295",
         ),
         (
             "/schema_version",
