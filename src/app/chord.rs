@@ -26,6 +26,9 @@ impl App {
         if stroke.interrupt() {
             return self.invoke(Invocation::plain(Command::Quit));
         }
+        if let Some(update) = self.dashboard_text(key) {
+            return update;
+        }
         if let Some(update) = self.worktree_picker_text(key) {
             return update;
         }

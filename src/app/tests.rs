@@ -500,3 +500,131 @@ fn worktree_picker_dispatches_new_checkout_and_send_task_from_mouse() {
         Path::new("/demo/other tree")
     );
 }
+
+#[test]
+fn dashboard_layers_widget_task_data_and_keeps_focus_on_refresh() {
+    let area = tempfile::tempdir().unwrap();
+    let workspace = area.path().canonicalize().unwrap().join("project");
+    let project = workspace.join(".remeow");
+    std::fs::create_dir_all(&project).unwrap();
+    let user = area.path().join("user.star");
+    std::fs::write(
+        &user,
+        r#"settings = config(dashboard = {
+        "profile": "triage",
+        "profiles": {"triage": [
+            {"widget": "tasks", "rows": 2},
+            {"widget": "invalid"},
+            {"widget": "worktrees"},
+            {"widget": "sessions", "visible": False},
+        ]},
+    })"#,
+    )
+    .unwrap();
+    std::fs::write(project.join("config.star"), r#"settings = config(dashboard_widgets = [
+        dashboard_widget(id = "tasks", title = "Tracker tasks", module = "tasks.star", inputs = ["task", "worktrees"]),
+        dashboard_widget(id = "invalid", title = "Broken widget", module = "invalid.star"),
+    ])"#).unwrap();
+    std::fs::write(
+        project.join("tasks.star"),
+        r#"api_version = 1
+def render(data, context):
+    target = data["worktrees"][1]
+    return [
+        {"kind": "row", "id": "task", "label": data["task"]["title"], "command": "worktree 2"},
+        {"kind": "counter", "id": "count", "label": target["name"], "value": 2},
+        {"kind": "text", "id": "extra", "text": "HIDDEN_BY_ROW_LIMIT"},
+    ]
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("invalid.star"),
+        r#"api_version = 1
+def render(data, context):
+    return [{"kind": "row", "id": "broken", "label": "Broken", "command": "unknown_command"}]
+"#,
+    )
+    .unwrap();
+    let sources = crate::config::Sources::new(
+        crate::config::Options {
+            user_config: Some(user),
+            trust_workspace_config: true,
+            ..Default::default()
+        },
+        &workspace,
+    )
+    .unwrap();
+    let cancel = CancellationToken::new();
+    let mut app = review_app();
+    app.configure(sources.load(&workspace, &cancel).unwrap(), false);
+    app.repository.as_mut().unwrap().linked_task = Some(crate::tracker::LinkedTask {
+        task: crate::tracker::Task {
+            key: crate::tracker::Key {
+                provider: "fixture".into(),
+                project: "owner/repo".into(),
+                issue: "14".into(),
+            },
+            title: "CHECK_BEFORE_MERGE".into(),
+            url: "https://example.invalid/issue/14".into(),
+            description: String::new(),
+            status: "OPEN".into(),
+            shortened: false,
+        },
+        fetched_at: 1,
+    });
+    let evaluate = |app: &mut App, request| {
+        let ticket = crate::domain::Ticket {
+            workspace: app.repository_version,
+            request,
+        };
+        app.dashboard.ticket = Some(ticket);
+        let result = app
+            .dashboard_job()
+            .unwrap()
+            .run(&cancel)
+            .map_err(std::io::Error::other);
+        app.dashboard_finished(ticket, result);
+    };
+    assert_eq!(named(&mut app, "dashboard"), Update::DashboardRefresh);
+    evaluate(&mut app, 1);
+    let screen = render(&mut app);
+    assert!(screen.contains("Tracker tasks"));
+    assert!(screen.contains("CHECK_BEFORE_MERGE"));
+    assert!(screen.contains("invalid command") || screen.contains("unknown command"));
+    assert!(screen.contains("Recent worktrees"));
+    assert!(!screen.contains("HIDDEN_BY_ROW_LIMIT"));
+    assert!(!screen.contains("Saved sessions"));
+
+    std::fs::write(
+        project.join("tasks.star"),
+        r#"api_version = 1
+def render(data, context):
+    return [
+        {"kind": "text", "id": "first", "text": "READY"},
+        {"kind": "row", "id": "task", "label": data["task"]["title"], "command": "worktree 2"},
+    ]
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        named(&mut app, "dashboard_refresh tasks"),
+        Update::DashboardRefresh
+    );
+    evaluate(&mut app, 2);
+    assert_eq!(app.dashboard.selected, 1);
+    assert!(render(&mut app).contains("Recent worktrees"));
+    app.handle(Event::Resize(46, 14));
+    assert_eq!(
+        input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now()),
+        Update::Repository(RepositoryRequest::Worktree(2)),
+    );
+
+    named(&mut app, "mouse_toggle");
+    named(&mut app, "dashboard");
+    evaluate(&mut app, 3);
+    assert_eq!(
+        click_dialog_row(&mut app, "CHECK_BEFORE_MERGE"),
+        Update::Repository(RepositoryRequest::Worktree(2)),
+    );
+}

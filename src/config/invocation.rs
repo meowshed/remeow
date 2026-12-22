@@ -58,6 +58,8 @@ impl Command {
             | Self::OpenAgentTerminal
             | Self::OpenThread
             | Self::DirectiveThread
+            | Self::DashboardProfile
+            | Self::DashboardRefresh
             | Self::SaveWorkspace
             | Self::ResumeWorkspace
             | Self::AgentConnect => ArgumentKind::OptionalText,
@@ -69,6 +71,7 @@ impl Command {
             | Self::WorktreeField
             | Self::TrackerField
             | Self::SidebarFile
+            | Self::DashboardRow
             | Self::DrawerItem
             | Self::WorkspaceSessionRow => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,
@@ -114,6 +117,8 @@ impl Command {
                 " [NAME]"
             }
             ArgumentKind::OptionalText if self == Self::ResumeWorkspace => " [ID|NAME]",
+            ArgumentKind::OptionalText if self == Self::DashboardProfile => " [PROFILE]",
+            ArgumentKind::OptionalText if self == Self::DashboardRefresh => " [WIDGET]",
             ArgumentKind::OptionalText if self == Self::OpenThread => " [general|ID]",
             ArgumentKind::OptionalText => " [ID]",
             ArgumentKind::Number

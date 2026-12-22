@@ -2,6 +2,7 @@
 //! servers, command profiles, or extension modules.
 
 mod construct;
+pub(crate) mod dashboard;
 pub(crate) mod invocation;
 pub(crate) mod keys;
 pub(crate) mod load;
@@ -93,6 +94,8 @@ pub struct Settings {
     pub mouse: Mouse,
     pub storage: Storage,
     pub risk: RiskPreferences,
+    pub dashboard: dashboard::DashboardSettings,
+    pub dashboard_widgets: BTreeMap<String, Entry<dashboard::Widget>>,
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
     pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
     pub adapters: BTreeMap<String, Entry<Adapter>>,
@@ -411,6 +414,15 @@ impl Builder {
                 self.origin("risk.assertion_drop_min", &origin);
             }
         }
+        if let Some(dashboard) = layer.dashboard {
+            dashboard.apply(&mut self.settings.dashboard);
+            self.origin("dashboard", &origin);
+        }
+        merge(
+            &mut self.settings.dashboard_widgets,
+            layer.dashboard_widgets,
+            &origin,
+        );
         merge(
             &mut self.settings.language_servers,
             layer.language_servers,
@@ -676,6 +688,8 @@ impl Settings {
             "agent_defaults": self.agent_defaults,
             "editor": self.editor.as_ref().map(|editor| editor.origin.clone()),
             "backends": origins(&self.backends),
+            "dashboard": self.dashboard,
+            "dashboard_widgets": origins(&self.dashboard_widgets),
             "provenance": self.provenance,
         })
     }

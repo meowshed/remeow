@@ -67,6 +67,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(available) = self.dashboard_available(command) {
+            return available;
+        }
         if let Some(available) = self.workspace_session_available(command) {
             return available;
         }
@@ -333,6 +336,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.dashboard_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.workspace_session_action(&action) {
             self.hits = HitMap::default();

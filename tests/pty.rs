@@ -3431,3 +3431,61 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     again.finish(true)?;
     again.restored()
 }
+
+#[test]
+fn dashboard_startup_and_profile_selection_open_the_exact_worktree() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = root.with_file_name("linked");
+    let state = area.path().join("state");
+    let config = area.path().join("dashboard.star");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(
+        &root,
+        &["commit", "--allow-empty", "-m", "dashboard fixture"],
+    )?;
+    fixture_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feature-linked",
+            linked.to_str().unwrap(),
+        ],
+    )?;
+    fs::write(linked.join("link.txt"), "LINKED_DASHBOARD_TARGET\n")?;
+    fs::write(
+        &config,
+        r#"settings = config(dashboard = {
+        "startup": True,
+        "profile": "review",
+        "profiles": {
+            "review": [{"widget": "review"}],
+            "workspace": [{"widget": "worktrees"}, {"widget": "sessions", "hide_empty": True}],
+        },
+    })"#,
+    )?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("Dashboard · review")?;
+    terminal.expect_visible("Resume review")?;
+    terminal.send(b":dashboard_profile workspace\r")?;
+    terminal.expect_visible("Recent worktrees")?;
+    terminal.resize(50, 16)?;
+    terminal.expect_visible("feature-linked")?;
+    terminal.expect_hidden("Saved sessions")?;
+    terminal.send(b"/feature-linked\r")?;
+    terminal.expect_visible("LINKED_DASHBOARD_TARGET")?;
+    terminal.expect_hidden("Dashboard · workspace")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

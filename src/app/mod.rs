@@ -4,6 +4,7 @@ pub(crate) mod checkpoints;
 mod chord;
 mod commands;
 pub(crate) mod conversations;
+pub(crate) mod dashboard;
 pub(crate) mod directives;
 pub(crate) mod explore;
 pub(crate) mod handoff;
@@ -84,6 +85,7 @@ pub enum Modal {
     Prompt(Prompt),
     Worktrees(worktree_navigation::Picker),
     WorkspaceSession(workspace_sessions::Dialog),
+    Dashboard,
     AgentTarget {
         selected: Option<PathBuf>,
         path: String,
@@ -180,6 +182,7 @@ pub enum Update {
     Reject(Box<reject::Request>),
     Conversation(Box<conversations::Request>),
     ConversationRefresh,
+    DashboardRefresh,
     Launch(Box<launch::Request>),
     WorktreeTask(Box<worktree_tasks::Request>),
     WorkspaceSession(Box<workspace_sessions::Work>),
@@ -219,6 +222,7 @@ pub struct App {
     pub(crate) repository_notice: Option<String>,
     pub(crate) navigation: worktree_navigation::History,
     pub(crate) sessions: workspace_sessions::State,
+    pub(crate) dashboard: dashboard::Dashboard,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
@@ -275,6 +279,7 @@ impl App {
             repository_notice: None,
             navigation: worktree_navigation::History::default(),
             sessions: workspace_sessions::State::default(),
+            dashboard: dashboard::Dashboard::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,
@@ -566,6 +571,9 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if let Some(update) = self.dashboard_paste(&value) {
+                    return update;
+                }
                 if let Some(update) = self.worktree_picker_paste(&value) {
                     return update;
                 }
