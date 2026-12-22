@@ -1250,6 +1250,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
         assert!(Instant::now() < deadline, "host focus profile did not run");
         terminal.receive(Duration::from_millis(20))?;
     }
+    terminal.expect(b"Opened", after)?;
     assert_eq!(fs::read_to_string(&focused)?, "%27\n");
     let mut stale = target.clone();
     stale["instance"] = serde_json::json!("replacement");
@@ -2011,7 +2012,7 @@ fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io:
     let refused = area.path().join("stale.patch");
     let before = terminal.output.len();
     terminal.send(format!(":reject_patch {}\r", refused.display()).as_bytes())?;
-    terminal.expect(b"since the preview", before)?;
+    terminal.expect(b"Reverse patch unavailable", before)?;
     assert!(!refused.exists());
     assert_eq!(fs::read_to_string(&source)?, new_source);
 

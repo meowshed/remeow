@@ -218,6 +218,13 @@ impl<T: Send + 'static> Workers<T> {
         );
     }
 
+    pub(crate) fn reading(&self, kind: ReadKind) -> bool {
+        self.pending[kind.index()].is_some()
+            || self.running.values().any(|work| {
+                work.lane == Lane::Read(kind) && Some(work.ticket) == self.latest[kind.index()]
+            })
+    }
+
     pub(super) fn has_work(&self) -> bool {
         !self.tasks.is_empty()
     }
