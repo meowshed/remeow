@@ -7,6 +7,25 @@ waves record issue dependencies. Phase 1 uses an existing worktree and a
 running agent. Prioritize its prerequisites while the full review loop is
 being implemented.
 
+## Current priorities
+
+Use the maintained interactive agent sessions to validate review and workspace
+improvements. Schedule additional agent presets after the product backlog.
+
+| Order | Work |
+| --- | --- |
+| 1 | Stabilize the intermittent review-navigation PTY test [#94](https://github.com/meowshed/remeow/issues/94). |
+| 2 | Restore review context when switching worktrees [#51](https://github.com/meowshed/remeow/issues/51), then restore the workspace session and its worktree list [#52](https://github.com/meowshed/remeow/issues/52). |
+| 3 | Build the workspace dashboard [#53](https://github.com/meowshed/remeow/issues/53) and surface fresh worktree and agent status there [#54](https://github.com/meowshed/remeow/issues/54). |
+| 4 | Show CI evidence for the revision under review [#49](https://github.com/meowshed/remeow/issues/49). Land the shared workflow support [#50](https://github.com/meowshed/remeow/issues/50) required for thread attachments [#56](https://github.com/meowshed/remeow/issues/56). |
+| 5 | Verify release readiness [#21](https://github.com/meowshed/remeow/issues/21) once its implementation-wave prerequisites pass. |
+
+Agent setup automation [#58](https://github.com/meowshed/remeow/issues/58)
+and the Pi [#88](https://github.com/meowshed/remeow/issues/88), Copilot
+[#87](https://github.com/meowshed/remeow/issues/87), and Antigravity CLI
+[#89](https://github.com/meowshed/remeow/issues/89) presets follow this product
+work.
+
 ## Phase 1 exit. Verify an existing agent's work
 
 In an existing Git worktree, bind a running agent to the active review session.
