@@ -57,6 +57,14 @@ struct Pty {
 
 impl Pty {
     fn spawn(command: &mut Command, capture_stderr: bool) -> io::Result<Self> {
+        Self::spawn_with_color(command, capture_stderr, None)
+    }
+
+    fn spawn_with_color(
+        command: &mut Command,
+        capture_stderr: bool,
+        color: Option<&str>,
+    ) -> io::Result<Self> {
         // openpty does not set close-on-exec atomically. Keep other fixtures
         // from starting a child while either original descriptor is inheritable.
         let _spawn = PTY_SPAWN.lock().expect("PTY spawn lock");
@@ -71,10 +79,14 @@ impl Pty {
         } else {
             Stdio::from(opened.slave.try_clone()?)
         };
+        if let Some(color) = color {
+            command.env("COLORTERM", color);
+        } else {
+            command.env_remove("COLORTERM");
+        }
         let child = command
             .env("TERM", "xterm-256color")
             .env("XDG_CONFIG_HOME", config_home.path())
-            .env_remove("COLORTERM")
             .stdin(opened.slave.try_clone()?)
             .stdout(opened.slave.try_clone()?)
             .stderr(stderr)
@@ -3424,7 +3436,9 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     );
     resumed.send(b"\x1b")?;
     resumed.expect_hidden("Workspace tree · Alpha")?;
-    resumed.send(b":thread general\r")?;
+    resumed.send(b":")?;
+    resumed.expect_visible("Tab complete")?;
+    resumed.send(b"thread general\r")?;
     resumed.expect_visible("General")?;
     resumed.send(b"\x03")?;
     resumed.finish(true)?;
@@ -3636,6 +3650,7 @@ def render(data, context):
     terminal.expect_visible("Replies · 1")?;
     terminal.expect_visible("Status needs_attention")?;
     terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Status needs_attention")?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b" m")?;
     terminal.expect_visible("Workspace tree")?;
@@ -3661,6 +3676,7 @@ def render(data, context):
     terminal.expect_visible("unknown · +1 files")?;
     terminal.expect_hidden("stale working")?;
     terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Workspace tree")?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":dashboard_profile attention\r")?;
     terminal.expect_visible("Needs attention")?;
@@ -3865,4 +3881,143 @@ fn workflow_references_created_headlessly_open_their_source_in_review() -> io::R
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
+}
+
+#[test]
+fn thread_artifact_opens_saved_image_and_preserves_conversation_after_restart() -> io::Result<()> {
+    use std::io::Write as _;
+
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    let target = area.path().join("target.json");
+    let opener = area.path().join("opener");
+    let opened = area.path().join("opened.png");
+    let config = area.path().join("config.star");
+    let path = root.join("screenshot.png");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(
+        &root,
+        &["commit", "--allow-empty", "-m", "artifact fixture"],
+    )?;
+    image::RgbImage::from_pixel(8, 6, image::Rgb([43, 130, 180]))
+        .save(&path)
+        .map_err(io::Error::other)?;
+    let original = fs::read(&path)?;
+    fs::write(&opener, "#!/bin/sh\nset -eu\n/bin/cp \"$1\" \"$2\"\n")?;
+    fs::set_permissions(&opener, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(command_profiles = [command_profile(
+    id = "artifact-open", purpose = "artifact_open", target_kind = "artifact",
+    argv = [{:?}, "{{target.value}}", {:?}],
+)])
+"#,
+            opener.to_string_lossy(),
+            opened.to_string_lossy()
+        ),
+    )?;
+    fs::write(
+        &target,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "unique",
+            "label": "ARTIFACT_AGENT", "workspace": root,
+            "target": {"id": "artifact-pane", "kind": "pane", "fields": {"pane": "%27"}}
+        }))?,
+    )?;
+    let cli = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .arg("--config")
+            .arg(&config);
+        command
+    };
+    let connect = cli()
+        .args(["agent", "--json", "connect"])
+        .arg(&target)
+        .output()?;
+    assert!(
+        connect.status.success(),
+        "{}",
+        String::from_utf8_lossy(&connect.stderr)
+    );
+    let connect: serde_json::Value = serde_json::from_slice(&connect.stdout)?;
+    let binding = connect["binding"]["id"].as_i64().unwrap().to_string();
+
+    let mut posting = cli()
+        .args(["comments", "--json", "--binding", &binding, "--observed"])
+        .arg(&target)
+        .args([
+            "post",
+            "--stdin",
+            "--thread",
+            "1",
+            "--id",
+            "completion-1",
+            "--attach",
+            "screenshot.png",
+            "--artifact",
+            "missing.html",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    posting
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"Screenshot from the agent")?;
+    let reply = posting.wait_with_output()?;
+    assert!(
+        reply.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reply.stderr)
+    );
+    let source: serde_json::Value = serde_json::from_slice(&reply.stdout)?;
+    let id = source["artifacts"][0]["id"].as_i64().unwrap();
+    fs::remove_file(&path)?;
+
+    let mut terminal = Pty::spawn(&mut cli(), false)?;
+    terminal.expect_visible("ARTIFACT_AGENT")?;
+    terminal.send(b":thread general\r")?;
+    terminal.expect_visible("Screenshot from the agent")?;
+    terminal.expect_visible(&format!("Artifact #{id} · PNG · screenshot.png"))?;
+    terminal.send(b"\x1bo")?;
+    terminal.expect_visible("Thread artifacts")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Saved from screenshot.png")?;
+    terminal.expect_visible("Open artifact")?;
+    terminal.expect_hidden("▀")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Opened artifact")?;
+    assert_eq!(fs::read(opened)?, original);
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Screenshot from the agent")?;
+    terminal.send(b"\x1boj\r")?;
+    terminal.expect_visible("missing.html")?;
+    terminal.expect_visible("Open artifact")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Could not open artifact")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Screenshot from the agent")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let mut restarted = Pty::spawn_with_color(&mut cli(), false, Some("truecolor"))?;
+    restarted.expect_visible("ARTIFACT_AGENT")?;
+    restarted.send(b":thread general\r")?;
+    restarted.expect_visible(&format!("Artifact #{id} · PNG · screenshot.png"))?;
+    restarted.send(b"\x1bo\r")?;
+    restarted.expect_visible("Saved from screenshot.png")?;
+    restarted.expect_visible("▀")?;
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
 }

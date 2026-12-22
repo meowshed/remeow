@@ -26,6 +26,7 @@ pub struct ConversationLine {
     pub message: Message,
     pub receipt: Option<ConversationReceipt>,
     pub unstructured: bool,
+    pub artifacts: Vec<super::Artifact>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -157,6 +158,7 @@ impl Store {
                 acknowledged: acknowledged.unwrap_or(false),
             });
             lines.push(ConversationLine {
+                artifacts: super::artifacts::for_message(&self.connection, message.id)?,
                 message,
                 receipt,
                 unstructured,

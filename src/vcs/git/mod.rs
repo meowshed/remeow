@@ -273,6 +273,27 @@ fn verify_revision(workspace: &Workspace, revision: &Revision) -> io::Result<()>
     object_id(revision.id.as_bytes()).map(|_| ())
 }
 
+pub(crate) fn read_snapshot_entry(
+    workspace: &Workspace,
+    path: &Path,
+    limit: u64,
+) -> io::Result<super::snapshot::SnapshotFile> {
+    #[cfg(unix)]
+    {
+        let view = worktree::WorkingTree::open(&workspace.root)?;
+        view.snapshot_entry(path, None, false, limit)
+            .map(|(entry, _)| entry)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (workspace, path, limit);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "artifact file access needs a Unix worktree",
+        ))
+    }
+}
+
 pub(super) fn read_worktree_text(workspace: &Workspace, path: &Path) -> io::Result<Arc<[u8]>> {
     TextReader::open(workspace)?.read(path)
 }

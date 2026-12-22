@@ -143,3 +143,19 @@ preserve source positions. Candidate reattachment MUST retain thread
 history and require confirmation when source evidence is ambiguous.
 
 Verification and scope are specified in [#57](https://github.com/meowshed/remeow/issues/57).
+
+## REQ-0047
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Thread artifacts product decision
+- tests: [tests/workflows.rs, tests/pty.rs, src/ui/artifacts.rs]
+
+ReMeow MUST retain artifact metadata with the published thread message and
+preserve artifact identity on replay. Small supported local attachments
+MUST survive changes to the original file. Reviewers MUST be able to
+inspect provenance and explicitly open or preview an attachment.
+
+Verification and scope are specified in [#56](https://github.com/meowshed/remeow/issues/56).

@@ -13,6 +13,7 @@ crossterm = { version = "0.29", features = ["event-stream"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 globset = "0.4"
 ignore = "0.4"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 imara-diff = { version = "0.2", default-features = false }
 lsp-types = "0.97"
 notify = "8"

@@ -82,6 +82,8 @@ pub enum CommentEventKind {
     Message {
         author: &'static str,
         message: Message,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        artifacts: Vec<super::Artifact>,
     },
     Thread,
 }
@@ -94,6 +96,8 @@ pub struct CommentPost {
     pub body: String,
     pub reply_to: Option<i64>,
     pub delivery_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<super::ArtifactInput>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -119,6 +123,8 @@ pub struct CommentReceipt {
     pub thread_id: i64,
     pub message_id: i64,
     pub replayed: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<super::Artifact>,
 }
 
 impl Store {
@@ -271,6 +277,7 @@ impl Store {
                 thread_id,
                 message_id,
                 replayed: true,
+                artifacts: super::artifacts::for_message(&tx, message_id)?,
             });
         }
         let draft = MessageDraft {
@@ -323,6 +330,15 @@ impl Store {
                 )
             }
         };
+        super::artifacts::record(
+            &tx,
+            &self.workspace,
+            session,
+            message_id,
+            post.delivery_id.as_deref(),
+            &post.artifacts,
+        )?;
+        let artifacts = super::artifacts::for_message(&tx, message_id)?;
         tx.execute(
             "INSERT INTO comment_request (session_id, binding_id, client_id, request, thread_id, message_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![session, binding.id, post.id, encoded, thread_id, message_id],
@@ -332,6 +348,7 @@ impl Store {
             thread_id,
             message_id,
             replayed: false,
+            artifacts,
         })
     }
 }
@@ -404,6 +421,7 @@ fn read_events(
                 } else {
                     "reviewer"
                 },
+                artifacts: super::artifacts::for_message(tx, message.id)?,
                 message,
             }
         };

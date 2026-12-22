@@ -67,6 +67,15 @@ enum Action {
         /// Reference a delivered chat message or review packet.
         #[arg(long, requires = "stdin")]
         delivery_id: Option<String>,
+        /// Save a small local image or report. Repeat for multiple paths.
+        #[arg(long = "attach")]
+        attachments: Vec<PathBuf>,
+        /// Reference a local output or an HTTPS or loopback HTTP address.
+        #[arg(long = "artifact")]
+        artifacts: Vec<String>,
+        /// Bind attached evidence to a specific retained checkpoint.
+        #[arg(long)]
+        artifact_checkpoint: Option<i64>,
     },
     /// Acknowledge one queued conversation message.
     Ack { delivery_id: String },
@@ -201,8 +210,24 @@ fn execute(args: CommentArgs, directory: Option<&Path>) -> Result<Response> {
             id,
             reply_to,
             delivery_id,
+            attachments,
+            artifacts,
+            artifact_checkpoint,
         } => {
-            let post = if stdin {
+            use remeow::{
+                packet::RepoPath,
+                store::{ArtifactInput, ArtifactSource},
+            };
+            let path_input = |path: &Path| -> Result<_> {
+                let relative = if path.is_absolute() {
+                    path.strip_prefix(&workspace.root)
+                        .context("artifact must be in the bound worktree")?
+                } else {
+                    path
+                };
+                RepoPath::from_relative(relative)
+            };
+            let mut post = if stdin {
                 CommentPost {
                     id: id.context("provide --id with --stdin")?,
                     target: CommentTarget::Thread {
@@ -212,12 +237,47 @@ fn execute(args: CommentArgs, directory: Option<&Path>) -> Result<Response> {
                         .context("comment stdin must be UTF-8")?,
                     reply_to,
                     delivery_id,
+                    artifacts: Vec::new(),
                 }
             } else {
                 let input = input.context("use --input - for JSON on stdin")?;
                 serde_json::from_slice(&read_input(&input)?)
                     .context("invalid comment JSON; provide id, target and body")?
             };
+            for path in attachments {
+                post.artifacts.push(ArtifactInput {
+                    name: None,
+                    media: None,
+                    checkpoint: artifact_checkpoint,
+                    source: ArtifactSource::Copy {
+                        path: path_input(&path)?,
+                    },
+                });
+            }
+            for artifact in artifacts {
+                let source = if artifact.contains("://") {
+                    ArtifactSource::Link { uri: artifact }
+                } else {
+                    ArtifactSource::Local {
+                        path: path_input(Path::new(&artifact))?,
+                    }
+                };
+                post.artifacts.push(ArtifactInput {
+                    name: None,
+                    media: None,
+                    checkpoint: artifact_checkpoint,
+                    source,
+                });
+            }
+            if let Some(checkpoint) = artifact_checkpoint {
+                ensure!(
+                    !post.artifacts.is_empty(),
+                    "provide an artifact with --artifact-checkpoint"
+                );
+                for artifact in &mut post.artifacts {
+                    artifact.checkpoint.get_or_insert(checkpoint);
+                }
+            }
             Ok(Response::Posted {
                 receipt: store.post_comment(&access, &post)?,
             })
@@ -306,7 +366,11 @@ fn output(response: Response, json: bool) -> Result<()> {
         Response::Page { page } => {
             for event in page.events {
                 match event.kind {
-                    CommentEventKind::Message { author, message } => {
+                    CommentEventKind::Message {
+                        author,
+                        message,
+                        artifacts,
+                    } => {
                         let first_line = display_text(
                             &message
                                 .body
@@ -322,6 +386,15 @@ fn output(response: Response, json: bool) -> Result<()> {
                             "{} thread {} {author} {} {first_line}",
                             event.id, event.thread_id, message.id
                         )?;
+                        for artifact in artifacts {
+                            writeln!(
+                                stdout,
+                                "  artifact #{} · {} · {}",
+                                artifact.id,
+                                artifact.media().label(),
+                                display_text(artifact.name())
+                            )?;
+                        }
                     }
                     CommentEventKind::Thread => writeln!(
                         stdout,

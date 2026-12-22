@@ -35,10 +35,11 @@ pub enum ReadKind {
     LiveStatus,
     Checks,
     References,
+    Artifact,
 }
 
 impl ReadKind {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Refresh,
         Self::Search,
         Self::Config,
@@ -51,6 +52,7 @@ impl ReadKind {
         Self::LiveStatus,
         Self::Checks,
         Self::References,
+        Self::Artifact,
     ];
 
     fn index(self) -> usize {
@@ -67,6 +69,7 @@ impl ReadKind {
             Self::LiveStatus => 9,
             Self::Checks => 10,
             Self::References => 11,
+            Self::Artifact => 12,
         }
     }
 }

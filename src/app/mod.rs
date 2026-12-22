@@ -1,3 +1,4 @@
+pub(crate) mod artifacts;
 mod auxiliary;
 pub(crate) mod binding;
 pub(crate) mod checkpoints;
@@ -91,6 +92,7 @@ pub enum Modal {
     Dashboard,
     Checks,
     References,
+    Artifacts(artifacts::Dialog),
     AgentTarget {
         selected: Option<PathBuf>,
         path: String,
@@ -190,6 +192,8 @@ pub enum Update {
     DashboardRefresh,
     Checks,
     OpenLink(String),
+    InspectArtifact(i64),
+    OpenArtifact(crate::vcs::Workspace, i64),
     References,
     Launch(Box<launch::Request>),
     WorktreeTask(Box<worktree_tasks::Request>),
@@ -233,6 +237,7 @@ pub struct App {
     pub(crate) dashboard: dashboard::Dashboard,
     pub(crate) checks: checks::Checks,
     pub(crate) references: references::References,
+    pub(crate) artifacts: artifacts::Artifacts,
     pub(crate) live_status: live_status::LiveStatus,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
@@ -293,6 +298,7 @@ impl App {
             dashboard: dashboard::Dashboard::default(),
             checks: checks::Checks::default(),
             references: references::References::default(),
+            artifacts: artifacts::Artifacts::default(),
             live_status: live_status::LiveStatus::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
