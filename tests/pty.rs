@@ -3297,6 +3297,7 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     let mut resumed = Pty::spawn(&mut command, false)?;
     resumed.expect_visible("General")?;
     resumed.send(b"\x1b")?;
+    resumed.expect_hidden("Conversation")?;
     resumed.expect_visible("OTHER_CHECKOUT")?;
     resumed.send(b"\x03")?;
     resumed.finish(true)?;
