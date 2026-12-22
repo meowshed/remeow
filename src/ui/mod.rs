@@ -1262,7 +1262,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Worktrees { selected } => {
             let mut lines = Vec::new();
             if let Some(view) = &app.repository {
-                let visible = usize::from(area.height.saturating_sub(6));
+                let send_task = app.command_available(Command::SendAgentTask);
+                let show_issue = app.command_available(Command::WorktreeIssue);
+                let footer = 4 + u16::from(send_task) + u16::from(show_issue);
+                let visible = usize::from(area.height.saturating_sub(2 + footer)).max(1);
                 let first = selected.saturating_sub(visible.saturating_sub(1));
                 for (index, workspace) in
                     view.worktrees.iter().enumerate().skip(first).take(visible)
@@ -1313,7 +1316,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 } else {
                     lines.push(Line::from("j/k move · Enter or click switch · Esc close"));
                 }
-                if app.command_available(Command::SendAgentTask) {
+                if send_task {
                     modal_actions.push((lines.len(), Invocation::plain(Command::SendAgentTask)));
                     lines.push(Line::raw("Send task to selected worktree"));
                 }
@@ -1321,7 +1324,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 lines.push(Line::raw("New worktree · Leader W"));
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewIssueWorktree)));
                 lines.push(Line::raw("New worktree from issue · Leader w"));
-                if app.command_available(Command::WorktreeIssue) {
+                if show_issue {
                     modal_actions.push((lines.len(), Invocation::plain(Command::WorktreeIssue)));
                     lines.push(Line::raw("Show current worktree issue"));
                 }

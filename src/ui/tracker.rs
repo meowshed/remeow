@@ -40,7 +40,11 @@ pub(super) fn dialog(
             {
                 let field = display_text(&input.fields[index]);
                 let value = if index == 1 && field.is_empty() {
-                    "Detect from origin"
+                    if input.fields[0] == "github" {
+                        "Detect from origin"
+                    } else {
+                        "Enter tracker project"
+                    }
                 } else {
                     field.as_str()
                 };
@@ -74,7 +78,9 @@ pub(super) fn dialog(
                 results.page.tasks.len(),
                 age(results.page.fetched_at),
             )));
-            let height = usize::from(area.height.saturating_sub(6)).max(1);
+            let height = usize::from(area.height.saturating_sub(3))
+                .saturating_sub(lines.len())
+                .max(1);
             let start = results.selected.saturating_sub(height.saturating_sub(1));
             for (index, task) in results
                 .page

@@ -444,6 +444,12 @@ settings = config(
 #[test]
 fn worktree_picker_dispatches_new_checkout_and_send_task_from_mouse() {
     let mut app = review_app();
+    let worktrees = &mut app.repository.as_mut().unwrap().worktrees;
+    let more = worktrees[0].clone();
+    worktrees.extend((0..20).map(|index| WorkspaceLocation {
+        root: format!("/demo/checkout-{index}").into(),
+        ..more.clone()
+    }));
     named(&mut app, "mouse_toggle");
     named(&mut app, "worktrees");
     click_dialog_row(&mut app, "New worktree from issue");
