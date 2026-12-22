@@ -274,3 +274,19 @@ distinguishable from results that verify an identified input. Evidence
 for another revision or workspace MUST remain scoped to that input.
 
 Verification and scope are specified in [#49](https://github.com/meowshed/remeow/issues/49).
+
+## REQ-0046
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Embedded review workflow product decision
+- tests: [tests/workflows.rs, tests/pty.rs, tests/packet.rs]
+
+ReMeow MUST expose versioned headless operations for explicit workspaces,
+review sessions, checkpoints, review handoffs and comment cursors. The same
+review state MUST support typed workflow references with their source and
+version. References MUST preserve a check's reported input and outcome.
+
+Verification and scope are specified in [#50](https://github.com/meowshed/remeow/issues/50).

@@ -70,6 +70,36 @@ pub(super) fn render(content: &PacketContent) -> String {
             excerpt(&mut out, &region.location);
         }
     }
+    if !content.references.is_empty() {
+        out.push_str("## Workflow references\n\n");
+        for reference in &content.references {
+            let mut record = format!(
+                "{}: {}\nID: {}\n",
+                reference.kind.label(),
+                reference.label,
+                reference.id
+            );
+            if let Some(version) = &reference.version {
+                writeln!(record, "Version: {version}").unwrap();
+            }
+            if let Some(checked) = &reference.checked_input {
+                writeln!(record, "Checked input: {}", checked.label()).unwrap();
+            }
+            if let Some(outcome) = reference.outcome {
+                writeln!(record, "Result: {}", outcome.label()).unwrap();
+            }
+            if let Some(path) = &reference.path {
+                writeln!(record, "Path: {}", path.display()).unwrap();
+            }
+            if let Some(url) = &reference.url {
+                writeln!(record, "URL: {url}").unwrap();
+            }
+            if let Some(note) = &reference.note {
+                writeln!(record, "Note: {note}").unwrap();
+            }
+            block(&mut out, &record);
+        }
+    }
     if !content.exclusions.is_empty() {
         out.push_str("## Omitted context\n\n");
         let mut diagnostics = String::new();

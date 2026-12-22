@@ -1,22 +1,29 @@
 use std::{
     env,
-    io::{self, Write},
+    fs::File,
+    io::{self, Read, Write},
+    path::PathBuf,
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use remeow::{
     config::{Options, Sources},
+    packet::{Reference, ReferenceKind, RepoPath},
     store::Store,
     vcs::{ChangeKind, checkpoint, discover_workspace, display_path},
 };
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Args)]
 pub(crate) struct StateArgs {
     /// Select a named review session in this worktree.
-    #[arg(long, default_value = "default")]
+    #[arg(long, global = true, default_value = "default")]
     session: String,
+    /// Print a versioned JSON result.
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     action: StateAction,
 }
@@ -47,6 +54,11 @@ enum StateAction {
     Pin { id: i64 },
     /// Remove explicit retention protection.
     Unpin { id: i64 },
+    /// Inspect or edit references for the selected review session.
+    References {
+        #[command(subcommand)]
+        action: ReferenceAction,
+    },
     /// Prune eligible history to the specified limits.
     Prune {
         #[arg(long)]
@@ -54,6 +66,16 @@ enum StateAction {
         #[arg(long)]
         blob_bytes: Option<u64>,
     },
+}
+
+#[derive(Subcommand)]
+enum ReferenceAction {
+    /// List saved requirements, specifications, tasks, checks and artifacts.
+    List,
+    /// Add or replace one typed reference from a JSON file (or - for stdin).
+    Put { file: PathBuf },
+    /// Remove one reference by kind and ID.
+    Remove { kind: String, id: String },
 }
 
 pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
@@ -73,7 +95,30 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
     let mut store = Store::open_with_retention(&workspace, budget)?;
     let session_id = args.session.as_str();
     let mut output = io::stdout().lock();
+    let structured = args.json;
+    let scope = store.packet_workspace();
     match args.action {
+        StateAction::Status if structured => {
+            let session = store.session(session_id)?;
+            let baseline = session.as_ref().map(|session| &session.baseline);
+            let iteration = store.previous_iteration(session_id)?;
+            let snapshots = store.snapshots(session_id)?;
+            let handoffs = store.queued_handoffs(session_id)?;
+            return report(
+                &mut output,
+                &scope,
+                session_id,
+                "status",
+                json!({
+                    "saved": session.is_some(),
+                    "baseline": baseline,
+                    "previous_iteration": iteration,
+                    "snapshots": snapshots,
+                    "handoffs": handoffs,
+                    "storage": store.stats()?,
+                }),
+            );
+        }
         StateAction::Status => {
             if let Some(session) = store.session(session_id)? {
                 writeln!(
@@ -135,6 +180,9 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 name.as_deref().unwrap_or("Manual checkpoint"),
                 settings.storage.capture,
             )?;
+            if structured {
+                return report(&mut output, &scope, session_id, "capture", json!(capture));
+            }
             writeln!(output, "Captured snapshot {}", capture.snapshot.id)?;
             for id in capture.pruned {
                 writeln!(output, "Pruned snapshot {id}")?;
@@ -142,6 +190,17 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
         }
         StateAction::Diff { id } => {
             let Some(id) = id.or(store.previous_iteration(session_id)?) else {
+                if structured {
+                    return report(
+                        &mut output,
+                        &scope,
+                        session_id,
+                        "diff",
+                        json!({
+                            "snapshot_id": null, "changes": [],
+                        }),
+                    );
+                }
                 writeln!(
                     output,
                     "No successful handoff yet. Supply a retained snapshot ID to compare."
@@ -156,6 +215,22 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 &cancel,
             )?;
             let changes = comparison.comparison.changes;
+            if structured {
+                let changes = changes.iter().map(|change| -> Result<_> {
+                    let path = RepoPath::from_relative(&change.path)?;
+                    let from = change.renamed_from.as_deref().map(RepoPath::from_relative).transpose()?;
+                    Ok(json!({"path": path, "renamed_from": from, "kind": change_kind(change.kind)}))
+                }).collect::<Result<Vec<_>>>()?;
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "diff",
+                    json!({
+                        "snapshot_id": id, "changes": changes, "coverage": comparison.coverage,
+                    }),
+                );
+            }
             if changes.is_empty() {
                 writeln!(output, "No changes since snapshot {id}")?;
             }
@@ -183,6 +258,17 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             let metadata = store
                 .checkpoint_metadata(session_id, id)?
                 .context("this snapshot predates recorded checkpoint scope")?;
+            if structured {
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "scope",
+                    json!({
+                        "snapshot_id": id, "metadata": metadata,
+                    }),
+                );
+            }
             writeln!(
                 output,
                 "{} · {} included, {} excluded",
@@ -207,7 +293,24 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             }
         }
         StateAction::EditorWindows => {
-            for window in store.editor_windows(session_id)? {
+            let windows = store.editor_windows(session_id)?;
+            if structured {
+                let windows = windows
+                    .iter()
+                    .map(|window| -> Result<_> {
+                        Ok(json!({"before": window.before, "after": window.after,
+                              "path": RepoPath::from_relative(&window.path)?}))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "editor_windows",
+                    json!(windows),
+                );
+            }
+            for window in windows {
                 writeln!(
                     output,
                     "Observed {} during editor window · #{} → #{}",
@@ -217,13 +320,86 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 )?;
             }
         }
-        StateAction::Pin { id } => store.set_pinned(session_id, id, true)?,
-        StateAction::Unpin { id } => store.set_pinned(session_id, id, false)?,
+        action @ (StateAction::Pin { id } | StateAction::Unpin { id }) => {
+            let pinned = matches!(action, StateAction::Pin { .. });
+            store.set_pinned(session_id, id, pinned)?;
+            if structured {
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "pin",
+                    json!({
+                        "snapshot_id": id, "pinned": pinned,
+                    }),
+                );
+            }
+        }
         StateAction::Prune { .. } => {
-            for id in store.prune()? {
+            let pruned = store.prune()?;
+            if structured {
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "prune",
+                    json!({
+                        "pruned": pruned, "storage": store.stats()?,
+                    }),
+                );
+            }
+            for id in pruned {
                 writeln!(output, "Pruned snapshot {id}")?;
             }
             storage_stats(&store, &mut output)?;
+        }
+        StateAction::References { action } => {
+            match action {
+                ReferenceAction::List => {}
+                ReferenceAction::Put { file } => {
+                    let input: Box<dyn Read> = if file.as_os_str() == "-" {
+                        Box::new(io::stdin())
+                    } else {
+                        Box::new(File::open(&file)?)
+                    };
+                    const MAX_REFERENCE_BYTES: usize = 32 * 1024;
+                    let mut data = Vec::new();
+                    input
+                        .take(MAX_REFERENCE_BYTES as u64 + 1)
+                        .read_to_end(&mut data)?;
+                    ensure!(
+                        data.len() <= MAX_REFERENCE_BYTES,
+                        "reference JSON exceeds 32 KiB"
+                    );
+                    let reference: Reference =
+                        serde_json::from_slice(&data).context("decode workflow reference")?;
+                    store.put_reference(session_id, reference)?;
+                }
+                ReferenceAction::Remove { kind, id } => {
+                    let kind: ReferenceKind =
+                        serde_json::from_value(json!(kind)).context("unknown reference kind")?;
+                    store.remove_reference(session_id, kind, &id)?;
+                }
+            }
+            let references = store.references(session_id)?;
+            if structured {
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "references",
+                    json!(references),
+                );
+            }
+            for reference in references {
+                writeln!(
+                    output,
+                    "{} {} · {}",
+                    reference.kind.label(),
+                    reference.id,
+                    reference.label
+                )?;
+            }
         }
     }
     Ok(())
@@ -237,4 +413,33 @@ fn storage_stats(store: &Store, output: &mut impl Write) -> Result<()> {
         stats.snapshots, stats.manifest_rows, stats.unique_blobs, stats.blob_bytes,
     )?;
     Ok(())
+}
+
+fn report(
+    output: &mut impl Write,
+    workspace: &remeow::packet::WorkspaceScope,
+    session: &str,
+    result: &str,
+    data: Value,
+) -> Result<()> {
+    writeln!(
+        output,
+        "{}",
+        json!({
+            "version": 1, "workspace": workspace, "session_id": session, "result": result, "data": data,
+        })
+    )?;
+    Ok(())
+}
+
+fn change_kind(kind: ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Added => "added",
+        ChangeKind::Deleted => "deleted",
+        ChangeKind::Modified => "modified",
+        ChangeKind::Renamed => "renamed",
+        ChangeKind::Conflict => "conflict",
+        ChangeKind::Unavailable => "unavailable",
+        ChangeKind::IndexOnly => "index_only",
+    }
 }

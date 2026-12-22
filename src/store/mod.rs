@@ -8,6 +8,7 @@ mod handoff;
 mod history;
 mod location;
 mod operations;
+mod references;
 mod threads;
 mod tracker;
 mod workspace_sessions;
@@ -98,6 +99,8 @@ pub struct SessionState {
     pub pins: Vec<Pin>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protections: Vec<StoredProtection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<crate::packet::Reference>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

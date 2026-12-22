@@ -93,7 +93,10 @@ impl App {
                 !pending
                     && matches!(
                         command,
-                        Command::Choose | Command::SendPins | Command::SendDirectives
+                        Command::Choose
+                            | Command::SendPins
+                            | Command::SendDirectives
+                            | Command::SendReferences
                     ),
             ),
             Some(Modal::Handoff(Dialog::Preview { .. })) => Some(
@@ -110,7 +113,9 @@ impl App {
             Some(Modal::Handoff(Dialog::Waiting)) => Some(false),
             _ => match command {
                 Command::Send | Command::Handoffs => Some(!pending && self.repository.is_some()),
-                Command::SendPins | Command::SendDirectives => Some(false),
+                Command::SendPins | Command::SendDirectives | Command::SendReferences => {
+                    Some(false)
+                }
                 _ => None,
             },
         }
@@ -134,14 +139,15 @@ impl App {
                 return Some(Update::Redraw);
             }
             Command::Handoffs => Request::Queue(workspace.clone()),
-            Command::SendPins | Command::SendDirectives => {
+            Command::SendPins | Command::SendDirectives | Command::SendReferences => {
                 let Some(Modal::Handoff(Dialog::Draft(draft))) = &mut self.modal else {
                     return None;
                 };
-                if action.command == Command::SendPins {
-                    draft.pins = !draft.pins;
-                } else {
-                    draft.directives = !draft.directives;
+                match action.command {
+                    Command::SendPins => draft.pins = !draft.pins,
+                    Command::SendDirectives => draft.directives = !draft.directives,
+                    Command::SendReferences => draft.references = !draft.references,
+                    _ => unreachable!(),
                 }
                 return Some(Update::Redraw);
             }

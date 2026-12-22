@@ -80,6 +80,8 @@ struct DraftArgs {
     no_pins: bool,
     #[arg(long)]
     no_directives: bool,
+    #[arg(long)]
+    no_references: bool,
 }
 
 impl From<DraftArgs> for Draft {
@@ -93,6 +95,7 @@ impl From<DraftArgs> for Draft {
             instruction: args.goal.unwrap_or_default(),
             pins: !args.no_pins,
             directives: !args.no_directives,
+            references: !args.no_references,
             carried_pins: Vec::new(),
             source_context: None,
         }

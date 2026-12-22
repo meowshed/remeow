@@ -60,7 +60,8 @@ enum ReadResult {
     Dashboard(Box<app::dashboard::ResultView>),
     LiveStatus(Box<app::live_status::ResultView>),
     Checks(Vec<checks::CheckRun>),
-    CheckLink(io::Result<()>),
+    OpenLink(io::Result<()>),
+    References(Vec<packet::Reference>),
     WorktreeTask(
         Box<(
             io::Result<app::worktree_tasks::Response>,
@@ -403,9 +404,10 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
 
                 Update::Checks => request_checks(&mut app, &mut runtime, true),
-                Update::OpenCheckLink(url) => {
+                Update::References => request_references(&mut app, &mut runtime),
+                Update::OpenLink(url) => {
                     let result = runtime.workers.effect(move |cancel| async move {
-                        Ok(ReadResult::CheckLink(
+                        Ok(ReadResult::OpenLink(
                             adapter::checks::open_link(&url, &cancel).await,
                         ))
                     });
@@ -496,8 +498,20 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     continue;
                 }
                 match (completion.lane, completion.result) {
-                    (Lane::Effect, Ok(ReadResult::CheckLink(Err(error)))) => {
-                        app.checks.notice = Some(format!("Could not open check link · {error}"));
+                    (Lane::Effect, Ok(ReadResult::OpenLink(Err(error)))) => {
+                        let message = Some(format!("Could not open link · {error}"));
+                        if matches!(app.modal, Some(app::Modal::References)) {
+                            app.references.notice = message;
+                        } else {
+                            app.checks.notice = message;
+                        }
+                    }
+                    (Lane::Read(ReadKind::References), result) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::References(references) => Ok(references),
+                            _ => Err(io::Error::other("unexpected references completion")),
+                        });
+                        app.references_finished(completion.ticket, outcome);
                     }
                     (Lane::Read(ReadKind::Dashboard), result) => {
                         let outcome = result.and_then(|result| match result {
@@ -1060,6 +1074,22 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     }
 }
 
+fn request_references(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    if let Some(view) = &app.repository {
+        let workspace = view.comparison.workspace.clone();
+        let ticket = runtime
+            .workers
+            .read_blocking(ReadKind::References, move |_| {
+                app::references::read(&workspace)
+                    .map(ReadResult::References)
+                    .map_err(config_error)
+            });
+        app.references.ticket = Some(ticket);
+        app.references.notice = Some("Reading references…".into());
+        runtime.invalidate();
+    }
+}
+
 fn request_checks(app: &mut App, runtime: &mut Runtime<ReadResult>, force: bool) {
     if let Some(job) = app.checks_job(force) {
         let ticket = runtime
@@ -1118,6 +1148,7 @@ fn request_repository(
             app.chat.poll = None;
             app.live_status.ticket = None;
             app.checks.ticket = None;
+            app.references.ticket = None;
             let storage = app.settings.storage.clone();
             runtime
                 .workers

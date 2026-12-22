@@ -68,6 +68,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(available) = self.references_available(command) {
+            return available;
+        }
         if let Some(available) = self.checks_available(command) {
             return available;
         }
@@ -340,6 +343,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.references_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.checks_action(&action) {
             self.hits = HitMap::default();

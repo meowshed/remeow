@@ -14,7 +14,8 @@ use std::{
 use clap::{Parser, Subcommand};
 use remeow::config::{Options, Sources, workspace_root};
 use remeow::packet::{
-    PROTECTION_SCHEMA, PROTECTION_SCHEMA_VERSION, ReviewPacket, SCHEMA, SCHEMA_VERSION,
+    PROTECTION_SCHEMA, PROTECTION_SCHEMA_VERSION, REFERENCE_SCHEMA, REFERENCE_SCHEMA_VERSION,
+    ReviewPacket, SCHEMA, SCHEMA_VERSION,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -27,6 +28,9 @@ struct Cli {
     /// Open PATH explicitly as a filesystem review workspace.
     #[arg(long, global = true)]
     directory: Option<PathBuf>,
+    /// Select a Git worktree explicitly for this invocation.
+    #[arg(long, global = true, conflicts_with = "directory")]
+    workspace: Option<PathBuf>,
     /// Load .remeow/config.star from this invocation's worktree.
     #[arg(long, global = true)]
     trust_workspace_config: bool,
@@ -89,6 +93,15 @@ enum PacketAction {
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(path) = &cli.workspace
+        && let Err(error) = std::env::set_current_dir(path)
+    {
+        eprintln!(
+            "remeow: cannot enter workspace {}: {error}",
+            remeow::vcs::display_path(path)
+        );
+        return ExitCode::FAILURE;
+    }
     let options = Options {
         user_config: cli.config,
         directory: cli.directory,
@@ -128,6 +141,7 @@ fn packet(action: PacketAction) -> anyhow::Result<()> {
             let schema = match version {
                 SCHEMA_VERSION => SCHEMA,
                 PROTECTION_SCHEMA_VERSION => PROTECTION_SCHEMA,
+                REFERENCE_SCHEMA_VERSION => REFERENCE_SCHEMA,
                 _ => anyhow::bail!("unsupported packet schema version {version}"),
             };
             output.write_all(schema.as_bytes())?;

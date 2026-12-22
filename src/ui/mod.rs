@@ -550,7 +550,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
         Modal::Handoff(Dialog::Draft(draft)) => {
             let mut lines = vec![Line::raw("Goal · Alt-Enter newline")];
-            let count = usize::from(area.height.saturating_sub(6)).max(1);
+            let count = usize::from(area.height.saturating_sub(7)).max(1);
             let mut body: Vec<_> = draft.instruction.split('\n').rev().take(count).collect();
             body.reverse();
             lines.extend(body.into_iter().map(|line| Line::raw(display_text(line))));
@@ -563,6 +563,11 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw(format!(
                 "[{}] Directives · Alt-d",
                 if draft.directives { "x" } else { " " }
+            )));
+            modal_actions.push((lines.len(), Invocation::plain(Command::SendReferences)));
+            lines.push(Line::raw(format!(
+                "[{}] Workflow references · Alt-e",
+                if draft.references { "x" } else { " " }
             )));
             modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
             lines.push(Line::raw("Enter preview · Esc cancel"));
@@ -1280,6 +1285,69 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             ("Worktree agent", lines)
         }
+        Modal::References => {
+            let references = &app.references;
+            let mut lines = vec![Line::raw(format!(
+                "{} · review session {}",
+                display_path(&app.workspace),
+                crate::store::DEFAULT_SESSION
+            ))];
+            if let Some(notice) = &references.notice {
+                lines.push(Line::raw(display_text(notice)));
+            } else if references.entries.is_empty() {
+                lines.push(Line::raw("No workflow references in this session"));
+            }
+            let rows = usize::from(area.height.saturating_sub(11)).clamp(1, 7);
+            let start = references.selected.saturating_sub(rows.saturating_sub(1));
+            for (index, reference) in references.entries.iter().enumerate().skip(start).take(rows) {
+                let marker = if index == references.selected {
+                    ">"
+                } else {
+                    " "
+                };
+                modal_actions.push((
+                    lines.len(),
+                    Invocation {
+                        command: Command::ShowReference,
+                        argument: Argument::Number(index + 1),
+                    },
+                ));
+                lines.push(Line::raw(format!(
+                    "{marker} {} · {} · {}",
+                    reference.kind.label(),
+                    display_text(&reference.id),
+                    display_text(&reference.label)
+                )));
+            }
+            if let Some(reference) = references.entries.get(references.selected) {
+                if let Some(version) = &reference.version {
+                    lines.push(Line::raw(format!("Version {}", display_text(version))));
+                }
+                if let Some(input) = &reference.checked_input {
+                    let result = reference
+                        .outcome
+                        .map_or_else(String::new, |outcome| format!(" · {}", outcome.label()));
+                    lines.push(Line::raw(format!("Checked {}{result}", input.label())));
+                }
+                if let Some(path) = &reference.path {
+                    lines.push(Line::raw(path.display()));
+                }
+                if let Some(url) = &reference.url {
+                    lines.push(Line::raw(display_text(url)));
+                }
+                if let Some(summary) = reference
+                    .note
+                    .as_deref()
+                    .and_then(|note| note.lines().find(|line| !line.trim().is_empty()))
+                {
+                    lines.push(Line::raw(display_text(summary)));
+                }
+            }
+            lines.push(Line::raw(
+                "Enter follow · j/k select · r reload · Esc close",
+            ));
+            ("Workflow references", lines)
+        }
         Modal::Checks => {
             let checks = &app.checks;
             let mut lines = vec![
@@ -1484,6 +1552,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Handoff(_)
             | Modal::WorkspaceSession(_)
             | Modal::Checks
+            | Modal::References
             | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
