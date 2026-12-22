@@ -9,7 +9,7 @@ use clap::{Args, Subcommand};
 use remeow::{
     agent::Observation,
     store::{Activity, ActivityReport, CommentAccess, DEFAULT_SESSION, Store},
-    vcs::discover_workspace,
+    vcs::{BackendChoice, discover_workspace_with},
 };
 
 #[derive(Args)]
@@ -61,8 +61,8 @@ enum Action {
     Disconnect { binding: i64 },
 }
 
-pub(crate) fn run(args: AgentArgs, directory: Option<&Path>) -> Result<()> {
-    let current = discover_workspace(&env::current_dir()?, directory)?;
+pub(crate) fn run(args: AgentArgs, directory: Option<&Path>, choice: BackendChoice) -> Result<()> {
+    let current = discover_workspace_with(&env::current_dir()?, directory, choice)?;
     let backend = current.backend();
     let workspace = if let Some(path) = args.worktree {
         let root = path.canonicalize().context("resolve selected worktree")?;

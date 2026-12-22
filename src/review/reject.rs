@@ -70,20 +70,22 @@ pub(crate) fn prepare(
         || base.label.clone(),
         |revision| format!("{} · {}", base.label, revision.id),
     );
-    let patch = if iteration && workspace.is_git() {
+    let patch = if iteration && !workspace.is_directory() {
         let comparison = workspace.backend().compare(workspace, base, cancel)?;
         let review = Review::refresh(&comparison, WorkspaceVersion::default(), cancel, None)?;
         let pinned = review
             .files
             .iter()
             .find(|candidate| candidate.path == file.path)
-            .context("the iteration hunk has no pinned-base counterpart; choose the Git base")?;
+            .context(
+                "the iteration hunk has no pinned-base counterpart; choose the base comparison",
+            )?;
         ensure!(
             pinned.renamed_from.is_none(),
             "the pinned base represents this as a rename"
         );
         ensure!(
-            matches_source(&preimage, pinned, true),
+            matches_source(&preimage, pinned, workspace.is_git()),
             "source changed while resolving the pinned base; refresh and select again"
         );
         let mut candidates = pinned.hunks.iter().filter(|hunk| {
@@ -91,9 +93,9 @@ pub(crate) fn prepare(
                 && hunk.current == selected.current
                 && patch_lines(pinned, hunk).eq(patch_lines(file, selected))
         });
-        let hunk = candidates
-            .next()
-            .context("the iteration hunk has no exact base-relative match; choose the Git base")?;
+        let hunk = candidates.next().context(
+            "the iteration hunk has no exact base-relative match; choose the base comparison",
+        )?;
         ensure!(
             candidates.next().is_none(),
             "multiple base-relative hunks match the selected region"

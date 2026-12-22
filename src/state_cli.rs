@@ -11,7 +11,7 @@ use remeow::{
     config::{Options, Sources},
     packet::{Reference, ReferenceKind, RepoPath},
     store::Store,
-    vcs::{ChangeKind, checkpoint, discover_workspace, display_path},
+    vcs::{ChangeKind, checkpoint, discover_workspace_with, display_path},
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -79,7 +79,11 @@ enum ReferenceAction {
 }
 
 pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
-    let workspace = discover_workspace(&env::current_dir()?, options.directory.as_deref())?;
+    let workspace = discover_workspace_with(
+        &env::current_dir()?,
+        options.directory.as_deref(),
+        options.backend,
+    )?;
     let backend = workspace.backend();
     let cancel = CancellationToken::new();
     let settings = Sources::new(options, &workspace.root)?.load(&workspace.root, &cancel)?;

@@ -262,7 +262,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         && app
             .repository
             .as_ref()
-            .is_none_or(|view| !view.comparison.workspace.is_git())
+            .is_none_or(|view| view.comparison.workspace.is_directory())
     {
         block = block.title(Line::raw("[Open folder]").right_aligned());
         hits.insert(
@@ -1543,7 +1543,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewTaskWorktree)));
                 lines.push(Line::raw("Create worktree and send task"));
             } else {
-                lines.push(Line::from("No Git worktree found"));
+                lines.push(Line::from("No Git or Jujutsu worktree found"));
             }
             ("Worktrees", lines)
         }

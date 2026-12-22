@@ -56,9 +56,14 @@ impl App {
             return Vec::new();
         };
         let mut options = Vec::new();
-        if view.comparison.workspace.is_git() {
+        if !view.comparison.workspace.is_directory() {
+            let backend = if view.comparison.workspace.is_git() {
+                "Git"
+            } else {
+                "Jujutsu"
+            };
             options.push((
-                format!("Git base {}", view.git_base.label),
+                format!("{backend} base {}", view.git_base.label),
                 Some(RepositoryRequest::Git),
             ));
         }
@@ -121,7 +126,7 @@ impl App {
         let update = match action.command {
             Command::Compare => {
                 let current = view.checkpoint.as_ref().map(|checkpoint| checkpoint.id);
-                let request = if current.is_some() && view.comparison.workspace.is_git() {
+                let request = if current.is_some() && !view.comparison.workspace.is_directory() {
                     RepositoryRequest::Git
                 } else if let Some(id) = view
                     .previous_handoff
@@ -148,11 +153,10 @@ impl App {
                 let Argument::Text(selection) = &action.argument else {
                     return None;
                 };
-                let request = if selection == "git" {
-                    view.comparison
-                        .workspace
-                        .is_git()
-                        .then_some(RepositoryRequest::Git)
+                let request = if selection == "base"
+                    || (selection == "git" && view.comparison.workspace.is_git())
+                {
+                    (!view.comparison.workspace.is_directory()).then_some(RepositoryRequest::Git)
                 } else {
                     selection
                         .parse::<i64>()

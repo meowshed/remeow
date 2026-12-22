@@ -203,6 +203,7 @@ pub enum Update {
 
 pub struct App {
     pub(crate) workspace: PathBuf,
+    pub(crate) backend_choice: crate::vcs::BackendChoice,
     pub(crate) repository: Option<RepositoryView>,
     pub(crate) review: ReviewView,
     pub(crate) paired_requested: bool,
@@ -263,6 +264,7 @@ pub struct App {
 impl App {
     pub fn new(workspace: impl AsRef<Path>, width: u16, height: u16) -> Self {
         Self {
+            backend_choice: crate::vcs::BackendChoice::Auto,
             workspace: workspace.as_ref().to_owned(),
             repository: None,
             review: ReviewView::default(),
@@ -346,6 +348,7 @@ impl App {
             self.sessions.pending = None;
         }
         let mut scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
+        scan.choose_backend(self.backend_choice);
         if let Some(retained) = self.sessions.retained() {
             scan.restore(retained);
         } else if self
@@ -358,10 +361,9 @@ impl App {
         }
         if resuming
             || scan.directory() != self.workspace
-            || self
-                .repository
-                .as_ref()
-                .is_some_and(|view| view.comparison.workspace.is_git() == scan.directory_mode())
+            || self.repository.as_ref().is_some_and(|view| {
+                view.comparison.workspace.is_directory() != scan.directory_mode()
+            })
         {
             self.repository_version.session += 1;
             self.tracker.ticket = None;
@@ -434,12 +436,12 @@ impl App {
                     watch.monitor.scanned(watch.sequence);
                 }
                 self.workspace.clone_from(&view.comparison.workspace.root);
+                self.repository_notice = view.notice.take();
                 self.repository = Some(view);
                 if attaching {
                     self.sessions.detached = false;
                     self.sessions.notice = None;
                 }
-                self.repository_notice = None;
                 if !same_workspace {
                     self.restore_worktree();
                     self.remember_worktree();
@@ -462,7 +464,7 @@ impl App {
                 self.directives = directives::State::default();
                 self.reattach_directive = None;
                 self.draft_retry = None;
-                self.repository_notice = Some("No Git worktree found".into());
+                self.repository_notice = Some("No Git or Jujutsu worktree found".into());
             }
             Err(error) => {
                 self.sessions.pending = None;

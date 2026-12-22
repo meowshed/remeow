@@ -324,7 +324,7 @@ mod platform {
 
 #[cfg(unix)]
 pub(super) use platform::Stamp;
-pub(super) use platform::WorkingTree;
+pub(in crate::vcs) use platform::WorkingTree;
 
 pub(super) fn unavailable(reason: Unavailable) -> FileVersion {
     FileVersion {

@@ -14,7 +14,7 @@ use remeow::{
         CommentQuery, CommentReceipt, CommentTarget, ConversationReceipt, DEFAULT_SESSION,
         GENERAL_THREAD, ImportedReply, Store,
     },
-    vcs::{discover_workspace, display_text},
+    vcs::{discover_workspace_with, display_text},
 };
 use serde::Serialize;
 
@@ -154,9 +154,13 @@ enum Response {
     },
 }
 
-pub(crate) fn run(args: CommentArgs, directory: Option<&Path>) -> ExitCode {
+pub(crate) fn run(
+    args: CommentArgs,
+    directory: Option<&Path>,
+    choice: remeow::vcs::BackendChoice,
+) -> ExitCode {
     let json = args.json;
-    match execute(args, directory).and_then(|response| output(response, json)) {
+    match execute(args, directory, choice).and_then(|response| output(response, json)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let reset = error.is::<CommentCursorError>();
@@ -176,7 +180,11 @@ pub(crate) fn run(args: CommentArgs, directory: Option<&Path>) -> ExitCode {
     }
 }
 
-fn execute(args: CommentArgs, directory: Option<&Path>) -> Result<Response> {
+fn execute(
+    args: CommentArgs,
+    directory: Option<&Path>,
+    choice: remeow::vcs::BackendChoice,
+) -> Result<Response> {
     let binding = args
         .binding
         .context("provide --binding ID from remeow agent status")?;
@@ -189,7 +197,7 @@ fn execute(args: CommentArgs, directory: Option<&Path>) -> Result<Response> {
         "pass --observed with a target file; stdin is available for comment input"
     );
     let observed = super::agent_cli::read_target(path)?;
-    let workspace = discover_workspace(&env::current_dir()?, directory)?;
+    let workspace = discover_workspace_with(&env::current_dir()?, directory, choice)?;
     let mut store = Store::open(&workspace)?;
     let access = CommentAccess {
         session: &args.session,

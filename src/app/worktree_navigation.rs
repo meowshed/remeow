@@ -11,7 +11,7 @@ use super::{
 use crate::{
     review::{Cursor, Row, Side},
     store::{Store, decode_path, encode_path},
-    vcs::{Baseline, VcsBackend, Workspace, display_text, git::GitBackend},
+    vcs::{BackendChoice, Baseline, Workspace, discover_repository, display_text},
 };
 
 const HISTORY_LIMIT: usize = 32;
@@ -79,10 +79,16 @@ pub(crate) struct History {
     pub(crate) source: Option<SourceRequest>,
 }
 
+pub(super) fn git_backend_name() -> String {
+    "git".into()
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Bookmark {
     pub(super) root: Vec<u8>,
     pub(super) identity: Vec<u8>,
+    #[serde(default = "git_backend_name")]
+    pub(super) backend: String,
     #[serde(default)]
     pub(super) project: Vec<u8>,
     #[serde(default)]
@@ -123,13 +129,14 @@ impl Bookmark {
     }
 
     pub(super) fn matches(&self, workspace: &Workspace) -> bool {
-        workspace.is_git() && self.identity == encode_path(workspace.id.identity.as_os_str())
+        self.backend == workspace.id.backend.0
+            && self.identity == encode_path(workspace.id.identity.as_os_str())
     }
 }
 
 impl History {
-    pub(crate) fn open(root: &Path) -> (Self, PathBuf) {
-        let Some(origin) = GitBackend.discover(root).ok().flatten() else {
+    pub(crate) fn open(root: &Path, choice: BackendChoice) -> (Self, PathBuf) {
+        let Some(origin) = discover_repository(root, choice).ok().flatten() else {
             return (Self::default(), root.to_owned());
         };
         let mut history: Self = Store::existing(&origin)
@@ -144,11 +151,12 @@ impl History {
             .first()
             .and_then(|saved| decode_path(saved.root.clone()).ok().map(PathBuf::from))
             .filter(|target| {
-                GitBackend.workspaces(&origin).is_ok_and(|trees| {
+                origin.backend().workspaces(&origin).is_ok_and(|trees| {
                     trees
                         .iter()
                         .any(|tree| tree.available && tree.root == *target)
-                }) && GitBackend
+                }) && origin
+                    .backend()
                     .discover(target)
                     .ok()
                     .flatten()
@@ -192,7 +200,11 @@ impl History {
     pub(super) fn retained_views(&self, starting: bool) -> Vec<Bookmark> {
         self.entries
             .iter()
-            .filter(|view| !starting || view.base.label != "HEAD" || view.checkpoint.is_some())
+            .filter(|view| {
+                !starting
+                    || !matches!(view.base.label.as_str(), "HEAD" | "@-")
+                    || view.checkpoint.is_some()
+            })
             .cloned()
             .collect()
     }
@@ -310,7 +322,7 @@ impl App {
         }
         let Some(view) = &self.repository else { return };
         let workspace = &view.comparison.workspace;
-        if !workspace.is_git() {
+        if workspace.is_directory() {
             return;
         }
         let place = if self.explore.mode == MajorMode::Explore {
@@ -344,6 +356,7 @@ impl App {
         let saved = Bookmark {
             root: encode_path(workspace.root.as_os_str()),
             identity: encode_path(workspace.id.identity.as_os_str()),
+            backend: workspace.id.backend.0.clone(),
             project: encode_path(
                 view.project
                     .as_deref()

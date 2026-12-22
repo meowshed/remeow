@@ -5,14 +5,14 @@ mod checkpoint;
 mod create_worktree;
 pub use create_worktree::WorktreePlan;
 mod metadata;
-mod plumbing;
+pub(super) mod plumbing;
 mod stage;
 pub(crate) use stage::{
     IndexSource, apply_stage, check_stage_attributes, stage_patch, stage_source,
 };
 #[cfg(unix)]
 mod snapshot;
-mod worktree;
+pub(super) mod worktree;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -35,7 +35,7 @@ use plumbing::{ObjectEntry, Objects, Tree, checked, invalid, line, object_id, ru
 use worktree::WorkingTree;
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
-const MAX_COMPARISON_BYTES: usize = 96 * 1024 * 1024;
+pub(super) const MAX_COMPARISON_BYTES: usize = 96 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct GitBackend;
@@ -449,7 +449,7 @@ fn read_version(
     entry.map(|entry| objects.read(entry)).transpose()
 }
 
-fn differs(left: Option<&FileVersion>, right: Option<&FileVersion>) -> Option<bool> {
+pub(super) fn differs(left: Option<&FileVersion>, right: Option<&FileVersion>) -> Option<bool> {
     if [left, right]
         .into_iter()
         .flatten()
@@ -480,7 +480,7 @@ fn file_bytes(bytes: Arc<[u8]>) -> Content {
     }
 }
 
-fn version_bytes(version: &FileVersion) -> usize {
+pub(super) fn version_bytes(version: &FileVersion) -> usize {
     match &version.content {
         Content::Text(bytes) | Content::Binary(bytes) => bytes.len(),
         Content::Symlink(path) => path.as_os_str().len(),
@@ -508,7 +508,7 @@ fn unique_paths<'a>(
     result
 }
 
-fn exact_renames(changes: &mut Vec<Change>) {
+pub(super) fn exact_renames(changes: &mut Vec<Change>) {
     let added = unique_paths(
         changes
             .iter()

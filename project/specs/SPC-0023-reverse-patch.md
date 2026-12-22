@@ -11,8 +11,8 @@ states: [REQ-0012]
 ## Scope
 
 Press `x` or run `:reject` on a regular text hunk in Review. The preview
-shows the path, baseline and the reverse patch. In a Git worktree it
-targets the pinned Git base. The iteration lens requires an exact match
+shows the path, baseline and the reverse patch. In a Git or Jujutsu workspace it
+targets the pinned repository base. The iteration lens requires an exact match
 to a single hunk in the pinned-base comparison. In a plain directory the
 selected checkpoint serves as the baseline.
 
@@ -44,5 +44,5 @@ export create no recovery entries.
 
 If the source changed, refresh and select the hunk again. If the iteration
 hunk has a different extent or source text from the pinned-base hunk, open
-the Git base comparison to select the intended change. Renames, conflicts,
+the repository base comparison to select the intended change. Renames, conflicts,
 symlinks, binary and summary-only changes are outside the text patch path.

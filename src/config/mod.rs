@@ -28,7 +28,6 @@ pub use schema::{
     ThemeColor,
 };
 
-use crate::vcs::{VcsBackend, git::GitBackend};
 use schema::{Declaration, Layer};
 
 const OVERLAY: &str = ".remeow/config.star";
@@ -37,6 +36,7 @@ const OVERLAY: &str = ".remeow/config.star";
 pub struct Options {
     pub user_config: Option<PathBuf>,
     pub directory: Option<PathBuf>,
+    pub backend: crate::vcs::BackendChoice,
     pub trust_workspace_config: bool,
     pub leader: Option<String>,
     pub no_mouse: bool,
@@ -280,7 +280,7 @@ impl Sources {
 }
 
 pub fn workspace_root(directory: &Path) -> Result<PathBuf> {
-    match GitBackend.discover(directory) {
+    match crate::vcs::discover_repository(directory, crate::vcs::BackendChoice::Auto) {
         Ok(Some(workspace)) => Ok(workspace.root),
         Ok(None) => directory.canonicalize().map_err(Into::into),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

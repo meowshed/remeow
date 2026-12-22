@@ -183,10 +183,14 @@ impl App {
             | Command::OpenEditor
             | Command::Send => false,
             Command::PreviousWorktree => self.previous_worktree().is_some(),
-            Command::Worktree | Command::Worktrees | Command::Base => self
+            Command::Worktree | Command::Worktrees => self
                 .repository
                 .as_ref()
-                .is_some_and(|view| view.comparison.workspace.is_git()),
+                .is_some_and(|view| !view.comparison.workspace.is_directory()),
+            Command::Base => self
+                .repository
+                .as_ref()
+                .is_none_or(|view| !view.comparison.workspace.is_directory()),
             Command::ReviewRow | Command::ReviewRange | Command::ReviewScroll => {
                 self.pane_visible(Pane::Main) && !self.review.is_empty()
             }

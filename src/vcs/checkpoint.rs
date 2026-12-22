@@ -68,9 +68,12 @@ impl CaptureScope {
             .map(|path| {
                 let path = PathBuf::from(path);
                 RepoPath::from_relative(&path).map_err(io::Error::other)?;
-                if path.components().any(|part| part.as_os_str() == ".git") {
+                if path
+                    .components()
+                    .any(|part| matches!(part.as_os_str().to_str(), Some(".git" | ".jj")))
+                {
                     return Err(io::Error::other(
-                        "checkpoint cannot include Git control data",
+                        "checkpoint cannot include repository control data",
                     ));
                 }
                 Ok(path)
@@ -109,9 +112,12 @@ pub(crate) fn observe_file(
     limit: u64,
 ) -> io::Result<SnapshotFile> {
     RepoPath::from_relative(path).map_err(io::Error::other)?;
-    if path.components().any(|part| part.as_os_str() == ".git") {
+    if path
+        .components()
+        .any(|part| matches!(part.as_os_str().to_str(), Some(".git" | ".jj")))
+    {
         return Err(io::Error::other(
-            "checkpoint cannot include Git control data",
+            "checkpoint cannot include repository control data",
         ));
     }
     #[cfg(unix)]

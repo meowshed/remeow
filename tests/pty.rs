@@ -3229,6 +3229,116 @@ def decode(result, context):
 }
 
 #[test]
+fn jujutsu_review_previews_reverse_patch_and_preserves_a_stale_workspace() -> io::Result<()> {
+    if !Command::new("jj")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        eprintln!("Jujutsu compatibility fixture requires jj on PATH");
+        return Ok(());
+    }
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = root.with_file_name("linked");
+    fs::create_dir(&root)?;
+    let jj = |directory: &Path, args: &[&str]| -> io::Result<String> {
+        let output = Command::new("jj")
+            .current_dir(directory)
+            .args([
+                "--no-pager",
+                "--color=never",
+                "--config=user.name=Fixture",
+                "--config=user.email=fixture@example.com",
+            ])
+            .args(args)
+            .output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&output.stderr)));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    };
+    jj(&root, &["git", "init", "--no-colocate"])?;
+    fs::write(root.join("tracked.txt"), "JJ_BASE_VERSION\n")?;
+    jj(&root, &["new", "-m", "Working copy fixture"])?;
+    jj(
+        &root,
+        &[
+            "workspace",
+            "add",
+            "-r",
+            "@-",
+            "--name",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    )?;
+    fs::write(linked.join("tracked.txt"), "JJ_CURRENT_VERSION\n")?;
+    let state = area.path().join("state");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&linked)
+        .env("XDG_STATE_HOME", &state)
+        .env_remove("REMEOW_VCS");
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("JJ_CURRENT_VERSION")?;
+    terminal.send(b"]cx")?;
+    terminal.expect_visible(":reject_patch")?;
+    let patch = area.path().join("reverse.patch");
+    terminal.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
+    terminal.expect_visible("Patch exported")?;
+    assert!(fs::read_to_string(patch)?.contains("-JJ_CURRENT_VERSION\n+JJ_BASE_VERSION"));
+    assert_eq!(
+        fs::read_to_string(linked.join("tracked.txt"))?,
+        "JJ_CURRENT_VERSION\n"
+    );
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    jj(
+        &root,
+        &[
+            "--ignore-working-copy",
+            "rebase",
+            "-r",
+            "linked@",
+            "-d",
+            "root()",
+        ],
+    )?;
+    let local_state = linked.join(".jj/working_copy/checkout");
+    let before = fs::read(&local_state)?;
+    let operation = [
+        "--at-operation=@",
+        "--ignore-working-copy",
+        "op",
+        "log",
+        "-n",
+        "1",
+        "--no-graph",
+        "-T",
+        "id",
+    ];
+    let head = jj(&linked, &operation)?;
+    let mut resumed = Pty::spawn(&mut command, false)?;
+    resumed.expect_visible("JJ_CURRENT_VERSION")?;
+    resumed.expect_visible("Jujutsu workspace is stale")?;
+    resumed.send(b":base root()\r")?;
+    resumed.expect_visible("root()")?;
+    resumed.send(b"\x03")?;
+    resumed.finish(true)?;
+    resumed.restored()?;
+    assert_eq!(fs::read(&local_state)?, before);
+    assert_eq!(jj(&linked, &operation)?, head);
+    assert_eq!(
+        fs::read_to_string(linked.join("tracked.txt"))?,
+        "JJ_CURRENT_VERSION\n"
+    );
+    Ok(())
+}
+
+#[test]
 fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");

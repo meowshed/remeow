@@ -230,7 +230,9 @@ impl WatchPaths {
         let mut paths = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
-            if entry.file_name() != ".git" && entry.file_type()?.is_dir() {
+            if !matches!(entry.file_name().to_str(), Some(".git" | ".jj"))
+                && entry.file_type()?.is_dir()
+            {
                 if paths.len() >= PATH_LIMIT {
                     return Err(io::Error::other("too many top-level watch directories"));
                 }
@@ -297,7 +299,7 @@ impl WatchPaths {
             let Ok(relative) = path.strip_prefix(&self.root) else {
                 continue;
             };
-            if relative == Path::new(".git") {
+            if matches!(relative.to_str(), Some(".git" | ".jj")) {
                 return Signal::Unknown { restart: true };
             }
             if folder || (structural && fs::symlink_metadata(&path).is_ok_and(|info| info.is_dir()))

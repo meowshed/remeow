@@ -202,10 +202,10 @@ impl App {
     pub(super) fn reject_action(&mut self, action: &Invocation) -> Option<Update> {
         let view = self.repository.as_ref()?;
         let workspace = &view.comparison.workspace;
-        let base = if workspace.is_git() {
-            &view.git_base
-        } else {
+        let base = if workspace.is_directory() {
             &view.comparison.base
+        } else {
+            &view.git_base
         };
         let request = match action.command {
             Command::Reject | Command::StageAccepted
