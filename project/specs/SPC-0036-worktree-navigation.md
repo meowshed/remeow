@@ -43,8 +43,10 @@ their existing worktree stores.
 - Up to 32 visited worktrees are retained by backend identity. On exit,
   one local SQLite record in the starting checkout's store saves the
   navigation history. Launching again from that checkout reopens the most
-  recent matching worktree in the current Git worktree list. Plain folder
-  launches use their own existing review workflow.
+  recent matching worktree in the current Git worktree list. A Git
+  comparison using the selector `HEAD` resolves that reference on a new
+  launch. Other saved base selectors and checkpoints retain their earlier
+  comparison. Plain folder launches use their existing review workflow.
 
 ## Failure paths
 

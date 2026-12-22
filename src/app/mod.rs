@@ -311,7 +311,7 @@ impl App {
             .is_none_or(|view| view.comparison.workspace.root != scan.directory())
             && !scan.directory_mode()
         {
-            scan.restore(self.navigation.retained_views());
+            scan.restore(self.navigation.retained_views(self.repository.is_none()));
         }
         if scan.directory() != self.workspace
             || self

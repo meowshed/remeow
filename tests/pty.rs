@@ -1314,7 +1314,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     let mut restarted = Pty::spawn(&mut command, false)?;
     restarted.expect(b"CONVERSATION_AGENT", 0)?;
     restarted.send(b":thread general\r")?;
-    restarted.expect(b"FOLLOWUP_MESSAGE", 0)?;
+    restarted.expect_visible("FOLLOWUP_MESSAGE")?;
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()

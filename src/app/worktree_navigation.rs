@@ -169,8 +169,12 @@ impl History {
         Ok(())
     }
 
-    pub(super) fn retained_views(&self) -> Vec<Bookmark> {
-        self.entries.clone()
+    pub(super) fn retained_views(&self, starting: bool) -> Vec<Bookmark> {
+        self.entries
+            .iter()
+            .filter(|view| !starting || view.base.label != "HEAD" || view.checkpoint.is_some())
+            .cloned()
+            .collect()
     }
 
     fn remember(&mut self, view: Bookmark) {
