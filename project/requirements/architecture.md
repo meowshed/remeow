@@ -30,3 +30,19 @@ Verification and scope are specified in [#3](https://github.com/meowshed/remeow/
 Remeow MUST pass its published end-to-end integration, recovery, and supported-terminal verification before a v1 release.
 
 Verification and scope are specified in [#21](https://github.com/meowshed/remeow/issues/21).
+
+## REQ-0043
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Workspace dashboard product decision
+- tests: [src/app/tests.rs, tests/pty.rs]
+
+ReMeow MUST let reviewers configure workspace dashboard profiles and bounded
+widgets in Starlark, open exact review destinations with registered commands,
+and refresh the dashboard without blocking terminal input.
+
+Verification and scope are specified in [#53](https://github.com/meowshed/remeow/issues/53)
+and [SPC-0038](../specs/SPC-0038-workspace-dashboard.md).

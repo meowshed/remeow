@@ -137,7 +137,19 @@ impl Element {
 
 impl Job {
     pub(crate) fn run(self, cancel: &CancellationToken) -> Result<ResultView> {
-        let sessions = self.data.registry.as_ref().map_or_else(
+        let visible_slots = self
+            .slots
+            .iter()
+            .filter(|slot| slot.visible && self.only.as_ref().is_none_or(|id| id == &slot.widget));
+        let needs_sessions = visible_slots.clone().any(|slot| {
+            slot.widget == "sessions"
+                || self
+                    .widgets
+                    .get(&slot.widget)
+                    .is_some_and(|widget| widget.value.inputs.contains(&Input::Sessions))
+        });
+        let registry = self.data.registry.as_ref().filter(|_| needs_sessions);
+        let sessions = registry.map_or_else(
             || Ok(Vec::new()),
             |origin| {
                 Store::existing(origin).and_then(|store| {
@@ -146,12 +158,9 @@ impl Job {
             },
         );
         let mut panels = Vec::new();
-        for slot in &self.slots {
+        for slot in visible_slots {
             if cancel.is_cancelled() {
                 return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into());
-            }
-            if !slot.visible || self.only.as_ref().is_some_and(|id| id != &slot.widget) {
-                continue;
             }
             let title = match slot.widget.as_str() {
                 "worktrees" => "Recent worktrees",
