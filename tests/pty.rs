@@ -3501,10 +3501,13 @@ fn dashboard_startup_and_profile_selection_open_the_exact_worktree() -> io::Resu
     terminal.expect_visible("Resume review")?;
     terminal.send(b":dashboard_profile workspace\r")?;
     terminal.expect_visible("Recent worktrees")?;
+    let before_resize = terminal.output.len();
     terminal.resize(50, 16)?;
-    terminal.expect_visible("feature-linked")?;
+    terminal.expect(b"feature-linked", before_resize)?;
     terminal.expect_hidden("Saved sessions")?;
-    terminal.send(b"/feature-linked\r")?;
+    terminal.send(b"/feature-linked")?;
+    terminal.expect_visible("/feature-linked · Esc finish")?;
+    terminal.send(b"\r")?;
     terminal.expect_visible("LINKED_DASHBOARD_TARGET")?;
     terminal.expect_hidden("Dashboard · workspace")?;
     terminal.send(b"\x03")?;
