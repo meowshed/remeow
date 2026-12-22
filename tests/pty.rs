@@ -178,13 +178,20 @@ impl Pty {
         }
     }
 
+    #[track_caller]
     fn finish(&mut self, success: bool) -> io::Result<()> {
         let deadline = Instant::now() + WAIT;
         let status: ExitStatus = loop {
             if let Some(status) = self.child.try_wait()? {
                 break status;
             }
-            assert!(Instant::now() < deadline, "PTY child did not exit");
+            assert!(
+                Instant::now() < deadline,
+                "PTY child {} did not exit (alternate screen released: {}, bracketed paste disabled: {})",
+                self.child.id(),
+                position(&self.output, LEAVE_SCREEN).is_some(),
+                position(&self.output, DISABLE_PASTE).is_some()
+            );
             self.receive(Duration::from_millis(20))?;
         };
         while self.master.is_some() && self.receive(Duration::ZERO)? {}

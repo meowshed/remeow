@@ -118,18 +118,17 @@ impl<T: Send + 'static> Workers<T> {
     }
 
     pub fn set_workspace(&mut self, workspace: WorkspaceVersion) {
-        if self.workspace != workspace {
-            if self.workspace.session != workspace.session {
-                self.cancel_read(ReadKind::Tracker);
+        if self.workspace == workspace {
+            return;
+        }
+        let session_changed = self.workspace.session != workspace.session;
+        self.workspace = workspace;
+        for kind in ReadKind::ALL {
+            match kind {
+                ReadKind::Config => {}
+                ReadKind::Tracker if !session_changed => {}
+                kind => self.cancel_read(kind),
             }
-            self.workspace = workspace;
-            self.cancel_read(ReadKind::Refresh);
-            self.cancel_read(ReadKind::Search);
-            self.cancel_read(ReadKind::Picker);
-            self.cancel_read(ReadKind::PickerPreview);
-            self.cancel_read(ReadKind::LanguagePlan);
-            self.cancel_read(ReadKind::Conversation);
-            self.cancel_read(ReadKind::Dashboard);
         }
     }
 
