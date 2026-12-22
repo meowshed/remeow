@@ -504,7 +504,17 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             ReadResult::Reject(response) => Ok(*response),
                             _ => Err(io::Error::other("unexpected reverse patch completion")),
                         });
-                        app.finish_reject(completion.ticket, outcome);
+                        if app.finish_reject(completion.ticket, outcome) {
+                            if runtime.workers.reading(ReadKind::Refresh) {
+                                reconcile_after_scan = Some(completion.ticket.workspace.session);
+                            } else {
+                                request_repository(
+                                    &mut app,
+                                    &mut runtime,
+                                    RepositoryRequest::Refresh,
+                                );
+                            }
+                        }
                     }
                     (Lane::Effect, result) if app.checkpoint_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {

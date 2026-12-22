@@ -2286,3 +2286,82 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn explicit_stage_preserves_existing_index_and_neighboring_worktree_changes() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(&root, &["config", "core.autocrlf", "false"])?;
+    let source = root.join("source file.txt");
+    let spacer = |side| {
+        (0..10)
+            .map(|n| format!("{side} context {n}\n"))
+            .collect::<String>()
+    };
+    let (a, b) = (spacer("first"), spacer("second"));
+    let base = format!("Base top\n{a}Base middle\n{b}Base end\n");
+    let initially_staged = format!("PREEXISTING_INDEX\n{a}Base middle\n{b}Base end\n");
+    let current = format!("PREEXISTING_INDEX\n{a}ACCEPT_THIS_CHANGE\n{b}UNREVIEWED_NEIGHBOR\n");
+    let final_index = format!("PREEXISTING_INDEX\n{a}ACCEPT_THIS_CHANGE\n{b}Base end");
+    fs::write(&source, &base)?;
+    fixture_git(&root, &["add", "--", "source file.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(&source, &initially_staged)?;
+    fixture_git(&root, &["add", "--", "source file.txt"])?;
+    fs::write(&source, &current)?;
+    let index = fs::read(root.join(".git/index"))?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"ACCEPT_THIS_CHANGE", 0)?;
+    terminal.send(b"]c]ca:stage_accepted\r")?;
+    terminal.expect(b"+ACCEPT_THIS_CHANGE", 0)?;
+    let changed = current.replace("ACCEPT_THIS_CHANGE", "EXTERNAL_WORKTREE_EDIT");
+    fs::write(&source, &changed)?;
+    let before = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"unavailable", before)?;
+    assert_eq!(fs::read(root.join(".git/index"))?, index);
+    assert_eq!(fs::read_to_string(&source)?, changed);
+    assert!(
+        store
+            .session("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .state
+            .marks
+            .iter()
+            .any(|entry| entry.state == ReviewState::Accepted)
+    );
+
+    fs::write(&source, &current)?;
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    let before = terminal.output.len();
+    terminal.send(b":stage_accepted\r")?;
+    terminal.expect(b"+ACCEPT_THIS_CHANGE", before)?;
+    terminal.send(b"\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if fixture_git(&root, &["show", ":source file.txt"])? == final_index {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "accepted hunk did not reach the index"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    assert_eq!(fs::read_to_string(&source)?, current);
+    assert!(!root.join(".git/index.lock").exists());
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

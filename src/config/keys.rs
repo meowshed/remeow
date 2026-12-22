@@ -52,6 +52,7 @@ pub enum Command {
     Reject,
     ExportReject,
     UndoReject,
+    StageAccepted,
     Protect,
     Protections,
     InspectProtection,
@@ -368,6 +369,11 @@ impl Command {
             "Inspect local recovery history",
         ),
         (
+            Self::StageAccepted,
+            "stage_accepted",
+            "Preview staging the accepted hunk",
+        ),
+        (
             Self::Protect,
             "protect",
             "Protect the selected current source",
@@ -522,6 +528,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("<Leader> p", Command::Basket),
     ("x", Command::Reject),
     ("u", Command::UndoReject),
+    ("Alt-s", Command::StageAccepted),
     ("<Leader> L", Command::Protect),
     ("<Leader> P", Command::Protections),
     ("o", Command::ProtectionSource),
