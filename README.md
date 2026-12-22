@@ -50,6 +50,9 @@ document. Leader `g` shows the saved agent for the current worktree. The
 Bound agents can read incremental thread updates and post replies with
 `remeow comments`. See the [comments CLI](project/specs/SPC-0014-comments-cli.md).
 
+Use `:references` to inspect requirements, specifications, task links and
+check evidence saved by an [external workflow](project/specs/SPC-0041-embedded-workflows.md).
+
 Use Leader `t` for General and code threads. Press `c` to write a message
 for the bound agent. Replies appear in the open TUI. Leader `T` can focus
 the agent terminal through a configured host profile. See

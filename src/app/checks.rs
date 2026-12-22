@@ -279,7 +279,7 @@ impl App {
             }
             Command::Choose => {
                 let url = self.checks.runs().get(self.checks.selected)?.url.as_ref()?;
-                valid_link(url).then(|| Update::OpenCheckLink(url.clone()))
+                valid_link(url).then(|| Update::OpenLink(url.clone()))
             }
             Command::LanguageDefinition => {
                 let run = self.checks.runs().get(self.checks.selected)?;

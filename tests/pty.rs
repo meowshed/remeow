@@ -3801,3 +3801,68 @@ def decode(result, context):
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn workflow_references_created_headlessly_open_their_source_in_review() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    let artifact = area.path().join("reference.json");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("design.md"), "# APPROVED_DESIGN_CONTEXT\n")?;
+    fs::write(root.join("implementation.rs"), "const INITIAL: i32 = 1;\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "review baseline"])?;
+    let run = |arguments: &[&str]| -> io::Result<serde_json::Value> {
+        let output = Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .current_dir(area.path())
+            .env("XDG_STATE_HOME", &state)
+            .arg("--workspace")
+            .arg(&root)
+            .args(arguments)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let capture = run(&["state", "capture", "--json"])?;
+    let checkpoint = capture["data"]["snapshot"]["id"].as_i64().unwrap();
+    fs::write(
+        &artifact,
+        serde_json::to_vec(&serde_json::json!({
+            "kind": "specification", "id": "SPC-0042", "label": "Design approved in an external workflow",
+            "version": "2", "path": [{"encoding": "utf8", "value": "design.md"}],
+            "checked_input": {"kind": "checkpoint", "id": checkpoint},
+        }))?,
+    )?;
+    run(&[
+        "state",
+        "references",
+        "put",
+        artifact.to_str().unwrap(),
+        "--json",
+    ])?;
+    fs::write(
+        root.join("implementation.rs"),
+        "const AGENT_CHANGE: i32 = 2;\n",
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("AGENT_CHANGE")?;
+    terminal.send(b":references\r")?;
+    terminal.expect_visible("Design approved in an external workflow")?;
+    terminal.expect_visible(&format!("Checked checkpoint #{checkpoint}"))?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("APPROVED_DESIGN_CONTEXT")?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.send(b"\x0f")?;
+    terminal.expect_visible("AGENT_CHANGE")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

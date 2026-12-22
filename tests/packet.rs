@@ -322,3 +322,47 @@ fn explicit_protection_has_its_own_version_and_preserves_legacy_imports() {
     let schema: Value = serde_json::from_str(PROTECTION_SCHEMA).unwrap();
     assert_eq!(schema["properties"]["schema_version"]["const"], 2);
 }
+
+#[test]
+fn workflow_references_round_trip_without_changing_legacy_packet_versions() {
+    use remeow::packet::{CheckOutcome, CheckedInput, REFERENCE_SCHEMA, Reference, ReferenceKind};
+
+    let mut content = task();
+    assert!(content.references.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(
+            &ReviewPacket::build(content.clone(), Selection::default())
+                .unwrap()
+                .to_json()
+                .unwrap()
+        )
+        .unwrap()["schema_version"],
+        1,
+    );
+    content.references.push(Reference {
+        kind: ReferenceKind::Check,
+        id: "local-5".into(),
+        label: "Design approval".into(),
+        version: Some("2".into()),
+        path: None,
+        url: Some("https://example.com/checks/5".into()),
+        checked_input: Some(CheckedInput::Checkpoint { id: 8 }),
+        outcome: Some(CheckOutcome::Passed),
+        note: None,
+    });
+    let packet = ReviewPacket::build(content, Selection::default()).unwrap();
+    let raw = packet.to_json().unwrap();
+    let mut wire: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(wire["schema_version"], 3);
+    assert_eq!(ReviewPacket::read_json(raw.as_slice()).unwrap(), packet);
+    assert!(
+        packet
+            .to_markdown()
+            .contains("Checked input: checkpoint #8")
+    );
+    assert!(packet.to_markdown().contains("Result: passed"));
+    wire["schema_version"] = json!(2);
+    assert!(ReviewPacket::read_json(wire.to_string().as_bytes()).is_err());
+    let schema: Value = serde_json::from_str(REFERENCE_SCHEMA).unwrap();
+    assert_eq!(schema["properties"]["schema_version"]["const"], 3);
+}

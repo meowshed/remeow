@@ -20,7 +20,7 @@ pub struct Snapshot {
     pub manifest: Manifest,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct SnapshotInfo {
     pub id: i64,
     pub session_id: String,
@@ -28,13 +28,13 @@ pub struct SnapshotInfo {
     pub pinned: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct CaptureOutcome {
     pub snapshot: SnapshotInfo,
     pub pruned: Vec<i64>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct StorageStats {
     pub snapshots: u32,
     pub manifest_rows: u32,

@@ -16,6 +16,7 @@ pub(crate) mod markdown;
 mod pointer;
 mod prompt;
 mod protection;
+pub(crate) mod references;
 pub(crate) mod reject;
 pub(crate) mod repository;
 pub(crate) mod risk;
@@ -89,6 +90,7 @@ pub enum Modal {
     WorkspaceSession(workspace_sessions::Dialog),
     Dashboard,
     Checks,
+    References,
     AgentTarget {
         selected: Option<PathBuf>,
         path: String,
@@ -187,7 +189,8 @@ pub enum Update {
     ConversationRefresh,
     DashboardRefresh,
     Checks,
-    OpenCheckLink(String),
+    OpenLink(String),
+    References,
     Launch(Box<launch::Request>),
     WorktreeTask(Box<worktree_tasks::Request>),
     WorkspaceSession(Box<workspace_sessions::Work>),
@@ -229,6 +232,7 @@ pub struct App {
     pub(crate) sessions: workspace_sessions::State,
     pub(crate) dashboard: dashboard::Dashboard,
     pub(crate) checks: checks::Checks,
+    pub(crate) references: references::References,
     pub(crate) live_status: live_status::LiveStatus,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
@@ -288,6 +292,7 @@ impl App {
             sessions: workspace_sessions::State::default(),
             dashboard: dashboard::Dashboard::default(),
             checks: checks::Checks::default(),
+            references: references::References::default(),
             live_status: live_status::LiveStatus::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,

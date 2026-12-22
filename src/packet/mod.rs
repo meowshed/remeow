@@ -2,6 +2,7 @@
 
 mod markdown;
 mod path;
+mod reference;
 
 use std::{collections::HashSet, io::Read};
 
@@ -10,11 +11,14 @@ use serde::{Deserialize, Serialize};
 
 pub use self::path::{PathComponent, RepoPath};
 use crate::vcs::{BackendId, Revision};
+pub use reference::{CheckOutcome, CheckedInput, MAX_REFERENCES, Reference, ReferenceKind};
 
 pub const SCHEMA_VERSION: u32 = 1;
 pub const SCHEMA: &str = include_str!("../../schemas/review-packet-v1.json");
 pub const PROTECTION_SCHEMA_VERSION: u32 = 2;
 pub const PROTECTION_SCHEMA: &str = include_str!("../../schemas/review-packet-v2.json");
+pub const REFERENCE_SCHEMA_VERSION: u32 = 3;
+pub const REFERENCE_SCHEMA: &str = include_str!("../../schemas/review-packet-v3.json");
 pub const MAX_JSON_BYTES: usize = 512 * 1024;
 pub const MAX_EXCERPT_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_INSTRUCTION_BYTES: usize = 16 * 1024;
@@ -43,6 +47,8 @@ pub struct PacketContent {
     pub accepted: Vec<AcceptedRegion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protected: Vec<ProtectedRegion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<Reference>,
     pub exclusions: Vec<Exclusion>,
 }
 
@@ -209,7 +215,9 @@ impl Default for Selection {
 
 impl ReviewPacket {
     pub fn build(mut content: PacketContent, selection: Selection) -> Result<Self> {
-        let version = if !content.protected.is_empty()
+        let version = if !content.references.is_empty() {
+            REFERENCE_SCHEMA_VERSION
+        } else if !content.protected.is_empty()
             || content
                 .exclusions
                 .iter()
@@ -305,7 +313,10 @@ impl ReviewPacket {
         let Header { schema_version } =
             serde_json::from_slice(&bytes).context("read packet schema version")?;
         ensure!(
-            matches!(schema_version, SCHEMA_VERSION | PROTECTION_SCHEMA_VERSION),
+            matches!(
+                schema_version,
+                SCHEMA_VERSION | PROTECTION_SCHEMA_VERSION | REFERENCE_SCHEMA_VERSION
+            ),
             "unsupported packet schema version {schema_version}"
         );
         let wire: WirePacket = serde_json::from_slice(&bytes).context("decode review packet")?;
@@ -325,6 +336,11 @@ impl ReviewPacket {
     }
 
     fn validated(content: PacketContent, schema_version: u32) -> Result<Self> {
+        ensure!(
+            schema_version == REFERENCE_SCHEMA_VERSION || content.references.is_empty(),
+            "references require packet schema version 3"
+        );
+        reference::validate_references(&content.references)?;
         let legacy = schema_version == SCHEMA_VERSION;
         if legacy {
             ensure!(

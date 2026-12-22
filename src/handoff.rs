@@ -26,6 +26,7 @@ pub struct Draft {
     pub instruction: String,
     pub pins: bool,
     pub directives: bool,
+    pub references: bool,
     pub carried_pins: Vec<Pin>,
     pub source_context: Option<Workspace>,
 }
@@ -37,6 +38,7 @@ impl Draft {
             instruction: String::new(),
             pins: true,
             directives: true,
+            references: true,
             carried_pins: Vec::new(),
             source_context: None,
         }
@@ -214,6 +216,11 @@ fn prepare(
         directives: session_directives,
         accepted: Vec::new(),
         protected,
+        references: if draft.references {
+            session.state.references
+        } else {
+            Vec::new()
+        },
         exclusions: omissions,
     };
     let selection = Selection {

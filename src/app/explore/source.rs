@@ -175,6 +175,7 @@ pub struct FollowRequest {
 pub enum Request {
     Open(SourceRequest),
     OpenChecked(SourceRequest, crate::vcs::Revision),
+    OpenSnapshot(SourceRequest, i64),
     Follow(FollowRequest),
     Basket,
     Toggle(SourceLocation),
@@ -185,7 +186,9 @@ pub enum Request {
 impl Request {
     pub(crate) fn navigation(&self) -> Option<super::Navigation> {
         match self {
-            Self::Open(request) | Self::OpenChecked(request, _) => Some(request.navigation),
+            Self::Open(request)
+            | Self::OpenChecked(request, _)
+            | Self::OpenSnapshot(request, _) => Some(request.navigation),
             Self::Follow(request) => Some(request.navigation),
             _ => None,
         }
@@ -194,7 +197,7 @@ impl Request {
     pub(crate) fn is_ordered(&self) -> bool {
         !matches!(
             self,
-            Self::Open(_) | Self::OpenChecked(..) | Self::Follow(_)
+            Self::Open(_) | Self::OpenChecked(..) | Self::OpenSnapshot(..) | Self::Follow(_)
         )
     }
 
@@ -238,6 +241,20 @@ impl Request {
                 ensure!(
                     request.line < document.len(),
                     "Check line is outside the checked source"
+                );
+                Ok(Response::Opened(request, Box::new(document)))
+            }
+            Self::OpenSnapshot(request, id) => {
+                let snapshot = Store::open(&context.workspace)?.snapshot(DEFAULT_SESSION, id)?;
+                let Some(crate::vcs::snapshot::SnapshotFile::Regular { bytes, .. }) =
+                    snapshot.manifest.get(&request.path)
+                else {
+                    anyhow::bail!("Reference source was not retained in the checked checkpoint");
+                };
+                let document = Document::open(&context, request.path.clone(), cancel)?;
+                ensure!(
+                    document.identity == blake3::hash(bytes),
+                    "Reference source changed since the checked checkpoint"
                 );
                 Ok(Response::Opened(request, Box::new(document)))
             }
