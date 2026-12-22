@@ -24,3 +24,22 @@ An identical acknowledgement is safe to repeat.
 For a non-interactive Codex worker, use `codex exec` in that worktree.
 The worker needs write access to its ReMeow state directory to claim and
 acknowledge deliveries. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
+
+## Claude Code hooks
+
+[claude-hook.py](claude-hook.py) and [claude-settings.json](claude-settings.json)
+are a scoped hook example for Claude Code. Put the hook and receiver wrapper
+on the agent's `PATH`. Use an observation whose provider is `claude` and
+set `REMEOW_CLAUDE_SESSION` to the exact Claude session UUID. Start Claude
+with `--session-id "$REMEOW_CLAUDE_SESSION" --settings /path/to/claude-settings.json`.
+The hook verifies that UUID and the worktree in every event. It reports
+observed activity to `remeow agent activity` and adds a pickup hint on
+prompt submission when the bound queue or saved comment cursor has new
+work. The agent still claims, replies and acknowledges via the CLI.
+
+A native permission notification reports `needs_attention` while fresh.
+The hook sends no decision to the permission prompt. Its activity expires
+when the provider sends no fresh events. The default CLI settings and
+permission mode stay with Claude Code, and any project-specific tool
+configuration stays in the agent's settings.
+[Claude Code hook events](https://code.claude.com/docs/en/hooks)
