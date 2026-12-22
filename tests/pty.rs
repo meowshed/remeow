@@ -645,7 +645,13 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
     let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
         .map_err(io::Error::other)?;
+    let config = temp.path().join("checkpoints.star");
+    fs::write(
+        &config,
+        r#"settings = config(keymap = keymap(bindings = {"Ctrl-b": "base HEAD^", "Ctrl-y": "use_checkpoint 1"}))"#,
+    )?;
     let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.arg("--config").arg(config);
     command
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state_home);
@@ -685,9 +691,12 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     restarted.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
     let before = restarted.output.len();
-    restarted.send(b":base HEAD^\r")?;
-    restarted.expect(&head.as_bytes()[..12], before)?;
-    restarted.send(b":use_checkpoint 1\r")?;
+    // The title contains the selector after the scan. Comparing a raw SHA
+    // can fail when an unchanged cell splits its incremental terminal write.
+    restarted.send(b"\x02")?;
+    restarted.expect(b"HEAD^", before)?;
+    let before = restarted.output.len();
+    restarted.send(b"\x19")?;
     restarted.expect(b"Design", before)?;
     restarted.send(b"]cx")?;
     restarted.expect(b":reject_patch", before)?;
