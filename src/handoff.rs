@@ -1,6 +1,6 @@
 //! Shared preview and publication for review handoffs.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, ensure};
 use tokio_util::sync::CancellationToken;
@@ -12,11 +12,11 @@ use crate::{
         ComparisonScope, Exclusion, Intent, Location, OmissionReason, PacketContent, ReviewPacket,
         Section, Selection, Side,
     },
-    store::{AgentBinding, DirectiveStatus, QueueReceipt, Store},
+    store::{AgentBinding, CheckpointMetadata, DirectiveStatus, QueueReceipt, Store},
     vcs::{
-        VcsBackend, Workspace,
+        VcsBackend, Workspace, checkpoint,
         git::GitBackend,
-        snapshot::{CaptureRequest, Manifest, SnapshotFile},
+        snapshot::{Manifest, SnapshotFile},
     },
 };
 
@@ -55,7 +55,7 @@ pub fn preview(
     cancel: &CancellationToken,
 ) -> Result<Preview> {
     let store = Store::open_with_retention(workspace, storage.retention)?;
-    prepare(&store, workspace, session_id, draft, cancel)
+    prepare(&store, workspace, session_id, draft, &storage, cancel)
 }
 
 fn prepare(
@@ -63,6 +63,7 @@ fn prepare(
     workspace: &Workspace,
     session_id: &str,
     draft: &Draft,
+    storage: &Storage,
     cancel: &CancellationToken,
 ) -> Result<Preview> {
     let binding = store
@@ -71,6 +72,8 @@ fn prepare(
     let session = store
         .session(session_id)?
         .context("unknown handoff review session")?;
+    let previous = store.previous_iteration(session_id)?;
+    let previous_source = previous.map(|id| format!("checkpoint-{id}"));
     let backend = GitBackend;
     let mut omissions = Vec::new();
     let mut pins = Vec::new();
@@ -121,6 +124,16 @@ fn prepare(
             if let Some(location) = entry.attached {
                 directive.location = location;
                 session_directives.push(directive);
+            } else if directive.location.side == Side::PreviousSnapshot
+                && directive
+                    .location
+                    .source_generation
+                    .split_once(':')
+                    .map(|(id, _)| id)
+                    == previous_source.as_deref()
+                && previous.is_some()
+            {
+                session_directives.push(directive);
             } else {
                 omissions.push(Exclusion::Item {
                     section: Section::Directives,
@@ -149,9 +162,7 @@ fn prepare(
         workspace: store.packet_workspace(),
         comparison: ComparisonScope {
             baseline: session.baseline.revision,
-            previous_snapshot_id: store
-                .previous_iteration(session_id)?
-                .map(|id| id.to_string()),
+            previous_snapshot_id: previous.map(|id| id.to_string()),
             snapshot_id: None,
         },
         instruction: (!instruction.is_empty()).then(|| instruction.to_owned()),
@@ -177,6 +188,7 @@ fn prepare(
     digest.update(&packet.to_json()?);
     digest.update(&binding.id.to_le_bytes());
     digest.update(&session.version.to_le_bytes());
+    digest.update(&serde_json::to_vec(&(&storage.scope, storage.capture))?);
     let approval = digest.finalize().to_hex().to_string();
     let mut content = packet.content().clone();
     content.packet_id = format!("handoff-{approval}");
@@ -206,30 +218,15 @@ pub fn publish(
     if let Some(receipt) = store.queued_handoff(session_id, &packet_id)? {
         return Ok(receipt);
     }
-    let plan = prepare(&store, workspace, session_id, draft, cancel)?;
+    let plan = prepare(&store, workspace, session_id, draft, &storage, cancel)?;
     ensure!(
         plan.approval == approval,
         "handoff changed; open a new preview before sending"
     );
     let content = plan.packet.content();
-    let baseline = content.comparison.baseline.as_ref();
-    let retained_paths = match store.previous_iteration(session_id)? {
-        Some(id) => store
-            .snapshot(session_id, id)?
-            .manifest
-            .into_keys()
-            .collect(),
-        None => BTreeSet::new(),
-    };
-    let manifest = store.observe(
-        &GitBackend,
-        &CaptureRequest {
-            baseline,
-            retained_paths: &retained_paths,
-            limits: storage.capture,
-        },
-        cancel,
-    )?;
+    let observation = checkpoint::capture(workspace, &storage.scope, storage.capture, cancel)?;
+    let metadata = CheckpointMetadata::from_observation("Handoff", &observation, storage.capture)?;
+    let manifest = &observation.manifest;
     ensure!(
         !cancel.is_cancelled(),
         "handoff cancelled before queue publication"
@@ -242,7 +239,7 @@ pub fn publish(
     ) {
         if location.side == Side::Current {
             ensure!(
-                in_snapshot(&manifest, location)?,
+                in_snapshot(manifest, location)?,
                 "previewed source changed or was omitted from capture; refresh the handoff"
             );
         }
@@ -251,7 +248,8 @@ pub fn publish(
         session_id,
         &plan.binding,
         plan.session_version,
-        &manifest,
+        manifest,
+        &metadata,
         |snapshot_id| {
             let mut content = content.clone();
             content.comparison.snapshot_id = Some(snapshot_id.to_string());

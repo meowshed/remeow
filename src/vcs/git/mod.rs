@@ -1,5 +1,7 @@
 //! Git plumbing adapter for native worktrees.
 
+#[cfg(unix)]
+mod checkpoint;
 mod metadata;
 mod plumbing;
 #[cfg(unix)]
@@ -20,6 +22,8 @@ use super::{
     BackendId, Baseline, Capabilities, Change, ChangeKind, Comparison, Content, FileVersion,
     Provenance, Revision, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
 };
+#[cfg(unix)]
+pub(crate) use checkpoint::{observe, observe_file};
 pub(crate) use metadata::{MetadataEvent, MetadataPaths};
 use plumbing::{ObjectEntry, Objects, Tree, checked, invalid, line, object_id, run};
 use worktree::WorkingTree;

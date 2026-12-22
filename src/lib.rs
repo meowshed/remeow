@@ -43,6 +43,7 @@ enum ReadResult {
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     Handoff(Box<HandoffCompletion>),
+    Checkpoint(i64),
 }
 
 struct HandoffCompletion {
@@ -126,7 +127,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     runtime.invalidate();
                 }
                 Update::Handoff(request) => {
-                    let storage = app.settings.storage;
+                    let storage = app.settings.storage.clone();
                     let draft = request.draft();
                     let retry = draft.clone();
                     match runtime.workers.effect(move |cancel| async move {
@@ -147,9 +148,46 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     runtime.invalidate();
                 }
+                Update::Checkpoint(request) => {
+                    let storage = app.settings.storage.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        tokio::task::spawn_blocking(move || request.run(storage, &cancel))
+                            .await
+                            .map_err(io::Error::other)?
+                            .map(ReadResult::Checkpoint)
+                            .map_err(io::Error::other)
+                    }) {
+                        Ok(ticket) => app.checkpoint_ticket = Some(ticket),
+                        Err(error) => app.checkpoint_notice = Some(error.to_string()),
+                    }
+                    runtime.invalidate();
+                }
                 Update::Editor(request) => {
                     drop(input);
+                    let storage = app.settings.storage.clone();
+                    let before = storage
+                        .observe_editor
+                        .then(|| request.observe(storage.capture.file_bytes));
                     let edited = terminal.suspend(|| request.run());
+                    if let Some(before) = before
+                        && let Some(view) = &app.repository
+                    {
+                        match before.map_err(anyhow::Error::from).and_then(|before| {
+                            request.finish_observation(&view.git_base, before, &storage)
+                        }) {
+                            Ok(Some(window)) => {
+                                app.checkpoint_notice = Some(format!(
+                                    "Observed editor-window changes · #{} → #{}",
+                                    window.before, window.after
+                                ));
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                app.checkpoint_notice =
+                                    Some(format!("Editor evidence unavailable: {error:#}"))
+                            }
+                        }
+                    }
                     input = EventStream::new();
                     if let Ok(size) = terminal.size() {
                         app.handle(crossterm::event::Event::Resize(size.width, size.height));
@@ -238,6 +276,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             Err(error) => (Err(error), None),
                         };
                         if app.finish_handoff(outcome, draft) {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
+                    }
+                    (Lane::Effect, result) if app.checkpoint_ticket == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Checkpoint(id) => Ok(id),
+                            _ => Err(io::Error::other("unexpected checkpoint completion")),
+                        });
+                        if app.finish_checkpoint(completion.ticket, outcome) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
                     }
@@ -339,10 +386,11 @@ fn request_repository(
     match app.scan(request) {
         Ok((scan, workspace)) => {
             runtime.workers.set_workspace(workspace);
+            let storage = app.settings.storage.clone();
             runtime
                 .workers
                 .read_blocking(ReadKind::Refresh, move |cancel| {
-                    scan.load(workspace, &cancel)
+                    scan.load(workspace, &storage, &cancel)
                         .map(|view| ReadResult::Repository(view.map(Box::new)))
                 });
         }

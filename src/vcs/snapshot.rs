@@ -17,7 +17,7 @@ pub struct CaptureRequest<'a> {
     pub limits: CaptureLimits,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct CaptureLimits {
     pub file_bytes: u64,
     pub total_bytes: u64,
@@ -36,7 +36,7 @@ impl Default for CaptureLimits {
 
 pub type Manifest = BTreeMap<PathBuf, SnapshotFile>;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum SnapshotFile {
     Absent,
     Regular {
@@ -52,7 +52,7 @@ pub enum SnapshotFile {
     },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum OpaqueKind {
     Gitlink,
     NestedRepository,

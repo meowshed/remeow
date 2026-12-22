@@ -1,4 +1,5 @@
 pub(crate) mod binding;
+pub(crate) mod checkpoints;
 mod chord;
 mod commands;
 pub(crate) mod directives;
@@ -78,6 +79,10 @@ pub enum Modal {
     AgentPending,
     AgentPreview(Box<binding::Preview>),
     Handoff(handoff::Dialog),
+    CompareAgainst {
+        selected: usize,
+    },
+    CheckpointName(String),
     Files {
         query: String,
         selected: usize,
@@ -127,6 +132,7 @@ pub enum Update {
     Directive(directives::Request),
     Agent(Box<binding::Request>),
     Handoff(Box<handoff::Request>),
+    Checkpoint(Box<checkpoints::Request>),
 }
 
 pub struct App {
@@ -139,6 +145,8 @@ pub struct App {
     pub(crate) binding_notice: Option<String>,
     pub(crate) handoff_ticket: Option<Ticket>,
     pub(crate) handoff_notice: Option<String>,
+    pub(crate) checkpoint_ticket: Option<Ticket>,
+    pub(crate) checkpoint_notice: Option<String>,
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
@@ -175,6 +183,8 @@ impl App {
             binding_notice: None,
             handoff_ticket: None,
             handoff_notice: None,
+            checkpoint_ticket: None,
+            checkpoint_notice: None,
             reattach_directive: None,
             draft_retry: None,
             repository_notice: None,
@@ -242,6 +252,7 @@ impl App {
                     self.reattach_directive = None;
                     self.draft_retry = None;
                     self.handoff_notice = None;
+                    self.checkpoint_notice = None;
                     self.mode = Mode::Normal;
                 } else if self.explore.mode == explore::MajorMode::Review
                     && let Some(error) = self.explore.editor_error.take()
@@ -382,6 +393,10 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if let Some(Modal::CheckpointName(name)) = &mut self.modal {
+                    checkpoints::append_name(name, &value);
+                    return Update::Redraw;
+                }
                 if let Some(Modal::Handoff(handoff::Dialog::Draft(draft))) = &mut self.modal {
                     handoff::paste(draft, &value);
                     return Update::Redraw;

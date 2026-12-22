@@ -51,6 +51,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .repository_notice
         .as_deref()
         .or(app.handoff_notice.as_deref())
+        .or(app.checkpoint_notice.as_deref())
         .or(app.binding_notice.as_deref())
         .or(app.explore.notice.as_deref())
         .or(app.directives.notice.as_deref())
@@ -267,6 +268,45 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Config error", lines)
         }
         Modal::Prompt(_) => unreachable!("prompt rendered above"),
+        Modal::CompareAgainst { selected } => {
+            let options = app.comparison_options();
+            let visible = usize::from(area.height.saturating_sub(4)).max(1);
+            let first = selected.saturating_sub(visible.saturating_sub(1));
+            let mut lines = Vec::new();
+            for (index, (label, request)) in
+                options.into_iter().enumerate().skip(first).take(visible)
+            {
+                if let Some(request) = request {
+                    let selector = match request {
+                        crate::app::RepositoryRequest::Git => "git".to_owned(),
+                        crate::app::RepositoryRequest::Checkpoint(id) => id.to_string(),
+                        _ => unreachable!("comparison picker options"),
+                    };
+                    modal_actions.push((
+                        lines.len(),
+                        Invocation {
+                            command: Command::UseCheckpoint,
+                            argument: Argument::Text(selector),
+                        },
+                    ));
+                }
+                let marker = if index == *selected { "›" } else { " " };
+                lines.push(Line::raw(format!("{marker} {}", display_text(&label))));
+            }
+            modal_actions.push((lines.len(), Invocation::plain(Command::CreateCheckpoint)));
+            lines.push(Line::raw("Create checkpoint · Leader C"));
+            ("Compare against", lines)
+        }
+        Modal::CheckpointName(name) => {
+            modal_actions.push((1, Invocation::plain(Command::Choose)));
+            (
+                "Create checkpoint",
+                vec![
+                    Line::raw(format!("Name › {}", display_text(name))),
+                    Line::raw("Enter capture · Esc cancel"),
+                ],
+            )
+        }
         Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
         Modal::Handoff(Dialog::Draft(draft)) => {
             let mut lines = vec![Line::raw("Goal · Alt-Enter newline")];
@@ -294,12 +334,20 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 .iter()
                 .skip(*offset)
                 .take(usize::from(area.height.saturating_sub(3)))
-                .map(|entry| {
+                .enumerate()
+                .map(|(index, entry)| {
                     let state = match (entry.acknowledged, entry.consumer.as_ref()) {
                         (true, _) => "acknowledged",
                         (_, Some(_)) => "claimed",
                         _ => "queued",
                     };
+                    modal_actions.push((
+                        index,
+                        Invocation {
+                            command: Command::UseCheckpoint,
+                            argument: Argument::Text(entry.snapshot_id.to_string()),
+                        },
+                    ));
                     Line::raw(format!(
                         "Iteration {} · binding {} · {state}",
                         entry.iteration, entry.binding_id
@@ -309,7 +357,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             if lines.is_empty() {
                 lines.push(Line::raw("No queued handoffs"));
             }
-            lines.push(Line::raw("j/k scroll · Esc close"));
+            lines.push(Line::raw("Click compare · j/k scroll · Esc close"));
             ("Handoffs", lines)
         }
         Modal::Files { query, selected } => {

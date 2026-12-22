@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: version-control
-revised: 2026-12-20
+revised: 2026-12-21
 ---
 
 # Version control requirements
@@ -41,3 +41,16 @@ Verification and scope are specified in [#25](https://github.com/meowshed/remeow
 Remeow MUST support the local review and feedback loop for a Sapling workspace through a Starlark backend.
 
 Verification and scope are specified in [#26](https://github.com/meowshed/remeow/issues/26).
+
+## REQ-0028
+
+- class: functional
+- status: approved
+- revised: 2026-12-21
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/store.rs, tests/pty.rs]
+
+Remeow MUST compare retained filesystem checkpoints with observed worktree contents independently of Git revisions or staging, and record the capture scope with each checkpoint.
+
+Verification and scope are specified in [#39](https://github.com/meowshed/remeow/issues/39).

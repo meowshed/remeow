@@ -1,0 +1,66 @@
+---
+id: SPC-0016
+artifact: spec
+status: live
+revised: 2026-12-21
+states: [REQ-0028]
+---
+
+# Review filesystem checkpoints
+
+## Scope
+
+Review compares disk contents with a named checkpoint or with the snapshot
+recorded when a handoff entered the local queue. The Git base is a separate
+selectable endpoint. A checkpoint comparison reports net changes observed
+within its file inventory, including edits from anyone sharing the worktree.
+
+## Boundary
+
+Checkpoints store their ID, label, capture time, path scope, ignore rules,
+and file and inventory limits. Git control paths are excluded. Nested Git
+worktrees appear as opaque entries. Directory scans use file descriptors
+and preserve symlinks as links. Capture verifies a consistent observation
+before committing it.
+
+Starlark storage settings accept worktree-relative paths:
+
+```python
+settings = config(storage = storage(
+    include = ["local/design-draft.md"],
+    exclude = ["build", "artifacts"],
+    observe_editor = True,
+))
+```
+
+An include can admit an otherwise ignored path, including a file in an
+ignored directory. Explicit excludes take precedence. At capture, the
+walker reads `.gitignore` files along the visible path hierarchy. The
+checkpoint retains those rules and reapplies them when reading the current
+endpoint. Git's index and branch history have no role in the inventory.
+
+## Behaviour
+
+- `Tab` switches between Git and the last queued handoff. With a saved
+  manual checkpoint and no handoff, Tab uses the most recent checkpoint.
+  Leader `b` or `:compare_against` opens the picker. Choose Git or a specific
+  retained snapshot. A handoff receipt also opens that iteration's snapshot.
+- Leader `C` or `:checkpoint [NAME]` captures a manual checkpoint. The CLI
+  accepts `state capture --name NAME`, `state diff ID` and `state scope ID`.
+  The scope command lists the configured paths and sampled entry exclusions.
+- Checkpoint review shows its name, age, included and excluded counts and
+  unavailable content. It preserves current-side positions when available
+  across both comparisons. A unique byte-identical delete and addition can
+  appear as a rename. Refresh reads disk again using the same scope.
+- Enable `observe_editor` for a foreground editor. Opening `E` can retain
+  the target file's before and after images. `state editor-windows` shows
+  the two snapshot IDs for each recorded window. The images preserve all
+  changes observed in that window. The handoff baseline keeps its identity.
+
+## Failure paths
+
+If active writes prevent a consistent scan, the existing comparison stays
+visible and a refresh diagnostic explains the failure. Capture rejects a
+checkpoint with unavailable in-scope source. Comparison reports unavailable
+entries separately and preserves the last known source evidence. A review
+snapshot without recorded policy uses the current capture settings.

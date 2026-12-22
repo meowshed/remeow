@@ -60,6 +60,10 @@ fn review_app() -> App {
         locked: false,
     };
     app.scanned(Ok(Some(RepositoryView {
+        git_base: comparison.base.clone(),
+        checkpoint: None,
+        checkpoints: Vec::new(),
+        previous_handoff: None,
         comparison: comparison.into(),
         review: review.into(),
         refs: vec!["feature/one".into(), "feature/two".into()],

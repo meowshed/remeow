@@ -29,6 +29,10 @@ Bound agents can read incremental thread updates and post replies with
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 
+Use `Tab` to review changes since a handoff or a saved filesystem
+checkpoint. Leader `b` chooses the comparison and Leader `C` creates a
+named checkpoint. See [checkpoint comparison](project/specs/SPC-0016-checkpoint-comparison.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

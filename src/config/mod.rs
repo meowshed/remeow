@@ -446,6 +446,8 @@ impl Settings {
             },
             "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
             "storage": {
+                "include": self.storage.scope.include, "exclude": self.storage.scope.exclude,
+                "observe_editor": self.storage.observe_editor,
                 "file_bytes": self.storage.capture.file_bytes, "capture_bytes": self.storage.capture.total_bytes,
                 "capture_paths": self.storage.capture.paths, "retained_snapshots": self.storage.retention.snapshots,
                 "manifest_rows": self.storage.retention.manifest_rows, "blob_bytes": self.storage.retention.blob_bytes,

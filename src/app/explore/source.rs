@@ -294,6 +294,27 @@ pub struct EditorRequest {
 }
 
 impl EditorRequest {
+    pub(crate) fn observe(&self, limit: u64) -> io::Result<crate::vcs::snapshot::SnapshotFile> {
+        crate::vcs::checkpoint::observe_file(&self.workspace, &self.path, limit)
+    }
+
+    pub(crate) fn finish_observation(
+        &self,
+        base: &crate::vcs::Baseline,
+        before: crate::vcs::snapshot::SnapshotFile,
+        storage: &crate::config::Storage,
+    ) -> anyhow::Result<Option<crate::store::EditorWindow>> {
+        let after = self.observe(storage.capture.file_bytes)?;
+        if before == after {
+            return Ok(None);
+        }
+        let mut store = Store::open_with_retention(&self.workspace, storage.retention)?;
+        if store.session(DEFAULT_SESSION)?.is_none() {
+            store.open_session(DEFAULT_SESSION, base)?;
+        }
+        store.record_editor_window(DEFAULT_SESSION, &self.path, before, after)
+    }
+
     pub(crate) fn run(&self) -> io::Result<()> {
         GitBackend.source_text(&self.workspace, &self.path)?;
         let configured = ["VISUAL", "EDITOR"]

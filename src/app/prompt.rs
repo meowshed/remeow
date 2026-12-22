@@ -235,6 +235,18 @@ impl App {
                         })
                         .collect()
                 }
+                Command::UseCheckpoint => self
+                    .comparison_options()
+                    .into_iter()
+                    .filter_map(|(detail, request)| {
+                        let value = match request? {
+                            crate::app::RepositoryRequest::Git => "git".to_owned(),
+                            crate::app::RepositoryRequest::Checkpoint(id) => id.to_string(),
+                            _ => return None,
+                        };
+                        Some(Suggestion { value, detail })
+                    })
+                    .collect(),
                 Command::Worktree => self
                     .repository
                     .as_ref()

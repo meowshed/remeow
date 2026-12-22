@@ -280,7 +280,11 @@ impl App {
         let (side, revision, path) = match side {
             ReviewSide::Current => (Side::Current, &view.comparison.head, file.path.as_path()),
             ReviewSide::Base => (
-                Side::Baseline,
+                if view.checkpoint.is_some() {
+                    Side::PreviousSnapshot
+                } else {
+                    Side::Baseline
+                },
                 &view.comparison.base.revision,
                 file.renamed_from.as_deref().unwrap_or(&file.path),
             ),
