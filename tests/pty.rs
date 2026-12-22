@@ -2931,6 +2931,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     terminal.send(b":risk_summary\r")?;
     terminal.expect(b"Structural", before)?;
     terminal.expect(b"REVISIT_REQUIREMENT", before)?;
+    terminal.expect_visible("[TEST-WEAKENED] test.rs:2 · old")?;
     terminal.send(b"j\rgg]r]rcVERIFY_RISK_JUMP\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
