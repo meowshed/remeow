@@ -41,6 +41,9 @@ impl App {
             }
             _ => {}
         }
+        if let Some(available) = self.launch_available(command) {
+            return available;
+        }
         if let Some(available) = self.conversation_available(command) {
             return available;
         }
@@ -166,6 +169,9 @@ impl App {
         {
             return Update::Redraw;
         }
+        if command == Command::Cancel && self.cancel_launch() {
+            return Update::Redraw;
+        }
         if command == Command::Cancel && self.cancel_conversation_draft() {
             return Update::Redraw;
         }
@@ -214,6 +220,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.launch_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.conversation_action(&action) {
             self.hits = HitMap::default();

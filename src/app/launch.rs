@@ -1,0 +1,311 @@
+use std::io;
+
+use anyhow::{Context, Result, ensure};
+use tokio_util::sync::CancellationToken;
+
+use super::{App, Modal, Update, binding};
+use crate::{
+    adapter::lifecycle::{Operation, Preview, Request as LifecycleRequest},
+    config::{
+        Command, Sources,
+        invocation::{Argument, Invocation},
+    },
+    domain::Ticket,
+    store::AgentBinding,
+    vcs::{Baseline, Workspace},
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Choice {
+    pub adapter: String,
+    pub agent: String,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Dialog {
+    Select {
+        choices: Vec<Choice>,
+        selected: usize,
+    },
+    Preparing(Choice),
+    Preview(Box<Plan>),
+    Starting(Choice),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Plan {
+    workspace: Workspace,
+    base: Baseline,
+    pub selection: Choice,
+    pub preview: Preview,
+    pub previous: Option<AgentBinding>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Request {
+    Preview {
+        workspace: Workspace,
+        base: Baseline,
+        selection: Box<Choice>,
+    },
+    Start(Box<Plan>),
+}
+
+pub(crate) enum Response {
+    Preview(Box<Plan>),
+    Ready(Box<binding::Preview>),
+}
+
+fn launch_request(workspace: Workspace, selection: &Choice, sources: Sources) -> LifecycleRequest {
+    LifecycleRequest {
+        workspace,
+        sources,
+        operation: Operation::Launch,
+        adapter: Some(selection.adapter.clone()),
+        agent: Some(selection.agent.clone()),
+        model: selection.model.clone(),
+    }
+}
+
+impl Request {
+    pub(crate) async fn run(self, sources: Sources, cancel: CancellationToken) -> Result<Response> {
+        match self {
+            Self::Preview {
+                workspace,
+                base,
+                selection,
+            } => {
+                tokio::task::spawn_blocking(move || {
+                    let preview =
+                        launch_request(workspace.clone(), &selection, sources).preview(&cancel)?;
+                    let previous = binding::saved_agent(&workspace)?;
+                    Ok(Response::Preview(Box::new(Plan {
+                        workspace,
+                        base,
+                        selection: *selection,
+                        preview,
+                        previous,
+                    })))
+                })
+                .await?
+            }
+            Self::Start(plan) => {
+                let workspace = plan.workspace.clone();
+                let active =
+                    tokio::task::spawn_blocking(move || binding::saved_agent(&workspace)).await??;
+                ensure!(
+                    active == plan.previous,
+                    "the current binding changed; preview the launch again"
+                );
+                let request = launch_request(plan.workspace.clone(), &plan.selection, sources);
+                let mut receipt = request.execute(&plan.preview.approval, &cancel).await?;
+                let observation = receipt
+                    .observations
+                    .pop()
+                    .context("launch returned no concrete agent instance")?;
+                ensure!(
+                    plan.previous
+                        .as_ref()
+                        .is_none_or(|binding| !binding.observation.same_instance(&observation)),
+                    "the launch returned the already bound instance"
+                );
+                Ok(Response::Ready(Box::new(binding::Preview {
+                    workspace: plan.workspace,
+                    base: plan.base,
+                    observation,
+                    previous: plan.previous,
+                })))
+            }
+        }
+    }
+}
+
+impl App {
+    fn launch_choices(&self) -> Vec<Choice> {
+        let defaults = &self.settings.agent_defaults;
+        let mut choices = Vec::new();
+        for (adapter_id, entry) in &self.settings.adapters {
+            if !entry
+                .value
+                .lifecycle
+                .as_ref()
+                .is_some_and(|lifecycle| lifecycle.launch.is_some())
+            {
+                continue;
+            }
+            for (agent_id, agent) in &entry.value.agents {
+                if agent.models.is_empty() {
+                    choices.push((
+                        false,
+                        Choice {
+                            adapter: adapter_id.clone(),
+                            agent: agent_id.clone(),
+                            model: None,
+                        },
+                    ));
+                    continue;
+                }
+                let preferred = if defaults.adapter.as_ref() == Some(adapter_id)
+                    && defaults.agent.as_ref() == Some(agent_id)
+                {
+                    defaults.model.as_ref().or(agent.default_model.as_ref())
+                } else {
+                    agent.default_model.as_ref()
+                };
+                for model in &agent.models {
+                    choices.push((
+                        preferred == Some(model),
+                        Choice {
+                            adapter: adapter_id.clone(),
+                            agent: agent_id.clone(),
+                            model: Some(model.clone()),
+                        },
+                    ));
+                }
+            }
+        }
+        choices.sort_by_key(|(preferred, choice)| {
+            (
+                defaults.adapter.as_ref() != Some(&choice.adapter),
+                defaults.agent.as_ref() != Some(&choice.agent),
+                !preferred,
+            )
+        });
+        choices.into_iter().map(|(_, choice)| choice).collect()
+    }
+
+    pub(super) fn launch_available(&self, command: Command) -> Option<bool> {
+        let pending = self.launch_ticket.is_some();
+        match &self.modal {
+            Some(Modal::Launch(Dialog::Select { choices, .. })) => Some(
+                matches!(
+                    command,
+                    Command::Close | Command::ReviewUp | Command::ReviewDown
+                ) || (!choices.is_empty()
+                    && matches!(command, Command::Choose | Command::ChooseAgent)),
+            ),
+            Some(Modal::Launch(Dialog::Preview(_))) => {
+                Some(!pending && matches!(command, Command::Choose | Command::Close))
+            }
+            Some(Modal::Launch(Dialog::Preparing(_))) => Some(command == Command::Close),
+            Some(Modal::Launch(Dialog::Starting(_))) => Some(false),
+            _ => match command {
+                Command::NewAgent => Some(
+                    !pending
+                        && self.repository.is_some()
+                        && matches!(
+                            self.modal,
+                            None | Some(
+                                Modal::Prompt(_)
+                                    | Modal::AgentStatus
+                                    | Modal::Conversation(super::conversations::Dialog::Thread {
+                                        draft: None,
+                                        ..
+                                    })
+                            )
+                        ),
+                ),
+                Command::ChooseAgent => Some(false),
+                _ => None,
+            },
+        }
+    }
+
+    pub(super) fn launch_action(&mut self, action: &Invocation) -> Option<Update> {
+        let view = self.repository.as_ref()?;
+        let command = action.command;
+        let request = match command {
+            Command::NewAgent => {
+                self.open_launch(None);
+                return Some(Update::Redraw);
+            }
+            Command::ReviewUp | Command::ReviewDown => {
+                let Some(Modal::Launch(Dialog::Select { choices, selected })) = &mut self.modal
+                else {
+                    return None;
+                };
+                let delta = if command == Command::ReviewDown {
+                    1
+                } else {
+                    -1
+                };
+                *selected = selected
+                    .saturating_add_signed(delta)
+                    .min(choices.len().saturating_sub(1));
+                return Some(Update::Redraw);
+            }
+            Command::Choose | Command::ChooseAgent => match &self.modal {
+                Some(Modal::Launch(Dialog::Select { choices, selected })) => {
+                    let index = if let Argument::Number(index) = &action.argument {
+                        index.checked_sub(1)?
+                    } else {
+                        *selected
+                    };
+                    let selection = choices.get(index)?.clone();
+                    self.modal = Some(Modal::Launch(Dialog::Preparing(selection.clone())));
+                    Request::Preview {
+                        workspace: view.comparison.workspace.clone(),
+                        base: view.git_base.clone(),
+                        selection: Box::new(selection),
+                    }
+                }
+                Some(Modal::Launch(Dialog::Preview(plan))) => {
+                    let plan = plan.clone();
+                    self.modal = Some(Modal::Launch(Dialog::Starting(plan.selection.clone())));
+                    Request::Start(plan)
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        self.launch_notice = None;
+        Some(Update::Launch(Box::new(request)))
+    }
+
+    fn open_launch(&mut self, choice: Option<&Choice>) {
+        let choices = self.launch_choices();
+        let selected = choice
+            .and_then(|choice| choices.iter().position(|candidate| candidate == choice))
+            .unwrap_or(0);
+        self.modal = Some(Modal::Launch(Dialog::Select { choices, selected }));
+        self.launch_notice = None;
+    }
+
+    pub(super) fn cancel_launch(&mut self) -> bool {
+        match &self.modal {
+            Some(Modal::Launch(Dialog::Starting(_))) => true,
+            Some(Modal::Launch(Dialog::Preview(plan))) => {
+                let choice = plan.selection.clone();
+                self.open_launch(Some(&choice));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn launch_error(&mut self, error: io::Error) {
+        let choice = match &self.modal {
+            Some(Modal::Launch(Dialog::Preparing(choice) | Dialog::Starting(choice))) => {
+                Some(choice.clone())
+            }
+            _ => None,
+        };
+        self.open_launch(choice.as_ref());
+        self.launch_notice = Some(error.to_string());
+    }
+
+    pub(crate) fn finish_launch(&mut self, ticket: Ticket, outcome: io::Result<Response>) {
+        self.launch_ticket = None;
+        if ticket.workspace.session != self.repository_version.session
+            || !matches!(self.modal, Some(Modal::Launch(_)))
+        {
+            return;
+        }
+        match outcome {
+            Ok(Response::Preview(plan)) => self.modal = Some(Modal::Launch(Dialog::Preview(plan))),
+            Ok(Response::Ready(receipt)) => self.modal = Some(Modal::AgentPreview(receipt)),
+            Err(error) => self.launch_error(error),
+        }
+    }
+}

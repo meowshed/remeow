@@ -76,7 +76,7 @@ impl Catalogue {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Preview {
     pub version: i32,
     pub adapter: String,
