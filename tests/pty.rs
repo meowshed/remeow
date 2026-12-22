@@ -2365,3 +2365,79 @@ fn explicit_stage_preserves_existing_index_and_neighboring_worktree_changes() ->
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn syntax_objects_work_in_explore_and_keep_the_old_side_in_review() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let source = root.join("source.rs");
+    let original = "fn plan() {\n    let rule = \"HISTORICAL_RULE\";\n}\nfn neighboring() {}\n";
+    fs::write(&source, original)?;
+    fixture_git(&root, &["add", "source.rs"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(&source, original.replace("HISTORICAL_RULE", "CURRENT_RULE"))?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"CURRENT_RULE", 0)?;
+    let before = terminal.output.len();
+    terminal.send(b":open source.rs\r")?;
+    terminal.expect(b"Explore", before)?;
+    terminal.send(b"zajkzRVifp")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(session) = store.session("default").map_err(io::Error::other)?
+            && let Some(pin) = session.state.pins.first()
+        {
+            assert_eq!(pin.location.symbol.as_deref(), Some("plan"));
+            assert_eq!(
+                pin.location.excerpt.as_deref(),
+                Some("    let rule = \"CURRENT_RULE\";\n")
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "syntax-selected context was not pinned"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"VR:review_row 4\rVifcKEEP_OLD_CONTRACT\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(session) = store.session("default").map_err(io::Error::other)?
+            && let Some(entry) = session.state.directives.first()
+        {
+            let location = &entry.directive.location;
+            assert_eq!(location.side, remeow::packet::Side::Baseline);
+            assert_eq!(location.symbol.as_deref(), Some("plan"));
+            assert_eq!(
+                location.excerpt.as_deref(),
+                Some("    let rule = \"HISTORICAL_RULE\";\n")
+            );
+            assert!(
+                entry
+                    .evidence
+                    .as_ref()
+                    .and_then(|item| item.syntax_key.as_ref())
+                    .is_some()
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "directive was not attached to the historical function"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

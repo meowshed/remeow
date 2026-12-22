@@ -1,7 +1,7 @@
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
-    text::Line,
+    text::{Line, Span},
 };
 
 use crate::{
@@ -96,14 +96,20 @@ fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
         .min(source.len().saturating_sub(height));
     for index in first..source.len().min(first + height) {
         if let Some(text) = source.line(index) {
-            let mut line = format!(" {:>4} ", index + 1);
+            let line = format!(" {:>4} ", index + 1);
             let text = text.strip_suffix('\n').unwrap_or(text);
-            super::review::append_source(&mut line, text, area.width.saturating_sub(2));
-            lines.push(Line::raw(line).style(selected_style(
+            let (syntax, start) = source.syntax_site(index);
+            let style = selected_style(app, Pane::Context, index == selected);
+            let mut spans = vec![Span::styled(line, style)];
+            spans.extend(super::syntax::source_spans(
                 app,
-                Pane::Context,
-                index == selected,
-            )));
+                text,
+                start,
+                syntax,
+                style,
+                area.width.saturating_sub(2),
+            ));
+            lines.push(Line::from(spans));
         }
     }
     lines

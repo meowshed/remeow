@@ -62,6 +62,19 @@ impl ContextSource {
             Self::Explore(document) => (index < document.len()).then(|| document.line(index)),
         }
     }
+
+    pub fn syntax_site(&self, index: usize) -> (Option<&crate::syntax::Syntax>, usize) {
+        match self {
+            Self::Review { file, side } => {
+                let offset = u32::try_from(index)
+                    .ok()
+                    .and_then(|line| file.source_offsets(*side, &(line..line + 1)))
+                    .map_or(0, |range| range.start);
+                (file.syntax(*side), offset)
+            }
+            Self::Explore(document) => (document.syntax.as_deref(), document.line_start(index)),
+        }
+    }
 }
 
 impl App {

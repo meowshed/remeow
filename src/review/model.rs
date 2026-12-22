@@ -1,10 +1,19 @@
-use std::{cmp::Reverse, collections::HashMap, io, ops::Range, path::PathBuf, sync::Arc};
+use std::{
+    cmp::Reverse,
+    collections::HashMap,
+    io,
+    ops::Range,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use imara_diff::{Algorithm, Diff, InternedInput};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     domain::WorkspaceVersion,
+    syntax::Syntax,
     vcs::{
         Change, ChangeKind, Comparison, Content, FileMode, FileVersion, Provenance, Unavailable,
     },
@@ -160,6 +169,7 @@ struct Text {
     bytes: Arc<[u8]>,
     starts: Vec<u32>,
     identity: Digest,
+    syntax: Option<Arc<Syntax>>,
 }
 
 impl Text {
@@ -179,6 +189,7 @@ impl Text {
             bytes,
             starts,
             identity,
+            syntax: None,
         })
     }
 
@@ -214,6 +225,8 @@ impl Review {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let mut remaining = REVIEW_LINE_BUDGET;
+        let mut syntax_remaining = crate::syntax::MAX_BYTES * 4;
+        let syntax_deadline = Instant::now() + Duration::from_millis(220);
         let mut changes: Vec<_> = comparison.changes.iter().collect();
         let (old_changes, old_files) =
             previous.map_or_else(Default::default, |(comparison, review)| {
@@ -238,12 +251,25 @@ impl Review {
             }
             let reusable = old_files
                 .get(&change.path)
-                .filter(|file| !file.budget_limited && file.input_lines() <= remaining)
+                .filter(|file| {
+                    !file.budget_limited
+                        && file.input_lines() <= remaining
+                        && file.syntax_bytes() <= syntax_remaining
+                })
                 .filter(|_| old_changes.get(&change.path) == Some(&change));
             let file = reusable.map_or_else(
-                || Arc::new(File::build(change, remaining)),
+                || {
+                    let mut file = File::build(change, remaining);
+                    if Instant::now() < syntax_deadline {
+                        file.parse_syntax(&mut syntax_remaining, cancel);
+                    }
+                    Arc::new(file)
+                },
                 |file| Arc::clone(file),
             );
+            if reusable.is_some() {
+                syntax_remaining -= file.syntax_bytes();
+            }
             remaining -= file.input_lines();
             files.push(file);
         }
@@ -279,6 +305,35 @@ impl Review {
 impl File {
     fn input_lines(&self) -> usize {
         self.base.as_ref().map_or(0, Text::len) + self.current.as_ref().map_or(0, Text::len)
+    }
+
+    fn syntax_bytes(&self) -> usize {
+        [&self.base, &self.current]
+            .into_iter()
+            .flatten()
+            .filter(|text| text.syntax.is_some())
+            .map(|text| text.bytes.len())
+            .sum()
+    }
+
+    fn parse_syntax(&mut self, remaining: &mut usize, cancel: &CancellationToken) {
+        for (text, path) in [
+            (
+                &mut self.base,
+                self.renamed_from.as_deref().unwrap_or(&self.path),
+            ),
+            (&mut self.current, self.path.as_path()),
+        ] {
+            if let Some(text) = text
+                && text.bytes.len() <= *remaining
+                && text.bytes.len() <= crate::syntax::MAX_BYTES
+                && Syntax::supports(path)
+                && let Ok(source) = std::str::from_utf8(&text.bytes)
+            {
+                *remaining -= text.bytes.len();
+                text.syntax = Syntax::analyse(path, source, cancel);
+            }
+        }
     }
 
     pub(super) fn build(change: &Change, remaining: usize) -> Self {
@@ -401,9 +456,25 @@ impl File {
         self.source(side).map_or(0, Text::len)
     }
 
-    pub(super) fn source_offsets(&self, side: Side, lines: &Range<u32>) -> Option<Range<usize>> {
+    pub(crate) fn source_offsets(&self, side: Side, lines: &Range<u32>) -> Option<Range<usize>> {
         let starts = &self.source(side)?.starts;
         Some(*starts.get(lines.start as usize)? as usize..*starts.get(lines.end as usize)? as usize)
+    }
+
+    pub(crate) fn syntax(&self, side: Side) -> Option<&Syntax> {
+        self.source(side)?.syntax.as_deref()
+    }
+
+    pub(super) fn line_range(
+        &self,
+        side: Side,
+        bytes: Range<usize>,
+    ) -> Option<crate::packet::LineRange> {
+        let starts = &self.source(side)?.starts;
+        let line = |byte| starts.partition_point(|start| *start as usize <= byte) as u32;
+        let start = line(bytes.start);
+        let end = line(bytes.end.checked_sub(1)?);
+        (start > 0 && end >= start).then_some(crate::packet::LineRange { start, end })
     }
 
     fn source(&self, side: Side) -> Option<&Text> {

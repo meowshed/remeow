@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: explore
-revised: 2026-12-21
+revised: 2026-12-22
 ---
 
 # Explore requirements
@@ -22,10 +22,11 @@ Verification and scope are specified in [#10](https://github.com/meowshed/remeow
 ## REQ-0015
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/syntax.rs, src/app/directives/storage.rs, tests/pty.rs]
 
 Remeow MUST provide syntax-aware context for supported languages with a usable text fallback.
 

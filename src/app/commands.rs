@@ -89,10 +89,24 @@ impl App {
             };
             return self.focus == Pane::Main
                 && !self.review.is_empty()
+                && (action != Motion::AcceptHunk || self.mode == Mode::Normal)
                 && (!matches!(action, Motion::AcceptHunk | Motion::AcceptFile)
                     || self.review.can_accept(&view.review, action));
         }
         match command {
+            Command::InnerFunction
+            | Command::OuterFunction
+            | Command::InnerHunk
+            | Command::OuterHunk => {
+                let function = matches!(command, Command::InnerFunction | Command::OuterFunction);
+                self.mode == Mode::Visual
+                    && self.focus == Pane::Main
+                    && if self.explore.mode == super::explore::MajorMode::Explore {
+                        function && self.explore.document.is_some()
+                    } else {
+                        self.review.cursor().row.hunk().is_some()
+                    }
+            }
             Command::FocusMain => self.pane_visible(Pane::Main),
             Command::ReviewProjection => {
                 self.repository.is_some() && self.explore.mode == super::explore::MajorMode::Review
@@ -386,6 +400,22 @@ impl App {
                 self.review.clear_selection();
             }
             (Command::Zoom, _) => self.zoom = !self.zoom,
+            (
+                Command::InnerFunction
+                | Command::OuterFunction
+                | Command::InnerHunk
+                | Command::OuterHunk,
+                _,
+            ) => {
+                let around = matches!(command, Command::OuterFunction | Command::OuterHunk);
+                if self.explore.mode == super::explore::MajorMode::Explore {
+                    self.select_explore_object(around);
+                } else if let Some(view) = &self.repository {
+                    let function =
+                        matches!(command, Command::InnerFunction | Command::OuterFunction);
+                    self.review.select_object(&view.review, function, around);
+                }
+            }
             (Command::ReviewProjection, _) => self.paired_requested = !self.paired_requested,
             (Command::ReviewBaseColumn | Command::ReviewCurrentColumn, _) => {
                 let side = if command == Command::ReviewBaseColumn {

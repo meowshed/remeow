@@ -1,6 +1,6 @@
 mod source;
 
-use std::{io, path::PathBuf};
+use std::{io, ops::Range, path::PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio_util::sync::CancellationToken;
@@ -62,6 +62,7 @@ pub(crate) struct Explore {
     pub read_navigation: Option<Navigation>,
     pub basket_read: Option<Ticket>,
     pub selection: Option<usize>,
+    folds: Vec<Range<usize>>,
     query: String,
     back: Vec<Place>,
     forward: Vec<Place>,
@@ -76,27 +77,123 @@ impl Explore {
     fn set_line(&mut self, line: usize, height: usize) {
         if let Some(doc) = &self.document {
             self.line = line.min(doc.len() - 1);
+            self.folds
+                .retain(|fold| !(fold.start < self.line && self.line < fold.end));
             let height = height.max(1);
+            let backfill = |line| (1..height).fold(line, |line, _| self.previous_visible(line));
+            let final_row = self.visible_index(doc.len() - 1);
             self.top = self
-                .top
-                .min(self.line)
-                .max(self.line.saturating_sub(height - 1))
-                .min(doc.len().saturating_sub(height));
+                .visible_index(self.top.min(self.line))
+                .max(backfill(self.line))
+                .min(backfill(final_row));
         }
     }
 
     fn move_cursor(&mut self, motion: Motion, height: usize) {
         let half = (height / 2).max(1);
         let line = match motion {
-            Motion::Up => self.line.saturating_sub(1),
-            Motion::Down => self.line.saturating_add(1),
-            Motion::HalfUp => self.line.saturating_sub(half),
-            Motion::HalfDown => self.line.saturating_add(half),
+            Motion::Up => self.previous_visible(self.line),
+            Motion::Down => self.next_visible(self.line),
+            Motion::HalfUp => (0..half).fold(self.line, |line, _| self.previous_visible(line)),
+            Motion::HalfDown => (0..half).fold(self.line, |line, _| self.next_visible(line)),
             Motion::First => 0,
-            Motion::Last => usize::MAX,
+            Motion::Last => self
+                .document
+                .as_ref()
+                .map_or(0, |doc| self.visible_index(doc.len() - 1)),
             _ => return,
         };
         self.set_line(line, height);
+    }
+
+    fn fold_at(&self, line: usize) -> Option<&Range<usize>> {
+        let index = self
+            .folds
+            .partition_point(|fold| fold.start <= line)
+            .checked_sub(1)?;
+        self.folds.get(index).filter(|fold| fold.contains(&line))
+    }
+
+    pub(crate) fn folded_lines(&self, line: usize) -> Option<usize> {
+        self.fold_at(line).map(|range| range.len())
+    }
+
+    fn visible_index(&self, line: usize) -> usize {
+        self.fold_at(line).map_or(line, |fold| fold.start)
+    }
+
+    fn previous_visible(&self, line: usize) -> usize {
+        self.visible_index(line.saturating_sub(1))
+    }
+
+    fn next_visible(&self, line: usize) -> usize {
+        let next = self
+            .fold_at(line)
+            .map_or(line.saturating_add(1), |fold| fold.end);
+        self.document.as_ref().map_or(next, |doc| {
+            if next >= doc.len() {
+                self.visible_index(doc.len() - 1)
+            } else {
+                next
+            }
+        })
+    }
+
+    pub(crate) fn visible_lines(&self, count: usize) -> impl Iterator<Item = usize> + '_ {
+        self.document.as_ref().into_iter().flat_map(move |doc| {
+            std::iter::successors(Some(self.visible_index(self.top)), move |&line| {
+                let next = self.next_visible(line);
+                (next > line && next < doc.len()).then_some(next)
+            })
+            .take(count)
+        })
+    }
+
+    fn fold_source(&mut self, command: Command, height: usize) -> Option<()> {
+        let document = self.document.as_ref()?;
+        // A visible fold owns its full range. Opening a nested scope never
+        // leaves overlapping intervals in the line projection.
+        match command {
+            Command::ReviewUnfoldAll => self.folds.clear(),
+            Command::ReviewFoldAll => {
+                let mut ranges: Vec<_> = document
+                    .syntax
+                    .as_deref()?
+                    .scopes()
+                    .map(|scope| document.lines_for_bytes(scope.outer.clone()))
+                    .filter(|range| range.len() > 1)
+                    .collect();
+                ranges.sort_by_key(|range| (range.start, std::cmp::Reverse(range.end)));
+                self.folds.clear();
+                for range in ranges {
+                    if self
+                        .folds
+                        .last()
+                        .is_none_or(|outer| outer.end <= range.start)
+                    {
+                        self.folds.push(range);
+                    }
+                }
+            }
+            Command::ReviewToggleFold => {
+                if let Some(index) = self.folds.iter().position(|fold| fold.contains(&self.line)) {
+                    self.folds.remove(index);
+                } else {
+                    let scope = document.scope(self.line, false)?;
+                    let range = document.lines_for_bytes(scope.outer.clone());
+                    if range.len() > 1 {
+                        self.folds
+                            .retain(|fold| fold.end <= range.start || range.end <= fold.start);
+                        let at = self.folds.partition_point(|fold| fold.start < range.start);
+                        self.folds.insert(at, range);
+                    }
+                }
+            }
+            _ => return None,
+        }
+        self.selection = None;
+        self.set_line(self.visible_index(self.line), height);
+        Some(())
     }
 
     fn search(&mut self, backwards: bool, height: usize) {
@@ -135,6 +232,29 @@ fn remember(list: &mut Vec<Place>, place: Place) {
 }
 
 impl App {
+    pub(super) fn select_explore_object(&mut self, around: bool) -> Option<()> {
+        let document = self.explore.document.as_ref()?;
+        let line = self.explore.line;
+        let range = document
+            .scope(line, true)
+            .and_then(|scope| {
+                let bytes = if around {
+                    scope.outer.clone()
+                } else {
+                    scope.inner.clone()
+                };
+                let bytes = crate::syntax::trimmed(document.text(), bytes)?;
+                Some(document.lines_for_bytes(bytes))
+            })
+            .unwrap_or(line..line + 1);
+        self.explore
+            .folds
+            .retain(|fold| fold.end <= range.start || range.end <= fold.start);
+        self.explore.selection = Some(range.start);
+        self.explore.set_line(range.end - 1, self.explore_height());
+        Some(())
+    }
+
     pub(super) fn explore_directive_source(&self) -> Option<(&std::path::Path, &str, LineRange)> {
         let document = self.explore.document.as_ref()?;
         let (first, last) = self
@@ -210,6 +330,14 @@ impl App {
                         .document
                         .as_ref()
                         .is_some_and(|doc| doc.same_contents(&document));
+                if self
+                    .explore
+                    .document
+                    .as_ref()
+                    .is_none_or(|doc| !doc.same_contents(&document))
+                {
+                    self.explore.folds.clear();
+                }
                 if !same {
                     self.explore.top = 0;
                     self.explore.query.clear();
@@ -222,6 +350,7 @@ impl App {
                 }
                 if !refresh {
                     self.mode = Mode::Normal;
+                    self.review.clear_selection();
                     self.focus = Pane::Main;
                     self.zoom = false;
                 }
@@ -332,6 +461,11 @@ impl App {
                 source && !self.explore.query.is_empty()
             }
             Command::OpenEditor => self.editor_target().is_some(),
+            Command::ReviewToggleFold | Command::ReviewFoldAll | Command::ReviewUnfoldAll
+                if explore =>
+            {
+                source
+            }
             Command::Unpin => false,
             Command::ReviewUp
             | Command::ReviewDown
@@ -431,6 +565,17 @@ impl App {
             }
         }
         let update = match action.command {
+            Command::ReviewToggleFold | Command::ReviewFoldAll | Command::ReviewUnfoldAll
+                if self.explore.mode == MajorMode::Explore && self.focus == Pane::Main =>
+            {
+                if self.explore.fold_source(action.command, height).is_some() {
+                    self.mode = Mode::Normal;
+                } else {
+                    self.explore.notice =
+                        Some("Syntax fold unavailable at the current location".into());
+                }
+                Update::Redraw
+            }
             Command::SwitchMode => {
                 let target = if self.explore.mode == MajorMode::Explore {
                     self.review_place()
@@ -657,6 +802,7 @@ impl App {
         self.focus = Pane::Main;
         self.zoom = false;
         self.mode = Mode::Normal;
+        self.review.clear_selection();
         self.explore.selection = None;
         self.explore.mode = match target {
             Place::Review { cursor, generation } => {
@@ -675,6 +821,7 @@ impl App {
                 self.explore.document = None;
                 self.explore.line = 0;
                 self.explore.top = 0;
+                self.explore.folds.clear();
                 self.explore.query.clear();
                 MajorMode::Explore
             }

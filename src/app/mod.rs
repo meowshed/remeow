@@ -128,6 +128,7 @@ pub enum Modal {
     DirectiveHistory {
         history: Box<directives::History>,
         offset: usize,
+        candidate: usize,
     },
     AcceptFile {
         ids: Vec<String>,

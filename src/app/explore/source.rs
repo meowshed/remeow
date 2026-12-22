@@ -35,10 +35,11 @@ pub(crate) struct Document {
     starts: Arc<[usize]>,
     identity: blake3::Hash,
     revision: Option<Revision>,
+    pub(crate) syntax: Option<Arc<crate::syntax::Syntax>>,
 }
 
 impl Document {
-    fn open(context: &ContextData, path: PathBuf) -> Result<Self> {
+    fn open(context: &ContextData, path: PathBuf, cancel: &CancellationToken) -> Result<Self> {
         let revision = context
             .workspace
             .backend()
@@ -49,6 +50,7 @@ impl Document {
             .source_text(&path)
             .with_context(|| format!("open {}", display_path(&path)))?;
         let text = std::str::from_utf8(&raw)?;
+        let syntax = crate::syntax::Syntax::analyse(&path, text, cancel);
         let starts = std::iter::once(0)
             .chain(text.bytes().enumerate().filter_map(|(index, ch)| {
                 (ch == b'\n' && index + 1 < text.len()).then_some(index + 1)
@@ -60,6 +62,7 @@ impl Document {
             starts,
             identity: blake3::hash(&raw),
             revision,
+            syntax,
         })
     }
 
@@ -79,8 +82,26 @@ impl Document {
         &self.text[self.line_start(index)..self.line_start(index + 1)]
     }
 
-    fn line_start(&self, index: usize) -> usize {
+    pub(crate) fn line_start(&self, index: usize) -> usize {
         self.starts.get(index).copied().unwrap_or(self.text.len())
+    }
+
+    pub(crate) fn scope(&self, index: usize, blocks_only: bool) -> Option<&crate::syntax::Scope> {
+        let line = self.line(index);
+        let indentation = line.len() - line.trim_start_matches([' ', '\t']).len();
+        self.syntax
+            .as_deref()?
+            .scope(self.line_start(index) + indentation, blocks_only)
+    }
+
+    pub(crate) fn lines_for_bytes(&self, range: Range<usize>) -> Range<usize> {
+        let line = |byte| {
+            self.starts
+                .partition_point(|start| *start <= byte)
+                .saturating_sub(1)
+        };
+        let first = line(range.start);
+        first..line(range.end.saturating_sub(1)).max(first) + 1
     }
 
     pub(crate) fn location(
@@ -89,6 +110,15 @@ impl Document {
         selection: Option<(usize, usize)>,
     ) -> SourceLocation {
         let span = selection.map(|(start, end)| start.min(end)..start.max(end) + 1);
+        let symbol = span.as_ref().and_then(|lines| {
+            let syntax = self.syntax.as_deref()?;
+            syntax
+                .anchor(
+                    &self.text,
+                    self.line_start(lines.start)..self.line_start(lines.end),
+                )
+                .map(|scope| scope.label.clone())
+        });
         SourceLocation {
             workspace: workspace.clone(),
             path: self.path.clone(),
@@ -101,7 +131,7 @@ impl Document {
                 start: u32::try_from(lines.start + 1).expect("bounded source"),
                 end: u32::try_from(lines.end).expect("bounded source"),
             }),
-            symbol: None,
+            symbol,
             identity: self.identity,
         }
     }
@@ -147,7 +177,7 @@ impl Request {
         ensure!(!cancel.is_cancelled(), "source request cancelled");
         match self {
             Self::Open(request) => {
-                let document = Document::open(&context, request.path.clone())?;
+                let document = Document::open(&context, request.path.clone(), cancel)?;
                 Ok(Response::Opened(request, Box::new(document)))
             }
             Self::Basket => {
@@ -163,7 +193,7 @@ impl Request {
                     location.workspace == context.workspace.id && location.side == Side::Current,
                     "source belongs to another workspace or revision side"
                 );
-                let document = Document::open(&context, location.path.clone())?;
+                let document = Document::open(&context, location.path.clone(), cancel)?;
                 ensure!(
                     document.identity == location.identity,
                     "source changed; refresh the file before pinning"

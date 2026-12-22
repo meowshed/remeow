@@ -22,6 +22,9 @@ starlark = "0.14.3"
 tempfile = "3"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
+tree-sitter = "0.26"
+tree-sitter-md = "0.5"
+tree-sitter-rust = "0.24"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }

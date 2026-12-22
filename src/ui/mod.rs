@@ -3,13 +3,14 @@ mod conversations;
 mod explore;
 mod protections;
 mod review;
+mod syntax;
 pub mod terminal;
 
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::Style,
-    text::Line,
+    text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
@@ -703,7 +704,11 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Directive checklist", lines)
         }
         Modal::DirectiveHistoryLoading(_) => ("Thread", vec![Line::raw("Reading thread…")]),
-        Modal::DirectiveHistory { history, offset } => {
+        Modal::DirectiveHistory {
+            history,
+            offset,
+            candidate,
+        } => {
             let id = history.thread.directive_id.as_deref().unwrap_or_default();
             let entry = app
                 .directives
@@ -725,14 +730,44 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     "Stale · last confirmed {}:{start}",
                     anchor.location.path.display()
                 )));
-                if !history.candidates.is_empty() {
-                    let candidates = history
-                        .candidates
-                        .iter()
-                        .map(|(path, range)| format!("{}:{}", path.display(), range.start))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    lines.push(Line::raw(format!("Candidates · {candidates}")));
+                if let Some(proposed) = history.candidates.get(*candidate) {
+                    let label = format!(
+                        "Candidate {}/{} · {}:{}",
+                        *candidate + 1,
+                        history.candidates.len(),
+                        proposed.path.display(),
+                        proposed.range.start,
+                    );
+                    let excerpt = anchor.location.excerpt.as_deref().unwrap_or_default();
+                    let width = area.width.min(86).saturating_sub(2);
+                    if width >= 46 && area.height >= 13 {
+                        let left = std::iter::once("Saved text")
+                            .chain(excerpt.lines())
+                            .chain(std::iter::repeat(""));
+                        let right = std::iter::once(label.as_str())
+                            .chain(proposed.context.lines())
+                            .chain(std::iter::repeat(""));
+                        let half = (width - 1) / 2;
+                        for (old, new) in left
+                            .zip(right)
+                            .take(6.min(usize::from(area.height.saturating_sub(8))))
+                        {
+                            let mut cells =
+                                syntax::fit(vec![Span::raw(display_text(old))], half, Style::new());
+                            cells.push(Span::raw("│"));
+                            cells.extend(syntax::fit(
+                                vec![Span::raw(display_text(new))],
+                                width - half - 1,
+                                Style::new(),
+                            ));
+                            lines.push(Line::from(cells));
+                        }
+                    } else {
+                        lines.push(Line::raw(label));
+                        lines.push(Line::raw(display_text(
+                            proposed.context.lines().next().unwrap_or_default(),
+                        )));
+                    }
                 }
             }
             let visible = usize::from(area.height)
@@ -757,9 +792,11 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     .take(visible),
             );
             modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-            lines.push(Line::raw(
-                "[Conversation] · Enter open · j/k scroll · Esc close",
-            ));
+            lines.push(Line::raw(if history.candidates.len() > 1 {
+                "[Conversation] · Enter open · Tab candidate · Esc close"
+            } else {
+                "[Conversation] · Enter open · j/k scroll · Esc close"
+            }));
             ("Directive thread", lines)
         }
         Modal::AcceptFile {

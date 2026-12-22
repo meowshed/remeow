@@ -111,7 +111,11 @@ impl App {
                 if matches!(&self.modal, Some(Modal::DirectiveHistoryLoading(id)) if history.thread.directive_id.as_ref() == Some(id))
                 {
                     if ticket.workspace == self.repository_version {
-                        self.modal = Some(Modal::DirectiveHistory { history, offset: 0 });
+                        self.modal = Some(Modal::DirectiveHistory {
+                            history,
+                            offset: 0,
+                            candidate: 0,
+                        });
                     } else {
                         self.modal = None;
                         self.directives.notice = Some("Review changed; reopen the thread".into());
@@ -217,15 +221,18 @@ impl App {
             Some(Modal::DirectiveHistoryLoading(_)) => {
                 return Some(matches!(command, Command::Close | Command::Help));
             }
-            Some(Modal::DirectiveHistory { .. }) => {
-                return Some(matches!(
-                    command,
-                    Command::Close
-                        | Command::Help
-                        | Command::ReviewUp
-                        | Command::ReviewDown
-                        | Command::Choose
-                ));
+            Some(Modal::DirectiveHistory { ref history, .. }) => {
+                return Some(
+                    (command == Command::Compare && history.candidates.len() > 1)
+                        || matches!(
+                            command,
+                            Command::Close
+                                | Command::Help
+                                | Command::ReviewUp
+                                | Command::ReviewDown
+                                | Command::Choose
+                        ),
+                );
             }
             Some(Modal::Prompt(_)) | None => {}
             _ => return None,
@@ -275,7 +282,13 @@ impl App {
                 .explore_directive_source()
                 .context("Open a source file first")?;
             let revision = view.comparison.head.as_ref().map_or("empty", |rev| &rev.id);
-            return Capture::new(path, Side::Current, revision, text, range);
+            let syntax = self
+                .explore
+                .document
+                .as_ref()
+                .and_then(|document| document.syntax.as_deref());
+            return Capture::new(path, Side::Current, revision, text, range)
+                .map(|capture| capture.with_syntax(text, syntax));
         }
         let (file, side, range) = self
             .review
@@ -293,12 +306,13 @@ impl App {
                 file.renamed_from.as_deref().unwrap_or(&file.path),
             ),
         };
+        let revision_side = if side == Side::Current {
+            ReviewSide::Current
+        } else {
+            ReviewSide::Base
+        };
         let text = file
-            .source_text(if side == Side::Current {
-                ReviewSide::Current
-            } else {
-                ReviewSide::Base
-            })
+            .source_text(revision_side)
             .context("The source for this line is unavailable")?;
         Capture::new(
             path,
@@ -307,6 +321,7 @@ impl App {
             text,
             range,
         )
+        .map(|capture| capture.with_syntax(text, file.syntax(revision_side)))
     }
 
     pub(super) fn directive_action(&mut self, action: &Invocation) -> Option<Update> {
@@ -468,7 +483,10 @@ impl App {
             Command::ReviewUp | Command::ReviewDown
                 if matches!(self.modal, Some(Modal::DirectiveHistory { .. })) =>
             {
-                if let Some(Modal::DirectiveHistory { history, offset }) = &mut self.modal {
+                if let Some(Modal::DirectiveHistory {
+                    history, offset, ..
+                }) = &mut self.modal
+                {
                     let lines = history
                         .messages
                         .iter()
@@ -480,6 +498,16 @@ impl App {
                         offset.saturating_sub(1)
                     };
                 }
+                Update::Redraw
+            }
+            Command::Compare if matches!(self.modal, Some(Modal::DirectiveHistory { .. })) => {
+                let Some(Modal::DirectiveHistory {
+                    history, candidate, ..
+                }) = &mut self.modal
+                else {
+                    unreachable!("directive history modal");
+                };
+                *candidate = (*candidate + 1) % history.candidates.len().max(1);
                 Update::Redraw
             }
             Command::ReviewUp | Command::ReviewDown
