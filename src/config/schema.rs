@@ -24,6 +24,7 @@ pub(super) struct Layer {
     pub command_profiles: Vec<Declaration<CommandProfile>>,
     pub adapters: Vec<Declaration<Adapter>>,
     pub agent_defaults: Option<AgentDefaults>,
+    pub editor: Option<EditorAdapter>,
     pub backends: Vec<Declaration<Backend>>,
 }
 
@@ -293,6 +294,7 @@ pub enum Purpose {
     Delivery,
     Discover,
     Launch,
+    Editor,
     Focus,
     Wake,
     VcsRead,
@@ -378,6 +380,19 @@ pub struct Lifecycle {
     pub focus_profile: Option<String>,
     pub chat_wake_profile: Option<String>,
     pub review_wake_profile: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorAdapter {
+    pub module: PathBuf,
+    #[serde(default = "edit_entry")]
+    pub entry: String,
+    pub profiles: Vec<String>,
+}
+
+fn edit_entry() -> String {
+    "open_editor".into()
 }
 
 fn review_delivery() -> bool {

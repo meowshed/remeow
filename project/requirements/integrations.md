@@ -172,3 +172,18 @@ launch in the current worktree and confirm its returned instance as the
 session binding. A failed launch MUST preserve the existing binding.
 
 Verification and scope are specified in [#43](https://github.com/meowshed/remeow/issues/43).
+
+## REQ-0033
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/pty.rs]
+
+ReMeow MUST let a Starlark adapter open a verified source position in a
+configured foreground or detached editor destination. A detached launch
+MUST keep the TUI usable and report the host's actual outcome.
+
+Verification and scope are specified in [#47](https://github.com/meowshed/remeow/issues/47).

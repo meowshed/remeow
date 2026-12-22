@@ -134,6 +134,20 @@ impl Profile {
         }
     }
 
+    pub(super) fn command(&self) -> std::process::Command {
+        let mut command = std::process::Command::new(&self.executable);
+        command
+            .args(&self.args)
+            .current_dir(&self.cwd)
+            .env_clear()
+            .envs(
+                self.environment
+                    .iter()
+                    .filter_map(|(name, value)| Some((name, value.as_ref()?))),
+            );
+        command
+    }
+
     pub(super) fn check_executable(&self, cancel: &CancellationToken) -> Result<()> {
         ensure!(
             fingerprint(&self.executable, cancel)? == self.executable_identity,

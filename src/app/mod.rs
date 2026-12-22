@@ -153,6 +153,7 @@ pub struct App {
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
+    pub(crate) editor_ticket: Option<Ticket>,
     pub(crate) launch_notice: Option<String>,
     pub(crate) binding_notice: Option<String>,
     pub(crate) chat: conversations::State,
@@ -194,6 +195,7 @@ impl App {
             directives: directives::State::default(),
             binding_ticket: None,
             launch_ticket: None,
+            editor_ticket: None,
             launch_notice: None,
             binding_notice: None,
             handoff_ticket: None,
@@ -467,6 +469,11 @@ impl App {
             }
             _ => Update::Unchanged,
         }
+    }
+
+    pub(crate) fn accept_editor_result(&mut self, ticket: Ticket) -> bool {
+        self.editor_ticket.take() == Some(ticket)
+            && ticket.workspace.session == self.repository_version.session
     }
 
     fn invalidate_context(&mut self) {

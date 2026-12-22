@@ -48,6 +48,7 @@ struct LayerFields {
     command_profiles: Vec<Json>,
     adapters: Vec<Json>,
     agent_defaults: Option<super::schema::AgentDefaults>,
+    editor: Option<Json>,
     backends: Vec<Json>,
 }
 
@@ -118,6 +119,14 @@ pub(super) fn constructors(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         declaration(json_fields(&fields)?, validate_adapter)?;
         Ok(tag(heap, "adapter", fields))
+    }
+
+    fn editor<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        editor_adapter(json_fields(&fields)?)?;
+        Ok(tag(heap, "editor", fields))
     }
 
     fn backend<'v>(
@@ -224,6 +233,17 @@ fn validate_entry(entry: &str) -> Result<()> {
     Ok(())
 }
 
+fn editor_adapter(value: Json) -> Result<super::schema::EditorAdapter> {
+    let editor: super::schema::EditorAdapter = serde_json::from_value(value)?;
+    validate_module(&editor.module, &editor.profiles)?;
+    validate_entry(&editor.entry)?;
+    ensure!(
+        !editor.profiles.is_empty(),
+        "editor needs at least one command profile"
+    );
+    Ok(editor)
+}
+
 fn validate_backend(backend: &Backend) -> Result<()> {
     validate_module(&backend.module, &backend.profiles)
 }
@@ -320,6 +340,10 @@ fn decode_layer(value: Json) -> Result<Layer> {
         )?,
         adapters: declarations(raw.adapters, "adapter", validate_adapter)?,
         agent_defaults: raw.agent_defaults,
+        editor: raw
+            .editor
+            .map(|value| editor_adapter(tagged(value, "editor")?))
+            .transpose()?,
         backends: declarations(raw.backends, "backend", validate_backend)?,
     })
 }
