@@ -78,6 +78,12 @@ pub(super) fn lines(
                     Some(Invocation::plain(Command::OpenAgentTerminal)),
                 ));
             }
+            if *id == GENERAL_THREAD && draft.is_none() {
+                footer.push((
+                    Line::raw("[New agent session]"),
+                    Some(Invocation::plain(Command::NewAgent)),
+                ));
+            }
             if let Some(notice) = &app.chat.notice {
                 footer.push((Line::raw(display_text(notice)), None));
             }

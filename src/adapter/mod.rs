@@ -150,7 +150,7 @@ pub struct StepPreview {
     pub operation: OperationPreview,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OperationPreview {
     RunProfile {

@@ -157,3 +157,18 @@ agent instance against its requested worktree. Optional host wake MUST
 use the exact queued delivery and its active binding.
 
 Verification and scope are specified in [#41](https://github.com/meowshed/remeow/issues/41).
+
+## REQ-0032
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [src/app/tests.rs, tests/pty.rs]
+
+ReMeow MUST let the reviewer select a configured agent and model, approve
+launch in the current worktree and confirm its returned instance as the
+session binding. A failed launch MUST preserve the existing binding.
+
+Verification and scope are specified in [#43](https://github.com/meowshed/remeow/issues/43).

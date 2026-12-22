@@ -380,3 +380,38 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
             if root == Path::new("/demo/other tree")
     ));
 }
+
+#[test]
+fn launch_picker_dispatches_the_model_selected_by_mouse() {
+    let mut app = review_app();
+    user_config(
+        &mut app,
+        r#"
+settings = config(
+    agent_defaults = {"adapter": "local", "agent": "console", "model": "preferred"},
+    mouse_capture = True,
+    adapters = [adapter(id = "local", module = "launcher.star", review_delivery = False,
+        agents = {"console": {"provider": "fixture", "models": ["second", "preferred"]}},
+        lifecycle = {"launch": "launch"},
+    )],
+)
+"#,
+    );
+    named(&mut app, "new_agent");
+    let rendered = render(&mut app);
+    assert!(rendered.contains("> local · console · preferred"));
+    let Update::Launch(request) = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 18, 9)
+    else {
+        panic!("clicking the second row should preview the selected agent");
+    };
+    let super::launch::Request::Preview {
+        workspace,
+        selection,
+        ..
+    } = *request
+    else {
+        panic!("clicking a row must preview before executing");
+    };
+    assert_eq!(workspace.root, Path::new("/demo"));
+    assert_eq!(selection.model.as_deref(), Some("second"));
+}

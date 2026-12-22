@@ -654,6 +654,76 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Enter confirm binding · Esc cancel"));
             ("Confirm agent binding", lines)
         }
+        Modal::Launch(dialog) => {
+            use crate::app::launch::Dialog;
+            let mut lines = Vec::new();
+            match dialog {
+                Dialog::Select { choices, selected } => {
+                    if let Some(notice) = &app.launch_notice {
+                        lines.push(Line::raw(display_text(notice)));
+                    }
+                    let capacity =
+                        usize::from(area.height.saturating_sub(3)).saturating_sub(lines.len());
+                    let first = selected.saturating_sub(capacity.saturating_sub(1));
+                    for (index, choice) in choices.iter().enumerate().skip(first).take(capacity) {
+                        let marker = if index == *selected { ">" } else { " " };
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::ChooseAgent,
+                                argument: Argument::Number(index + 1),
+                            },
+                        ));
+                        lines.push(Line::raw(format!(
+                            "{marker} {} · {} · {}",
+                            choice.adapter,
+                            choice.agent,
+                            choice.model.as_deref().unwrap_or("provider default")
+                        )));
+                    }
+                    if choices.is_empty() {
+                        lines.push(Line::raw(
+                            "No launch-capable adapters. Use :agent_connect to attach.",
+                        ));
+                    }
+                    lines.push(Line::raw("Enter preview · j/k select · Esc return"));
+                }
+                Dialog::Preparing(_) => lines.push(Line::raw("Preparing agent launch…")),
+                Dialog::Preview(plan) => {
+                    lines.push(Line::raw(format!(
+                        "Worktree {}",
+                        display_path(&plan.preview.worktree)
+                    )));
+                    lines.push(Line::raw(format!(
+                        "{} · {} · {}",
+                        plan.selection.adapter,
+                        plan.selection.agent,
+                        plan.selection
+                            .model
+                            .as_deref()
+                            .unwrap_or("provider default")
+                    )));
+                    if let Some(previous) = &plan.previous {
+                        lines.push(Line::raw(format!(
+                            "Current agent {}",
+                            display_text(&previous.observation.label)
+                        )));
+                    }
+                    if let crate::adapter::OperationPreview::RunProfile {
+                        profile,
+                        executable,
+                        ..
+                    } = &plan.preview.profile
+                    {
+                        lines.push(Line::raw(format!("{profile} · {executable}")));
+                    }
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw("[Launch] · Enter confirm · Esc return"));
+                }
+                Dialog::Starting(_) => lines.push(Line::raw("Starting the selected agent…")),
+            }
+            ("New agent session", lines)
+        }
         Modal::Integrations { offset } => {
             let catalogue = crate::adapter::lifecycle::Catalogue::from_settings(&app.settings);
             let mut lines = Vec::new();
@@ -736,6 +806,8 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     lines.push(Line::raw(display_text(notice)));
                 }
             }
+            modal_actions.push((lines.len(), Invocation::plain(Command::NewAgent)));
+            lines.push(Line::raw("[New agent session] · <Leader>n"));
             modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
             lines.push(Line::raw("Change agent · Leader a"));
             if app.current_agent().is_some() {
@@ -812,6 +884,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
             | Modal::Integrations { .. }
+            | Modal::Launch(_)
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }
     );

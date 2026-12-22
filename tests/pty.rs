@@ -1325,3 +1325,163 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn agent_picker_previews_selected_models_and_confirms_exact_binding_only_after_launch()
+-> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    let config = area.path().join("config.star");
+    let module = area.path().join("launcher.star");
+    let process = area.path().join("launch.sh");
+    let log = area.path().join("launch-log");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("base"), "launch fixture\n")?;
+    fixture_git(&root, &["add", "base"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("new.txt"), "LAUNCH_WORKTREE_SOURCE\n")?;
+    fs::write(
+        &module,
+        r#"
+api_version = 1
+
+def launch(request, context):
+    return {"profile": "fixture-launch", "args": {"model": request["model"]}}
+"#,
+    )?;
+    fs::write(
+        &process,
+        r#"#!/bin/sh
+set -eu
+printf '%s %s\n' "$1" "$2" >> "$3"
+if [ "$2" = broken ]; then
+    printf '%s\n' FIXTURE_PROVIDER_UNAVAILABLE >&2
+    exit 7
+fi
+printf '{"version":1,"adapter":"local","provider":"fixture","instance":"%s","label":"AGENT_%s","workspace":"%s","target":{"id":"fixture-agent","kind":"terminal","fields":{"name":"%s"}}}\n' "$2" "$2" "$1" "$2"
+"#,
+    )?;
+    fs::set_permissions(&process, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(
+    agent_defaults = {{"adapter": "local", "agent": "console", "model": "chosen"}},
+    command_profiles = [command_profile(
+        id = "fixture-launch", purpose = "launch", target_kind = "workspace",
+        parameters = {{"model": "token"}},
+        argv = [{:?}, "{{target.path}}", "{{arg.model}}", {:?}],
+    )],
+    adapters = [adapter(
+        id = "local", module = "launcher.star", review_delivery = False,
+        agents = {{"console": {{"provider": "fixture", "models": ["second", "chosen", "broken"]}}}},
+        lifecycle = {{"launch": "launch", "profiles": ["fixture-launch"]}},
+    )],
+)
+"#,
+            process.to_string_lossy(),
+            log.to_string_lossy()
+        ),
+    )?;
+    let workspace = GitBackend
+        .discover(&root)?
+        .expect("launch fixture worktree");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"LAUNCH_WORKTREE_SOURCE", 0)?;
+    terminal.send(b":new_agent\r")?;
+    terminal.expect(b"New agent session", 0)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"[Launch]", 0)?;
+    assert!(!log.exists());
+    terminal.send(b"\r")?;
+    terminal.expect(b"AGENT_chosen", 0)?;
+    assert!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .is_none()
+    );
+    terminal.send(b"\r")?;
+
+    let wait_binding = |terminal: &mut Pty, instance: &str| -> io::Result<i64> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let bound = store.active_agent("default").map_err(io::Error::other)?;
+            if let Some(binding) = bound
+                && binding.observation.instance == instance
+            {
+                return Ok(binding.id);
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the selected provider instance was not bound"
+            );
+            terminal.receive(Duration::from_millis(20))?;
+        }
+    };
+    let initial = wait_binding(&mut terminal, "chosen")?;
+    let after = terminal.output.len();
+    terminal.send(b" n")?;
+    terminal.expect(b"New agent session", after)?;
+    terminal.send(b"j\r")?;
+    terminal.expect(b"[Launch]", after)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"AGENT_second", after)?;
+    assert_eq!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .id,
+        initial
+    );
+    terminal.send(b"\r")?;
+    let next = wait_binding(&mut terminal, "second")?;
+    assert_ne!(initial, next);
+
+    let after = terminal.output.len();
+    terminal.send(b":new_agent\r")?;
+    terminal.expect(b"New agent session", after)?;
+    terminal.send(b"jj\r")?;
+    terminal.expect(b"[Launch]", after)?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"FIXTURE_PROVIDER_UNAVAILABLE", after)?;
+    assert_eq!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .id,
+        next
+    );
+    assert_eq!(
+        fs::read_to_string(&log)?,
+        format!("{0} chosen\n{0} second\n{0} broken\n", root.display())
+    );
+    assert!(
+        store
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?
+            .is_empty()
+    );
+    assert!(
+        store
+            .previous_iteration("default")
+            .map_err(io::Error::other)?
+            .is_none()
+    );
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

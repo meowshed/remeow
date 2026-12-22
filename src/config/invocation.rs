@@ -46,9 +46,11 @@ impl Command {
             | Self::OpenThread
             | Self::DirectiveThread
             | Self::AgentConnect => ArgumentKind::OptionalText,
-            Self::ReviewRow | Self::ResizeSidebar | Self::ResizeContext | Self::ResizeDrawer => {
-                ArgumentKind::Number
-            }
+            Self::ReviewRow
+            | Self::ResizeSidebar
+            | Self::ResizeContext
+            | Self::ResizeDrawer
+            | Self::ChooseAgent => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,
             Self::ReviewRange => ArgumentKind::Range,
             _ => ArgumentKind::None,
@@ -72,7 +74,7 @@ impl Command {
             ArgumentKind::OptionalText if self == Self::CreateCheckpoint => " [NAME]",
             ArgumentKind::OptionalText if self == Self::OpenThread => " [general|ID]",
             ArgumentKind::OptionalText => " [ID]",
-            ArgumentKind::Number if self == Self::ReviewRow => " ROW",
+            ArgumentKind::Number if matches!(self, Self::ReviewRow | Self::ChooseAgent) => " ROW",
             ArgumentKind::Number => " CELLS",
             ArgumentKind::Signed => " ROWS",
             ArgumentKind::Range => " START:END",

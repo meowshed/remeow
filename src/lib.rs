@@ -43,6 +43,7 @@ enum ReadResult {
     Explore(Box<ExploreResponse>),
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
+    AgentLaunch(Box<app::launch::Response>),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
     ConversationRead(Box<conversations::Reading>),
@@ -129,6 +130,20 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         Err(error) => {
                             app.finish_binding(Err(error));
                         }
+                    }
+                    runtime.invalidate();
+                }
+                Update::Launch(request) => {
+                    let sources = sources.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        request
+                            .run(sources, cancel)
+                            .await
+                            .map(|response| ReadResult::AgentLaunch(Box::new(response)))
+                            .map_err(config_error)
+                    }) {
+                        Ok(ticket) => app.launch_ticket = Some(ticket),
+                        Err(error) => app.launch_error(error),
                     }
                     runtime.invalidate();
                 }
@@ -315,6 +330,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         });
                         app.conversation_finish(completion.ticket, outcome);
                         request_conversation(&mut app, &mut runtime);
+                    }
+                    (Lane::Effect, result) if app.launch_ticket == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::AgentLaunch(response) => Ok(*response),
+                            _ => Err(io::Error::other("unexpected agent launch completion")),
+                        });
+                        app.finish_launch(completion.ticket, outcome);
                     }
                     (Lane::Effect, result) if app.binding_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {

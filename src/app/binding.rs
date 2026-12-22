@@ -16,8 +16,8 @@ use crate::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Preview {
-    workspace: Workspace,
-    base: Baseline,
+    pub(super) workspace: Workspace,
+    pub(super) base: Baseline,
     pub observation: Observation,
     pub previous: Option<AgentBinding>,
 }
@@ -135,7 +135,7 @@ impl App {
             Some(Modal::AgentStatus) => Some(
                 can_update
                     && match command {
-                        Command::AgentConnect => true,
+                        Command::AgentConnect | Command::NewAgent => true,
                         Command::AgentDisconnect | Command::OpenAgentTerminal => {
                             self.current_agent().is_some()
                         }

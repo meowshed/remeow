@@ -6,6 +6,7 @@ pub(crate) mod conversations;
 pub(crate) mod directives;
 pub(crate) mod explore;
 pub(crate) mod handoff;
+pub(crate) mod launch;
 mod pointer;
 mod prompt;
 pub(crate) mod repository;
@@ -77,6 +78,7 @@ pub enum Modal {
         path: String,
     },
     AgentStatus,
+    Launch(launch::Dialog),
     Integrations {
         offset: usize,
     },
@@ -140,6 +142,7 @@ pub enum Update {
     Checkpoint(Box<checkpoints::Request>),
     Conversation(Box<conversations::Request>),
     ConversationRefresh,
+    Launch(Box<launch::Request>),
 }
 
 pub struct App {
@@ -149,6 +152,8 @@ pub struct App {
     pub(crate) explore: Explore,
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
+    pub(crate) launch_ticket: Option<Ticket>,
+    pub(crate) launch_notice: Option<String>,
     pub(crate) binding_notice: Option<String>,
     pub(crate) chat: conversations::State,
     pub(crate) handoff_ticket: Option<Ticket>,
@@ -188,6 +193,8 @@ impl App {
             explore: Explore::default(),
             directives: directives::State::default(),
             binding_ticket: None,
+            launch_ticket: None,
+            launch_notice: None,
             binding_notice: None,
             handoff_ticket: None,
             chat: conversations::State::default(),

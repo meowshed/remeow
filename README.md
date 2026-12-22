@@ -35,6 +35,10 @@ Use `remeow adapter list` or Leader `I` to inspect configured agent and model
 choices. Discover or launch through a configured adapter using its preview
 and approval. See [agent integration lifecycle](project/specs/SPC-0018-agent-integration-lifecycle.md).
 
+Use Leader `n` or `:new_agent` to select an agent and model, approve the
+launch and confirm the new binding. See
+[New agent session](project/specs/SPC-0019-agent-launch-picker.md).
+
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 
