@@ -1,0 +1,114 @@
+"""A deterministic stdio language server used by Remeow's protocol tests."""
+
+import json
+from pathlib import Path
+import sys
+
+
+log = Path(sys.argv[1])
+encoding = sys.argv[2]
+stdin = sys.stdin.buffer
+stdout = sys.stdout.buffer
+held = None
+uri = None
+previous = None
+
+
+def send(message):
+    body = json.dumps({"jsonrpc": "2.0", **message}).encode()
+    stdout.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    stdout.flush()
+
+
+def reply(request, result):
+    send({"id": request["id"], "result": result})
+
+
+def receive():
+    fields = {}
+    while True:
+        line = stdin.readline()
+        if not line:
+            return None
+        if line == b"\r\n":
+            break
+        key, value = line.decode().split(":", 1)
+        fields[key.lower()] = value.strip()
+    return json.loads(stdin.read(int(fields["content-length"])))
+
+
+def record(value):
+    with log.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(value) + "\n")
+
+
+range_at_start = {
+    "start": {"line": 0, "character": 0},
+    "end": {"line": 0, "character": 1},
+}
+
+
+def diagnose(version, text):
+    send({
+        "method": "textDocument/publishDiagnostics",
+        "params": {
+            "uri": uri,
+            "version": version,
+            "diagnostics": [{"range": range_at_start, "severity": 2, "message": text}],
+        },
+    })
+
+
+while message := receive():
+    method = message.get("method")
+    if method == "initialize":
+        reply(message, {"capabilities": {
+            "positionEncoding": encoding,
+            "textDocumentSync": {"openClose": True, "change": 2},
+            "definitionProvider": True,
+            "hoverProvider": True,
+            "workspaceSymbolProvider": True,
+        }})
+    elif method == "initialized":
+        send({"id": "edit-request", "method": "workspace/applyEdit", "params": {"edit": {}}})
+    elif message.get("id") == "edit-request":
+        record({"edit_error": message.get("error", {}).get("code")})
+    elif method in {"textDocument/didOpen", "textDocument/didChange"}:
+        params = message["params"]
+        document = params["textDocument"]
+        uri = document["uri"]
+        version = document["version"]
+        if previous is not None:
+            diagnose(previous, "STALE_DIAGNOSTIC")
+        diagnose(version + 5, "FUTURE_DIAGNOSTIC")
+        diagnose(version, f"MOCK_DIAGNOSTIC_{version}")
+        if "contentChanges" in params:
+            record({"change": params["contentChanges"][0]["range"]})
+        previous = version
+    elif method == "textDocument/definition":
+        record({"definition": message["params"]["position"]})
+        reply(message, [
+            {"uri": "file:///outside-remeow.txt", "range": range_at_start},
+            {"targetUri": uri, "targetSelectionRange": range_at_start},
+        ])
+    elif method == "textDocument/hover":
+        reply(message, {"contents": {"kind": "plaintext", "value": "MOCK_HOVER"}})
+    elif method == "workspace/symbol":
+        query = message["params"]["query"]
+        if query == "crash":
+            sys.exit(3)
+        if query == "hold":
+            record({"held": message["id"]})
+            held = message
+        else:
+            reply(message, [{"name": "MOCK_SYMBOL", "kind": 12, "location": {"uri": uri, "range": range_at_start}}])
+    elif method == "$/cancelRequest":
+        record({"cancel": message["params"]["id"]})
+        if held is not None:
+            reply(held, [])
+            held = None
+    elif method == "shutdown":
+        record({"shutdown": True})
+        reply(message, None)
+    elif method == "exit":
+        break

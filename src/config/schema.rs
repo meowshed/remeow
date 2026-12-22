@@ -273,6 +273,9 @@ impl LanguageServer {
         );
         validate_strings(&self.filetypes, "filetype")?;
         validate_strings(&self.globs, "glob")?;
+        for glob in &self.globs {
+            globset::Glob::new(glob)?;
+        }
         validate_strings(&self.root_markers, "root marker")?;
         for marker in &self.root_markers {
             relative(Path::new(marker))?;

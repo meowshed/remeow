@@ -32,7 +32,15 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     let number_width = document.len().to_string().len();
     for index in source.visible_lines(rows) {
         let marker = if index == source.line { "›" } else { " " };
-        let row = format!("{marker}{:>number_width$} │ ", index + 1);
+        let separator = if app
+            .diagnostic_at(&document.path, document.identity(), index)
+            .is_some()
+        {
+            '!'
+        } else {
+            '│'
+        };
+        let row = format!("{marker}{:>number_width$} {separator} ", index + 1);
         let text = document
             .line(index)
             .strip_suffix('\n')

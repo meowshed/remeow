@@ -1,0 +1,72 @@
+---
+id: SPC-0029
+artifact: spec
+status: live
+revised: 2026-12-22
+states: [REQ-0017]
+---
+
+# Language servers
+
+## Scope
+
+Explore, Review and Context can request definitions, references,
+implementations and hover information for current source. Active language
+servers also populate workspace-symbol search and report diagnostics for
+known document versions.
+
+## Boundary
+
+A Starlark `language_server` declaration provides the argument vector,
+filetype or glob, root markers, priority, settings and environment
+allow-list. The exact canonical worktree root must appear in
+`workspace_opt_in`. Loading configuration registers settings as data. The
+reviewer uses `:lsp_start` on a current source file to preview and approve
+launch. The preview identifies the configuration origin, resolved executable,
+arguments, launch root and permitted environment names. Before spawn,
+Remeow rechecks the approved executable and workspace. Launch uses a direct
+argument vector with only the declared variables in the child environment.
+Remeow uses the nearest matching root marker within the workspace or the
+workspace root when no marker matches.
+
+Each approved profile and root has one stdio connection. Remeow allows up
+to four active connections and keeps up to eight documents open per server.
+A workspace switch or a change to the server declaration closes its
+connection. The client negotiates UTF-8, UTF-16 or UTF-32 positions, defaults
+to UTF-16 when the server omits its choice, and uses the server's declared
+text synchronization mode. Capabilities and framing follow the
+[LSP 3.17 specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).
+The client handles configuration and workspace-folder queries and rejects
+requests to edit the workspace or execute a command.
+
+## Behaviour
+
+| Action | Result |
+| --- | --- |
+| `gd` / `gD` | Open the definition in the main view or Context Split. Multiple locations open in Quickfix. |
+| `gr` / `gi` | Open references or implementations in Quickfix. |
+| `K` | Show the server's hover text. |
+| Leader `s` | Find workspace symbols using the active file's server. |
+| `]d` / `[d` | Jump to the next or previous diagnostic in the active source, with wraparound. |
+| `:lsp_stop` | Stop the active connections and clear their diagnostics. |
+
+When a row has several identifier tokens, a picker chooses the occurrence to
+send. Definitions and symbol results reuse source navigation and its jump
+history. Search results retain verified workspace paths and source
+fingerprints. Diagnostics appear as `!` in the current source gutter. A
+focused diagnostic is available in the status line. Reports require the
+server's document version to match an open observation. The rendered source
+must match that observation's contents before the gutter displays a report.
+
+## Failure paths
+
+Historical rows retain syntax navigation. Ineligible servers, unsupported
+methods, empty results and server failures have distinct status messages. A
+request from a changed working file asks for a refresh. Replies for an old
+workspace, picker query or source position are discarded. The client cancels
+superseded requests and applies frame, queue, result and time limits. It
+accepts source locations within the current catalog and rejects remote URIs
+and paths outside the workspace. On shutdown it attempts the protocol
+handshake and reaps the direct child within a bounded sequence. A server
+that exits can be started again through the launch preview after a short
+backoff.

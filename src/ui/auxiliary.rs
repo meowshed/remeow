@@ -96,7 +96,15 @@ fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
         .min(source.len().saturating_sub(height));
     for index in first..source.len().min(first + height) {
         if let Some(text) = source.line(index) {
-            let line = format!(" {:>4} ", index + 1);
+            let marker = if source
+                .current_identity()
+                .is_some_and(|identity| app.diagnostic_at(source.path(), identity, index).is_some())
+            {
+                '!'
+            } else {
+                ' '
+            };
+            let line = format!(" {:>4}{marker}", index + 1);
             let text = text.strip_suffix('\n').unwrap_or(text);
             let (syntax, start) = source.syntax_site(index);
             let style = selected_style(app, Pane::Context, index == selected);

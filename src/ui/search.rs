@@ -92,12 +92,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .map(|(index, hit)| {
             let marker = if index == picker.selected { '›' } else { ' ' };
             let mark = app.picker_file_mark(hit);
-            let detail = if preview_width == 0 && !hit.snippet.is_empty() {
+            let detail = if preview_width == 0
+                && !hit.snippet.is_empty()
+                && picker.scope != Scope::Symbols
+            {
                 format!("  {}", display_text(&hit.snippet))
             } else {
                 String::new()
             };
-            let mut line = Line::raw(format!("{marker}{mark} {}{detail}", hit.location.label()));
+            let label = if picker.scope == Scope::Symbols {
+                format!("{} · {}", display_text(&hit.snippet), hit.location.label())
+            } else {
+                hit.location.label()
+            };
+            let mut line = Line::raw(format!("{marker}{mark} {label}{detail}"));
             if index == picker.selected {
                 line = line.style(style.add_modifier(Modifier::REVERSED));
             }
@@ -157,9 +165,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
         frame.render_widget(Paragraph::new(lines).style(style), preview_inner);
     }
-    let help = if picker.scope == Scope::Symbols {
-        "Esc close"
-    } else if picker.scope == Scope::Files {
+    let help = if matches!(picker.scope, Scope::Files | Scope::Symbols) {
         "Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix"
     } else if picker.scope == Scope::Directives {
         "Enter thread · Ctrl-q quickfix · Ctrl-s scope"

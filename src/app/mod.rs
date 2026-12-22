@@ -7,6 +7,7 @@ pub(crate) mod conversations;
 pub(crate) mod directives;
 pub(crate) mod explore;
 pub(crate) mod handoff;
+pub(crate) mod language;
 pub(crate) mod launch;
 mod pointer;
 mod prompt;
@@ -106,6 +107,19 @@ pub enum Modal {
         offset: usize,
     },
     Picker,
+    LanguageLoading,
+    LanguagePreview {
+        offset: u16,
+    },
+    LanguageTokens {
+        action: crate::lsp::Action,
+        selected: usize,
+        rows: Vec<language::Token>,
+    },
+    LanguageHover {
+        text: String,
+        offset: usize,
+    },
     SourceSearch {
         query: String,
     },
@@ -149,6 +163,7 @@ pub enum Update {
     MouseCapture(bool),
     Explore(explore::Request),
     Search(search::Work),
+    Language(language::Work),
     Editor(explore::EditorRequest),
     Directive(directives::Request),
     Agent(Box<binding::Request>),
@@ -169,6 +184,7 @@ pub struct App {
     pub(crate) auxiliary: auxiliary::Auxiliary,
     pub(crate) explore: Explore,
     pub(crate) search: search::State,
+    pub(crate) language: language::State,
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
@@ -219,6 +235,7 @@ impl App {
             auxiliary: auxiliary::Auxiliary::default(),
             explore: Explore::default(),
             search: search::State::default(),
+            language: language::State::default(),
             directives: directives::State::default(),
             binding_ticket: None,
             launch_ticket: None,
@@ -263,6 +280,7 @@ impl App {
     pub fn configure(&mut self, settings: Settings, truecolor: bool) {
         self.settings = settings;
         self.truecolor = truecolor;
+        self.language.notice = None;
         self.invalidate_context();
     }
 

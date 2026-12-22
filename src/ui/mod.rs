@@ -61,11 +61,16 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .or(app.binding_notice.as_deref())
         .or(app.chat.notice.as_deref())
         .or(app.explore.notice.as_deref())
+        .or(app.language.notice.as_deref())
         .or(app.directives.notice.as_deref())
         .or(app.review.fallback)
         .or(app.config_notice.as_deref());
     let protection = protections::activity(app);
+    let selected_diagnostic = app
+        .focused_diagnostic()
+        .and_then(|item| item.text.lines().next());
     let selected_notice = notice
+        .or(selected_diagnostic)
         .or(protection.as_deref())
         .filter(|_| app.chord_label().is_none());
     let fs = match app.watch_status() {
@@ -340,6 +345,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         draw_handoff_preview(frame, app, area, plan, *offset, hits);
         return;
     }
+    if let Modal::LanguagePreview { offset } = modal {
+        draw_language_preview(frame, app, area, *offset);
+        return;
+    }
     let mut modal_actions = Vec::new();
     let (title, lines) = match modal {
         Modal::Conversation(dialog) => conversations::lines(
@@ -564,6 +573,41 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             lines.push(Line::raw("Click compare · j/k scroll · Esc close"));
             ("Handoffs", lines)
+        }
+        Modal::LanguageLoading => (
+            "Language server",
+            vec![Line::raw("Preparing the configured language server…")],
+        ),
+        Modal::LanguagePreview { .. } => unreachable!("language preview uses its own layout"),
+        Modal::LanguageTokens { selected, rows, .. } => {
+            let visible = usize::from(area.height.saturating_sub(3));
+            let start = selected.saturating_sub(visible.saturating_sub(1));
+            let mut lines = rows
+                .iter()
+                .enumerate()
+                .skip(start)
+                .take(visible)
+                .map(|(index, token)| {
+                    Line::raw(format!(
+                        "{} {}",
+                        if index == *selected { '›' } else { ' ' },
+                        display_text(&token.name)
+                    ))
+                })
+                .collect::<Vec<_>>();
+            lines.push(Line::raw("↑/↓ select · Enter ask server"));
+            ("Choose symbol", lines)
+        }
+        Modal::LanguageHover { text, offset } => {
+            let visible = usize::from(area.height.saturating_sub(3));
+            let mut lines: Vec<_> = text
+                .lines()
+                .skip(*offset)
+                .take(visible)
+                .map(|line| Line::raw(display_text(line)))
+                .collect();
+            lines.push(Line::raw("j/k scroll · Esc close"));
+            ("Symbol information", lines)
         }
         Modal::Picker => unreachable!("picker uses its own layout"),
         Modal::Basket { selected, rows } => {
@@ -1161,6 +1205,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::Reject(_)
             | Modal::Protections { .. }
             | Modal::ProtectionEvidence { .. }
+            | Modal::LanguageHover { .. }
     );
     let width = area.width.min(if diagnostic {
         92
@@ -1211,6 +1256,67 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             paragraph
         },
         rect,
+    );
+}
+
+fn draw_language_preview(frame: &mut Frame<'_>, app: &App, area: Rect, offset: u16) {
+    let Some(plan) = &app.language.preview else {
+        return;
+    };
+    let width = area.width.min(86);
+    let height = area.height.min(16);
+    if height < 4 || width < 8 {
+        return;
+    }
+    let rect = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    let theme = &app.settings.theme;
+    let style = Style::new().fg(theme.text.resolve(app.truecolor));
+    let border = Block::default()
+        .title("Start language server")
+        .borders(Borders::ALL)
+        .border_style(Style::new().fg(theme.modal_border.resolve(app.truecolor)));
+    let inner = border.inner(rect);
+    frame.render_widget(Clear, rect);
+    frame.render_widget(border, rect);
+    let mut lines = vec![
+        Line::raw(format!("Server {}", display_text(&plan.key.id))),
+        Line::raw(format!("Root {}", display_path(&plan.key.root))),
+        Line::raw(format!("Executable {}", display_path(&plan.executable))),
+    ];
+    if let Some(path) = &plan.declaration.origin.source {
+        lines.push(Line::raw(format!("Config {}", display_path(path))));
+    }
+    lines.extend(
+        plan.declaration.value.argv[1..]
+            .iter()
+            .enumerate()
+            .map(|(index, arg)| Line::raw(format!("Argument {} {arg:?}", index + 1))),
+    );
+    lines.push(Line::raw(format!(
+        "Environment {}",
+        plan.declaration.value.env_allow.join(", ")
+    )));
+    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 1);
+    let rows = lines
+        .iter()
+        .map(|line| line.width().max(1).div_ceil(usize::from(inner.width)))
+        .sum::<usize>();
+    let max = u16::try_from(rows.saturating_sub(usize::from(body.height))).unwrap_or(u16::MAX);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .style(style)
+            .wrap(Wrap { trim: false })
+            .scroll((offset.min(max), 0)),
+        body,
+    );
+    frame.render_widget(
+        Paragraph::new("Enter start · j/k scroll · Esc cancel").style(style),
+        Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
     );
 }
 

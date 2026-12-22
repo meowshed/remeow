@@ -25,7 +25,8 @@ The host evaluates registered delivery modules when it prepares an adapter.
 Language server definitions include argument vectors, filetypes and globs,
 root markers, priority, JSON initialization options and settings, names of
 permitted environment variables, and absolute workspace opt-in paths.
-Opt-in determines eligibility for a separately authorized launch. Profiles
+Opt-in determines eligibility for a separately authorized [language server
+launch](SPC-0029-language-server.md). Profiles
 declare an argument vector, environment allowance, and a purpose. Adapter
 and backend declarations reference delivery and VCS-read profiles respectively.
 Worktree conversation host actions use focus and wake profiles. See

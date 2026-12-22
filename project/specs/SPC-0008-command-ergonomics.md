@@ -57,7 +57,7 @@ defaults to 300 milliseconds and can be set to zero.
   the focused pane. Use `Ctrl-w h` for leftward focus where `Ctrl-h`
   is encoded as Backspace and `Ctrl-w j` for the drawer where `Ctrl-j`
   becomes Enter. Jump-forward retains enhanced `Ctrl-i` and
-  has `Alt-i` and `g i` alternatives for terminals that encode Tab or
+  has `Alt-i` and `g I` alternatives for terminals that encode Tab or
   lose the Alt modifier.
 - A click focuses a pane or selects a visible review row. Click a file's
   or hunk's fold glyph to toggle its fold. Drag inside the diff to select
