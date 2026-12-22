@@ -1,6 +1,7 @@
 //! Durable per-worktree review state and iteration history.
 
 mod bindings;
+mod checkpoints;
 mod comments;
 mod handoff;
 mod history;
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub use self::{
     bindings::AgentBinding,
+    checkpoints::{CheckpointComparison, CheckpointMetadata, EditorWindow},
     comments::{
         CommentAccess, CommentCursorError, CommentEvent, CommentEventKind, CommentPage,
         CommentPost, CommentQuery, CommentReceipt, CommentTarget, CommentThread,
@@ -37,7 +39,7 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -368,6 +370,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 5 {
         tx.execute_batch(include_str!("handoff.sql"))?;
+    }
+    if version < 6 {
+        tx.execute_batch(include_str!("checkpoints.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

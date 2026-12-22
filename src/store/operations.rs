@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
-    AgentBinding, QueueReceipt, Store, bindings, handoff,
+    AgentBinding, CheckpointMetadata, QueueReceipt, Store, bindings, checkpoints, handoff,
     history::{insert_snapshot, read_manifest, snapshot_info},
     location, transaction, validate_id,
 };
@@ -114,13 +114,14 @@ impl Store {
         binding: &AgentBinding,
         session_version: i64,
         manifest: &Manifest,
+        metadata: &CheckpointMetadata,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<QueueReceipt> {
         self.stage_handoff_for(
             session,
             manifest,
             Some(binding),
-            Some(session_version),
+            Some((session_version, metadata)),
             make_packet,
         )?
         .1
@@ -132,7 +133,7 @@ impl Store {
         session: &str,
         manifest: &Manifest,
         expected: Option<&AgentBinding>,
-        confirmed_session_version: Option<i64>,
+        confirmed_checkpoint: Option<(i64, &CheckpointMetadata)>,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<(PendingPacket, Option<QueueReceipt>)> {
         let scope = self.packet_workspace();
@@ -173,8 +174,9 @@ impl Store {
                 params![content.packet_id, session, binding.id],
             )?;
         }
-        let queued = confirmed_session_version
-            .map(|version| {
+        let queued = confirmed_checkpoint
+            .map(|(version, metadata)| {
+                checkpoints::record(&tx, info.id, metadata)?;
                 handoff::record_queue_publication(
                     &tx,
                     &self.workspace,

@@ -32,11 +32,14 @@ pub(crate) enum ArgumentKind {
 impl Command {
     pub(crate) fn argument(self) -> ArgumentKind {
         match self {
-            Self::Base | Self::Worktree | Self::OpenSource => ArgumentKind::Text,
+            Self::Base | Self::Worktree | Self::OpenSource | Self::UseCheckpoint => {
+                ArgumentKind::Text
+            }
             Self::Help
             | Self::Directive
             | Self::DirectiveResolve
             | Self::DirectiveReattach
+            | Self::CreateCheckpoint
             | Self::DirectiveThread
             | Self::AgentConnect => ArgumentKind::OptionalText,
             Self::ReviewRow | Self::ResizeSidebar | Self::ResizeContext | Self::ResizeDrawer => {
@@ -53,9 +56,11 @@ impl Command {
             ArgumentKind::None => "",
             ArgumentKind::Text if self == Self::Base => " REV",
             ArgumentKind::Text if self == Self::OpenSource => " PATH",
+            ArgumentKind::Text if self == Self::UseCheckpoint => " git|ID",
             ArgumentKind::Text => " NUMBER|PATH",
             ArgumentKind::OptionalText if self == Self::Help => " [QUERY]",
             ArgumentKind::OptionalText if self == Self::AgentConnect => " [TARGET_FILE]",
+            ArgumentKind::OptionalText if self == Self::CreateCheckpoint => " [NAME]",
             ArgumentKind::OptionalText => " [ID]",
             ArgumentKind::Number if self == Self::ReviewRow => " ROW",
             ArgumentKind::Number => " CELLS",

@@ -103,9 +103,10 @@ impl App {
                         Command::Choose | Command::ReviewUp | Command::ReviewDown
                     ),
             ),
-            Some(Modal::Handoff(Dialog::Queue { .. })) => {
-                Some(matches!(command, Command::ReviewUp | Command::ReviewDown))
-            }
+            Some(Modal::Handoff(Dialog::Queue { .. })) => Some(matches!(
+                command,
+                Command::ReviewUp | Command::ReviewDown | Command::UseCheckpoint
+            )),
             Some(Modal::Handoff(Dialog::Waiting)) => Some(false),
             _ => match command {
                 Command::Send | Command::Handoffs => Some(!pending && self.repository.is_some()),

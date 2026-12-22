@@ -9,6 +9,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+pub mod checkpoint;
 pub mod git;
 pub mod snapshot;
 
@@ -69,6 +70,7 @@ pub enum FileMode {
 pub enum Unavailable {
     Sparse,
     Unsupported,
+    OverBudget,
     Obstructed,
     Unreadable,
     ChangedDuringScan,

@@ -37,6 +37,47 @@ mod platform {
             Ok(Self(open(root, directory_flags(), Mode::empty())?))
         }
 
+        pub(crate) fn entries(
+            &self,
+            path: &Path,
+            limit: usize,
+        ) -> io::Result<Vec<(std::ffi::OsString, bool)>> {
+            use rustix::fs::Dir;
+            use std::os::unix::ffi::OsStrExt;
+
+            let directory = if path.as_os_str().is_empty() {
+                self.0.try_clone()?
+            } else {
+                let (parent, name) = self.parent(path)?;
+                openat(&parent, name, directory_flags(), Mode::empty())?
+            };
+            let mut output = Vec::new();
+            for entry in Dir::read_from(&directory)? {
+                let entry = entry?;
+                let bytes = entry.file_name().to_bytes();
+                if matches!(bytes, b"." | b"..") {
+                    continue;
+                }
+                if output.len() == limit {
+                    return Err(io::Error::new(
+                        io::ErrorKind::FileTooLarge,
+                        "checkpoint exceeds its inventory path budget",
+                    ));
+                }
+                let name = std::ffi::OsStr::from_bytes(bytes);
+                let kind = if entry.file_type() == FileType::Unknown {
+                    FileType::from_raw_mode(
+                        statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)?.st_mode,
+                    )
+                } else {
+                    entry.file_type()
+                };
+                output.push((name.to_owned(), kind == FileType::Directory));
+            }
+            output.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            Ok(output)
+        }
+
         pub(crate) fn read(
             &self,
             path: &Path,

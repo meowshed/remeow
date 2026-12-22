@@ -44,9 +44,25 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                 )
             },
         )),
-        Line::from(format!(
-            "{backend} · Base {label} ({revision}) → current · {scope}"
-        )),
+        if let Some(checkpoint) = &repository.checkpoint {
+            let age = checkpoint
+                .metadata
+                .as_ref()
+                .map_or_else(String::new, |meta| {
+                    format!(" · {}s old", meta.age_seconds())
+                });
+            Line::from(format!(
+                "Checkpoint #{} · {label}{age} → disk · {} included, {} excluded, {} unavailable · {scope}",
+                checkpoint.id,
+                checkpoint.coverage.included,
+                checkpoint.coverage.excluded,
+                checkpoint.unavailable,
+            ))
+        } else {
+            Line::from(format!(
+                "{backend} · Base {label} ({revision}) → current · {scope}"
+            ))
+        },
     ];
     if review.files.is_empty() {
         lines.push(Line::from("No changed files"));
@@ -271,6 +287,10 @@ mod tests {
         )
         .unwrap();
         app.scanned(Ok(Some(RepositoryView {
+            git_base: comparison.base.clone(),
+            checkpoint: None,
+            checkpoints: Vec::new(),
+            previous_handoff: None,
             comparison: comparison.into(),
             review: review.into(),
             worktrees: Vec::new(),

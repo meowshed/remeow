@@ -380,7 +380,9 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE queued_handoff;
+        "DROP TABLE editor_window;
+         DROP TABLE checkpoint_metadata;
+         DROP TABLE queued_handoff;
          DROP TABLE comment_consumer;
          DROP TABLE comment_request;
          DROP TABLE comment_event;
@@ -597,6 +599,83 @@ fn handoff_cli_queues_once_and_acknowledges_original_binding_out_of_order() {
         store.previous_iteration("review").unwrap(),
         second_result["receipt"]["snapshot_id"].as_i64()
     );
+}
+
+#[test]
+fn checkpoint_scope_and_delta_survive_index_head_and_config_changes() {
+    let fixture = Fixture::new();
+    fixture.write(".gitignore", b"private.md\nskip.log\n");
+    fixture.write("review.md", b"existing\n");
+    fixture.write("move.txt", b"identical moved text\n");
+    fixture.write("remove.txt", b"will be removed\n");
+    fixture.commit_all();
+    let original = fixture.git(&["rev-parse", "HEAD"]);
+    fixture.write("private.md", b"explicitly included\n");
+    fs::create_dir(fixture.root.join("build")).unwrap();
+    fixture.write("build/result.bin", &vec![0; 128 * 1024]);
+    let config = fixture.area.path().join("scope.star");
+    fs::write(&config, "settings = config(storage = storage(include = [\"private.md\"], exclude = [\"build\"], file_bytes = 16384))").unwrap();
+    let config_path = config.to_str().unwrap();
+    let result = fixture.cli(&[
+        "--config",
+        config_path,
+        "state",
+        "capture",
+        "--name",
+        "Spec draft",
+    ]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let scope = fixture.cli(&["state", "scope", "1"]);
+    assert!(scope.status.success());
+    let scope = String::from_utf8(scope.stdout).unwrap();
+    assert!(scope.contains("Spec draft"));
+    assert!(scope.contains("Include private.md"));
+    assert!(scope.contains("Exclude build"));
+
+    fixture.write("review.md", b"revised\n");
+    fixture.write("private.md", b"revised ignored source\n");
+    fixture.write("skip.log", b"artifact\n");
+    fixture.write("new.txt", b"new file\n");
+    fs::rename(
+        fixture.root.join("move.txt"),
+        fixture.root.join("moved.txt"),
+    )
+    .unwrap();
+    fs::remove_file(fixture.root.join("remove.txt")).unwrap();
+    fixture.write(".gitignore", b"private.md\nnew.txt\n");
+    fs::write(
+        &config,
+        "settings = config(storage = storage(exclude = [\"private.md\"]))",
+    )
+    .unwrap();
+    let expected = "M .gitignore\nR move.txt → moved.txt\nA new.txt\nM private.md\nD remove.txt\nM review.md\n";
+    let compare = || {
+        let output = fixture.cli(&["--config", config_path, "state", "diff", "1"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(compare(), expected);
+    fixture.git(&["add", "--all"]);
+    fixture.git(&["add", "-f", "--", "skip.log"]);
+    assert_eq!(compare(), expected);
+    fixture.git(&["commit", "-m", "agent changes"]);
+    assert_eq!(compare(), expected);
+    fixture.git(&["update-ref", "HEAD", &original]);
+    assert_eq!(compare(), expected);
+    nix::unistd::mkfifo(
+        &fixture.root.join("unavailable.pipe"),
+        nix::sys::stat::Mode::S_IRWXU,
+    )
+    .unwrap();
+    assert_eq!(compare(), format!("{expected}? unavailable.pipe\n"));
 }
 
 #[test]
@@ -1026,7 +1105,9 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE queued_handoff;
+        "DROP TABLE editor_window;
+         DROP TABLE checkpoint_metadata;
+         DROP TABLE queued_handoff;
          DROP TABLE comment_consumer;
          DROP TABLE comment_request;
          DROP TABLE comment_event;

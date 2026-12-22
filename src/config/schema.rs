@@ -26,15 +26,20 @@ pub(super) struct Layer {
     pub backends: Vec<Declaration<Backend>>,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Storage {
     pub capture: CaptureLimits,
     pub retention: Retention,
+    pub scope: crate::vcs::checkpoint::CaptureScope,
+    pub observe_editor: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StoragePatch {
+    pub include: Option<Vec<String>>,
+    pub exclude: Option<Vec<String>>,
+    pub observe_editor: Option<bool>,
     pub file_bytes: Option<u64>,
     pub capture_bytes: Option<u64>,
     pub capture_paths: Option<usize>,
@@ -45,6 +50,11 @@ pub(super) struct StoragePatch {
 
 impl StoragePatch {
     pub(super) fn validate(&self) -> Result<()> {
+        crate::vcs::checkpoint::CaptureScope {
+            include: self.include.clone().unwrap_or_default(),
+            exclude: self.exclude.clone().unwrap_or_default(),
+        }
+        .validate()?;
         ensure!(
             self.file_bytes != Some(0)
                 && self.capture_bytes != Some(0)
@@ -55,6 +65,15 @@ impl StoragePatch {
     }
 
     pub(super) fn apply(&self, storage: &mut Storage) {
+        if let Some(observe) = self.observe_editor {
+            storage.observe_editor = observe;
+        }
+        if let Some(paths) = &self.include {
+            storage.scope.include.clone_from(paths);
+        }
+        if let Some(paths) = &self.exclude {
+            storage.scope.exclude.clone_from(paths);
+        }
         let limits = &mut storage.capture;
         limits.file_bytes = self.file_bytes.unwrap_or(limits.file_bytes);
         limits.total_bytes = self.capture_bytes.unwrap_or(limits.total_bytes);

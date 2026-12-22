@@ -8,10 +8,13 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    config::Storage,
     domain::WorkspaceVersion,
     review::Review,
-    store::AgentBinding,
-    vcs::{Baseline, Comparison, VcsBackend, WorkspaceLocation, git::GitBackend},
+    store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
+    vcs::{
+        Baseline, Comparison, VcsBackend, WorkspaceLocation, checkpoint::Coverage, git::GitBackend,
+    },
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -19,6 +22,8 @@ pub enum RepositoryRequest {
     Refresh,
     Base(String),
     Worktree(usize),
+    Checkpoint(i64),
+    Git,
 }
 
 pub(crate) struct RepositoryView {
@@ -30,6 +35,22 @@ pub(crate) struct RepositoryView {
     pub watch: Option<WatchRead>,
     pub directives: Option<directives::State>,
     pub binding: Option<AgentBinding>,
+    pub git_base: Baseline,
+    pub checkpoint: Option<CheckpointView>,
+    pub checkpoints: Vec<CheckpointChoice>,
+    pub previous_handoff: Option<i64>,
+}
+
+pub(crate) struct CheckpointView {
+    pub id: i64,
+    pub metadata: Option<CheckpointMetadata>,
+    pub coverage: Coverage,
+    pub unavailable: usize,
+}
+
+pub(crate) struct CheckpointChoice {
+    pub id: i64,
+    pub label: String,
 }
 
 pub(crate) struct WatchRead {
@@ -40,6 +61,7 @@ pub(crate) struct WatchRead {
 pub(crate) struct RepositoryScan {
     directory: PathBuf,
     baseline: Selection,
+    checkpoint: Option<i64>,
     previous: Option<PreviousView>,
 }
 
@@ -65,15 +87,21 @@ impl RepositoryScan {
         request: RepositoryRequest,
     ) -> io::Result<Self> {
         let current = view.map_or(directory, |view| view.comparison.workspace.root.as_path());
-        let (directory, baseline) = match request {
+        let current_base = || {
+            view.map_or_else(
+                || Selection::Resolve("HEAD".into()),
+                |view| Selection::Pinned(view.git_base.clone()),
+            )
+        };
+        let (directory, baseline, checkpoint) = match request {
             RepositoryRequest::Refresh => (
                 current,
-                view.map_or_else(
-                    || Selection::Resolve("HEAD".into()),
-                    |view| Selection::Pinned(view.comparison.base.clone()),
-                ),
+                current_base(),
+                view.and_then(|view| view.checkpoint.as_ref().map(|checkpoint| checkpoint.id)),
             ),
-            RepositoryRequest::Base(revision) => (current, Selection::Resolve(revision)),
+            RepositoryRequest::Base(revision) => (current, Selection::Resolve(revision), None),
+            RepositoryRequest::Checkpoint(id) => (current, current_base(), Some(id)),
+            RepositoryRequest::Git => (current, current_base(), None),
             RepositoryRequest::Worktree(number) => {
                 let unavailable =
                     || io::Error::other("Choose an available worktree from :worktrees");
@@ -84,16 +112,17 @@ impl RepositoryScan {
                     .filter(|tree| tree.available)
                     .ok_or_else(unavailable)?;
                 let baseline = if selected.root == current {
-                    Selection::Pinned(view.comparison.base.clone())
+                    Selection::Pinned(view.git_base.clone())
                 } else {
                     Selection::Resolve("HEAD".into())
                 };
-                (&*selected.root, baseline)
+                (&*selected.root, baseline, None)
             }
         };
         Ok(Self {
             directory: directory.to_owned(),
             baseline,
+            checkpoint,
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
                 .map(|view| PreviousView {
@@ -107,6 +136,7 @@ impl RepositoryScan {
     pub(crate) fn load(
         self,
         generation: WorkspaceVersion,
+        storage: &Storage,
         cancel: &CancellationToken,
     ) -> io::Result<Option<RepositoryView>> {
         let backend = GitBackend;
@@ -128,7 +158,54 @@ impl RepositoryScan {
             Selection::Resolve(selector) => backend.resolve_base(&workspace, &selector)?,
             Selection::Pinned(base) => base,
         };
-        let comparison = backend.compare(&workspace, &base, cancel)?;
+        let store = match Store::existing(&workspace) {
+            Ok(store) => store,
+            Err(error) if self.checkpoint.is_some() => return Err(io::Error::other(error)),
+            Err(_) => None,
+        };
+        let (comparison, checkpoint) = if let Some(id) = self.checkpoint {
+            let store = store
+                .as_ref()
+                .ok_or_else(|| io::Error::other("No checkpoints saved in this worktree"))?;
+            let observed = store
+                .compare_checkpoint(DEFAULT_SESSION, id, &storage.scope, storage.capture, cancel)
+                .map_err(io::Error::other)?;
+            (
+                observed.comparison,
+                Some(CheckpointView {
+                    id,
+                    metadata: observed.metadata,
+                    coverage: observed.coverage,
+                    unavailable: observed.unavailable,
+                }),
+            )
+        } else {
+            (backend.compare(&workspace, &base, cancel)?, None)
+        };
+        let mut checkpoints = Vec::new();
+        let mut previous_handoff = None;
+        if let Some(store) = &store {
+            previous_handoff = store
+                .previous_iteration(DEFAULT_SESSION)
+                .map_err(io::Error::other)?;
+            for snapshot in store
+                .snapshots(DEFAULT_SESSION)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .rev()
+            {
+                let metadata = store
+                    .checkpoint_metadata(DEFAULT_SESSION, snapshot.id)
+                    .map_err(io::Error::other)?;
+                checkpoints.push(CheckpointChoice {
+                    id: snapshot.id,
+                    label: metadata.map_or_else(
+                        || format!("Snapshot {}", snapshot.id),
+                        |metadata| metadata.label,
+                    ),
+                });
+            }
+        }
         let worktrees = backend.workspaces(&workspace)?;
         let prior = previous
             .as_ref()
@@ -155,6 +232,10 @@ impl RepositoryScan {
             watch: Some(WatchRead { monitor, sequence }),
             directives: Some(directives),
             binding,
+            git_base: base,
+            checkpoint,
+            checkpoints,
+            previous_handoff,
         }))
     }
 }

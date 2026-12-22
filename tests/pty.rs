@@ -631,6 +631,152 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
 }
 
 #[test]
+fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?.join("repo");
+    let state_home = temp.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let file = root.join("design.md");
+    fs::write(&file, "# BEFORE_CHECKPOINT\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":checkpoint \"Design draft\"\r")?;
+    let deadline = Instant::now() + WAIT;
+    while store
+        .snapshots("default")
+        .map_err(io::Error::other)?
+        .is_empty()
+    {
+        assert!(Instant::now() < deadline, "manual checkpoint persisted");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    assert_eq!(
+        store
+            .checkpoint_metadata("default", 1)
+            .map_err(io::Error::other)?
+            .unwrap()
+            .label,
+        "Design draft"
+    );
+
+    fs::write(&file, "# NEW_AGENT_REVISION\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "agent update"])?;
+    let committed = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    let mut restarted = Pty::spawn(&mut command, false)?;
+    restarted.expect(&committed.as_bytes()[..12], 0)?;
+    restarted.send(b"\t")?;
+    restarted.expect(b"NEW_AGENT_REVISION", 0)?;
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
+}
+
+#[test]
+fn foreground_editor_records_observed_changes_with_a_concurrent_writer() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let area = temp.path().canonicalize()?;
+    let root = area.join("repo");
+    let state_home = area.join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let file = root.join("design.md");
+    fs::write(&file, "EDITOR_WINDOW_START\n")?;
+    fixture_git(&root, &["add", "design.md"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    let config = area.join("config.star");
+    fs::write(
+        &config,
+        "settings = config(storage = storage(observe_editor = True))",
+    )?;
+    let editor = area.join("editor.sh");
+    fs::write(
+        &editor,
+        "#!/bin/sh\ntouch \"$REMEOW_EDITOR_READY\"\nwhile [ ! -f \"$REMEOW_EDITOR_DONE\" ]; do sleep 0.02; done\nprintf 'foreground change\\n' >> \"$2\"\n",
+    )?;
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o700))?;
+    let ready = area.join("ready");
+    let done = area.join("done");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home)
+        .env("VISUAL", &editor)
+        .env("REMEOW_EDITOR_READY", &ready)
+        .env("REMEOW_EDITOR_DONE", &done)
+        .arg("--config")
+        .arg(&config);
+
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.send(b":open design.md\r")?;
+    terminal.expect(b"EDITOR_WINDOW_START", 0)?;
+    terminal.send(b"E")?;
+    let deadline = Instant::now() + WAIT;
+    while !ready.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "editor fixture entered foreground"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    fs::write(&file, "concurrent change\n")?;
+    fs::write(&done, "")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let windows = loop {
+        let windows = store.editor_windows("default").map_err(io::Error::other)?;
+        if !windows.is_empty() {
+            break windows;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "editor-window evidence persisted"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    };
+    let [window] = windows.as_slice() else {
+        panic!("one editor window expected");
+    };
+    for (id, expected) in [
+        (window.before, "EDITOR_WINDOW_START\n"),
+        (window.after, "concurrent change\nforeground change\n"),
+    ] {
+        let snapshot = store.snapshot("default", id).map_err(io::Error::other)?;
+        let entry = snapshot.manifest.get(Path::new("design.md")).unwrap();
+        let remeow::vcs::snapshot::SnapshotFile::Regular { bytes, .. } = entry else {
+            panic!("text file expected");
+        };
+        assert_eq!(bytes.as_ref(), expected.as_bytes());
+    }
+    assert_eq!(
+        store
+            .previous_iteration("default")
+            .map_err(io::Error::other)?,
+        None
+    );
+    terminal.expect(b"foreground", 0)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().join("repo");

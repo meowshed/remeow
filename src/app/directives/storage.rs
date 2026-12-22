@@ -146,7 +146,12 @@ fn read(comparison: &Comparison, path: &Path, side: Side) -> Option<Arc<[u8]>> {
             .ok()
             .flatten()
             .and_then(text),
-        Side::PreviousSnapshot => None,
+        Side::PreviousSnapshot => comparison
+            .changes
+            .iter()
+            .find(|change| change.renamed_from.as_deref().unwrap_or(&change.path) == path)
+            .and_then(|change| change.base.clone())
+            .and_then(text),
     }
 }
 
@@ -216,7 +221,15 @@ fn project_anchor(
             }
             revision
         }
-        Side::PreviousSnapshot => return None,
+        Side::PreviousSnapshot => {
+            let revision = comparison.base.revision.as_ref()?;
+            if revision.backend.0 != crate::vcs::checkpoint::CHECKPOINT_BACKEND
+                || location.source_generation.split_once(':')?.0 != revision.id
+            {
+                return None;
+            }
+            &revision.id
+        }
     };
     let bytes = sources
         .entry((path.clone(), side))

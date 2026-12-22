@@ -446,6 +446,7 @@ fn describe(file: Option<&FileVersion>) -> String {
         Some(Content::Unavailable(reason)) => match reason {
             Unavailable::Sparse => "sparse path",
             Unavailable::Unsupported => "unsupported entry",
+            Unavailable::OverBudget => "exceeds capture budget",
             Unavailable::Obstructed => "obstructed path",
             Unavailable::Unreadable => "unreadable",
             Unavailable::ChangedDuringScan => "changed during scan",
