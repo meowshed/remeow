@@ -19,6 +19,8 @@ Press `x` on a text hunk to preview its reverse patch. Use
 history. See [reverse patches](project/specs/SPC-0023-reverse-patch.md).
 Use Leader `L` to protect selected source and Leader `P` to inspect
 changes to [protected regions](project/specs/SPC-0024-protected-regions.md).
+Use `Alt-s` on an accepted hunk to preview
+[staging it in Git](project/specs/SPC-0026-accepted-staging.md).
 
 Press `R` to switch to Explore. Open a file with Leader `f` or `:open PATH`,
 pin it with `p`, or select lines with `V` and pin the selection. Leader `p`

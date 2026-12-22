@@ -281,7 +281,7 @@ impl File {
         self.base.as_ref().map_or(0, Text::len) + self.current.as_ref().map_or(0, Text::len)
     }
 
-    fn build(change: &Change, remaining: usize) -> Self {
+    pub(super) fn build(change: &Change, remaining: usize) -> Self {
         let mut file = Self {
             path: change.path.clone(),
             renamed_from: change.renamed_from.clone(),
@@ -399,6 +399,11 @@ impl File {
 
     pub(crate) fn source_line_count(&self, side: Side) -> usize {
         self.source(side).map_or(0, Text::len)
+    }
+
+    pub(super) fn source_offsets(&self, side: Side, lines: &Range<u32>) -> Option<Range<usize>> {
+        let starts = &self.source(side)?.starts;
+        Some(*starts.get(lines.start as usize)? as usize..*starts.get(lines.end as usize)? as usize)
     }
 
     fn source(&self, side: Side) -> Option<&Text> {

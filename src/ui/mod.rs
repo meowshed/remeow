@@ -472,6 +472,38 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     "Reverse patch unavailable",
                     vec![Line::raw(display_text(error)), Line::raw("Esc return")],
                 ),
+                Reject::CheckingStage => {
+                    ("Stage accepted hunk", vec![Line::raw("Checking index…")])
+                }
+                Reject::Stage { plan, offset } => {
+                    let mut lines = vec![
+                        Line::raw(crate::vcs::display_path(&plan.path)),
+                        Line::raw(if plan.partly_staged {
+                            "Index → staging result · existing staged changes"
+                        } else {
+                            "Index → staging result"
+                        }),
+                    ];
+                    let patch = plan.preview.split_terminator('\n');
+                    let offset = (*offset).min(patch.clone().count().saturating_sub(visible));
+                    lines.extend(
+                        patch
+                            .skip(offset)
+                            .take(visible)
+                            .map(|row| Line::raw(display_text(row))),
+                    );
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw("Enter stage · j/k scroll · Esc cancel"));
+                    ("Stage accepted hunk", lines)
+                }
+                Reject::Staged => (
+                    "Hunk staged",
+                    vec![Line::raw("Git index updated · Esc return")],
+                ),
+                Reject::StageError(error) => (
+                    "Staging unavailable",
+                    vec![Line::raw(display_text(error)), Line::raw("Esc return")],
+                ),
             }
         }
         Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),

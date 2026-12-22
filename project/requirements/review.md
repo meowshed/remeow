@@ -61,10 +61,11 @@ Verification and scope are specified in [#11](https://github.com/meowshed/remeow
 ## REQ-0013
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/vcs/git/stage.rs, tests/pty.rs]
 
 The Git backend MUST stage only explicitly selected accepted changes when the patch is compatible with its index.
 

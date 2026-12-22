@@ -6,6 +6,10 @@ mod create_worktree;
 pub use create_worktree::WorktreePlan;
 mod metadata;
 mod plumbing;
+mod stage;
+pub(crate) use stage::{
+    IndexSource, apply_stage, check_stage_attributes, stage_patch, stage_source,
+};
 #[cfg(unix)]
 mod snapshot;
 mod worktree;
