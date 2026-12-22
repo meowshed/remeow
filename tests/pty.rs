@@ -1485,3 +1485,119 @@ settings = config(
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn editor_adapter_preserves_location_and_detaches_or_suspends_by_plan() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let config = area.path().join("config.star");
+    let module = area.path().join("editor.star");
+    let script = area.path().join("editor.sh");
+    let log = area.path().join("editor-log");
+    let ready = area.path().join("profile-ready");
+    let release = area.path().join("release");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let source = root.join("file name.rs");
+    fs::write(&source, "let first = 1;\nlet editor_line = 2;\n")?;
+    fixture_git(&root, &["add", "file name.rs"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(
+        &script,
+        r#"#!/bin/sh
+set -eu
+printf '%s\n%s\n%s\n' "$PWD" "$1" "$2" >> "$3"
+case "$4" in
+  detach)
+    : > "$5"
+    while [ ! -e "$6" ]; do sleep 0.05; done ;;
+  fail) exit 7 ;;
+esac
+"#,
+    )?;
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(editor = editor(module = "editor.star", profiles = ["terminal-editor"]),
+    command_profiles = [command_profile(
+        id = "terminal-editor", purpose = "editor", target_kind = "source",
+        parameters = {{"behavior": "token"}},
+        argv = [{:?}, "{{target.path}}", "{{target.line}}", {:?}, "{{arg.behavior}}", {:?}, {:?}],
+    )],
+)
+"#,
+            script.to_string_lossy(),
+            log.to_string_lossy(),
+            ready.to_string_lossy(),
+            release.to_string_lossy()
+        ),
+    )?;
+    let recipe = |mode: &str, behavior: &str, destination: &str| {
+        fs::write(
+            &module,
+            format!(
+                r#"
+api_version = 1
+def open_editor(location, context):
+    if location["relative_path"] != "file name.rs" or location["line"] != 2 or location["column"] != None:
+        fail("wrong editor location")
+    return {{"mode": "{mode}", "profile": "terminal-editor", "destination": "{destination}",
+        "args": {{"behavior": "{behavior}"}}}}
+"#
+            ),
+        )
+    };
+    recipe("detached", "detach", "ALT_HOST_EDITOR")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    let revision = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    terminal.expect(&revision.as_bytes()[..12], 0)?;
+    terminal.send(b":open \"file name.rs\"\r")?;
+    terminal.expect(b"editor_line", 0)?;
+    let after = terminal.output.len();
+    terminal.send(b"jE")?;
+    let deadline = Instant::now() + WAIT;
+    while !ready.exists() {
+        assert!(Instant::now() < deadline, "editor profile did not start");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    assert_eq!(
+        fs::read_to_string(&log)?,
+        format!("{}\n{}\n2\n", root.display(), source.display())
+    );
+    terminal.send(b":help\r")?;
+    terminal.expect(b"Keys", after)?;
+    assert!(position(&terminal.output[after..], LEAVE_SCREEN).is_none());
+    fs::write(&release, "")?;
+    terminal.send(b"q")?;
+    terminal.expect(b"ALT_HOST_EDITOR", after)?;
+
+    recipe("foreground", "foreground", "Foreground fixture")?;
+    let after = terminal.output.len();
+    terminal.send(b"E")?;
+    terminal.expect(LEAVE_SCREEN, after)?;
+    terminal.expect(ENTER_SCREEN, after)?;
+    assert_eq!(fs::read_to_string(&log)?.lines().count(), 6);
+
+    recipe("foreground", "fail", "Foreground fixture")?;
+    let after = terminal.output.len();
+    terminal.send(b"E")?;
+    terminal.expect(b"exited", after)?;
+    assert_eq!(fs::read_to_string(&log)?.lines().count(), 9);
+
+    recipe("detached", "fail", "")?;
+    let after = terminal.output.len();
+    terminal.send(b"E")?;
+    terminal.expect(b"Invalid", after)?;
+    assert_eq!(fs::read_to_string(&log)?.lines().count(), 9);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

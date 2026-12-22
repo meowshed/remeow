@@ -21,8 +21,9 @@ use tokio_util::sync::CancellationToken;
 
 pub use keys::{Command, Keymap};
 pub use schema::{
-    Adapter, AgentDefaults, AgentDefinition, Backend, CommandProfile, LanguageServer, Lifecycle,
-    Mouse, Parameter, Purpose, SCHEMA_VERSION, Storage, Theme, ThemeColor,
+    Adapter, AgentDefaults, AgentDefinition, Backend, CommandProfile, EditorAdapter,
+    LanguageServer, Lifecycle, Mouse, Parameter, Purpose, SCHEMA_VERSION, Storage, Theme,
+    ThemeColor,
 };
 
 use crate::vcs::{VcsBackend, git::GitBackend};
@@ -92,6 +93,7 @@ pub struct Settings {
     pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
     pub adapters: BTreeMap<String, Entry<Adapter>>,
     pub agent_defaults: AgentDefaults,
+    pub editor: Option<Entry<EditorAdapter>>,
     pub backends: BTreeMap<String, Entry<Backend>>,
     pub provenance: BTreeMap<String, Origin>,
 }
@@ -410,6 +412,13 @@ impl Builder {
             }
         }
 
+        if let Some(editor) = layer.editor {
+            self.settings.editor = Some(Entry {
+                value: editor,
+                origin: origin.clone(),
+            });
+            self.origin("editor", &origin);
+        }
         merge(&mut self.settings.backends, layer.backends, &origin);
         Ok(())
     }
@@ -507,6 +516,14 @@ impl Settings {
         for (id, entry) in &self.backends {
             self.check_profile_list(id, &entry.value.profiles, Purpose::VcsRead, &entry.origin)?;
         }
+        if let Some(editor) = &self.editor {
+            self.check_profile_list(
+                "editor",
+                &editor.value.profiles,
+                Purpose::Editor,
+                &editor.origin,
+            )?;
+        }
         let defaults = &self.agent_defaults;
         if let Some(adapter) = &defaults.adapter {
             let entry = self
@@ -587,6 +604,7 @@ impl Settings {
             "command_profiles": origins(&self.command_profiles),
             "adapters": origins(&self.adapters),
             "agent_defaults": self.agent_defaults,
+            "editor": self.editor.as_ref().map(|editor| editor.origin.clone()),
             "backends": origins(&self.backends),
             "provenance": self.provenance,
         })

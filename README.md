@@ -39,6 +39,10 @@ Use Leader `n` or `:new_agent` to select an agent and model, approve the
 launch and confirm the new binding. See
 [New agent session](project/specs/SPC-0019-agent-launch-picker.md).
 
+Press `E` to open the current source location in your editor. You can route
+it to a separate Rex tab or another host. See
+[external editor destinations](project/specs/SPC-0020-editor-destinations.md).
+
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 

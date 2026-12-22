@@ -44,6 +44,7 @@ enum ReadResult {
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
+    Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
     ConversationRead(Box<conversations::Reading>),
@@ -202,37 +203,31 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     runtime.invalidate();
                 }
                 Update::Editor(request) => {
-                    drop(input);
-                    let storage = app.settings.storage.clone();
-                    let before = storage
-                        .observe_editor
-                        .then(|| request.observe(storage.capture.file_bytes));
-                    let edited = terminal.suspend(|| request.run());
-                    if let Some(before) = before
-                        && let Some(view) = &app.repository
-                    {
-                        match before.map_err(anyhow::Error::from).and_then(|before| {
-                            request.finish_observation(&view.git_base, before, &storage)
+                    if app.editor_ticket.is_some() {
+                        app.explore.notice = Some("Opening editor…".into());
+                        runtime.invalidate();
+                    } else if app.settings.editor.is_some() {
+                        let settings = app.settings.clone();
+                        match runtime.workers.effect(move |cancel| async move {
+                            adapter::editor::open(request, settings, cancel)
+                                .await
+                                .map(ReadResult::Editor)
+                                .map_err(config_error)
                         }) {
-                            Ok(Some(window)) => {
-                                app.checkpoint_notice = Some(format!(
-                                    "Observed editor-window changes · #{} → #{}",
-                                    window.before, window.after
-                                ));
+                            Ok(ticket) => {
+                                app.editor_ticket = Some(ticket);
+                                app.explore.notice = Some("Opening editor…".into());
                             }
-                            Ok(None) => {}
-                            Err(error) => {
-                                app.checkpoint_notice =
-                                    Some(format!("Editor evidence unavailable: {error:#}"))
-                            }
+                            Err(error) => app.edit_finished(Err(error)),
                         }
+                        runtime.invalidate();
+                    } else {
+                        input =
+                            edit_in_foreground(&mut app, &mut terminal, input, &request, || {
+                                request.run()
+                            });
+                        request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                     }
-                    input = EventStream::new();
-                    if let Ok(size) = terminal.size() {
-                        app.handle(crossterm::event::Event::Resize(size.width, size.height));
-                    }
-                    app.edit_finished(edited);
-                    request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                 }
 
                 Update::ReloadConfig => {
@@ -331,6 +326,48 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         app.conversation_finish(completion.ticket, outcome);
                         request_conversation(&mut app, &mut runtime);
                     }
+                    (Lane::Effect, result) if app.editor_ticket == Some(completion.ticket) => {
+                        if app.accept_editor_result(completion.ticket) {
+                            match result {
+                                Ok(ReadResult::Editor(adapter::editor::Opened::Foreground(
+                                    editor,
+                                ))) => {
+                                    input = edit_in_foreground(
+                                        &mut app,
+                                        &mut terminal,
+                                        input,
+                                        &editor.request,
+                                        || editor.run(),
+                                    );
+                                    request_repository(
+                                        &mut app,
+                                        &mut runtime,
+                                        RepositoryRequest::Refresh,
+                                    );
+                                }
+                                Ok(ReadResult::Editor(adapter::editor::Opened::Detached {
+                                    destination,
+                                    completed,
+                                })) => {
+                                    app.edit_finished(Ok(()));
+                                    if completed {
+                                        request_repository(
+                                            &mut app,
+                                            &mut runtime,
+                                            RepositoryRequest::Refresh,
+                                        );
+                                    } else {
+                                        app.explore.notice =
+                                            Some(format!("{destination} · editor launch accepted"));
+                                    }
+                                }
+                                Err(error) => app.edit_finished(Err(error)),
+                                _ => app.edit_finished(Err(io::Error::other(
+                                    "unexpected editor completion",
+                                ))),
+                            }
+                        }
+                    }
                     (Lane::Effect, result) if app.launch_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {
                             ReadResult::AgentLaunch(response) => Ok(*response),
@@ -387,6 +424,46 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     // Finish accepted pin writes even if their view is no longer visible.
     let _ = runtime.workers.shutdown().await;
     result
+}
+
+fn edit_in_foreground(
+    app: &mut App,
+    terminal: &mut TerminalSession,
+    input: EventStream,
+    request: &app::explore::EditorRequest,
+    run: impl FnOnce() -> io::Result<()>,
+) -> EventStream {
+    drop(input);
+    let storage = app.settings.storage.clone();
+    let before = storage
+        .observe_editor
+        .then(|| request.observe(storage.capture.file_bytes));
+    let edited = terminal.suspend(run);
+    if let Some(before) = before
+        && let Some(view) = &app.repository
+    {
+        match before
+            .map_err(anyhow::Error::from)
+            .and_then(|before| request.finish_observation(&view.git_base, before, &storage))
+        {
+            Ok(Some(window)) => {
+                app.checkpoint_notice = Some(format!(
+                    "Observed editor-window changes · #{} → #{}",
+                    window.before, window.after
+                ));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                app.checkpoint_notice = Some(format!("Editor evidence unavailable: {error:#}"))
+            }
+        }
+    }
+    let input = EventStream::new();
+    if let Ok(size) = terminal.size() {
+        app.handle(crossterm::event::Event::Resize(size.width, size.height));
+    }
+    app.edit_finished(edited);
+    input
 }
 
 async fn wait_input_deadline(deadline: Option<tokio::time::Instant>) {

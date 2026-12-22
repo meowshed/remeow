@@ -214,10 +214,21 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
     } else {
         theme.border
     };
-    let block = Block::default()
+    let mut block = Block::default()
         .title(pane.label())
         .borders(Borders::ALL)
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
+    if pane == Pane::Main
+        && app.settings.editor.is_some()
+        && area.width >= 24
+        && app.command_available(Command::OpenEditor)
+    {
+        block = block.title(Line::raw("[Edit]").right_aligned());
+        hits.insert(
+            Rect::new(area.right() - 7, area.y, 6, 1),
+            Hit::Action(Invocation::plain(Command::OpenEditor)),
+        );
+    }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         let rows = usize::from(area.height.saturating_sub(4));
         for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {

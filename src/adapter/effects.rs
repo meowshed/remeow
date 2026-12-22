@@ -144,17 +144,8 @@ async fn run_profile(
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
     ensure!(!cancel.is_cancelled(), "delivery cancelled");
-    let mut command = Command::new(&profile.executable);
+    let mut command = Command::from(profile.command());
     command
-        .args(&profile.args)
-        .env_clear()
-        .envs(
-            profile
-                .environment
-                .iter()
-                .filter_map(|(name, value)| Some((name, value.as_ref()?))),
-        )
-        .current_dir(&profile.cwd)
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
