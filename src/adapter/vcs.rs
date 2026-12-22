@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     Target,
     effects::run_bounded_bytes,
-    profile::{Profile, fingerprint, resolve_executable},
+    profile::{Profile, resolve_executable, vcs_fingerprint},
 };
 use crate::{
     config::{CommandProfile, Entry, Purpose, Settings, load::prepare_adapter},
@@ -128,7 +128,7 @@ impl Provider {
         let mut plans = Vec::new();
         for (id, entry) in &self.profiles {
             let executable = resolve_executable(&entry.value.argv[0])?;
-            let digest = fingerprint(&executable, cancel)?;
+            let digest = vcs_fingerprint(&executable, cancel)?;
             plans.push(json!({
                 "id": id, "executable": executable, "fingerprint": digest,
                 "origin": entry.origin.source,
@@ -269,6 +269,7 @@ impl Provider {
                 String::new(),
                 timeout,
                 limit,
+                entry.value.allow_no_match && !raw,
                 cancel,
             )
             .await

@@ -48,6 +48,8 @@ Prepare returns `profile`, `args` and optional `timeout_ms` in the range
 1–30000. The selected `vcs_read` profile must have target kind `vcs` and appear
 in the backend's profile list. Decode receives `{"request": request,
 "stdout": stdout}` for UTF-8 metadata. The host reads file payloads as bytes.
+An approved metadata profile can declare `allow_no_match = True` when its
+tool returns exit status 1 and valid structured output for an empty match.
 
 | Operation | Request arguments | Provider response |
 | --- | --- | --- |
@@ -55,13 +57,16 @@ in the backend's profile list. Decode receives `{"request": request,
 | `head` | `selector` is `HEAD` | Immutable `revision` and optional `label` |
 | `resolve` | `selector` is the provided revision expression | One immutable `revision` and optional `label` |
 | `inventory` | `base` is the pinned revision or null for a current source inventory | `entries` containing each relative path once |
-| `file_info` | `path`, `revision` | `mode` or null for a missing historical file |
+| `file_info` | `path`, `revision` | `mode` or null for a missing historical file, with optional `bytes` for preflight |
 | `file` | `path`, `revision` | Raw bytes on stdout |
 
 Inventory entries have a UTF-8 `path`, `status`, optional copy or rename
-`source`, and optional `base_mode`. Statuses are `clean`, `modified`, `added`,
+`source`, and optional `base_mode`. Statuses are `clean`, `modified`,
+`modified_or_added`, `added`,
 `removed`, `missing`, `untracked`, `ignored`, `copied`, `renamed`, `conflict`
-and `unavailable`. Historical modes are `regular`, `executable`, `symlink` and
+and `unavailable`. For `modified_or_added`, the result depends on whether
+the requested revision contains the file. Historical modes are `regular`,
+`executable`, `symlink` and
 `unsupported`. Current files are read through the host's no-follow working
 tree reader. Only the provider supplies revision history. ReMeow shares
 Explore, directives, handoff, filesystem checkpoints and reverse patch

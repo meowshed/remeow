@@ -349,6 +349,8 @@ pub struct CommandProfile {
     pub env_allow: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env_set: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_no_match: bool,
     #[serde(default)]
     pub target_kind: Option<String>,
     #[serde(default)]
@@ -358,6 +360,10 @@ pub struct CommandProfile {
 impl CommandProfile {
     pub(super) fn validate(&self) -> Result<()> {
         validate_argv(&self.argv)?;
+        ensure!(
+            !self.allow_no_match || self.purpose == Purpose::VcsRead,
+            "only a VCS read profile can allow a no-match exit"
+        );
         validate_environment(&self.env_allow)?;
         validate_environment(&self.env_set.keys().cloned().collect::<Vec<_>>())?;
         ensure!(

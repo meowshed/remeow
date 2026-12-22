@@ -437,6 +437,7 @@ fn change_kind(kind: ChangeKind) -> &'static str {
         ChangeKind::Deleted => "deleted",
         ChangeKind::Modified => "modified",
         ChangeKind::Renamed => "renamed",
+        ChangeKind::Copied => "copied",
         ChangeKind::Conflict => "conflict",
         ChangeKind::Unavailable => "unavailable",
         ChangeKind::IndexOnly => "index_only",

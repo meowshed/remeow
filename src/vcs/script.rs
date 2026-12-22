@@ -51,6 +51,7 @@ struct InventoryEntry {
 enum Status {
     Clean,
     Modified,
+    ModifiedOrAdded,
     Added,
     Removed,
     Missing,
@@ -86,6 +87,8 @@ impl From<Mode> for Option<FileMode> {
 #[serde(deny_unknown_fields)]
 struct FileInfo {
     mode: Option<Mode>,
+    #[serde(default)]
+    bytes: Option<u64>,
 }
 
 impl ScriptBackend {
@@ -274,7 +277,7 @@ impl ScriptBackend {
             ensure!(!cancel.is_cancelled(), "VCS comparison cancelled");
             let path = self.path(&entry.path)?;
             let previous_path = entry.source.as_deref().unwrap_or(&entry.path);
-            let kind = match entry.status {
+            let mut kind = match entry.status {
                 Status::Clean => continue,
                 Status::Ignored => {
                     ignored.push(path);
@@ -284,20 +287,29 @@ impl ScriptBackend {
                     continue;
                 }
                 Status::Removed | Status::Missing => ChangeKind::Deleted,
-                Status::Added | Status::Untracked | Status::Copied => ChangeKind::Added,
+                Status::Added | Status::Untracked => ChangeKind::Added,
+                Status::Copied => ChangeKind::Copied,
                 Status::Renamed => ChangeKind::Renamed,
-                Status::Modified => ChangeKind::Modified,
+                Status::Modified | Status::ModifiedOrAdded => ChangeKind::Modified,
                 Status::Conflict => ChangeKind::Conflict,
                 Status::Unavailable => ChangeKind::Unavailable,
             };
             let old = match kind {
-                ChangeKind::Modified | ChangeKind::Deleted | ChangeKind::Renamed => {
+                ChangeKind::Modified
+                | ChangeKind::Deleted
+                | ChangeKind::Renamed
+                | ChangeKind::Copied => {
                     let file = if let Some(mode) = entry.base_mode {
                         Some(self.load_file(revision, previous_path, mode, cancel)?)
                     } else {
                         self.historical(revision, previous_path, cancel)?
                     };
-                    Some(file.context("VCS inventory references a missing base file")?)
+                    if file.is_none() && matches!(entry.status, Status::ModifiedOrAdded) {
+                        kind = ChangeKind::Added;
+                        None
+                    } else {
+                        Some(file.context("VCS inventory references a missing base file")?)
+                    }
                 }
                 ChangeKind::Unavailable => Some(unavailable()),
                 _ => None,
@@ -312,12 +324,13 @@ impl ScriptBackend {
                     true,
                 )
             };
-            let unavailable = [&old, &live].into_iter().flatten().any(|version| {
-                matches!(
-                    version.content,
-                    Content::Unavailable(_) | Content::Oversized { .. }
-                )
-            });
+            let unavailable = (old.is_none() && live.is_none())
+                || [&old, &live].into_iter().flatten().any(|version| {
+                    matches!(
+                        version.content,
+                        Content::Unavailable(_) | Content::Oversized { .. }
+                    )
+                });
             bytes += [&old, &live]
                 .into_iter()
                 .flatten()
@@ -329,8 +342,15 @@ impl ScriptBackend {
             );
             changes.push(Change {
                 path,
-                renamed_from: if kind == ChangeKind::Renamed {
-                    Some(self.path(entry.source.as_deref().context("rename needs its source")?)?)
+                renamed_from: if matches!(kind, ChangeKind::Renamed | ChangeKind::Copied) {
+                    Some(
+                        self.path(
+                            entry
+                                .source
+                                .as_deref()
+                                .context("copy or rename needs its source")?,
+                        )?,
+                    )
                 } else {
                     None
                 },
@@ -372,6 +392,15 @@ impl ScriptBackend {
             json!({"path": path, "revision": revision.id}),
             cancel,
         )?)?;
+        if let Some(bytes) = info
+            .bytes
+            .filter(|bytes| *bytes > crate::adapter::vcs::FILE_BYTES as u64)
+        {
+            return Ok(Some(FileVersion {
+                mode: info.mode.and_then(Option::<FileMode>::from),
+                content: Content::Oversized { bytes },
+            }));
+        }
         info.mode
             .map(|mode| self.load_file(revision, path, mode, cancel))
             .transpose()

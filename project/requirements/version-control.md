@@ -35,10 +35,11 @@ Verification and scope are specified in [#25](https://github.com/meowshed/remeow
 ## REQ-0024
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product owner request for multiple version control systems
+- tests: [tests/sapling.rs, tests/scripted_vcs.rs]
 
 Remeow MUST support the local review and feedback loop for a Sapling workspace through a Starlark backend.
 

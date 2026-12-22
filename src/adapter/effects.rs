@@ -162,7 +162,8 @@ pub(super) async fn run_bounded(
     output_limit: usize,
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
-    let (stdout, stderr) = run_bounded_bytes(command, payload, limit, output_limit, cancel).await?;
+    let (stdout, stderr) =
+        run_bounded_bytes(command, payload, limit, output_limit, false, cancel).await?;
     Ok(Outcome::ProcessExited {
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
@@ -174,6 +175,7 @@ pub(super) async fn run_bounded_bytes(
     payload: String,
     limit: Duration,
     output_limit: usize,
+    allow_no_match: bool,
     cancel: &CancellationToken,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     ensure!(!cancel.is_cancelled(), "command cancelled");
@@ -200,7 +202,7 @@ pub(super) async fn run_bounded_bytes(
             wait
         )?;
         ensure!(
-            status.success(),
+            status.success() || (allow_no_match && status.code() == Some(1)),
             "profile exited with {status}: {}",
             String::from_utf8_lossy(&stderr)
         );
