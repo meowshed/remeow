@@ -43,3 +43,12 @@ when the provider sends no fresh events. The default CLI settings and
 permission mode stay with Claude Code, and any project-specific tool
 configuration stays in the agent's settings.
 [Claude Code hook events](https://code.claude.com/docs/en/hooks)
+
+## OpenCode
+
+The [OpenCode preset](../adapters/opencode-config.star) configures session
+creation and discovery. Keep the [receiver helper](remeow-opencode) next
+to the existing receiver wrapper. Install the [OpenCode command
+plugin](opencode-plugin/index.js) to make `/remeow` available in bound
+sessions. Setup, explicit resume and verified activity are described in the
+[OpenCode integration specification](../../project/specs/SPC-0034-opencode-integration.md).

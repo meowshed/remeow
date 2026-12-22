@@ -104,6 +104,8 @@ Use `remeow adapter preview` to resolve a recipient and inspect a delivery
 planned by a Starlark script. `remeow adapter execute` verifies the approval
 token before running the plan. See [the adapter API and examples](project/specs/SPC-0007-delivery-adapters.md)
 and the [local multiplexer and receiver presets](project/specs/SPC-0032-local-multiplexer-presets.md).
+The [OpenCode preset](project/specs/SPC-0034-opencode-integration.md) covers
+session discovery, launch and pickup through the native `/remeow` command.
 
 Use `remeow state capture` in a Git worktree to save a local snapshot.
 `remeow state status` lists history and storage use, and
