@@ -8,6 +8,7 @@ mod conversations;
 mod handoff;
 mod history;
 mod location;
+pub(crate) use location::backend_approval_path;
 mod operations;
 mod references;
 mod threads;

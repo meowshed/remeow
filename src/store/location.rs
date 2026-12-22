@@ -24,6 +24,30 @@ pub(super) fn default_home() -> Result<PathBuf> {
     Ok(home.join("remeow"))
 }
 
+pub(crate) fn backend_approval_path(
+    root: &Path,
+    marker: &Path,
+    id: &str,
+    create: bool,
+) -> Result<PathBuf> {
+    let directory = resolve_missing(&default_home()?.join("vcs-approvals"))?;
+    outside_workspace(&directory, root, &root.join(marker))?;
+    if create {
+        create_private(&directory, false)?;
+    }
+    if directory.try_exists()? {
+        let metadata = fs::symlink_metadata(&directory)?;
+        ensure!(metadata.is_dir(), "VCS approval store must be a directory");
+        #[cfg(unix)]
+        check_private(&metadata)?;
+    }
+    let mut key = blake3::Hasher::new();
+    key.update(id.as_bytes());
+    key.update(&[0]);
+    key.update(&encode(root.as_os_str()));
+    Ok(directory.join(key.finalize().to_hex().as_str()))
+}
+
 pub(super) fn database(data: &Path, workspace: &Workspace) -> Result<PathBuf> {
     ensure!(
         data.is_absolute() && !data.components().any(|part| part == Component::ParentDir),

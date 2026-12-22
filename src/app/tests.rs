@@ -38,6 +38,7 @@ fn review_app() -> App {
                 identity: "/demo/.git".into(),
             },
             root: "/demo".into(),
+            script: None,
         },
         base: Baseline {
             label: "HEAD".into(),

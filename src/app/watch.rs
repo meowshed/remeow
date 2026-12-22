@@ -133,6 +133,10 @@ impl Monitor {
                 WatchPaths {
                     root: workspace.root.clone(),
                     metadata,
+                    marker: workspace
+                        .script
+                        .as_ref()
+                        .map(|script| script.marker().to_owned()),
                 }
                 .start(Arc::clone(&signals))
             })
@@ -203,6 +207,7 @@ enum Signal {
 struct WatchPaths {
     root: PathBuf,
     metadata: Option<MetadataPaths>,
+    marker: Option<PathBuf>,
 }
 
 impl WatchPaths {
@@ -231,6 +236,10 @@ impl WatchPaths {
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             if !matches!(entry.file_name().to_str(), Some(".git" | ".jj"))
+                && self
+                    .marker
+                    .as_ref()
+                    .is_none_or(|marker| marker.as_os_str() != entry.file_name())
                 && entry.file_type()?.is_dir()
             {
                 if paths.len() >= PATH_LIMIT {
@@ -302,6 +311,15 @@ impl WatchPaths {
             if matches!(relative.to_str(), Some(".git" | ".jj")) {
                 return Signal::Unknown { restart: true };
             }
+            if self
+                .marker
+                .as_ref()
+                .is_some_and(|marker| relative.starts_with(marker))
+            {
+                return Signal::Unknown {
+                    restart: relative.components().count() == 1,
+                };
+            }
             if folder || (structural && fs::symlink_metadata(&path).is_ok_and(|info| info.is_dir()))
             {
                 return Signal::Unknown {
@@ -330,6 +348,7 @@ mod tests {
                 root.join("git/worktrees/first"),
                 root.join("git"),
             )),
+            marker: None,
         }
     }
 

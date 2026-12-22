@@ -8,6 +8,7 @@ pub mod lifecycle;
 pub(crate) mod profile;
 mod reader;
 pub(crate) mod tracker;
+pub(crate) mod vcs;
 
 use std::{
     collections::{BTreeMap, BTreeSet},

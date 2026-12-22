@@ -443,6 +443,7 @@ mod tests {
                     identity: PathBuf::from("/demo/.git"),
                 },
                 root: PathBuf::from("/demo"),
+                script: None,
             },
             base: Baseline {
                 label: "HEAD".into(),

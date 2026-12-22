@@ -9,14 +9,16 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use remeow::{
+    config::{Options, Sources},
     store::{
         CommentAccess, CommentCursorError, CommentEventKind, CommentPage, CommentPost,
         CommentQuery, CommentReceipt, CommentTarget, ConversationReceipt, DEFAULT_SESSION,
         GENERAL_THREAD, ImportedReply, Store,
     },
-    vcs::{discover_workspace_with, display_text},
+    vcs::display_text,
 };
 use serde::Serialize;
+use tokio_util::sync::CancellationToken;
 
 const MAX_INPUT_BYTES: u64 = 128 * 1024;
 
@@ -154,13 +156,9 @@ enum Response {
     },
 }
 
-pub(crate) fn run(
-    args: CommentArgs,
-    directory: Option<&Path>,
-    choice: remeow::vcs::BackendChoice,
-) -> ExitCode {
+pub(crate) fn run(args: CommentArgs, options: Options) -> ExitCode {
     let json = args.json;
-    match execute(args, directory, choice).and_then(|response| output(response, json)) {
+    match execute(args, options).and_then(|response| output(response, json)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let reset = error.is::<CommentCursorError>();
@@ -180,11 +178,7 @@ pub(crate) fn run(
     }
 }
 
-fn execute(
-    args: CommentArgs,
-    directory: Option<&Path>,
-    choice: remeow::vcs::BackendChoice,
-) -> Result<Response> {
+fn execute(args: CommentArgs, options: Options) -> Result<Response> {
     let binding = args
         .binding
         .context("provide --binding ID from remeow agent status")?;
@@ -197,7 +191,8 @@ fn execute(
         "pass --observed with a target file; stdin is available for comment input"
     );
     let observed = super::agent_cli::read_target(path)?;
-    let workspace = discover_workspace_with(&env::current_dir()?, directory, choice)?;
+    let (workspace, _) =
+        Sources::session_workspace(options, &env::current_dir()?, &CancellationToken::new())?;
     let mut store = Store::open(&workspace)?;
     let access = CommentAccess {
         session: &args.session,

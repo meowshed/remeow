@@ -57,10 +57,10 @@ impl App {
         };
         let mut options = Vec::new();
         if !view.comparison.workspace.is_directory() {
-            let backend = if view.comparison.workspace.is_git() {
-                "Git"
-            } else {
-                "Jujutsu"
+            let backend = match view.comparison.workspace.id.backend.0.as_str() {
+                "git" => "Git",
+                "jj" => "Jujutsu",
+                id => id,
             };
             options.push((
                 format!("{backend} base {}", view.git_base.label),

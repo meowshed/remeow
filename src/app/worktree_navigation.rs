@@ -11,7 +11,7 @@ use super::{
 use crate::{
     review::{Cursor, Row, Side},
     store::{Store, decode_path, encode_path},
-    vcs::{BackendChoice, Baseline, Workspace, discover_repository, display_text},
+    vcs::{BackendChoice, Baseline, Workspace, configured_repository, display_text},
 };
 
 const HISTORY_LIMIT: usize = 32;
@@ -135,8 +135,12 @@ impl Bookmark {
 }
 
 impl History {
-    pub(crate) fn open(root: &Path, choice: BackendChoice) -> (Self, PathBuf) {
-        let Some(origin) = discover_repository(root, choice).ok().flatten() else {
+    pub(crate) fn open(
+        root: &Path,
+        choice: BackendChoice,
+        settings: &crate::config::Settings,
+    ) -> (Self, PathBuf) {
+        let Some(origin) = configured_repository(root, choice, settings).ok().flatten() else {
             return (Self::default(), root.to_owned());
         };
         let mut history: Self = Store::existing(&origin)

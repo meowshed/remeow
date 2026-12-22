@@ -100,6 +100,10 @@ parent. Use `:base REVSET` to choose another commit and `--vcs git` to open
 the Git view in a colocated workspace. See
 [Jujutsu review](project/specs/SPC-0043-jujutsu-review.md).
 
+Add a local repository provider with a Starlark `backend()` declaration and
+inspect it with `remeow vcs doctor ID`. See the
+[provider contract](project/specs/SPC-0044-starlark-vcs.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

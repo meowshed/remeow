@@ -156,12 +156,26 @@ async fn run_profile(
 }
 
 pub(super) async fn run_bounded(
-    mut command: Command,
+    command: Command,
     payload: String,
     limit: Duration,
     output_limit: usize,
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
+    let (stdout, stderr) = run_bounded_bytes(command, payload, limit, output_limit, cancel).await?;
+    Ok(Outcome::ProcessExited {
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    })
+}
+
+pub(super) async fn run_bounded_bytes(
+    mut command: Command,
+    payload: String,
+    limit: Duration,
+    output_limit: usize,
+    cancel: &CancellationToken,
+) -> Result<(Vec<u8>, Vec<u8>)> {
     ensure!(!cancel.is_cancelled(), "command cancelled");
     command
         .kill_on_drop(true)
@@ -185,10 +199,12 @@ pub(super) async fn run_bounded(
             read_output(stderr, output_limit),
             wait
         )?;
-        let stdout = String::from_utf8_lossy(&stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&stderr).into_owned();
-        ensure!(status.success(), "profile exited with {status}: {stderr}");
-        Ok(Outcome::ProcessExited { stdout, stderr })
+        ensure!(
+            status.success(),
+            "profile exited with {status}: {}",
+            String::from_utf8_lossy(&stderr)
+        );
+        Ok((stdout, stderr))
     };
     let result = tokio::select! {
         biased;

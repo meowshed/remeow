@@ -18,7 +18,7 @@ use super::{
     keys::KeymapPatch,
     schema::{
         Adapter, Backend, CommandProfile, Declaration, LanguageServer, Layer, SCHEMA_VERSION,
-        StoragePatch, ThemePatch, split_declaration, unique, validate_module,
+        StoragePatch, ThemePatch, relative, split_declaration, unique, validate_module,
     },
 };
 
@@ -265,7 +265,32 @@ fn editor_adapter(value: Json) -> Result<super::schema::EditorAdapter> {
 }
 
 fn validate_backend(backend: &Backend) -> Result<()> {
-    validate_module(&backend.module, &backend.profiles)
+    validate_module(&backend.module, &backend.profiles)?;
+    if let Some(marker) = &backend.marker {
+        ensure!(
+            marker.components().count() == 1
+                && marker.file_name().is_some()
+                && !matches!(marker.to_str(), Some(".git" | ".jj")),
+            "backend marker must be a distinct repository metadata directory name"
+        );
+        ensure!(
+            !backend.profiles.is_empty(),
+            "backend needs a command profile"
+        );
+    } else {
+        ensure!(
+            !backend.auto_discover && backend.absent_metadata.is_empty(),
+            "backend discovery settings require a repository marker"
+        );
+    }
+    ensure!(
+        backend.absent_metadata.len() <= 16,
+        "too many VCS metadata exclusions"
+    );
+    for path in &backend.absent_metadata {
+        relative(path)?;
+    }
+    Ok(())
 }
 
 fn declaration<T: DeserializeOwned>(

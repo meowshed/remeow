@@ -8,7 +8,7 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    config::Storage,
+    config::Settings,
     domain::WorkspaceVersion,
     review::{Review, protection},
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
@@ -205,6 +205,8 @@ impl RepositoryScan {
         {
             Some("git") => BackendChoice::Git,
             Some("jj") => BackendChoice::Jj,
+            Some("directory") => choice,
+            Some(id) => BackendChoice::Script(id.into()),
             _ => choice,
         };
     }
@@ -216,7 +218,7 @@ impl RepositoryScan {
     pub(crate) fn load(
         mut self,
         generation: WorkspaceVersion,
-        storage: &Storage,
+        settings: &Settings,
         cancel: &CancellationToken,
     ) -> io::Result<Option<RepositoryView>> {
         if cancel.is_cancelled() {
@@ -225,7 +227,8 @@ impl RepositoryScan {
         let workspace = if self.directory_mode {
             DirectoryBackend.discover(&self.directory)?
         } else {
-            crate::vcs::discover_repository(&self.directory, self.backend_choice)?
+            crate::vcs::configured_repository(&self.directory, self.backend_choice, settings)
+                .map_err(io::Error::other)?
         };
         let Some(workspace) = workspace else {
             if self.require_workspace {
@@ -234,6 +237,7 @@ impl RepositoryScan {
             return Ok(None);
         };
         let backend = workspace.backend();
+        let storage = &settings.storage;
         if self
             .expected_workspace
             .as_ref()
@@ -348,7 +352,7 @@ impl RepositoryScan {
             }
         }
         let worktrees = backend.workspaces(&workspace)?;
-        let notice = (workspace.id.backend.0 == "jj")
+        let mut notice = (workspace.id.backend.0 == "jj")
             .then(|| {
                 crate::vcs::jujutsu::JujutsuBackend
                     .checkout_notice(&workspace, comparison.head.as_ref())
@@ -372,7 +376,15 @@ impl RepositoryScan {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let files = workspace.source_paths().unwrap_or_default().into();
+        let files = match workspace.source_paths() {
+            Ok(files) => files.into(),
+            Err(error) => {
+                if workspace.script.is_some() {
+                    notice = Some(format!("Workspace inventory unavailable: {error}"));
+                }
+                Arc::from([])
+            }
+        };
         let mut directives = directives::State::load(&comparison, cancel);
         let protections = match protection::load(&workspace, cancel) {
             Ok(entries) => entries,

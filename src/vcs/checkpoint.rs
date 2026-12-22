@@ -114,7 +114,7 @@ pub(crate) fn observe_file(
     RepoPath::from_relative(path).map_err(io::Error::other)?;
     if path
         .components()
-        .any(|part| matches!(part.as_os_str().to_str(), Some(".git" | ".jj")))
+        .any(|part| workspace.is_control_name(part.as_os_str()))
     {
         return Err(io::Error::other(
             "checkpoint cannot include repository control data",

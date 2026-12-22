@@ -26,6 +26,10 @@ pub(super) struct Profile {
 }
 
 impl Profile {
+    pub(super) fn executable_identity(&self) -> &str {
+        &self.executable_identity
+    }
+
     pub(super) fn resolve(
         id: &str,
         entry: &Entry<CommandProfile>,
@@ -93,13 +97,21 @@ impl Profile {
             "profile declares unused dynamic parameters"
         );
         ensure!(
-            has_address || target.kind == "clipboard",
+            has_address
+                || target.kind == "clipboard"
+                || profile.purpose == crate::config::Purpose::VcsRead,
             "profile argv must use a concrete target field"
         );
         let environment = profile
             .env_allow
             .iter()
             .map(|name| (name.clone(), env::var_os(name)))
+            .chain(
+                profile
+                    .env_set
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Some(value.into()))),
+            )
             .collect();
         let declaration = json!({"profile": profile, "origin": entry.origin.source.as_ref().map(|path| path.as_os_str())});
         Ok(Self {

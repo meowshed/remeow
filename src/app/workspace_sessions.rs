@@ -74,6 +74,7 @@ impl Member {
                 identity: decode_path(self.identity.clone())?.into(),
             },
             root: decode_path(self.root.clone())?.into(),
+            script: None,
         })
     }
 
@@ -366,10 +367,9 @@ impl App {
         let ready = self.navigation.origin().is_some()
             && self.sessions.ticket.is_none()
             && self.sessions.pending.is_none();
-        let in_repository = self
-            .repository
-            .as_ref()
-            .is_some_and(|view| !view.comparison.workspace.is_directory());
+        let in_repository = self.repository.as_ref().is_some_and(|view| {
+            !view.comparison.workspace.is_directory() && view.comparison.workspace.script.is_none()
+        });
         match command {
             Command::WorkspaceTree => Some(in_repository),
             Command::WorkspaceSessions | Command::ResumeWorkspace => Some(ready),

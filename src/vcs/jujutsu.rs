@@ -65,6 +65,7 @@ impl VcsBackend for JujutsuBackend {
                 identity: root.join(".jj").canonicalize()?,
             },
             root: root.to_owned(),
+            script: None,
         }))
     }
 

@@ -11,7 +11,6 @@ use remeow::{
     adapter::{HostRequest, Request, lifecycle, read_targets},
     config::{Options, Sources, workspace_root},
     packet::ReviewPacket,
-    vcs::discover_workspace_with,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -105,13 +104,8 @@ pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
         } => {
             let directory = env::current_dir()?;
             let (request, settings) = tokio::task::spawn_blocking(move || {
-                let workspace = discover_workspace_with(
-                    &directory,
-                    options.directory.as_deref(),
-                    options.backend,
-                )?;
-                let settings = Sources::new(options, &workspace.root)?
-                    .load(&workspace.root, &CancellationToken::new())?;
+                let (workspace, settings) =
+                    Sources::session_workspace(options, &directory, &CancellationToken::new())?;
                 Ok::<_, anyhow::Error>((
                     HostRequest {
                         workspace,
@@ -192,8 +186,8 @@ async fn run_lifecycle(
             operation == lifecycle::Operation::Launch || inputs.model.is_none(),
             "model selection applies to launch"
         );
-        let workspace =
-            discover_workspace_with(&directory, options.directory.as_deref(), options.backend)?;
+        let (workspace, _) =
+            Sources::session_workspace(options.clone(), &directory, &CancellationToken::new())?;
         let sources = Sources::new(options, &workspace.root)?;
         Ok::<_, anyhow::Error>(lifecycle::Request {
             workspace,
