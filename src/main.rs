@@ -2,6 +2,7 @@ mod adapter_cli;
 mod agent_cli;
 mod comments_cli;
 mod handoff_cli;
+mod setup_cli;
 mod state_cli;
 
 use std::{
@@ -58,6 +59,8 @@ enum Command {
     Adapter(adapter_cli::AdapterArgs),
     /// Inspect or connect a concrete agent instance.
     Agent(agent_cli::AgentArgs),
+    /// Install or diagnose integration pieces for supported agents.
+    Agents(setup_cli::SetupArgs),
     /// Read and post review thread messages for a bound agent.
     Comments(comments_cli::CommentArgs),
     /// Preview, publish or consume a durable review handoff.
@@ -140,6 +143,7 @@ async fn main() -> ExitCode {
     let result = match cli.command {
         Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
         Some(Command::Agent(args)) => agent_cli::run(args, options),
+        Some(Command::Agents(args)) => return setup_cli::run(args).await,
         Some(Command::Comments(args)) => return comments_cli::run(args, options),
         Some(Command::Handoff(args)) => return handoff_cli::run(args, options),
         Some(Command::State(args)) => state_cli::run(args, options),

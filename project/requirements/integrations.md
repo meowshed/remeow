@@ -290,3 +290,17 @@ review state MUST support typed workflow references with their source and
 version. References MUST preserve a check's reported input and outcome.
 
 Verification and scope are specified in [#50](https://github.com/meowshed/remeow/issues/50).
+
+## REQ-0048
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: [#58](https://github.com/meowshed/remeow/issues/58)
+- tests: [tests/setup.rs, tests/codex.rs, tests/opencode.rs]
+
+ReMeow MUST let the operator preview, install, diagnose, and uninstall the
+managed parts of a supported local agent integration in an explicit user or
+project scope. Setup MUST preserve user-owned files and identify edited
+managed files. Interrupted operations MUST remain recoverable.
