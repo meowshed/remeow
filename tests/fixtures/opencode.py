@@ -11,9 +11,14 @@ def main():
     first = Path.cwd()
     root = first.parent
     args = sys.argv[1:]
-    assert args[0] == "api"
     assert args[args.index("--server") + 1] == "http://127.0.0.1:4096"
     assert os.environ["OPENCODE_PASSWORD"] == "fixture-only"
+    if args[0] == "--server":
+        expected = ["--server", "http://127.0.0.1:4096", "--session", "ses_" + first.name]
+        assert args == expected
+        (root / f"opened-{first.name}").write_text(json.dumps(args))
+        return 0
+    assert args[0] == "api"
     operation = args[1]
     fault = (root / "fault").read_text().strip() if (root / "fault").exists() else ""
 

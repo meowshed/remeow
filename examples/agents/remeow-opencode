@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,7 +39,9 @@ class OpenCode:
         require(Path(args.workspace).is_absolute() and self.workspace.is_dir(),
                 "provide an absolute OpenCode worktree directory")
         self.server = endpoint(args.server)
-        self.binary = os.environ.get("REMEOW_OPENCODE_BINARY", "opencode")
+        self.binary = shutil.which(os.environ.get("REMEOW_OPENCODE_BINARY", "opencode"))
+        require(self.binary, "OpenCode CLI is unavailable")
+        self.binary = str(Path(self.binary).absolute())
         require(bool(os.environ.get("OPENCODE_PASSWORD")), "export OPENCODE_PASSWORD for the local server")
         info = self.call("server.info")
         require(self.server in info.get("urls", []),
@@ -102,7 +105,9 @@ class OpenCode:
         require(SESSION.fullmatch(identity), "provide an exact OpenCode session ID")
         return self.observation(self.call("session.get", "sessionID=" + identity)["data"], identity)
 
-    def launch(self, selected_model):
+    def launch(self, selected_model, terminal):
+        require(bool(terminal) and terminal[0] != "--",
+                "configure an interactive terminal launcher")
         model = None
         if selected_model != "default":
             require(MODEL.fullmatch(selected_model), "use a configured provider/model or default")
@@ -121,7 +126,23 @@ class OpenCode:
                 self.call("session.switchModel", "sessionID=" + observation["instance"], body={"model": model})
             except (ValueError, OSError, subprocess.SubprocessError) as error:
                 raise ValueError(f"{error}; session {observation['instance']} can be selected in discovery") from error
+        identity = observation["instance"]
+        command = [
+            *terminal, str(Path(__file__).resolve()), "--server", self.server,
+            "--workspace", str(self.workspace), "open", identity,
+        ]
+        env = dict(os.environ, REMEOW_OPENCODE_BINARY=self.binary)
+        try:
+            subprocess.run(command, cwd=self.workspace, stdin=subprocess.DEVNULL,
+                           capture_output=True, env=env, check=True, timeout=8)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError(f"terminal launch could not be confirmed; reopen saved OpenCode session {identity}") from error
         return observation
+
+    def open(self, observation):
+        command = [self.binary, "--server", self.server, "--session", observation["instance"]]
+        os.chdir(self.workspace)
+        os.execv(self.binary, command)
 
     def report(self, observation, binding, observed):
         identity = observation["instance"]
@@ -179,8 +200,10 @@ def main():
     operations.add_parser("discover")
     launch = operations.add_parser("launch")
     launch.add_argument("--model", default="default")
-    observe = operations.add_parser("observe")
-    observe.add_argument("session")
+    launch.add_argument("terminal", nargs=argparse.REMAINDER)
+    for operation in ("observe", "open"):
+        command = operations.add_parser(operation)
+        command.add_argument("session")
     receive = operations.add_parser("receive")
     receive.add_argument("session")
     receive.add_argument("action", nargs=argparse.REMAINDER)
@@ -189,11 +212,14 @@ def main():
     if args.operation == "discover":
         print(json.dumps(client.discover()))
     elif args.operation == "launch":
-        print(json.dumps(client.launch(args.model)))
+        terminal = args.terminal[1:] if args.terminal[:1] == ["--"] else args.terminal
+        print(json.dumps(client.launch(args.model, terminal)))
     else:
         observation = client.observe(args.session)
         if args.operation == "receive":
             return client.receive(observation, args.action)
+        if args.operation == "open":
+            client.open(observation)
         print(json.dumps(observation))
     return 0
 

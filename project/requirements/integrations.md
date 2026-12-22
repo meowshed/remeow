@@ -231,13 +231,15 @@ Verification and scope are specified in [#48](https://github.com/meowshed/remeow
 - imposed: Owner follow-up
 - tests: [tests/opencode.rs]
 
-The OpenCode preset MUST discover and create sessions in the selected
-worktree and honor the selected OpenCode model. Pickup MUST verify the
-server, OpenCode session and worktree against the active ReMeow binding.
+The OpenCode preset MUST discover existing sessions in the selected
+worktree and open a native interactive session there with the selected
+OpenCode model. Pickup MUST verify the server, OpenCode session and
+worktree against the active ReMeow binding.
 The receiver MUST reuse the durable handoff and comments CLI, including
 cursor checkpoints and idempotent acknowledgement.
 
-Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85).
+Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85)
+and [#96](https://github.com/meowshed/remeow/issues/96).
 
 ## REQ-0040
 

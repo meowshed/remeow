@@ -12,8 +12,9 @@ states: [REQ-0039]
 
 Load [opencode-config.star](../../examples/adapters/opencode-config.star)
 as a trusted ReMeow configuration. Choose the OpenCode agent and a model
-in **New Agent** to create a session in the selected worktree. Discovery
-can also select an existing session for binding. The preset targets the
+in **New Agent** to open the native OpenCode TUI in the configured
+terminal for the selected worktree. Discovery can also select an
+existing session for binding. The preset targets the
 OpenCode 2.5 CLI and was checked with 2.5.1.
 
 ## Boundary
@@ -27,7 +28,9 @@ include the endpoint and OpenCode project ID. The ReMeow store validates
 the workspace identity independently.
 
 OpenCode owns model selection, credentials and permissions. The preset
-creates a session without entering a prompt. Choosing `default` uses
+creates a session and opens it with the native `opencode --server URL
+--session SESSION_ID` invocation. The reviewer enters the first prompt.
+Choosing `default` uses
 OpenCode's default selection. A configured `provider/model` or
 `provider/model#variant` is applied to the new session. OpenCode
 validates that selection. [OpenCode CLI](https://opencode.ai/docs/cli/)
@@ -38,8 +41,12 @@ validates that selection. [OpenCode CLI](https://opencode.ai/docs/cli/)
 Start an authenticated server on loopback. Keep the receiver helper and
 `remeow-receiver.sh` together, and add their directory to `PATH` or
 configure the helper's absolute path. Set the same endpoint in the
-Starlark preset and the OpenCode plugin. Install the plugin by adding its
-local directory to the trusted OpenCode configuration. The optional
+Starlark preset and the OpenCode plugin. Set the Rex socket and session
+in the terminal command or replace it with a launcher that accepts an
+executable and its argument vector. The terminal environment must have
+the same `OPENCODE_PASSWORD` as the ReMeow launch process. The default
+Rex preset passes it by environment variable name. Install the plugin by
+adding its local directory to the trusted OpenCode configuration. The optional
 `receiver` selects the helper executable, and `reviewSession` defaults to
 `default`.
 
@@ -55,8 +62,9 @@ local directory to the trusted OpenCode configuration. The optional
 }
 ```
 
-Open the selected session in its own worktree with
-`opencode --server http://127.0.0.1:4096 --session SESSION_ID`.
+The launcher opens the selected session in its own worktree. To reopen
+that session in the current terminal, use `remeow-opencode --server
+http://127.0.0.1:4096 --workspace "$PWD" open SESSION_ID`.
 Run `/remeow` to give the agent the receiver commands for the current
 OpenCode session. The agent uses normal shell permissions to list and
 claim packets, read a saved comment cursor, reply, and acknowledge the
@@ -65,11 +73,9 @@ exact delivery. Only the reviewer resolves threads. The option
 [OpenCode local plugins](https://opencode.ai/docs/build/plugins/)
 · [OpenCode server commands](https://opencode.ai/docs/build/plugins/server/#commands)
 
-A manual receiver uses the same contract. Export the server password in
-the shell it runs from. On a headless client, use `opencode run --format
-json --session SESSION_ID` from the exact checkout for an explicit turn.
-The receiver identifies its consumer by the OpenCode session ID across
-turns.
+A manual receiver uses the same contract from the terminal. Export the
+server password in the shell it runs from. The receiver identifies its
+consumer by the OpenCode session ID across turns.
 
 ```sh
 remeow-opencode --server http://127.0.0.1:4096 --workspace "$PWD" receive "$SESSION_ID" list
@@ -86,7 +92,7 @@ delivery, an activity sample, and acknowledgement are separate events.
 
 An unavailable server, invalid authentication, unexpected endpoint or
 version, missing session, mismatched directory, or changed binding
-prevents pickup. A model selection error after creation prints the new
-session ID for recovery through discovery. The preset offers explicit
+prevents pickup. A model selection error or launcher failure after
+creation prints the new session ID for recovery through discovery. The preset offers explicit
 pickup. It advertises activity only from a fresh sample and leaves focus
 and wake to the user's terminal setup.
