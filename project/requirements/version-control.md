@@ -22,10 +22,11 @@ Verification and scope are specified in [#24](https://github.com/meowshed/remeow
 ## REQ-0023
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product owner request for Starlark extensibility
+- tests: [tests/scripted_vcs.rs]
 
 Remeow MUST accept a user-authored Starlark version control backend through its documented provider contract without requiring an application rebuild.
 

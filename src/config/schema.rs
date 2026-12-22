@@ -347,6 +347,8 @@ pub struct CommandProfile {
     pub purpose: Purpose,
     #[serde(default)]
     pub env_allow: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env_set: BTreeMap<String, String>,
     #[serde(default)]
     pub target_kind: Option<String>,
     #[serde(default)]
@@ -357,6 +359,13 @@ impl CommandProfile {
     pub(super) fn validate(&self) -> Result<()> {
         validate_argv(&self.argv)?;
         validate_environment(&self.env_allow)?;
+        validate_environment(&self.env_set.keys().cloned().collect::<Vec<_>>())?;
+        ensure!(
+            self.env_set
+                .values()
+                .all(|value| value.len() <= 4096 && !value.contains('\0')),
+            "invalid literal profile environment value"
+        );
         if let Some(kind) = &self.target_kind {
             identifier(kind)?;
         }
@@ -450,6 +459,12 @@ fn prepare() -> String {
 #[serde(deny_unknown_fields)]
 pub struct Backend {
     pub module: PathBuf,
+    #[serde(default)]
+    pub marker: Option<PathBuf>,
+    #[serde(default)]
+    pub auto_discover: bool,
+    #[serde(default)]
+    pub absent_metadata: Vec<PathBuf>,
     #[serde(default)]
     pub profiles: Vec<String>,
 }

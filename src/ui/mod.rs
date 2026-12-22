@@ -415,7 +415,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             {
                 if let Some(request) = request {
                     let selector = match request {
-                        crate::app::RepositoryRequest::Git => "git".to_owned(),
+                        crate::app::RepositoryRequest::Git => "base".to_owned(),
                         crate::app::RepositoryRequest::Checkpoint(id) => id.to_string(),
                         _ => unreachable!("comparison picker options"),
                     };

@@ -93,10 +93,11 @@ struct DirectiveCompletion {
 /// Run the shell with explicit configuration discovery and CLI overrides.
 pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
-    let backend_choice = options.backend;
+    let backend_choice = options.backend.clone();
     let (sources, mut config_root, mut directory_mode, loaded, navigation) =
         tokio::task::spawn_blocking({
             let workspace = workspace.clone();
+            let backend_choice = backend_choice.clone();
             move || {
                 let directory_mode = options.directory.is_some();
                 let root = if let Some(directory) = &options.directory {
@@ -105,15 +106,27 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     config::workspace_root(&workspace).unwrap_or(workspace)
                 };
                 let sources = Sources::new(options, &root).map_err(config_error)?;
-                let (navigation, root) = if directory_mode {
-                    (app::worktree_navigation::History::default(), root)
-                } else {
-                    app::worktree_navigation::History::open(&root, backend_choice)
-                };
+                let cancel = CancellationToken::new();
                 let loaded = sources
-                    .load_pair_for(&root, directory_mode, &CancellationToken::new())
+                    .load_pair_for(&root, directory_mode, &cancel)
                     .map_err(config_error)?;
-                Ok::<_, io::Error>((sources, root, directory_mode, loaded, navigation))
+                let (navigation, target) = if directory_mode {
+                    (app::worktree_navigation::History::default(), root.clone())
+                } else {
+                    app::worktree_navigation::History::open(
+                        &root,
+                        backend_choice,
+                        &loaded.effective,
+                    )
+                };
+                let loaded = if target == root {
+                    loaded
+                } else {
+                    sources
+                        .load_pair_for(&target, directory_mode, &cancel)
+                        .map_err(config_error)?
+                };
+                Ok::<_, io::Error>((sources, target, directory_mode, loaded, navigation))
             }
         })
         .await
@@ -1195,11 +1208,11 @@ fn request_repository(
             app.checks.ticket = None;
             app.references.ticket = None;
             app.artifacts.ticket = None;
-            let storage = app.settings.storage.clone();
+            let settings = app.settings.clone();
             runtime
                 .workers
                 .read_blocking(ReadKind::Refresh, move |cancel| {
-                    scan.load(workspace, &storage, &cancel)
+                    scan.load(workspace, &settings, &cancel)
                         .map(|view| ReadResult::Repository(view.map(Box::new)))
                 });
         }

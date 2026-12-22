@@ -36,6 +36,7 @@ impl VcsBackend for DirectoryBackend {
                 identity: root.clone(),
             },
             root,
+            script: None,
         }))
     }
 

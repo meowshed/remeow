@@ -12,7 +12,7 @@ use remeow::{
     handoff::{self, Draft},
     packet::Intent,
     store::{DEFAULT_SESSION, Store},
-    vcs::{discover_workspace_with, display_text},
+    vcs::display_text,
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -128,22 +128,13 @@ pub(crate) fn run(args: HandoffArgs, options: Options) -> ExitCode {
 }
 
 fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
-    let workspace = discover_workspace_with(
-        &env::current_dir()?,
-        options.directory.as_deref(),
-        options.backend,
-    )?;
     let session = args.session.as_str();
     let cancel = CancellationToken::new();
-    let storage = || -> Result<_> {
-        Ok(Sources::new(options.clone(), &workspace.root)?
-            .load(&workspace.root, &cancel)?
-            .storage)
-    };
+    let (workspace, settings) = Sources::session_workspace(options, &env::current_dir()?, &cancel)?;
+    let storage = settings.storage;
     match args.action {
         Action::Preview(draft) => {
-            let preview =
-                handoff::preview(&workspace, session, &draft.into(), storage()?, &cancel)?;
+            let preview = handoff::preview(&workspace, session, &draft.into(), storage, &cancel)?;
             let packet: Value = serde_json::from_slice(&preview.packet.to_json()?)?;
             let text = format!(
                 "Queue for {} (binding {})\nApproval: {}\n\n{}",
@@ -163,7 +154,7 @@ fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
                 session,
                 &draft.into(),
                 &approve,
-                storage()?,
+                storage,
                 &cancel,
             )?;
             let text = format!(

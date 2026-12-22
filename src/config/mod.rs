@@ -112,6 +112,60 @@ pub(crate) struct Loaded {
 }
 
 impl Sources {
+    pub fn session_workspace(
+        options: Options,
+        cwd: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<(crate::vcs::Workspace, Settings)> {
+        let choice = options.backend.clone();
+        let plain = options.directory.clone();
+        let sources = Self::new(options, cwd)?;
+        if let Some(directory) = &plain {
+            let workspace = crate::vcs::discover_workspace_with(cwd, Some(directory), choice)?;
+            let settings = sources.load(&workspace.root, cancel)?;
+            return Ok((workspace, settings));
+        }
+        let initial = workspace_root(cwd).unwrap_or_else(|_| cwd.to_owned());
+        let settings = sources.load(&initial, cancel)?;
+        let workspace = crate::vcs::configured_repository(cwd, choice.clone(), &settings)?
+            .context("No VCS workspace found; use --directory PATH for filesystem review")?;
+        if workspace.root == initial {
+            return Ok((workspace, settings));
+        }
+        let settings = sources.load(&workspace.root, cancel)?;
+        let workspace = crate::vcs::configured_repository(cwd, choice, &settings)?
+            .context("VCS backend changed after loading repository configuration")?;
+        Ok((workspace, settings))
+    }
+
+    pub fn vcs_doctor(
+        options: Options,
+        cwd: &Path,
+        id: &str,
+        approval: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Value> {
+        let (_, settings) = Self::session_workspace(
+            Options {
+                backend: crate::vcs::BackendChoice::Script(id.into()),
+                ..options.clone()
+            },
+            cwd,
+            cancel,
+        )?;
+        let workspace = crate::vcs::configured_repository(
+            cwd,
+            crate::vcs::BackendChoice::Script(id.into()),
+            &settings,
+        )?
+        .context("configured backend marker was not found")?;
+        workspace
+            .script
+            .as_ref()
+            .context("missing scripted backend")?
+            .doctor(approval, cancel)
+    }
+
     pub fn new(options: Options, directory: &Path) -> Result<Self> {
         let explicit = options.user_config.is_some();
         let config_dir = user_directory();
@@ -598,6 +652,10 @@ impl Settings {
             }
         }
         for (id, entry) in &self.backends {
+            ensure!(
+                !matches!(id.as_str(), "auto" | "git" | "jj" | "directory"),
+                "reserved VCS backend {id:?}"
+            );
             self.check_profile_list(id, &entry.value.profiles, Purpose::VcsRead, &entry.origin)?;
         }
         if let Some(editor) = &self.editor {

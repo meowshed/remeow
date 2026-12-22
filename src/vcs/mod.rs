@@ -13,6 +13,7 @@ pub mod checkpoint;
 pub mod directory;
 pub mod git;
 pub mod jujutsu;
+pub(crate) mod script;
 pub mod snapshot;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -25,11 +26,20 @@ pub struct WorkspaceId {
     pub identity: PathBuf,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Workspace {
     pub id: WorkspaceId,
     pub root: PathBuf,
+    pub(crate) script: Option<Arc<script::ScriptBackend>>,
 }
+
+impl PartialEq for Workspace {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.root == other.root
+    }
+}
+
+impl Eq for Workspace {}
 
 impl Workspace {
     pub fn is_git(&self) -> bool {
@@ -40,7 +50,10 @@ impl Workspace {
         self.id.backend.0 == directory::ID
     }
 
-    pub fn backend(&self) -> &'static dyn VcsBackend {
+    pub fn backend(&self) -> &dyn VcsBackend {
+        if let Some(script) = &self.script {
+            return script.as_ref();
+        }
         match self.id.backend.0.as_str() {
             directory::ID => &directory::DirectoryBackend,
             jujutsu::ID => &jujutsu::JujutsuBackend,
@@ -49,6 +62,12 @@ impl Workspace {
     }
 
     pub(crate) fn source_text(&self, path: &Path) -> io::Result<Arc<[u8]>> {
+        if path
+            .components()
+            .any(|part| self.is_control_name(part.as_os_str()))
+        {
+            return Err(io::Error::other("source path names repository metadata"));
+        }
         if self.backend().discover(&self.root)?.as_ref() != Some(self) {
             return Err(io::Error::other("source workspace identity changed"));
         }
@@ -56,20 +75,64 @@ impl Workspace {
     }
 
     pub(crate) fn source_paths(&self) -> io::Result<Vec<PathBuf>> {
+        if let Some(script) = &self.script {
+            return script.source_paths(self);
+        }
         match self.id.backend.0.as_str() {
             directory::ID => directory::DirectoryBackend.source_paths(self),
             jujutsu::ID => jujutsu::JujutsuBackend.source_paths(self),
             _ => git::GitBackend.source_paths(self),
         }
     }
+
+    pub(crate) fn is_control_name(&self, component: &std::ffi::OsStr) -> bool {
+        matches!(component.to_str(), Some(".git" | ".jj"))
+            || self
+                .script
+                .as_ref()
+                .is_some_and(|script| component == script.marker())
+    }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, clap::ValueEnum)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub enum BackendChoice {
     #[default]
     Auto,
     Git,
     Jj,
+    Script(String),
+}
+
+impl std::str::FromStr for BackendChoice {
+    type Err = &'static str;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "auto" => Ok(Self::Auto),
+            "git" => Ok(Self::Git),
+            "jj" => Ok(Self::Jj),
+            name if !name.is_empty()
+                && name.len() <= 64
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) =>
+            {
+                Ok(Self::Script(name.into()))
+            }
+            _ => Err("expected auto, git, jj, or a configured backend identifier"),
+        }
+    }
+}
+
+impl std::fmt::Display for BackendChoice {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Auto => "auto",
+            Self::Git => "git",
+            Self::Jj => "jj",
+            Self::Script(name) => name,
+        })
+    }
 }
 
 pub fn discover_workspace(cwd: &Path, plain: Option<&Path>) -> io::Result<Workspace> {
@@ -100,6 +163,9 @@ pub(crate) fn discover_repository(
     match choice {
         BackendChoice::Git => git::GitBackend.discover(cwd),
         BackendChoice::Jj => jujutsu::JujutsuBackend.discover(cwd),
+        BackendChoice::Script(_) => Err(io::Error::other(
+            "scripted VCS selection needs loaded configuration",
+        )),
         BackendChoice::Auto => {
             let path = cwd.canonicalize()?;
             for root in path.ancestors() {
@@ -113,6 +179,55 @@ pub(crate) fn discover_repository(
             git::GitBackend.discover(&path)
         }
     }
+}
+
+pub(crate) fn configured_repository(
+    cwd: &Path,
+    choice: BackendChoice,
+    settings: &crate::config::Settings,
+) -> anyhow::Result<Option<Workspace>> {
+    if matches!(choice, BackendChoice::Git | BackendChoice::Jj) {
+        return Ok(discover_repository(cwd, choice)?);
+    }
+    let path = cwd.canonicalize()?;
+    if let BackendChoice::Script(id) = &choice
+        && !settings.backends.contains_key(id)
+    {
+        anyhow::bail!("unknown VCS backend {id:?}; configure it in config.star");
+    }
+    let native = if choice == BackendChoice::Auto {
+        discover_repository(&path, BackendChoice::Auto)?
+    } else {
+        None
+    };
+    for root in path.ancestors() {
+        if native
+            .as_ref()
+            .is_some_and(|workspace| workspace.root == root)
+        {
+            return Ok(native);
+        }
+        let matches = settings
+            .backends
+            .iter()
+            .filter(|(id, entry)| {
+                (match &choice {
+                    BackendChoice::Auto => entry.value.auto_discover,
+                    BackendChoice::Script(name) => name == *id,
+                    _ => false,
+                }) && entry.value.marker.as_ref().is_some_and(|marker| {
+                    std::fs::symlink_metadata(root.join(marker))
+                        .is_ok_and(|metadata| metadata.is_dir())
+                })
+            })
+            .collect::<Vec<_>>();
+        match matches.as_slice() {
+            [] => {}
+            [(id, _)] => return Ok(script::ScriptBackend::at(root, id, settings)?.discover(root)?),
+            _ => anyhow::bail!("more than one backend matches this root; select one with --vcs"),
+        }
+    }
+    Ok(native)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

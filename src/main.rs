@@ -36,10 +36,9 @@ struct Cli {
         long = "vcs",
         global = true,
         env = "REMEOW_VCS",
-        value_enum,
-        default_value_t
+        default_value = "auto"
     )]
-    backend: remeow::vcs::BackendChoice,
+    backend: String,
     /// Load .remeow/config.star from this invocation's worktree.
     #[arg(long, global = true)]
     trust_workspace_config: bool,
@@ -70,6 +69,11 @@ enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Inspect or approve a configured repository backend.
+    Vcs {
+        #[command(subcommand)]
+        action: VcsAction,
+    },
     /// Inspect portable review packets without a terminal UI.
     Packet {
         #[command(subcommand)]
@@ -83,6 +87,17 @@ enum ConfigAction {
     Show,
     /// Print the path to the user-owned configuration for the current project.
     ProjectPath,
+}
+
+#[derive(Subcommand)]
+enum VcsAction {
+    /// Validate the provider and inspect its workspace-scoped read profiles.
+    Doctor {
+        backend: String,
+        /// Apply the approval token printed by a previous inspection.
+        #[arg(long)]
+        approve: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -114,22 +129,40 @@ async fn main() -> ExitCode {
     let options = Options {
         user_config: cli.config,
         directory: cli.directory,
-        backend: cli.backend,
+        backend: match cli.backend.parse() {
+            Ok(choice) => choice,
+            Err(error) => clap::Error::raw(clap::error::ErrorKind::InvalidValue, error).exit(),
+        },
         trust_workspace_config: cli.trust_workspace_config,
         leader: cli.leader,
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {
         Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
-        Some(Command::Agent(args)) => {
-            agent_cli::run(args, options.directory.as_deref(), options.backend)
-        }
-        Some(Command::Comments(args)) => {
-            return comments_cli::run(args, options.directory.as_deref(), options.backend);
-        }
+        Some(Command::Agent(args)) => agent_cli::run(args, options),
+        Some(Command::Comments(args)) => return comments_cli::run(args, options),
         Some(Command::Handoff(args)) => return handoff_cli::run(args, options),
         Some(Command::State(args)) => state_cli::run(args, options),
         Some(Command::Config { action }) => config(options, action),
+        Some(Command::Vcs {
+            action: VcsAction::Doctor { backend, approve },
+        }) => std::env::current_dir()
+            .map_err(anyhow::Error::from)
+            .and_then(|cwd| {
+                let result = Sources::vcs_doctor(
+                    options,
+                    &cwd,
+                    &backend,
+                    approve.as_deref(),
+                    &CancellationToken::new(),
+                )?;
+                writeln!(
+                    io::stdout().lock(),
+                    "{}",
+                    serde_json::to_string_pretty(&result)?
+                )?;
+                Ok(())
+            }),
         Some(Command::Packet { action }) => packet(action),
         None => remeow::run_with_config(options).await.map_err(Into::into),
     };

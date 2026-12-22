@@ -348,7 +348,7 @@ impl App {
             self.sessions.pending = None;
         }
         let mut scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
-        scan.choose_backend(self.backend_choice);
+        scan.choose_backend(self.backend_choice.clone());
         if let Some(retained) = self.sessions.retained() {
             scan.restore(retained);
         } else if self

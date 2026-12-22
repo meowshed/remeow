@@ -8,9 +8,10 @@ use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
 use remeow::{
     agent::Observation,
+    config::{Options, Sources},
     store::{Activity, ActivityReport, CommentAccess, DEFAULT_SESSION, Store},
-    vcs::{BackendChoice, discover_workspace_with},
 };
+use tokio_util::sync::CancellationToken;
 
 #[derive(Args)]
 pub(crate) struct AgentArgs {
@@ -61,8 +62,9 @@ enum Action {
     Disconnect { binding: i64 },
 }
 
-pub(crate) fn run(args: AgentArgs, directory: Option<&Path>, choice: BackendChoice) -> Result<()> {
-    let current = discover_workspace_with(&env::current_dir()?, directory, choice)?;
+pub(crate) fn run(args: AgentArgs, options: Options) -> Result<()> {
+    let (current, _) =
+        Sources::session_workspace(options, &env::current_dir()?, &CancellationToken::new())?;
     let backend = current.backend();
     let workspace = if let Some(path) = args.worktree {
         let root = path.canonicalize().context("resolve selected worktree")?;
@@ -85,7 +87,7 @@ pub(crate) fn run(args: AgentArgs, directory: Option<&Path>, choice: BackendChoi
         Action::Connect { target } => {
             let observation = read_target(&target)?;
             if store.session(session)?.is_none() {
-                let base = backend.resolve_base(&workspace, "HEAD")?;
+                let base = workspace.backend().resolve_base(&workspace, "HEAD")?;
                 store.open_session(session, &base)?;
             }
             (Some(store.connect_agent(session, &observation)?), "unknown")

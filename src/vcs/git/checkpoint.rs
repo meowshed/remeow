@@ -63,14 +63,7 @@ fn observe_between_passes(
         let identity = tree.identity()?;
         let run = || {
             Pass::new(
-                &tree,
-                &workspace.root,
-                scope,
-                frozen,
-                limits,
-                cancel,
-                &includes,
-                &excludes,
+                &tree, workspace, scope, frozen, limits, cancel, &includes, &excludes,
             )?
             .scan()
         };
@@ -98,6 +91,7 @@ fn observe_between_passes(
 struct Pass<'a> {
     tree: &'a WorkingTree,
     root: &'a Path,
+    workspace: &'a Workspace,
     cancel: &'a CancellationToken,
     includes: &'a [PathBuf],
     excludes: &'a [PathBuf],
@@ -117,7 +111,7 @@ impl<'a> Pass<'a> {
     #[allow(clippy::too_many_arguments)]
     fn new(
         tree: &'a WorkingTree,
-        root: &'a Path,
+        workspace: &'a Workspace,
         scope: &CaptureScope,
         frozen: Option<&CheckpointPolicy>,
         limits: CaptureLimits,
@@ -125,6 +119,7 @@ impl<'a> Pass<'a> {
         includes: &'a [PathBuf],
         excludes: &'a [PathBuf],
     ) -> io::Result<Self> {
+        let root = &workspace.root;
         let policy = frozen.cloned().unwrap_or_else(|| CheckpointPolicy {
             scope: scope.clone(),
             rules: Vec::new(),
@@ -137,6 +132,7 @@ impl<'a> Pass<'a> {
         Ok(Self {
             tree,
             root,
+            workspace,
             cancel,
             includes,
             excludes,
@@ -175,7 +171,7 @@ impl<'a> Pass<'a> {
             if !directory.as_os_str().is_empty()
                 && entries
                     .iter()
-                    .any(|(name, _)| matches!(name.to_str(), Some(".git" | ".jj")))
+                    .any(|(name, _)| self.workspace.is_control_name(name))
             {
                 self.output.insert(
                     directory,
@@ -194,7 +190,7 @@ impl<'a> Pass<'a> {
                 let path = directory.join(name);
                 if path
                     .file_name()
-                    .is_some_and(|name| matches!(name.to_str(), Some(".git" | ".jj")))
+                    .is_some_and(|name| self.workspace.is_control_name(name))
                     || !self.in_scope(&path, is_dir)
                 {
                     self.report.excluded += 1;

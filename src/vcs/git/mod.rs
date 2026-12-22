@@ -62,6 +62,7 @@ impl VcsBackend for GitBackend {
                 identity,
             },
             root,
+            script: None,
         }))
     }
 
@@ -472,7 +473,7 @@ pub(super) fn differs(left: Option<&FileVersion>, right: Option<&FileVersion>) -
     }
 }
 
-fn file_bytes(bytes: Arc<[u8]>) -> Content {
+pub(super) fn file_bytes(bytes: Arc<[u8]>) -> Content {
     if bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() {
         Content::Binary(bytes)
     } else {
