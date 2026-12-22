@@ -12,7 +12,7 @@ use remeow::{
     handoff::{self, Draft},
     packet::Intent,
     store::{DEFAULT_SESSION, Store},
-    vcs::{discover_workspace, display_text},
+    vcs::{discover_workspace_with, display_text},
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -128,7 +128,11 @@ pub(crate) fn run(args: HandoffArgs, options: Options) -> ExitCode {
 }
 
 fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
-    let workspace = discover_workspace(&env::current_dir()?, options.directory.as_deref())?;
+    let workspace = discover_workspace_with(
+        &env::current_dir()?,
+        options.directory.as_deref(),
+        options.backend,
+    )?;
     let session = args.session.as_str();
     let cancel = CancellationToken::new();
     let storage = || -> Result<_> {

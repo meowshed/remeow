@@ -12,7 +12,7 @@ use super::{MAX_FILE_BYTES, file_bytes};
 use crate::vcs::{Content, FileMode, FileVersion, Unavailable, WorkspaceLocation};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct ObjectEntry {
+pub(in crate::vcs) struct ObjectEntry {
     pub mode: FileMode,
     pub oid: String,
 }
@@ -76,7 +76,7 @@ pub(super) fn line(bytes: &[u8]) -> &[u8] {
     bytes.strip_suffix(b"\n").unwrap_or(bytes)
 }
 
-pub(super) fn object_id(bytes: &[u8]) -> io::Result<String> {
+pub(in crate::vcs) fn object_id(bytes: &[u8]) -> io::Result<String> {
     if !matches!(bytes.len(), 40 | 64) || !bytes.iter().all(u8::is_ascii_hexdigit) {
         return Err(invalid("unexpected Git object ID"));
     }
@@ -85,7 +85,7 @@ pub(super) fn object_id(bytes: &[u8]) -> io::Result<String> {
         .to_owned())
 }
 
-pub(super) fn os_string(bytes: &[u8]) -> io::Result<OsString> {
+pub(in crate::vcs) fn os_string(bytes: &[u8]) -> io::Result<OsString> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
@@ -104,7 +104,7 @@ fn relative_path(bytes: &[u8]) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-pub(super) fn validate_path(path: &Path) -> io::Result<()> {
+pub(in crate::vcs) fn validate_path(path: &Path) -> io::Result<()> {
     if path.as_os_str().is_empty()
         || !path
             .components()
@@ -216,7 +216,7 @@ pub(super) fn index(bytes: &[u8]) -> io::Result<Index> {
     Ok(index)
 }
 
-pub(super) struct Objects {
+pub(in crate::vcs) struct Objects {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
@@ -224,7 +224,17 @@ pub(super) struct Objects {
 
 impl Objects {
     pub(super) fn open(root: &Path) -> io::Result<Self> {
-        let mut child = command(root)
+        Self::open_command(command(root))
+    }
+
+    pub(in crate::vcs) fn open_store(root: &Path, git_dir: &Path) -> io::Result<Self> {
+        let mut process = command(root);
+        process.env("GIT_DIR", git_dir);
+        Self::open_command(process)
+    }
+
+    fn open_command(mut command: Command) -> io::Result<Self> {
+        let mut child = command
             .args(["cat-file", "--batch-command"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -259,7 +269,7 @@ impl Objects {
         Err(invalid("unexpected response from git cat-file"))
     }
 
-    pub(super) fn read(&mut self, entry: &ObjectEntry) -> io::Result<FileVersion> {
+    pub(in crate::vcs) fn read(&mut self, entry: &ObjectEntry) -> io::Result<FileVersion> {
         let content = if entry.mode == FileMode::Gitlink {
             Content::Gitlink {
                 object_id: Some(entry.oid.clone()),

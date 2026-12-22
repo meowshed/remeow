@@ -61,6 +61,7 @@ fn review_app() -> App {
     };
     app.scanned(Ok(Some(RepositoryView {
         git_base: comparison.base.clone(),
+        notice: None,
         checkpoint: None,
         checkpoints: Vec::new(),
         previous_handoff: None,

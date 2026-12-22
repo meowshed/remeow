@@ -95,6 +95,11 @@ Run `remeow --directory PATH` or `:open_folder PATH` to review an ordinary
 folder using filesystem checkpoints. See
 [plain-directory review](project/specs/SPC-0022-directory-review.md).
 
+Open ReMeow in a Jujutsu workspace to compare live files with its working-copy
+parent. Use `:base REVSET` to choose another commit and `--vcs git` to open
+the Git view in a colocated workspace. See
+[Jujutsu review](project/specs/SPC-0043-jujutsu-review.md).
+
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.
 See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).

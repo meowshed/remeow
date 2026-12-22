@@ -13,7 +13,7 @@ use crate::{
     review::{Review, protection},
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
     vcs::{
-        Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
+        BackendChoice, Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
         checkpoint::Coverage, directory::DirectoryBackend, git::GitBackend,
     },
 };
@@ -47,6 +47,7 @@ pub(crate) struct RepositoryView {
     pub checkpoint: Option<CheckpointView>,
     pub checkpoints: Vec<CheckpointChoice>,
     pub previous_handoff: Option<i64>,
+    pub notice: Option<String>,
 }
 
 pub(crate) struct CheckpointView {
@@ -74,6 +75,7 @@ pub(crate) struct RepositoryScan {
     expected_workspace: Option<WorkspaceId>,
     require_workspace: bool,
     directory_mode: bool,
+    backend_choice: BackendChoice,
     retained: Vec<super::worktree_navigation::Bookmark>,
 }
 
@@ -109,7 +111,7 @@ impl RepositoryScan {
                 |view| Selection::Pinned(view.git_base.clone()),
             )
         };
-        let directory_mode = view.is_some_and(|view| !view.comparison.workspace.is_git());
+        let directory_mode = view.is_some_and(|view| view.comparison.workspace.is_directory());
         let (directory, baseline, checkpoint) = match request {
             RepositoryRequest::Refresh => (
                 current,
@@ -129,6 +131,7 @@ impl RepositoryScan {
                     expected_workspace: Some(workspace.id),
                     require_workspace: true,
                     directory_mode: false,
+                    backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
                 });
             }
@@ -141,6 +144,7 @@ impl RepositoryScan {
                     expected_workspace: None,
                     require_workspace: true,
                     directory_mode: false,
+                    backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
                 });
             }
@@ -153,6 +157,7 @@ impl RepositoryScan {
                     previous: None,
                     require_workspace: false,
                     directory_mode: true,
+                    backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
                 });
             }
@@ -180,6 +185,7 @@ impl RepositoryScan {
             expected_workspace: None,
             require_workspace: false,
             directory_mode,
+            backend_choice: BackendChoice::Auto,
             retained: Vec::new(),
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
@@ -189,6 +195,18 @@ impl RepositoryScan {
                     monitor: view.watch.as_ref().map(|watch| Arc::clone(&watch.monitor)),
                 }),
         })
+    }
+
+    pub(super) fn choose_backend(&mut self, choice: BackendChoice) {
+        self.backend_choice = match self
+            .expected_workspace
+            .as_ref()
+            .map(|id| id.backend.0.as_str())
+        {
+            Some("git") => BackendChoice::Git,
+            Some("jj") => BackendChoice::Jj,
+            _ => choice,
+        };
     }
 
     pub(super) fn restore(&mut self, views: Vec<super::worktree_navigation::Bookmark>) {
@@ -201,20 +219,21 @@ impl RepositoryScan {
         storage: &Storage,
         cancel: &CancellationToken,
     ) -> io::Result<Option<RepositoryView>> {
-        let backend: &dyn VcsBackend = if self.directory_mode {
-            &DirectoryBackend
-        } else {
-            &GitBackend
-        };
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let Some(workspace) = backend.discover(&self.directory)? else {
+        let workspace = if self.directory_mode {
+            DirectoryBackend.discover(&self.directory)?
+        } else {
+            crate::vcs::discover_repository(&self.directory, self.backend_choice)?
+        };
+        let Some(workspace) = workspace else {
             if self.require_workspace {
                 return Err(io::Error::other("selected worktree is no longer available"));
             }
             return Ok(None);
         };
+        let backend = workspace.backend();
         if self
             .expected_workspace
             .as_ref()
@@ -329,18 +348,29 @@ impl RepositoryScan {
             }
         }
         let worktrees = backend.workspaces(&workspace)?;
-        let project = workspace
-            .is_git()
-            .then(|| GitBackend.common_dir(&workspace).ok())
+        let notice = (workspace.id.backend.0 == "jj")
+            .then(|| {
+                crate::vcs::jujutsu::JujutsuBackend
+                    .checkout_notice(&workspace, comparison.head.as_ref())
+            })
             .flatten();
+        let project = match workspace.id.backend.0.as_str() {
+            "git" => GitBackend.common_dir(&workspace).ok(),
+            "jj" => crate::vcs::jujutsu::JujutsuBackend
+                .project_root(&workspace)
+                .ok(),
+            _ => None,
+        };
         let prior = previous
             .as_ref()
             .map(|view| (view.comparison.as_ref(), view.review.as_ref()));
         let review = Review::refresh(&comparison, generation, cancel, prior)?;
-        let refs = if workspace.is_git() {
-            GitBackend.completion_refs(&workspace).unwrap_or_default()
-        } else {
-            Vec::new()
+        let refs = match workspace.id.backend.0.as_str() {
+            "git" => GitBackend.completion_refs(&workspace).unwrap_or_default(),
+            "jj" => crate::vcs::jujutsu::JujutsuBackend
+                .completion_revisions(&workspace)
+                .unwrap_or_default(),
+            _ => Vec::new(),
         };
         let files = workspace.source_paths().unwrap_or_default().into();
         let mut directives = directives::State::load(&comparison, cancel);
@@ -387,6 +417,7 @@ impl RepositoryScan {
             checkpoint,
             checkpoints,
             previous_handoff,
+            notice,
         }))
     }
 }

@@ -172,7 +172,11 @@ impl<'a> Pass<'a> {
                 Err(error) => return Err(error),
             };
             self.entries_left -= entries.len();
-            if !directory.as_os_str().is_empty() && entries.iter().any(|(name, _)| name == ".git") {
+            if !directory.as_os_str().is_empty()
+                && entries
+                    .iter()
+                    .any(|(name, _)| matches!(name.to_str(), Some(".git" | ".jj")))
+            {
                 self.output.insert(
                     directory,
                     SnapshotFile::Opaque {
@@ -188,7 +192,9 @@ impl<'a> Pass<'a> {
             for (name, is_dir) in entries {
                 check_cancel(self.cancel)?;
                 let path = directory.join(name);
-                if path.file_name().is_some_and(|name| name == ".git")
+                if path
+                    .file_name()
+                    .is_some_and(|name| matches!(name.to_str(), Some(".git" | ".jj")))
                     || !self.in_scope(&path, is_dir)
                 {
                     self.report.excluded += 1;

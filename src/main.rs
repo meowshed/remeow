@@ -31,6 +31,15 @@ struct Cli {
     /// Select a Git worktree explicitly for this invocation.
     #[arg(long, global = true, conflicts_with = "directory")]
     workspace: Option<PathBuf>,
+    /// Select a repository backend. Auto prefers Jujutsu in a colocated worktree.
+    #[arg(
+        long = "vcs",
+        global = true,
+        env = "REMEOW_VCS",
+        value_enum,
+        default_value_t
+    )]
+    backend: remeow::vcs::BackendChoice,
     /// Load .remeow/config.star from this invocation's worktree.
     #[arg(long, global = true)]
     trust_workspace_config: bool,
@@ -105,15 +114,18 @@ async fn main() -> ExitCode {
     let options = Options {
         user_config: cli.config,
         directory: cli.directory,
+        backend: cli.backend,
         trust_workspace_config: cli.trust_workspace_config,
         leader: cli.leader,
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {
         Some(Command::Adapter(args)) => adapter_cli::run(args, options).await,
-        Some(Command::Agent(args)) => agent_cli::run(args, options.directory.as_deref()),
+        Some(Command::Agent(args)) => {
+            agent_cli::run(args, options.directory.as_deref(), options.backend)
+        }
         Some(Command::Comments(args)) => {
-            return comments_cli::run(args, options.directory.as_deref());
+            return comments_cli::run(args, options.directory.as_deref(), options.backend);
         }
         Some(Command::Handoff(args)) => return handoff_cli::run(args, options),
         Some(Command::State(args)) => state_cli::run(args, options),

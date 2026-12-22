@@ -9,10 +9,11 @@ revised: 2026-12-22
 ## REQ-0022
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product owner request for multiple version control systems
+- tests: [tests/jujutsu.rs, tests/pty.rs]
 
 Remeow MUST let the reviewer inspect live Jujutsu workspace changes without implicitly snapshotting the working copy into Jujutsu history.
 

@@ -99,7 +99,7 @@ impl Command {
             {
                 " PATH"
             }
-            ArgumentKind::Text if self == Self::UseCheckpoint => " git|ID",
+            ArgumentKind::Text if self == Self::UseCheckpoint => " base|git|ID",
             ArgumentKind::Text if self == Self::RetryMessage => " chat-ID",
             ArgumentKind::Text => " NUMBER|PATH",
             ArgumentKind::OptionalText if self == Self::Help => " [QUERY]",

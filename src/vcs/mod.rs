@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 pub mod checkpoint;
 pub mod directory;
 pub mod git;
+pub mod jujutsu;
 pub mod snapshot;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -35,11 +36,15 @@ impl Workspace {
         self.id.backend.0 == "git"
     }
 
+    pub fn is_directory(&self) -> bool {
+        self.id.backend.0 == directory::ID
+    }
+
     pub fn backend(&self) -> &'static dyn VcsBackend {
-        if self.id.backend.0 == directory::ID {
-            &directory::DirectoryBackend
-        } else {
-            &git::GitBackend
+        match self.id.backend.0.as_str() {
+            directory::ID => &directory::DirectoryBackend,
+            jujutsu::ID => &jujutsu::JujutsuBackend,
+            _ => &git::GitBackend,
         }
     }
 
@@ -51,23 +56,63 @@ impl Workspace {
     }
 
     pub(crate) fn source_paths(&self) -> io::Result<Vec<PathBuf>> {
-        if self.id.backend.0 == directory::ID {
-            directory::DirectoryBackend.source_paths(self)
-        } else {
-            git::GitBackend.source_paths(self)
+        match self.id.backend.0.as_str() {
+            directory::ID => directory::DirectoryBackend.source_paths(self),
+            jujutsu::ID => jujutsu::JujutsuBackend.source_paths(self),
+            _ => git::GitBackend.source_paths(self),
         }
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, clap::ValueEnum)]
+pub enum BackendChoice {
+    #[default]
+    Auto,
+    Git,
+    Jj,
+}
+
 pub fn discover_workspace(cwd: &Path, plain: Option<&Path>) -> io::Result<Workspace> {
+    discover_workspace_with(cwd, plain, BackendChoice::Auto)
+}
+
+pub fn discover_workspace_with(
+    cwd: &Path,
+    plain: Option<&Path>,
+    choice: BackendChoice,
+) -> io::Result<Workspace> {
     let found = if let Some(directory) = plain {
         directory::DirectoryBackend.discover(directory)?
     } else {
-        git::GitBackend.discover(cwd)?
+        discover_repository(cwd, choice)?
     };
     found.ok_or_else(|| {
-        io::Error::other("No Git worktree found; use --directory PATH for filesystem review")
+        io::Error::other(
+            "No Git or Jujutsu worktree found; use --directory PATH for filesystem review",
+        )
     })
+}
+
+pub(crate) fn discover_repository(
+    cwd: &Path,
+    choice: BackendChoice,
+) -> io::Result<Option<Workspace>> {
+    match choice {
+        BackendChoice::Git => git::GitBackend.discover(cwd),
+        BackendChoice::Jj => jujutsu::JujutsuBackend.discover(cwd),
+        BackendChoice::Auto => {
+            let path = cwd.canonicalize()?;
+            for root in path.ancestors() {
+                if root.join(".jj").is_dir() {
+                    return jujutsu::JujutsuBackend.discover(root);
+                }
+                if root.join(".git").exists() {
+                    break;
+                }
+            }
+            git::GitBackend.discover(&path)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -182,6 +227,10 @@ pub trait VcsBackend: Send + Sync {
     fn discover(&self, directory: &Path) -> io::Result<Option<Workspace>>;
     fn workspaces(&self, workspace: &Workspace) -> io::Result<Vec<WorkspaceLocation>>;
     fn resolve_base(&self, workspace: &Workspace, selector: &str) -> io::Result<Baseline>;
+    fn head_revision(&self, workspace: &Workspace) -> io::Result<Option<Revision>> {
+        self.resolve_base(workspace, "HEAD")
+            .map(|base| base.revision)
+    }
     fn read_revision_file(
         &self,
         workspace: &Workspace,

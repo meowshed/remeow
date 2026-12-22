@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     App, HitMap, Modal, RepositoryRequest, Update,
-    worktree_navigation::{Bookmark, History},
+    worktree_navigation::{Bookmark, History, git_backend_name},
 };
 use crate::{
     config::{
@@ -17,7 +17,7 @@ use crate::{
     },
     domain::Ticket,
     store::{Store, WorkspaceSessionEntry, decode_path},
-    vcs::{VcsBackend, Workspace, WorkspaceId, display_path, display_text, git::GitBackend},
+    vcs::{BackendId, Workspace, WorkspaceId, display_path, display_text},
 };
 
 const MEMBER_LIMIT: usize = 32;
@@ -57,6 +57,8 @@ pub(crate) struct Manifest {
 struct Member {
     root: Vec<u8>,
     identity: Vec<u8>,
+    #[serde(default = "git_backend_name")]
+    backend: String,
     project: Vec<u8>,
     branch: Option<String>,
     context: String,
@@ -68,7 +70,7 @@ impl Member {
     fn workspace(&self) -> Result<Workspace> {
         Ok(Workspace {
             id: WorkspaceId {
-                backend: GitBackend.id(),
+                backend: BackendId(self.backend.clone()),
                 identity: decode_path(self.identity.clone())?.into(),
             },
             root: decode_path(self.root.clone())?.into(),
@@ -79,6 +81,7 @@ impl Member {
         Self {
             root: saved.root.clone(),
             identity: saved.identity.clone(),
+            backend: saved.backend.clone(),
             project: if saved.project.is_empty() {
                 saved.root.clone()
             } else {
@@ -168,7 +171,13 @@ impl Manifest {
                 continue;
             }
             if let Ok(expected) = member.workspace()
-                && GitBackend.discover(&expected.root).ok().flatten().as_ref() == Some(&expected)
+                && expected
+                    .backend()
+                    .discover(&expected.root)
+                    .ok()
+                    .flatten()
+                    .as_ref()
+                    == Some(&expected)
             {
                 return Ok(Some(expected));
             }
@@ -357,15 +366,17 @@ impl App {
         let ready = self.navigation.origin().is_some()
             && self.sessions.ticket.is_none()
             && self.sessions.pending.is_none();
-        let in_git = self
+        let in_repository = self
             .repository
             .as_ref()
-            .is_some_and(|view| view.comparison.workspace.is_git());
+            .is_some_and(|view| !view.comparison.workspace.is_directory());
         match command {
-            Command::WorkspaceTree => Some(in_git),
+            Command::WorkspaceTree => Some(in_repository),
             Command::WorkspaceSessions | Command::ResumeWorkspace => Some(ready),
-            Command::SaveWorkspace => Some(ready && in_git),
-            Command::WorkspaceAttach => Some(ready && self.sessions.entry.is_some() && in_git),
+            Command::SaveWorkspace => Some(ready && in_repository),
+            Command::WorkspaceAttach => {
+                Some(ready && self.sessions.entry.is_some() && in_repository)
+            }
             Command::WorkspaceSessionRow | Command::WorkspaceDetach => Some(false),
             _ => None,
         }

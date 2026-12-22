@@ -93,6 +93,7 @@ struct DirectiveCompletion {
 /// Run the shell with explicit configuration discovery and CLI overrides.
 pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
+    let backend_choice = options.backend;
     let (sources, mut config_root, mut directory_mode, loaded, navigation) =
         tokio::task::spawn_blocking({
             let workspace = workspace.clone();
@@ -107,7 +108,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 let (navigation, root) = if directory_mode {
                     (app::worktree_navigation::History::default(), root)
                 } else {
-                    app::worktree_navigation::History::open(&root)
+                    app::worktree_navigation::History::open(&root, backend_choice)
                 };
                 let loaded = sources
                     .load_pair_for(&root, directory_mode, &CancellationToken::new())
@@ -124,6 +125,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let size = terminal.size()?;
     let mut app = App::new(&config_root, size.width, size.height);
     app.navigation = navigation;
+    app.backend_choice = backend_choice;
     app.sessions.seed(&app.navigation);
     let truecolor = std::env::var("COLORTERM")
         .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
@@ -566,11 +568,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
                         let changed = view.as_ref().is_some_and(|view| {
                             view.comparison.workspace.root != config_root
-                                || view.comparison.workspace.is_git() == directory_mode
+                                || view.comparison.workspace.is_directory() != directory_mode
                         });
                         if changed && let Some(view) = &view {
                             config_root.clone_from(&view.comparison.workspace.root);
-                            directory_mode = !view.comparison.workspace.is_git();
+                            directory_mode = view.comparison.workspace.is_directory();
                             runtime.workers.cancel_read(ReadKind::Config);
                             terminal.mouse_capture(user_settings.mouse.capture)?;
                             app.configure(user_settings.clone(), truecolor);

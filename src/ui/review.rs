@@ -88,7 +88,7 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                 checkpoint.coverage.excluded,
                 checkpoint.unavailable,
             ))
-        } else if repository.comparison.workspace.is_git() {
+        } else if !repository.comparison.workspace.is_directory() {
             Line::from(format!(
                 "{projection}{backend} · Base {label} ({revision}) → current · {scope}"
             ))
@@ -97,7 +97,7 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         },
     ];
     if review.files.is_empty() {
-        if repository.comparison.workspace.is_git() || repository.checkpoint.is_some() {
+        if !repository.comparison.workspace.is_directory() || repository.checkpoint.is_some() {
             lines.push(Line::from("No changed files"));
         }
         return lines;
@@ -466,6 +466,7 @@ mod tests {
         .unwrap();
         app.scanned(Ok(Some(RepositoryView {
             git_base: comparison.base.clone(),
+            notice: None,
             checkpoint: None,
             checkpoints: Vec::new(),
             previous_handoff: None,
