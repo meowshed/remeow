@@ -269,6 +269,27 @@ fn verify_revision(workspace: &Workspace, revision: &Revision) -> io::Result<()>
     object_id(revision.id.as_bytes()).map(|_| ())
 }
 
+pub(super) fn read_worktree_text(workspace: &Workspace, path: &Path) -> io::Result<Arc<[u8]>> {
+    plumbing::validate_path(path)?;
+    let file = WorkingTree::open(&workspace.root)?
+        .read(path, None, false, true)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "source file is missing"))?;
+    match file.content {
+        Content::Text(bytes) => Ok(bytes),
+        Content::Oversized { .. } => Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "source exceeds the 1 MiB reader limit",
+        )),
+        Content::Binary(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "source is binary or is not UTF-8",
+        )),
+        _ => Err(io::Error::other(
+            "source is unavailable or is not a regular file",
+        )),
+    }
+}
+
 impl GitBackend {
     pub(crate) fn metadata_paths(&self, workspace: &Workspace) -> io::Result<MetadataPaths> {
         let common = path_result(
@@ -295,28 +316,6 @@ impl GitBackend {
         paths.sort_unstable();
         paths.dedup();
         Ok(paths)
-    }
-
-    pub(crate) fn source_text(&self, workspace: &Workspace, path: &Path) -> io::Result<Arc<[u8]>> {
-        self.verify_workspace(workspace)?;
-        plumbing::validate_path(path)?;
-        let file = WorkingTree::open(&workspace.root)?
-            .read(path, None, false, true)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "source file is missing"))?;
-        match file.content {
-            Content::Text(bytes) => Ok(bytes),
-            Content::Oversized { .. } => Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                "source exceeds the 1 MiB reader limit",
-            )),
-            Content::Binary(_) => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "source is binary or is not UTF-8",
-            )),
-            _ => Err(io::Error::other(
-                "source is unavailable or is not a regular file",
-            )),
-        }
     }
 
     pub(crate) fn common_dir(&self, workspace: &Workspace) -> io::Result<PathBuf> {

@@ -11,7 +11,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     store::{AgentBinding, DEFAULT_SESSION, Store},
-    vcs::{Baseline, VcsBackend, Workspace, git::GitBackend},
+    vcs::{Baseline, Workspace},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -44,7 +44,6 @@ pub(crate) enum Response {
 
 impl Request {
     pub(crate) fn run(self) -> Result<Response> {
-        let backend = GitBackend;
         match self {
             Self::Preview {
                 current,
@@ -58,23 +57,27 @@ impl Request {
                     .workspace
                     .canonicalize()
                     .context("resolve observed worktree")?;
-                let workspace = if let Some(selected) = selected {
+                let backend = current.backend();
+                if let Some(selected) = selected {
                     ensure!(selected == root, "agent target belongs to another worktree");
-                    backend
-                        .discover(&selected)?
-                        .context("selected worktree is no longer available")?
+                }
+                if current.is_git() {
+                    ensure!(
+                        backend
+                            .workspaces(&current)?
+                            .iter()
+                            .any(|entry| entry.available && entry.root == root),
+                        "select an available worktree from this repository"
+                    );
                 } else {
-                    backend
-                        .discover(&root)?
-                        .context("agent target is outside a Git worktree")?
-                };
-                ensure!(
-                    backend
-                        .workspaces(&current)?
-                        .iter()
-                        .any(|entry| entry.available && entry.root == root),
-                    "select an available worktree from this repository"
-                );
+                    ensure!(
+                        current.root == root,
+                        "agent target belongs to another directory"
+                    );
+                }
+                let workspace = backend
+                    .discover(&root)?
+                    .context("selected workspace is unavailable")?;
                 let observation = observation.in_workspace(&workspace)?;
                 let base = if workspace == current {
                     current_base
@@ -129,7 +132,12 @@ impl App {
             Some(Modal::AgentTarget { path, selected }) => Some(
                 can_update
                     && ((command == Command::Choose && !path.is_empty())
-                        || (command == Command::Worktrees && selected.is_none())),
+                        || (command == Command::Worktrees
+                            && selected.is_none()
+                            && self
+                                .repository
+                                .as_ref()
+                                .is_some_and(|view| view.comparison.workspace.is_git()))),
             ),
             Some(Modal::AgentPreview(_)) => Some(can_update && command == Command::Choose),
             Some(Modal::AgentStatus) => Some(

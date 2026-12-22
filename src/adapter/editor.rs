@@ -9,7 +9,6 @@ use super::{Effect, Profile, Target};
 use crate::{
     app::explore::EditorRequest,
     config::{EditorAdapter, Entry, Purpose, Settings, load::prepare_adapter},
-    vcs::git::GitBackend,
 };
 
 pub(crate) enum Opened {
@@ -27,7 +26,7 @@ pub(crate) struct Foreground {
 
 impl Foreground {
     pub fn run(&self) -> io::Result<()> {
-        GitBackend.source_text(&self.request.workspace, &self.request.path)?;
+        self.request.workspace.source_text(&self.request.path)?;
         self.profile
             .check_executable(&CancellationToken::new())
             .map_err(io::Error::other)?;
@@ -97,7 +96,7 @@ fn prepare(
     editor: &Entry<EditorAdapter>,
     cancel: &CancellationToken,
 ) -> Result<(Recipe, Profile)> {
-    GitBackend.source_text(&request.workspace, &request.path)?;
+    request.workspace.source_text(&request.path)?;
     let root = request
         .workspace
         .root

@@ -17,7 +17,7 @@ use crate::{
         DEFAULT_SESSION, DirectiveEvidence, DirectiveStatus, Message, ReviewMark, ReviewState,
         Session, Store, StoredDirective, Thread,
     },
-    vcs::{Comparison, Content, FileVersion, VcsBackend, git::GitBackend},
+    vcs::{Comparison, Content, FileVersion},
 };
 
 const MAX_DIRECTIVES: usize = 256;
@@ -135,9 +135,11 @@ fn read(comparison: &Comparison, path: &Path, side: Side) -> Option<Arc<[u8]>> {
             if let Some(change) = comparison.changes.iter().find(|change| change.path == path) {
                 return change.working.clone().and_then(text);
             }
-            GitBackend.source_text(&comparison.workspace, path).ok()
+            comparison.workspace.source_text(path).ok()
         }
-        Side::Baseline => GitBackend
+        Side::Baseline => comparison
+            .workspace
+            .backend()
             .read_revision_file(
                 &comparison.workspace,
                 comparison.base.revision.as_ref()?,

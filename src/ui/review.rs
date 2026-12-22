@@ -58,14 +58,18 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                 checkpoint.coverage.excluded,
                 checkpoint.unavailable,
             ))
-        } else {
+        } else if repository.comparison.workspace.is_git() {
             Line::from(format!(
                 "{backend} · Base {label} ({revision}) → current · {scope}"
             ))
+        } else {
+            Line::from("Directory · Create a checkpoint to review changes")
         },
     ];
     if review.files.is_empty() {
-        lines.push(Line::from("No changed files"));
+        if repository.comparison.workspace.is_git() || repository.checkpoint.is_some() {
+            lines.push(Line::from("No changed files"));
+        }
         return lines;
     }
     let body = height.saturating_sub(lines.len());

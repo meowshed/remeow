@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 pub mod checkpoint;
+pub mod directory;
 pub mod git;
 pub mod snapshot;
 
@@ -27,6 +28,46 @@ pub struct WorkspaceId {
 pub struct Workspace {
     pub id: WorkspaceId,
     pub root: PathBuf,
+}
+
+impl Workspace {
+    pub fn is_git(&self) -> bool {
+        self.id.backend.0 == "git"
+    }
+
+    pub fn backend(&self) -> &'static dyn VcsBackend {
+        if self.id.backend.0 == directory::ID {
+            &directory::DirectoryBackend
+        } else {
+            &git::GitBackend
+        }
+    }
+
+    pub(crate) fn source_text(&self, path: &Path) -> io::Result<Arc<[u8]>> {
+        if self.backend().discover(&self.root)?.as_ref() != Some(self) {
+            return Err(io::Error::other("source workspace identity changed"));
+        }
+        git::read_worktree_text(self, path)
+    }
+
+    pub(crate) fn source_paths(&self) -> io::Result<Vec<PathBuf>> {
+        if self.id.backend.0 == directory::ID {
+            directory::DirectoryBackend.source_paths(self)
+        } else {
+            git::GitBackend.source_paths(self)
+        }
+    }
+}
+
+pub fn discover_workspace(cwd: &Path, plain: Option<&Path>) -> io::Result<Workspace> {
+    let found = if let Some(directory) = plain {
+        directory::DirectoryBackend.discover(directory)?
+    } else {
+        git::GitBackend.discover(cwd)?
+    };
+    found.ok_or_else(|| {
+        io::Error::other("No Git worktree found; use --directory PATH for filesystem review")
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -54,3 +54,19 @@ Verification and scope are specified in [#26](https://github.com/meowshed/remeow
 Remeow MUST compare retained filesystem checkpoints with observed worktree contents independently of Git revisions or staging, and record the capture scope with each checkpoint.
 
 Verification and scope are specified in [#39](https://github.com/meowshed/remeow/issues/39).
+
+## REQ-0035
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Product brief and owner follow-up
+- tests: [tests/pty.rs, tests/store.rs]
+
+ReMeow MUST support explicitly opening a local directory as a persistent
+filesystem review workspace with bounded checkpoints, source navigation,
+context pins and the headless agent contract. Git operations MUST remain
+scoped to Git worktrees.
+
+Verification and scope are specified in [#42](https://github.com/meowshed/remeow/issues/42).

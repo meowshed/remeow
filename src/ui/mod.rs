@@ -229,6 +229,18 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
             Rect::new(area.right() - 7, area.y, 6, 1),
             Hit::Action(Invocation::plain(Command::OpenEditor)),
         );
+    } else if pane == Pane::Main
+        && area.width >= 24
+        && app
+            .repository
+            .as_ref()
+            .is_none_or(|view| !view.comparison.workspace.is_git())
+    {
+        block = block.title(Line::raw("[Open folder]").right_aligned());
+        hits.insert(
+            Rect::new(area.right() - 14, area.y, 13, 1),
+            Hit::Action(Invocation::plain(Command::OpenFolder)),
+        );
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         let rows = usize::from(area.height.saturating_sub(4));
@@ -638,7 +650,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 Line::raw(format!("Target JSON › {}", display_text(path))),
                 Line::raw("Enter preview · Esc cancel"),
             ];
-            if selected.is_none() {
+            if selected.is_none() && app.command_available(Command::Worktrees) {
                 modal_actions.push((lines.len(), Invocation::plain(Command::Worktrees)));
                 lines.push(Line::raw("Choose worktree · Ctrl-w"));
             }

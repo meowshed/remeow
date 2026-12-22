@@ -70,15 +70,20 @@ struct DirectiveCompletion {
 /// Run the shell with explicit configuration discovery and CLI overrides.
 pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
-    let (sources, mut config_root, loaded) = tokio::task::spawn_blocking({
+    let (sources, mut config_root, mut directory_mode, loaded) = tokio::task::spawn_blocking({
         let workspace = workspace.clone();
         move || {
-            let root = config::workspace_root(&workspace).unwrap_or(workspace);
+            let directory_mode = options.directory.is_some();
+            let root = if let Some(directory) = &options.directory {
+                directory.canonicalize()?
+            } else {
+                config::workspace_root(&workspace).unwrap_or(workspace)
+            };
             let sources = Sources::new(options, &root).map_err(config_error)?;
             let loaded = sources
                 .load_pair(&root, &CancellationToken::new())
                 .map_err(config_error)?;
-            Ok::<_, io::Error>((sources, root, loaded))
+            Ok::<_, io::Error>((sources, root, directory_mode, loaded))
         }
     })
     .await
@@ -95,7 +100,12 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     terminal.mouse_capture(loaded.effective.mouse.capture)?;
     app.configure(loaded.effective, truecolor);
     let mut runtime = Runtime::new(Workers::<ReadResult>::new(Default::default()));
-    request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+    let initial = if directory_mode {
+        RepositoryRequest::OpenFolder(config_root.clone())
+    } else {
+        RepositoryRequest::Refresh
+    };
+    request_repository(&mut app, &mut runtime, initial);
 
     let mut chat_tick = tokio::time::interval(Duration::from_millis(750));
     chat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -256,9 +266,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                 }
 
-                Update::ReloadConfig => {
-                    request_config(&mut app, &mut runtime, &sources, &config_root)
-                }
+                Update::ReloadConfig => request_config(
+                    &mut app,
+                    &mut runtime,
+                    &sources,
+                    &config_root,
+                    directory_mode,
+                ),
             },
             Ok(RuntimeEvent::Render) => {
                 if let Err(error) =
@@ -294,16 +308,24 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
                 match (completion.lane, completion.result) {
                     (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
-                        let changed = view
-                            .as_ref()
-                            .is_some_and(|view| view.comparison.workspace.root != config_root);
+                        let changed = view.as_ref().is_some_and(|view| {
+                            view.comparison.workspace.root != config_root
+                                || view.comparison.workspace.is_git() == directory_mode
+                        });
                         if changed && let Some(view) = &view {
                             config_root.clone_from(&view.comparison.workspace.root);
+                            directory_mode = !view.comparison.workspace.is_git();
                             runtime.workers.cancel_read(ReadKind::Config);
                             terminal.mouse_capture(user_settings.mouse.capture)?;
                             app.configure(user_settings.clone(), truecolor);
                             app.config_notice = None;
-                            request_config(&mut app, &mut runtime, &sources, &config_root);
+                            request_config(
+                                &mut app,
+                                &mut runtime,
+                                &sources,
+                                &config_root,
+                                directory_mode,
+                            );
                         }
                         app.scanned(Ok(view.map(|view| *view)));
                         if !changed {
@@ -450,8 +472,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             ReadResult::Checkpoint(id) => Ok(id),
                             _ => Err(io::Error::other("unexpected checkpoint completion")),
                         });
+                        let checkpoint = outcome.as_ref().ok().copied();
                         if app.finish_checkpoint(completion.ticket, outcome) {
-                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                            let request = if directory_mode {
+                                RepositoryRequest::Checkpoint(
+                                    checkpoint.expect("successful checkpoint"),
+                                )
+                            } else {
+                                RepositoryRequest::Refresh
+                            };
+                            request_repository(&mut app, &mut runtime, request);
                         }
                     }
                     (lane @ (Lane::Read(ReadKind::Search) | Lane::Effect), result) => {
@@ -624,6 +654,7 @@ fn request_config(
     runtime: &mut Runtime<ReadResult>,
     sources: &Sources,
     root: &std::path::Path,
+    directory: bool,
 ) {
     let sources = sources.clone();
     let root = root.to_owned();
@@ -632,7 +663,7 @@ fn request_config(
         .workers
         .read_blocking(ReadKind::Config, move |cancel| {
             sources
-                .load_pair(&root, &cancel)
+                .load_pair_for(&root, directory, &cancel)
                 .map(|loaded| ReadResult::Config(Box::new(loaded)))
                 .map_err(config_error)
         });

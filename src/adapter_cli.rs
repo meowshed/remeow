@@ -11,7 +11,7 @@ use remeow::{
     adapter::{HostRequest, Request, lifecycle, read_targets},
     config::{Options, Sources, workspace_root},
     packet::ReviewPacket,
-    vcs::{VcsBackend, git::GitBackend},
+    vcs::discover_workspace,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -80,7 +80,11 @@ pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
     let (inputs, approval) = match args.action {
         Action::List => {
             let catalogue = tokio::task::spawn_blocking(move || {
-                let root = workspace_root(&env::current_dir()?)?;
+                let root = if let Some(directory) = &options.directory {
+                    directory.canonicalize()?
+                } else {
+                    workspace_root(&env::current_dir()?)?
+                };
                 let settings =
                     Sources::new(options, &root)?.load(&root, &CancellationToken::new())?;
                 Ok::<_, anyhow::Error>(lifecycle::Catalogue::from_settings(&settings))
@@ -101,9 +105,7 @@ pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
         } => {
             let directory = env::current_dir()?;
             let (request, settings) = tokio::task::spawn_blocking(move || {
-                let workspace = GitBackend
-                    .discover(&directory)?
-                    .context("run wake from the bound Git worktree")?;
+                let workspace = discover_workspace(&directory, options.directory.as_deref())?;
                 let settings = Sources::new(options, &workspace.root)?
                     .load(&workspace.root, &CancellationToken::new())?;
                 Ok::<_, anyhow::Error>((
@@ -128,7 +130,11 @@ pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
     };
     let cancel = CancellationToken::new();
     let request = tokio::task::spawn_blocking(move || {
-        let root = workspace_root(&env::current_dir()?)?;
+        let root = if let Some(directory) = &options.directory {
+            directory.canonicalize()?
+        } else {
+            workspace_root(&env::current_dir()?)?
+        };
         let sources = Sources::new(options, &root)?;
         let packet = if inputs.packet.as_os_str() == "-" {
             ReviewPacket::read_json(io::stdin().lock())?
@@ -182,9 +188,7 @@ async fn run_lifecycle(
             operation == lifecycle::Operation::Launch || inputs.model.is_none(),
             "model selection applies to launch"
         );
-        let workspace = GitBackend
-            .discover(&directory)?
-            .context("run agent lifecycle commands from a Git worktree")?;
+        let workspace = discover_workspace(&directory, options.directory.as_deref())?;
         let sources = Sources::new(options, &workspace.root)?;
         Ok::<_, anyhow::Error>(lifecycle::Request {
             workspace,

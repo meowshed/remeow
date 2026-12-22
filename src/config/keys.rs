@@ -47,6 +47,7 @@ pub enum Command {
     Cancel,
     Choose,
     Worktrees,
+    OpenFolder,
     NewWorktree,
     NewTaskWorktree,
     SendAgentTask,
@@ -185,6 +186,11 @@ impl Command {
         (Self::Cancel, "cancel", "Cancel innermost interaction"),
         (Self::Choose, "choose", "Open selected worktree"),
         (Self::Worktrees, "worktrees", "List worktrees"),
+        (
+            Self::OpenFolder,
+            "open_folder",
+            "Open a folder for filesystem review",
+        ),
         (Self::NewWorktree, "new_worktree", "New worktree"),
         (
             Self::NewTaskWorktree,
@@ -403,6 +409,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("<Leader> g", Command::AgentStatus),
     ("<Leader> n", Command::NewAgent),
     ("<Leader> W", Command::NewWorktree),
+    ("<Leader> F", Command::OpenFolder),
     ("<Leader> S", Command::SendAgentTask),
     ("<Leader> I", Command::Integrations),
     ("Alt-x", Command::AgentDisconnect),

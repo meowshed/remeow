@@ -248,7 +248,12 @@ impl App {
         request: RepositoryRequest,
     ) -> io::Result<(RepositoryScan, WorkspaceVersion)> {
         let scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
-        if scan.directory() != self.workspace {
+        if scan.directory() != self.workspace
+            || self
+                .repository
+                .as_ref()
+                .is_some_and(|view| view.comparison.workspace.is_git() == scan.directory_mode())
+        {
             self.repository_version.session += 1;
         }
         self.repository_version.generation += 1;

@@ -14,7 +14,7 @@ use remeow::{
         CommentQuery, CommentReceipt, CommentTarget, ConversationReceipt, DEFAULT_SESSION,
         GENERAL_THREAD, ImportedReply, Store,
     },
-    vcs::{VcsBackend, display_text, git::GitBackend},
+    vcs::{discover_workspace, display_text},
 };
 use serde::Serialize;
 
@@ -145,9 +145,9 @@ enum Response {
     },
 }
 
-pub(crate) fn run(args: CommentArgs) -> ExitCode {
+pub(crate) fn run(args: CommentArgs, directory: Option<&Path>) -> ExitCode {
     let json = args.json;
-    match execute(args).and_then(|response| output(response, json)) {
+    match execute(args, directory).and_then(|response| output(response, json)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let reset = error.is::<CommentCursorError>();
@@ -167,7 +167,7 @@ pub(crate) fn run(args: CommentArgs) -> ExitCode {
     }
 }
 
-fn execute(args: CommentArgs) -> Result<Response> {
+fn execute(args: CommentArgs, directory: Option<&Path>) -> Result<Response> {
     let binding = args
         .binding
         .context("provide --binding ID from remeow agent status")?;
@@ -180,9 +180,7 @@ fn execute(args: CommentArgs) -> Result<Response> {
         "pass --observed with a target file; stdin is available for comment input"
     );
     let observed = super::agent_cli::read_target(path)?;
-    let workspace = GitBackend
-        .discover(&env::current_dir()?)?
-        .context("no Git worktree found; run from the bound worktree")?;
+    let workspace = discover_workspace(&env::current_dir()?, directory)?;
     let mut store = Store::open(&workspace)?;
     let access = CommentAccess {
         session: &args.session,

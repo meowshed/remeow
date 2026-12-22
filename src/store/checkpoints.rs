@@ -9,10 +9,9 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::vcs::{
-    Comparison, VcsBackend,
+    Comparison,
     checkpoint::{self, CaptureScope, CheckpointPolicy, Coverage, Observation},
     display_path,
-    git::GitBackend,
     snapshot::{CaptureLimits, SnapshotFile},
 };
 
@@ -150,7 +149,9 @@ impl Store {
             || format!("Snapshot {id}"),
             |metadata| metadata.label.clone(),
         );
-        let head = GitBackend
+        let head = self
+            .workspace
+            .backend()
             .resolve_base(&self.workspace, "HEAD")
             .ok()
             .and_then(|base| base.revision);

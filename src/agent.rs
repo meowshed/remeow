@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     adapter::{Target, valid_name, validate_targets},
-    vcs::{VcsBackend, Workspace, git::GitBackend},
+    vcs::Workspace,
 };
 
 pub const TARGET_VERSION: u32 = 1;
@@ -88,9 +88,10 @@ impl Observation {
             root == workspace.root,
             "agent target belongs to another worktree"
         );
-        let actual = GitBackend
+        let actual = workspace
+            .backend()
             .discover(&root)?
-            .context("agent target is outside a Git worktree")?;
+            .context("agent target workspace is unavailable")?;
         ensure!(
             &actual == workspace,
             "agent target worktree identity changed"

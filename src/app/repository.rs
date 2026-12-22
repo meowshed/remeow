@@ -14,7 +14,7 @@ use crate::{
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
     vcs::{
         Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
-        checkpoint::Coverage, git::GitBackend,
+        checkpoint::Coverage, directory::DirectoryBackend, git::GitBackend,
     },
 };
 
@@ -24,6 +24,7 @@ pub enum RepositoryRequest {
     Base(String),
     Worktree(usize),
     CreatedWorktree(Box<Workspace>),
+    OpenFolder(PathBuf),
     Checkpoint(i64),
     Git,
 }
@@ -66,6 +67,7 @@ pub(crate) struct RepositoryScan {
     checkpoint: Option<i64>,
     previous: Option<PreviousView>,
     expected_workspace: Option<WorkspaceId>,
+    directory_mode: bool,
 }
 
 struct PreviousView {
@@ -84,6 +86,10 @@ impl RepositoryScan {
         &self.directory
     }
 
+    pub(super) fn directory_mode(&self) -> bool {
+        self.directory_mode
+    }
+
     pub(in crate::app) fn new(
         directory: &Path,
         view: Option<&RepositoryView>,
@@ -96,6 +102,7 @@ impl RepositoryScan {
                 |view| Selection::Pinned(view.git_base.clone()),
             )
         };
+        let directory_mode = view.is_some_and(|view| !view.comparison.workspace.is_git());
         let (directory, baseline, checkpoint) = match request {
             RepositoryRequest::Refresh => (
                 current,
@@ -112,6 +119,17 @@ impl RepositoryScan {
                     checkpoint: None,
                     previous: None,
                     expected_workspace: Some(workspace.id),
+                    directory_mode: false,
+                });
+            }
+            RepositoryRequest::OpenFolder(path) => {
+                return Ok(Self {
+                    directory: current.join(path).canonicalize()?,
+                    baseline: Selection::Resolve("directory".into()),
+                    checkpoint: None,
+                    expected_workspace: None,
+                    previous: None,
+                    directory_mode: true,
                 });
             }
             RepositoryRequest::Worktree(number) => {
@@ -136,6 +154,7 @@ impl RepositoryScan {
             baseline,
             checkpoint,
             expected_workspace: None,
+            directory_mode,
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
                 .map(|view| PreviousView {
@@ -152,7 +171,11 @@ impl RepositoryScan {
         storage: &Storage,
         cancel: &CancellationToken,
     ) -> io::Result<Option<RepositoryView>> {
-        let backend = GitBackend;
+        let backend: &dyn VcsBackend = if self.directory_mode {
+            &DirectoryBackend
+        } else {
+            &GitBackend
+        };
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
@@ -185,7 +208,28 @@ impl RepositoryScan {
             Err(error) if self.checkpoint.is_some() => return Err(io::Error::other(error)),
             Err(_) => None,
         };
-        let (comparison, checkpoint) = if let Some(id) = self.checkpoint {
+        let mut restored = None;
+        if self.directory_mode
+            && self.checkpoint.is_none()
+            && let Some(store) = &store
+        {
+            for snapshot in store
+                .snapshots(DEFAULT_SESSION)
+                .map_err(io::Error::other)?
+                .into_iter()
+                .rev()
+            {
+                if store
+                    .checkpoint_metadata(DEFAULT_SESSION, snapshot.id)
+                    .map_err(io::Error::other)?
+                    .is_some()
+                {
+                    restored = Some(snapshot.id);
+                    break;
+                }
+            }
+        }
+        let (comparison, checkpoint) = if let Some(id) = self.checkpoint.or(restored) {
             let store = store
                 .as_ref()
                 .ok_or_else(|| io::Error::other("No checkpoints saved in this worktree"))?;
@@ -233,8 +277,12 @@ impl RepositoryScan {
             .as_ref()
             .map(|view| (view.comparison.as_ref(), view.review.as_ref()));
         let review = Review::refresh(&comparison, generation, cancel, prior)?;
-        let refs = backend.completion_refs(&workspace).unwrap_or_default();
-        let files = backend.source_paths(&workspace).unwrap_or_default();
+        let refs = if workspace.is_git() {
+            GitBackend.completion_refs(&workspace).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let files = workspace.source_paths().unwrap_or_default();
         let mut directives = directives::State::load(&comparison, cancel);
         let binding = match binding::saved_agent(&workspace) {
             Ok(binding) => binding,
