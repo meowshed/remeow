@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     env,
     ffi::{OsStr, OsString},
     io::{self, BufRead, BufReader, Read, Write},
@@ -220,7 +220,12 @@ pub(in crate::vcs) struct Objects {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
+    cached_blobs: HashMap<String, Content>,
+    cached_bytes: usize,
 }
+
+const BLOB_CACHE_ENTRIES: usize = 4096;
+const BLOB_CACHE_BYTES: usize = 16 * 1024 * 1024;
 
 impl Objects {
     pub(super) fn open(root: &Path) -> io::Result<Self> {
@@ -246,6 +251,8 @@ impl Objects {
             child,
             input,
             output,
+            cached_blobs: HashMap::new(),
+            cached_bytes: 0,
         })
     }
 
@@ -270,20 +277,31 @@ impl Objects {
     }
 
     pub(in crate::vcs) fn read(&mut self, entry: &ObjectEntry) -> io::Result<FileVersion> {
+        let content = self.read_content(entry)?;
+        Ok(FileVersion {
+            mode: Some(entry.mode),
+            content,
+        })
+    }
+
+    fn read_content(&mut self, entry: &ObjectEntry) -> io::Result<Content> {
         let content = if entry.mode == FileMode::Gitlink {
             Content::Gitlink {
                 object_id: Some(entry.oid.clone()),
             }
+        } else if let Some(content) = self
+            .cached_blobs
+            .get(&entry.oid)
+            .filter(|_| entry.mode != FileMode::Symlink)
+        {
+            content.clone()
         } else {
             match self.query("info", &entry.oid)? {
                 None => Content::Unavailable(Unavailable::Unreadable),
                 Some(bytes) if bytes > MAX_FILE_BYTES => Content::Oversized { bytes },
                 Some(bytes) => {
                     let Some(length) = self.query("contents", &entry.oid)? else {
-                        return Ok(FileVersion {
-                            mode: Some(entry.mode),
-                            content: Content::Unavailable(Unavailable::Unreadable),
-                        });
+                        return Ok(Content::Unavailable(Unavailable::Unreadable));
                     };
                     if length != bytes {
                         return Err(invalid("Git blob length changed between requests"));
@@ -298,15 +316,20 @@ impl Objects {
                     if entry.mode == FileMode::Symlink {
                         Content::Symlink(PathBuf::from(os_string(&data)?))
                     } else {
-                        file_bytes(Arc::from(data))
+                        let bytes = data.len();
+                        let content = file_bytes(Arc::from(data));
+                        if self.cached_blobs.len() < BLOB_CACHE_ENTRIES
+                            && self.cached_bytes + bytes <= BLOB_CACHE_BYTES
+                        {
+                            self.cached_blobs.insert(entry.oid.clone(), content.clone());
+                            self.cached_bytes += bytes;
+                        }
+                        content
                     }
                 }
             }
         };
-        Ok(FileVersion {
-            mode: Some(entry.mode),
-            content,
-        })
+        Ok(content)
     }
 }
 

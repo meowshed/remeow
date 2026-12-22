@@ -265,6 +265,43 @@ fn nested_repositories_have_independent_detection_and_are_not_traversed() {
 }
 
 #[test]
+fn repeated_git_blob_preserves_each_path_mode_and_live_bytes() {
+    let repo = Repo::new("sha1");
+    repo.write("a-regular", "target");
+    repo.write("b-executable", "target");
+    fs::set_permissions(
+        repo.root().join("b-executable"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    symlink("target", repo.root().join("c-symlink")).unwrap();
+    repo.commit_all("shared blob");
+    repo.write("a-regular", "edited");
+    repo.write("b-executable", "edited");
+    fs::remove_file(repo.root().join("c-symlink")).unwrap();
+
+    let comparison = repo.compare();
+    for (name, mode) in [
+        ("a-regular", FileMode::Regular),
+        ("b-executable", FileMode::Executable),
+    ] {
+        let changed = change(&comparison, name);
+        let before = changed.base.as_ref().unwrap();
+        let after = changed.working.as_ref().unwrap();
+        assert_eq!(before.mode, Some(mode));
+        assert_eq!(after.mode, Some(mode));
+        assert!(matches!(&before.content, Content::Text(bytes) if bytes.as_ref() == b"target"));
+        assert!(matches!(&after.content, Content::Text(bytes) if bytes.as_ref() == b"edited"));
+    }
+    let link = change(&comparison, "c-symlink");
+    assert_eq!(
+        link.base.as_ref().unwrap().content,
+        Content::Symlink("target".into())
+    );
+    assert!(link.working.is_none());
+}
+
+#[test]
 fn reads_renames_modes_links_and_bounded_binary_content() {
     let repo = Repo::new("sha1");
     repo.write("rename-me", "unique\n");

@@ -2,7 +2,7 @@
 id: SPC-0002
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-22
 states: [REQ-0002]
 ---
 
@@ -48,6 +48,10 @@ nested repositories.
 - Discovery, enumeration and comparison run in a background read lane and use
   read-only Git plumbing without optional index locks. Git path records use NUL
   delimiters. Terminal presentation escapes controls and non-UTF-8 bytes.
+- A comparison can reuse bytes of historical regular and executable files
+  that share a Git object ID. The cache belongs to one object reader and
+  holds at most 4,096 blobs or 16 MiB of payload. Each file retains its own
+  mode and is compared with the bytes read from disk.
 
 ## Failure paths
 

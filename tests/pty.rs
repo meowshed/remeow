@@ -172,9 +172,13 @@ impl Pty {
     }
 
     fn expect_screen(&mut self, text: &str, visible: bool) -> io::Result<()> {
+        self.expect_screen_for(text, visible, WAIT)
+    }
+
+    fn expect_screen_for(&mut self, text: &str, visible: bool, wait: Duration) -> io::Result<()> {
         let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
         parser.process(&self.output);
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + wait;
         loop {
             let screen = parser.screen().contents();
             if screen.contains(text) == visible {
@@ -4137,4 +4141,112 @@ settings = config(command_profiles = [command_profile(
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()
+}
+
+#[test]
+#[ignore = "opt-in release latency and throughput corpus"]
+fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<()> {
+    const FILES: usize = 10_000;
+    const DIFF_FILES: usize = 100;
+    const DIFF_LINES: usize = 500;
+    let case = tempfile::tempdir()?;
+    let root = case.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let sources = root.join("inventory");
+    fs::create_dir(&sources)?;
+    let distinct = std::env::var_os("REMEOW_RELEASE_PROBE_UNIQUE").is_some();
+    let mut baseline_bytes = 0;
+    for index in 0..FILES {
+        let contents = if distinct {
+            format!("{index:07}\n")
+        } else {
+            String::from("fixture\n")
+        };
+        baseline_bytes += contents.len();
+        fs::write(sources.join(format!("catalogue-{index:05}.txt")), contents)?;
+    }
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "Benchmark base"])?;
+    let mut corpus_bytes = 0;
+    for file in 0..DIFF_FILES {
+        let contents = (0..DIFF_LINES)
+            .map(|line| format!("benchmark_{file:03}_{line:03} source payload\n"))
+            .collect::<String>();
+        corpus_bytes += contents.len();
+        fs::write(root.join(format!("change-{file:03}.txt")), contents)?;
+    }
+
+    let override_binary = std::env::var_os("REMEOW_RELEASE_PROBE_BINARY");
+    let binary = override_binary
+        .as_deref()
+        .unwrap_or_else(|| std::ffi::OsStr::new(env!("CARGO_BIN_EXE_remeow")));
+    let state = case.path().join("state");
+    let mut command = Command::new(binary);
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let startup = Instant::now();
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_screen_for("benchmark_000_000", true, Duration::from_secs(45))?;
+    let startup_ms = startup.elapsed().as_secs_f64() * 1000.0;
+    terminal.send(b"]cj")?;
+    terminal.expect_visible("›+         1")?;
+    let mut cursor_samples = Vec::new();
+    for _ in 0..30 {
+        for (key, line) in [(b"j", "›+         2"), (b"k", "›+         1")] {
+            let start = Instant::now();
+            terminal.send(key)?;
+            terminal.expect_visible(line)?;
+            cursor_samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+
+    terminal.send(b" fcatalogue-09999")?;
+    terminal.expect_visible("catalogue-09999.txt")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("catalogue-09999.txt")?;
+    let mut picker_samples = Vec::new();
+    for _ in 0..10 {
+        let start = Instant::now();
+        terminal.send(b" fcatalogue-09999")?;
+        terminal.expect_visible("catalogue-09999.txt")?;
+        picker_samples.push(start.elapsed().as_secs_f64() * 1000.0);
+        terminal.send(b"\x1b")?;
+        terminal.expect_hidden("catalogue-09999.txt")?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let start = Instant::now();
+    let output = Command::new(binary)
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", state)
+        .env("XDG_CONFIG_HOME", case.path().join("config"))
+        .args(["state", "capture", "--json"])
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let checkpoint_ms = start.elapsed().as_secs_f64() * 1000.0;
+
+    let p95 = |samples: &mut [f64]| {
+        samples.sort_by(f64::total_cmp);
+        samples[(samples.len() * 95).div_ceil(100) - 1]
+    };
+    println!(
+        "{{\"platform\":\"{}-{}\",\"displayed_diff_lines\":{},\"picker_files\":{},\"distinct_blobs\":{},\"file_bytes\":{},\"startup_ms\":{:.2},\"cursor_p95_ms\":{:.2},\"cached_picker_p95_ms\":{:.2},\"checkpoint_ms\":{:.2}}}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        DIFF_LINES * DIFF_FILES,
+        FILES + DIFF_FILES,
+        distinct,
+        corpus_bytes + baseline_bytes,
+        startup_ms,
+        p95(&mut cursor_samples),
+        p95(&mut picker_samples),
+        checkpoint_ms,
+    );
+    Ok(())
 }
