@@ -51,6 +51,8 @@ impl Command {
             | Self::OpenFolder
             | Self::NewWorktree
             | Self::NewTaskWorktree
+            | Self::NewIssueWorktree
+            | Self::LinkIssue
             | Self::SendAgentTask
             | Self::OpenAgentTerminal
             | Self::OpenThread
@@ -62,6 +64,7 @@ impl Command {
             | Self::ResizeDrawer
             | Self::ChooseAgent
             | Self::WorktreeField
+            | Self::TrackerField
             | Self::SidebarFile
             | Self::DrawerItem => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,

@@ -9,6 +9,7 @@ mod history;
 mod location;
 mod operations;
 mod threads;
+mod tracker;
 
 use std::{fs, io, path::Path, time::Duration};
 
@@ -44,7 +45,7 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -391,6 +392,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 7 {
         tx.execute_batch(include_str!("conversations.sql"))?;
+    }
+    if version < 8 {
+        tx.execute_batch(include_str!("tracker.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

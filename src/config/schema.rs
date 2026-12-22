@@ -325,6 +325,7 @@ pub enum Purpose {
     Focus,
     Wake,
     VcsRead,
+    TrackerRead,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -376,6 +377,15 @@ pub struct Adapter {
     #[serde(default)]
     pub agents: BTreeMap<String, AgentDefinition>,
     pub lifecycle: Option<Lifecycle>,
+    pub tracker: Option<TrackerAdapter>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackerAdapter {
+    pub prepare: String,
+    pub decode: String,
+    pub profiles: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]

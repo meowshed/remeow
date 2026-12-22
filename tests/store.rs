@@ -380,7 +380,9 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE provider_reply;
+        "DROP TABLE tracker_cache;
+         DROP TABLE linked_task;
+         DROP TABLE provider_reply;
          DROP TABLE provider_activity;
          DROP TABLE conversation_delivery;
          DROP TABLE editor_window;
@@ -1108,7 +1110,9 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE provider_reply;
+        "DROP TABLE tracker_cache;
+         DROP TABLE linked_task;
+         DROP TABLE provider_reply;
          DROP TABLE provider_activity;
          DROP TABLE conversation_delivery;
          DROP TABLE editor_window;

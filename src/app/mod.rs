@@ -18,6 +18,7 @@ pub(crate) mod repository;
 pub(crate) mod risk;
 pub mod runtime;
 pub(crate) mod search;
+pub(crate) mod tracker;
 pub(crate) mod watch;
 pub mod workers;
 pub(crate) mod worktree_tasks;
@@ -89,6 +90,7 @@ pub enum Modal {
     AgentStatus,
     Launch(launch::Dialog),
     WorktreeTask(worktree_tasks::Dialog),
+    Tracker(Box<tracker::Dialog>),
     Integrations {
         offset: usize,
     },
@@ -179,6 +181,7 @@ pub enum Update {
     ConversationRefresh,
     Launch(Box<launch::Request>),
     WorktreeTask(Box<worktree_tasks::Request>),
+    Tracker(Box<tracker::Request>),
 }
 
 pub struct App {
@@ -199,6 +202,7 @@ pub struct App {
     pub(crate) worktree_task_ticket: Option<Ticket>,
     pub(crate) worktree_task_notice: Option<String>,
     pub(crate) pending_task: Option<worktree_tasks::PendingTask>,
+    pub(crate) tracker: tracker::State,
     pub(crate) launch_notice: Option<String>,
     pub(crate) binding_notice: Option<String>,
     pub(crate) chat: conversations::State,
@@ -251,6 +255,7 @@ impl App {
             editor_ticket: None,
             worktree_task_ticket: None,
             worktree_task_notice: None,
+            tracker: tracker::State::default(),
             pending_task: None,
             launch_notice: None,
             binding_notice: None,
@@ -306,6 +311,10 @@ impl App {
                 .is_some_and(|view| view.comparison.workspace.is_git() == scan.directory_mode())
         {
             self.repository_version.session += 1;
+            self.tracker.ticket = None;
+            if matches!(self.modal, Some(Modal::Tracker(_))) {
+                self.modal = None;
+            }
         }
         self.reject_preview = None;
         self.close_picker();
@@ -513,6 +522,9 @@ impl App {
                     return update;
                 }
                 if self.worktree_task_paste(&value) {
+                    return Update::Redraw;
+                }
+                if self.tracker_paste(&value) {
                     return Update::Redraw;
                 }
                 if self.conversation_paste(&value) {

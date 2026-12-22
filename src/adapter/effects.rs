@@ -144,7 +144,25 @@ async fn run_profile(
     cancel: &CancellationToken,
 ) -> Result<Outcome> {
     ensure!(!cancel.is_cancelled(), "delivery cancelled");
-    let mut command = Command::from(profile.command());
+    let limit = Duration::from_millis(u64::from(profile.timeout_ms));
+    run_bounded(
+        Command::from(profile.command()),
+        payload,
+        limit,
+        MAX_OUTPUT,
+        cancel,
+    )
+    .await
+}
+
+pub(super) async fn run_bounded(
+    mut command: Command,
+    payload: String,
+    limit: Duration,
+    output_limit: usize,
+    cancel: &CancellationToken,
+) -> Result<Outcome> {
+    ensure!(!cancel.is_cancelled(), "command cancelled");
     command
         .kill_on_drop(true)
         .stdin(Stdio::piped())
@@ -154,7 +172,6 @@ async fn run_profile(
     let mut input = child.stdin.take().expect("profile stdin is piped");
     let stdout = child.stdout.take().expect("profile stdout is piped");
     let stderr = child.stderr.take().expect("profile stderr is piped");
-    let limit = Duration::from_millis(u64::from(profile.timeout_ms));
     let exchange = async {
         let write = async move {
             input.write_all(payload.as_bytes()).await?;
@@ -162,8 +179,12 @@ async fn run_profile(
             Ok::<_, anyhow::Error>(())
         };
         let wait = async { Ok::<_, anyhow::Error>(child.wait().await?) };
-        let (_, stdout, stderr, status) =
-            tokio::try_join!(write, read_output(stdout), read_output(stderr), wait)?;
+        let (_, stdout, stderr, status) = tokio::try_join!(
+            write,
+            read_output(stdout, output_limit),
+            read_output(stderr, output_limit),
+            wait
+        )?;
         let stdout = String::from_utf8_lossy(&stdout).into_owned();
         let stderr = String::from_utf8_lossy(&stderr).into_owned();
         ensure!(status.success(), "profile exited with {status}: {stderr}");
@@ -184,15 +205,16 @@ async fn run_profile(
     result
 }
 
-async fn read_output(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
+async fn read_output(reader: impl AsyncRead + Unpin, limit: usize) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     reader
-        .take(MAX_OUTPUT as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut output)
         .await?;
     ensure!(
-        output.len() <= MAX_OUTPUT,
-        "profile output exceeds 64 KiB; transport outcome is unknown"
+        output.len() <= limit,
+        "profile output exceeds {} KiB; transport outcome is unknown",
+        limit / 1024
     );
     Ok(output)
 }

@@ -68,8 +68,11 @@ it to a separate Rex tab or another host. See
 [external editor destinations](project/specs/SPC-0020-editor-destinations.md).
 
 Open `:worktrees` to create a checkout or send a task in an existing one.
-`:new_task_worktree` guides checkout, agent selection and task preview.
-See [worktree task workflow](project/specs/SPC-0021-worktree-task-workflow.md).
+Use `:new_worktree` for manual creation or `:new_issue_worktree` to pick a
+GitHub issue. `:link_issue` attaches a task to the current worktree.
+Use `:worktree_issue` to read the saved task and choose what to send to an
+agent. See [worktree issues](project/specs/SPC-0033-worktree-issues.md) and
+the [worktree task workflow](project/specs/SPC-0021-worktree-task-workflow.md).
 
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).

@@ -72,6 +72,7 @@ fn review_app() -> App {
         directives: None,
         protections: Vec::new(),
         binding: None,
+        linked_task: None,
         worktrees: vec![
             worktree("/demo", true),
             worktree("/demo/other tree", true),
@@ -104,18 +105,40 @@ fn mouse(app: &mut App, kind: MouseEventKind, column: u16, row: u16) -> Update {
     }))
 }
 
-fn render(app: &mut App) -> String {
+fn render_buffer(app: &mut App) -> ratatui::buffer::Buffer {
     let mut terminal = Terminal::new(TestBackend::new(app.width, app.height)).unwrap();
     terminal
         .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, app)))
         .unwrap();
-    terminal
-        .backend()
-        .buffer()
+    terminal.backend().buffer().clone()
+}
+
+fn render(app: &mut App) -> String {
+    render_buffer(app)
         .content()
         .iter()
         .map(|cell| cell.symbol())
         .collect()
+}
+
+fn click_dialog_row(app: &mut App, label: &str) -> Update {
+    let row = render_buffer(app)
+        .content()
+        .chunks(usize::from(app.width))
+        .position(|cells| {
+            cells
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .contains(label)
+        })
+        .unwrap_or_else(|| panic!("Dialog row is missing: {label}"));
+    mouse(
+        app,
+        MouseEventKind::Down(MouseButton::Left),
+        app.width / 2,
+        row as u16,
+    )
 }
 
 fn prompt(app: &App) -> &Prompt {
@@ -349,12 +372,11 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
     assert!(prompt(&app).error.is_some());
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     named(&mut app, "worktrees");
-    render(&mut app);
     assert_eq!(
-        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 8),
+        click_dialog_row(&mut app, "/demo/unavailable"),
         Update::Unchanged
     );
-    let action = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 7);
+    let action = click_dialog_row(&mut app, "/demo/other tree");
     assert_eq!(action, Update::Repository(RepositoryRequest::Worktree(2)));
 }
 
@@ -376,8 +398,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     );
     assert!(matches!(app.modal, Some(Modal::Worktrees { selected: 0 })));
     press(&mut app, 'j');
-    render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 30, 9);
+    click_dialog_row(&mut app, "Connect agent to selected worktree");
     assert!(matches!(
         app.modal,
         Some(Modal::AgentTarget { selected: Some(ref root), .. })
@@ -425,17 +446,18 @@ fn worktree_picker_dispatches_new_checkout_and_send_task_from_mouse() {
     let mut app = review_app();
     named(&mut app, "mouse_toggle");
     named(&mut app, "worktrees");
-    let rendered = render(&mut app);
-    assert!(rendered.contains("Create worktree and send task"));
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 12);
+    click_dialog_row(&mut app, "New worktree from issue");
+    assert!(matches!(app.modal, Some(Modal::Tracker(_))));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    named(&mut app, "worktrees");
+    click_dialog_row(&mut app, "Create worktree and send task");
     assert!(matches!(app.modal, Some(Modal::WorktreeTask(
         super::worktree_tasks::Dialog::Draft(ref form)
     )) if form.with_task));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     named(&mut app, "worktrees");
     press(&mut app, 'j');
-    render(&mut app);
-    let update = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 28, 10);
+    let update = click_dialog_row(&mut app, "Send task to selected worktree");
     assert_eq!(update, Update::Repository(RepositoryRequest::Worktree(2)));
     assert_eq!(
         app.pending_task.as_ref().unwrap().root,

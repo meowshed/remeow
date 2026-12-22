@@ -546,6 +546,14 @@ impl Settings {
     fn check_profiles(&self) -> Result<()> {
         for (id, entry) in &self.adapters {
             self.check_profile_list(id, &entry.value.profiles, Purpose::Delivery, &entry.origin)?;
+            if let Some(tracker) = &entry.value.tracker {
+                self.check_profile_list(
+                    id,
+                    &tracker.profiles,
+                    Purpose::TrackerRead,
+                    &entry.origin,
+                )?;
+            }
             if let Some(lifecycle) = &entry.value.lifecycle {
                 for profile in &lifecycle.profiles {
                     ensure!(

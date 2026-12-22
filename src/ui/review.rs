@@ -478,6 +478,7 @@ mod tests {
             directives: None,
             protections: Vec::new(),
             binding: None,
+            linked_task: None,
         })));
     }
 

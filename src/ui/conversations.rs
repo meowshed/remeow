@@ -79,6 +79,23 @@ pub(super) fn lines(
                 ));
             }
             if *id == GENERAL_THREAD && draft.is_none() {
+                if let Some(task) = app
+                    .repository
+                    .as_ref()
+                    .and_then(|view| view.linked_task.as_ref())
+                {
+                    actions.push((lines.len(), Invocation::plain(Command::WorktreeIssue)));
+                    lines.push(Line::raw(super::tracker::label(&task.task)));
+                } else {
+                    actions.push((lines.len(), Invocation::plain(Command::LinkIssue)));
+                    lines.push(Line::raw("[Link issue to worktree] · :link_issue"));
+                }
+                if app.command_available(Command::NewIssueWorktree) {
+                    footer.push((
+                        Line::raw("[New worktree from issue]"),
+                        Some(Invocation::plain(Command::NewIssueWorktree)),
+                    ));
+                }
                 footer.push((
                     Line::raw("[New agent session]"),
                     Some(Invocation::plain(Command::NewAgent)),

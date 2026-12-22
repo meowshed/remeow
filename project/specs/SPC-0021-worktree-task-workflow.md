@@ -16,7 +16,8 @@ commands are `:new_worktree [BRANCH]`,
 `:new_task_worktree [BRANCH]`, and `:send_agent_task [WORKTREE]`.
 Leader `W` opens worktree creation. Leader `S` or the button in General
 starts a task in the current worktree. A worktree argument can be an
-available worktree's number or absolute path.
+available worktree's number or absolute path. Choose **New worktree from
+issue** for the separate [tracker workflow](SPC-0033-worktree-issues.md).
 
 ## Boundary
 

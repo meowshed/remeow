@@ -39,6 +39,7 @@ pub(crate) struct RepositoryView {
     pub directives: Option<directives::State>,
     pub protections: Vec<protection::Entry>,
     pub binding: Option<AgentBinding>,
+    pub linked_task: Option<crate::tracker::LinkedTask>,
     pub git_base: Baseline,
     pub checkpoint: Option<CheckpointView>,
     pub checkpoints: Vec<CheckpointChoice>,
@@ -303,6 +304,15 @@ impl RepositoryScan {
                 None
             }
         };
+        let linked_task = match store.as_ref().map(Store::linked_task).transpose() {
+            Ok(task) => task.flatten(),
+            Err(error) => {
+                directives
+                    .notice
+                    .get_or_insert_with(|| format!("Linked issue: {error:#}"));
+                None
+            }
+        };
         Ok(Some(RepositoryView {
             comparison: Arc::new(comparison),
             review: Arc::new(review),
@@ -313,6 +323,7 @@ impl RepositoryScan {
             directives: Some(directives),
             protections,
             binding,
+            linked_task,
             git_base: base,
             checkpoint,
             checkpoints,

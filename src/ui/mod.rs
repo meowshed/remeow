@@ -6,6 +6,7 @@ mod review;
 mod search;
 mod syntax;
 pub mod terminal;
+mod tracker;
 
 use ratatui::{
     Frame,
@@ -1001,6 +1002,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("Enter confirm binding · Esc cancel"));
             ("Confirm agent binding", lines)
         }
+        Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
         Modal::WorktreeTask(dialog) => {
             use crate::app::worktree_tasks::Dialog;
             let mut lines = Vec::new();
@@ -1009,6 +1011,9 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             let title = match dialog {
                 Dialog::Draft(form) => {
+                    if let Some(issue) = &form.issue {
+                        lines.push(Line::raw(tracker::label(&issue.task)));
+                    }
                     let fields = if form.with_task { 4 } else { 3 };
                     for (index, label) in ["Branch", "Checkout path", "Base", "Task goal"]
                         .into_iter()
@@ -1039,6 +1044,9 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     }
                 }
                 Dialog::Preview(preview) => {
+                    if let Some(issue) = &preview.form.issue {
+                        lines.push(Line::raw(tracker::label(&issue.task)));
+                    }
                     lines.push(Line::raw(format!(
                         "Branch · {}",
                         display_text(&preview.plan.branch)
@@ -1078,6 +1086,13 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                         "Validating Git worktree…"
                     }));
                     "Worktree"
+                }
+                Dialog::Existing(workspace) => {
+                    lines.push(Line::raw("This issue is linked to an open checkout"));
+                    lines.push(Line::raw(display_path(&workspace.root)));
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw("[Open checkout] · Enter open · Esc return"));
+                    "Open issue worktree"
                 }
             };
             (title, lines)
@@ -1304,6 +1319,12 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 }
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewWorktree)));
                 lines.push(Line::raw("New worktree · Leader W"));
+                modal_actions.push((lines.len(), Invocation::plain(Command::NewIssueWorktree)));
+                lines.push(Line::raw("New worktree from issue · Leader w"));
+                if app.command_available(Command::WorktreeIssue) {
+                    modal_actions.push((lines.len(), Invocation::plain(Command::WorktreeIssue)));
+                    lines.push(Line::raw("Show current worktree issue"));
+                }
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewTaskWorktree)));
                 lines.push(Line::raw("Create worktree and send task"));
             } else {
@@ -1321,6 +1342,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::AgentStatus
             | Modal::Integrations { .. }
             | Modal::WorktreeTask(_)
+            | Modal::Tracker(_)
             | Modal::Launch(_)
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }

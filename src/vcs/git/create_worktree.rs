@@ -18,6 +18,12 @@ pub struct WorktreePlan {
     pub base: Baseline,
 }
 
+impl WorktreePlan {
+    pub(crate) fn source(&self) -> &Workspace {
+        &self.source
+    }
+}
+
 impl GitBackend {
     pub fn preview_worktree(
         &self,
