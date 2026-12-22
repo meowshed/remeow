@@ -299,6 +299,7 @@ pub enum ChangeKind {
     Deleted,
     Modified,
     Renamed,
+    Copied,
     Conflict,
     Unavailable,
     IndexOnly,

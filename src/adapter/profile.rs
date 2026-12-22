@@ -116,7 +116,11 @@ impl Profile {
         let declaration = json!({"profile": profile, "origin": entry.origin.source.as_ref().map(|path| path.as_os_str())});
         Ok(Self {
             id: id.into(),
-            executable_identity: fingerprint(&executable, cancel)?,
+            executable_identity: if profile.purpose == crate::config::Purpose::VcsRead {
+                vcs_fingerprint(&executable, cancel)?
+            } else {
+                fingerprint(&executable, cancel)?
+            },
             executable,
             args,
             environment,
@@ -363,5 +367,58 @@ fn main() {
         let output = named_command(invocation).unwrap().output().await.unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout, b"gh\n");
+    }
+}
+
+pub(super) fn vcs_fingerprint(path: &Path, cancel: &CancellationToken) -> Result<String> {
+    #[cfg(not(unix))]
+    return fingerprint(path, cancel);
+
+    #[cfg(unix)]
+    {
+        use std::{
+            os::unix::fs::MetadataExt,
+            sync::{Mutex, OnceLock},
+        };
+
+        type Stamp = (u64, u64, u64, u32, i64, i64, i64, i64);
+        type Verified = BTreeMap<PathBuf, (Stamp, String)>;
+        static VERIFIED: OnceLock<Mutex<Verified>> = OnceLock::new();
+        let stamp = || -> Result<Stamp> {
+            let metadata = fs::symlink_metadata(path)?;
+            ensure!(metadata.is_file(), "expected a regular VCS executable");
+            Ok((
+                metadata.dev(),
+                metadata.ino(),
+                metadata.len(),
+                metadata.mode(),
+                metadata.mtime(),
+                metadata.mtime_nsec(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ))
+        };
+        ensure!(!cancel.is_cancelled(), "VCS read cancelled");
+        let before = stamp()?;
+        let verified = VERIFIED.get_or_init(Mutex::default);
+        if let Some((_, digest)) = verified
+            .lock()
+            .expect("VCS executable cache")
+            .get(path)
+            .filter(|(cached, _)| *cached == before)
+        {
+            return Ok(digest.clone());
+        }
+        let digest = fingerprint(path, cancel)?;
+        ensure!(
+            stamp()? == before,
+            "VCS executable changed while it was inspected"
+        );
+        let mut verified = verified.lock().expect("VCS executable cache");
+        if verified.len() >= 64 {
+            verified.clear();
+        }
+        verified.insert(path.to_owned(), (before, digest.clone()));
+        Ok(digest)
     }
 }

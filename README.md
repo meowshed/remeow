@@ -103,6 +103,8 @@ the Git view in a colocated workspace. See
 Add a local repository provider with a Starlark `backend()` declaration and
 inspect it with `remeow vcs doctor ID`. See the
 [provider contract](project/specs/SPC-0044-starlark-vcs.md).
+For a native Sapling checkout, see the
+[Sapling preset](project/specs/SPC-0045-sapling-review.md).
 
 Wait after any chord prefix to see its available continuations. Press Tab
 in `:` for command and argument completion, or use `:help QUERY` to search.

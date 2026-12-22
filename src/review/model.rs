@@ -373,7 +373,7 @@ impl File {
             (Some(base), Some(current)) if base == current => {
                 if file.description.is_none() {
                     let description = match change.kind {
-                        ChangeKind::Renamed => "Content unchanged",
+                        ChangeKind::Renamed | ChangeKind::Copied => "Content unchanged",
                         ChangeKind::IndexOnly => "No base-to-current text change · index differs",
                         ChangeKind::Conflict => "No base-to-current text change · index conflict",
                         _ => "No base-to-current text change",

@@ -137,6 +137,7 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
                 ChangeKind::Deleted => "deleted",
                 ChangeKind::Modified => "modified",
                 ChangeKind::Renamed => "renamed",
+                ChangeKind::Copied => "copied",
                 ChangeKind::Conflict => "conflict",
                 ChangeKind::IndexOnly => "index only",
                 ChangeKind::Unavailable => "unavailable",
