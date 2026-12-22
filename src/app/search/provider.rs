@@ -406,7 +406,7 @@ fn excerpt(text: &str) -> String {
 }
 
 /// Lower scores prefer contiguous matches, then smaller gaps and earlier starts.
-fn fuzzy_score(path: &str, query: &str) -> Option<(bool, usize, usize)> {
+pub(in crate::app) fn fuzzy_score(path: &str, query: &str) -> Option<(bool, usize, usize)> {
     if let Some(start) = path.find(query) {
         return Some((false, 0, start));
     }

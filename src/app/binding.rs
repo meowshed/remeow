@@ -197,9 +197,12 @@ impl App {
         let request = match action.command {
             Command::AgentConnect => {
                 let selected = match &self.modal {
-                    Some(Modal::Worktrees { selected }) => {
-                        Some(view.worktrees.get(*selected)?.root.clone())
-                    }
+                    Some(Modal::Worktrees(picker)) => Some(
+                        view.worktrees
+                            .get(picker.number()?.checked_sub(1)?)?
+                            .root
+                            .clone(),
+                    ),
                     _ => None,
                 };
                 if let Argument::Text(path) = &action.argument {

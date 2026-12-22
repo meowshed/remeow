@@ -45,7 +45,9 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-const SCHEMA_VERSION: i64 = 8;
+pub(crate) use location::{decode as decode_path, encode as encode_path};
+
+const SCHEMA_VERSION: i64 = 9;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -231,6 +233,30 @@ impl Store {
         })
     }
 
+    pub(crate) fn navigation(&self) -> Result<Option<Vec<u8>>> {
+        self.connection
+            .query_row(
+                "SELECT state FROM tui_navigation WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub(crate) fn save_navigation(&self, bytes: &[u8]) -> Result<()> {
+        ensure!(
+            bytes.len() <= MAX_STATE_BYTES,
+            "worktree navigation exceeds the state size limit"
+        );
+        self.connection.execute(
+            "INSERT INTO tui_navigation VALUES (1, ?1)
+             ON CONFLICT(singleton) DO UPDATE SET state = excluded.state",
+            [bytes],
+        )?;
+        Ok(())
+    }
+
     pub fn workspace(&self) -> &Workspace {
         &self.workspace
     }
@@ -395,6 +421,14 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 8 {
         tx.execute_batch(include_str!("tracker.sql"))?;
+    }
+    if version < 9 {
+        tx.execute_batch(
+            "CREATE TABLE tui_navigation (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                state BLOB NOT NULL CHECK (length(state) <= 524288)
+            ) STRICT",
+        )?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

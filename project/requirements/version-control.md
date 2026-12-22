@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: version-control
-revised: 2026-12-21
+revised: 2026-12-22
 ---
 
 # Version control requirements
@@ -70,3 +70,20 @@ context pins and the headless agent contract. Git operations MUST remain
 scoped to Git worktrees.
 
 Verification and scope are specified in [#42](https://github.com/meowshed/remeow/issues/42).
+
+
+## REQ-0041
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/app/tests.rs, tests/pty.rs]
+
+ReMeow MUST let the reviewer search and switch linked Git worktrees and
+return to the previous worktree in one action. It MUST restore the
+comparison and review location for the selected worktree, and restore the
+last active worktree when reopened from the same starting checkout.
+
+Verification and scope are specified in [#51](https://github.com/meowshed/remeow/issues/51).

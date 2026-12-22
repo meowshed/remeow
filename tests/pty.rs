@@ -532,10 +532,13 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.restored()?;
 
     let mut restarted = Pty::spawn(&mut command, false)?;
-    restarted.expect(b"MAIN_AGENT", 0)?;
-    let after = restarted.output.len();
+    restarted.expect_visible("LINKED_WORKTREE_SOURCE")?;
+    restarted.expect_visible("SECOND_REVIEWER")?;
+    restarted.send(b":previous_worktree\r")?;
+    restarted.expect_visible("MAIN_WORKTREE_SOURCE")?;
+    restarted.expect_visible("MAIN_AGENT")?;
     restarted.send(b":worktree 2\r")?;
-    restarted.expect(b"LINKED_WORKTREE_SOURCE", after)?;
+    restarted.expect_visible("LINKED_WORKTREE_SOURCE")?;
     let workspace = GitBackend
         .discover(&linked)?
         .expect("fixture linked worktree");
@@ -1311,7 +1314,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     let mut restarted = Pty::spawn(&mut command, false)?;
     restarted.expect(b"CONVERSATION_AGENT", 0)?;
     restarted.send(b":thread general\r")?;
-    restarted.expect(b"FOLLOWUP_MESSAGE", 0)?;
+    restarted.expect_visible("FOLLOWUP_MESSAGE")?;
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()
@@ -3191,4 +3194,103 @@ def decode(result, context):
     terminal.expect_visible("CRITERIA_REFRESHED")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)
+}
+
+#[test]
+fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let other = root.with_file_name("linked checkout");
+    let third = root.with_file_name("third-checkout");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(
+        root.join("reader.md"),
+        "FIRST_LINE\nSECOND_LINE\nTHIRD_LINE\n",
+    )?;
+    fs::write(root.join("tracked.txt"), "BASE_VERSION\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "base"])?;
+    let base = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(root.join("tracked.txt"), "HEAD_VERSION\n")?;
+    fixture_git(&root, &["commit", "-am", "second revision"])?;
+    for (branch, path, text) in [
+        ("other-topic", &other, "OTHER_CHECKOUT"),
+        ("third-topic", &third, "THIRD_CHECKOUT"),
+    ] {
+        fixture_git(
+            &root,
+            &["worktree", "add", "-b", branch, path.to_str().unwrap()],
+        )?;
+        fs::write(path.join("tracked.txt"), text)?;
+    }
+    let other_workspace = GitBackend.discover(&other)?.expect("other worktree");
+    let other_base = GitBackend.resolve_base(&other_workspace, "HEAD")?;
+    Store::open_in(
+        &state.join("remeow"),
+        &other_workspace,
+        Retention::default(),
+    )
+    .and_then(|mut store| store.open_session("default", &other_base))
+    .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("No changed files")?;
+    terminal.send(b":base HEAD^\r")?;
+    terminal.expect_visible(&base[..12])?;
+    terminal.send(b":open reader.md\r")?;
+    terminal.expect_visible("FIRST_LINE")?;
+    terminal.send(b"jj:worktrees\r")?;
+    terminal.expect_visible("main · active")?;
+    terminal.send(b"/other-topic\r")?;
+    terminal.expect_visible("OTHER_CHECKOUT")?;
+    terminal.send(b":worktrees\r")?;
+    terminal.expect_visible("other-topic · active")?;
+    terminal.send(b"/third-checkout\r")?;
+    terminal.expect_visible("THIRD_CHECKOUT")?;
+    terminal.send(b":previous_worktree\r")?;
+    terminal.expect_visible("OTHER_CHECKOUT")?;
+    terminal.send(b":worktree main\r")?;
+    terminal.expect_visible("THIRD_LINE")?;
+    terminal.send(b"cRESTORED_READER_POSITION\r")?;
+    terminal.expect_visible("Directive saved")?;
+    let workspace = GitBackend.discover(&root)?.expect("main worktree");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let session = store.session("default").map_err(io::Error::other)?.unwrap();
+    let directive = &session.state.directives[0].directive;
+    assert_eq!(directive.location.path.display(), "reader.md");
+    assert_eq!(directive.location.range.as_ref().unwrap().start, 3);
+    terminal.send(b"R")?;
+    terminal.expect_visible(&base[..12])?;
+
+    terminal.send(b":worktree third-topic\r:worktree other-topic\r")?;
+    terminal.expect_visible("OTHER_CHECKOUT")?;
+    terminal.send(b":thread general\r")?;
+    terminal.expect_visible("General")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let mut resumed = Pty::spawn(&mut command, false)?;
+    resumed.expect_visible("General")?;
+    resumed.send(b"\x1b")?;
+    resumed.expect_visible("OTHER_CHECKOUT")?;
+    resumed.send(b"\x03")?;
+    resumed.finish(true)?;
+    resumed.restored()?;
+
+    fixture_git(
+        &root,
+        &["worktree", "remove", "--force", other.to_str().unwrap()],
+    )?;
+    let mut restarted = Pty::spawn(&mut command, false)?;
+    restarted.expect_visible(&base[..12])?;
+    restarted.send(b":worktree third-topic\r")?;
+    restarted.expect_visible("THIRD_CHECKOUT")?;
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
 }

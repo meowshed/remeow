@@ -51,7 +51,7 @@ impl Prompt {
         self.error = None;
     }
 
-    fn edit(&mut self, key: KeyEvent) -> bool {
+    pub(super) fn edit(&mut self, key: KeyEvent) -> bool {
         let previous = || {
             self.text[..self.cursor]
                 .char_indices()
@@ -274,6 +274,17 @@ impl App {
                             value: (index + 1).to_string(),
                             detail: display,
                         }];
+                        if let Some(branch) = entry
+                            .branch
+                            .as_deref()
+                            .and_then(|branch| branch.strip_prefix("refs/heads/"))
+                            && self.worktree_number(branch) == Some(index + 1)
+                        {
+                            items.push(Suggestion {
+                                value: branch.to_owned(),
+                                detail: crate::vcs::display_path(&entry.root),
+                            });
+                        }
                         if let Some(path) = entry.root.to_str() {
                             items.push(Suggestion {
                                 value: path.into(),

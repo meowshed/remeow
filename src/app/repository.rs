@@ -70,6 +70,7 @@ pub(crate) struct RepositoryScan {
     previous: Option<PreviousView>,
     expected_workspace: Option<WorkspaceId>,
     directory_mode: bool,
+    retained: Vec<super::worktree_navigation::Bookmark>,
 }
 
 struct PreviousView {
@@ -122,6 +123,7 @@ impl RepositoryScan {
                     previous: None,
                     expected_workspace: Some(workspace.id),
                     directory_mode: false,
+                    retained: Vec::new(),
                 });
             }
             RepositoryRequest::OpenFolder(path) => {
@@ -132,6 +134,7 @@ impl RepositoryScan {
                     expected_workspace: None,
                     previous: None,
                     directory_mode: true,
+                    retained: Vec::new(),
                 });
             }
             RepositoryRequest::Worktree(number) => {
@@ -157,6 +160,7 @@ impl RepositoryScan {
             checkpoint,
             expected_workspace: None,
             directory_mode,
+            retained: Vec::new(),
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
                 .map(|view| PreviousView {
@@ -167,8 +171,12 @@ impl RepositoryScan {
         })
     }
 
+    pub(super) fn restore(&mut self, views: Vec<super::worktree_navigation::Bookmark>) {
+        self.retained = views;
+    }
+
     pub(crate) fn load(
-        self,
+        mut self,
         generation: WorkspaceVersion,
         storage: &Storage,
         cancel: &CancellationToken,
@@ -193,6 +201,21 @@ impl RepositoryScan {
                 "created worktree identity changed before it could be opened",
             ));
         }
+        let mut saved_checkpoint = None;
+        if let Some(saved) = std::mem::take(&mut self.retained)
+            .into_iter()
+            .find(|view| view.matches(&workspace))
+        {
+            let base_available = saved
+                .base
+                .revision
+                .as_ref()
+                .is_none_or(|base| backend.resolve_base(&workspace, &base.id).is_ok());
+            if base_available {
+                self.baseline = Selection::Pinned(saved.base);
+                saved_checkpoint = saved.checkpoint;
+            }
+        }
         let previous = self
             .previous
             .filter(|view| view.comparison.workspace.id == workspace.id);
@@ -210,7 +233,15 @@ impl RepositoryScan {
             Err(error) if self.checkpoint.is_some() => return Err(io::Error::other(error)),
             Err(_) => None,
         };
-        let mut restored = None;
+        let mut restored = if let (Some(store), Some(id)) = (&store, saved_checkpoint) {
+            store
+                .snapshots(DEFAULT_SESSION)
+                .ok()
+                .filter(|items| items.iter().any(|item| item.id == id))
+                .map(|_| id)
+        } else {
+            None
+        };
         if self.directory_mode
             && self.checkpoint.is_none()
             && let Some(store) = &store

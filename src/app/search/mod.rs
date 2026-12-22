@@ -1,4 +1,5 @@
 mod provider;
+pub(super) use provider::fuzzy_score;
 
 use std::{io, sync::Arc};
 
