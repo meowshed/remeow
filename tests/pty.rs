@@ -152,17 +152,25 @@ impl Pty {
     }
 
     fn expect_visible(&mut self, text: &str) -> io::Result<()> {
+        self.expect_screen(text, true)
+    }
+
+    fn expect_hidden(&mut self, text: &str) -> io::Result<()> {
+        self.expect_screen(text, false)
+    }
+
+    fn expect_screen(&mut self, text: &str, visible: bool) -> io::Result<()> {
         let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
         parser.process(&self.output);
         let deadline = Instant::now() + WAIT;
         loop {
             let screen = parser.screen().contents();
-            if screen.contains(text) {
+            if screen.contains(text) == visible {
                 return Ok(());
             }
             assert!(
                 Instant::now() < deadline,
-                "PTY did not show {text:?}:\n{screen}"
+                "PTY did not converge for {text:?} (visible={visible}):\n{screen}"
             );
             let before = self.output.len();
             self.receive(Duration::from_millis(20))?;
@@ -3293,4 +3301,128 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()
+}
+
+#[test]
+fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("workspace-project");
+    let linked = root.with_file_name("linked-topic");
+    let missing = root.with_file_name("missing-topic");
+    let separate = root.with_file_name("separate-project");
+    let state = area.path().join("state");
+    fs::create_dir(&separate)?;
+    fixture_git(&separate, &["init", "--initial-branch=main"])?;
+    fixture_git(&separate, &["commit", "--allow-empty", "-m", "separate"])?;
+    fs::write(separate.join("other"), "SEPARATE_WORKTREE_CONTENT\n")?;
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "ORIGINAL_SOURCE\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "original"])?;
+    for (branch, path) in [("linked-topic", &linked), ("missing-topic", &missing)] {
+        fixture_git(
+            &root,
+            &["worktree", "add", "-b", branch, path.to_str().unwrap()],
+        )?;
+    }
+    fs::write(root.join("source"), "PRIMARY_WORKTREE_CONTENT\n")?;
+    fs::write(linked.join("source"), "LINKED_WORKTREE_CONTENT\n")?;
+    fs::write(missing.join("source"), "MISSING_WORKTREE_CONTENT\n")?;
+    let linked_workspace = GitBackend.discover(&linked)?.expect("linked worktree");
+    let linked_base = GitBackend.resolve_base(&linked_workspace, "HEAD")?;
+    let mut store = Store::open_in(
+        &state.join("remeow"),
+        &linked_workspace,
+        Retention::default(),
+    )
+    .map_err(io::Error::other)?;
+    store
+        .open_session("default", &linked_base)
+        .map_err(io::Error::other)?;
+    let target = serde_json::to_vec(&serde_json::json!({
+        "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "unique",
+        "label": "SAVED_AGENT", "workspace": linked,
+        "target": {"id": "pane-fixture", "kind": "pane", "fields": {"pane": "%27"}}
+    }))?;
+    let observation =
+        remeow::agent::Observation::read(target.as_slice()).map_err(io::Error::other)?;
+    let binding = store
+        .connect_agent("default", &observation)
+        .map_err(io::Error::other)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b":save_workspace Alpha\r")?;
+    terminal.expect_visible("Workspace saved")?;
+    terminal.send(b":worktree missing-topic\r")?;
+    terminal.expect_visible("MISSING_WORKTREE_CONTENT")?;
+    terminal.send(b":worktree linked-topic\r")?;
+    terminal.expect_visible("LINKED_WORKTREE_CONTENT")?;
+    terminal.expect_visible("SAVED_AGENT")?;
+    terminal.send(b":save_workspace Beta\r")?;
+    terminal.expect_visible("Workspace saved · Beta")?;
+    terminal.send(format!(":workspace_attach {}\r", separate.display()).as_bytes())?;
+    terminal.expect_visible("SEPARATE_WORKTREE_CONTENT")?;
+    terminal.send(format!(":workspace_attach {}\r", root.display()).as_bytes())?;
+    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b" m")?;
+    terminal.expect_visible("Workspace tree · Beta")?;
+    terminal.expect_visible("* main")?;
+    terminal.expect_visible("separate-project")?;
+    terminal.send(b"k\r")?;
+    terminal.expect_visible("+ ")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+
+    fixture_git(
+        &root,
+        &["worktree", "remove", "--force", missing.to_str().unwrap()],
+    )?;
+    let mut resumed = Pty::spawn(&mut command, false)?;
+    resumed.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    resumed.send(b":workspace_sessions\r")?;
+    resumed.expect_visible("Saved workspaces")?;
+    resumed.expect_visible("Beta")?;
+    resumed.expect_visible("Alpha")?;
+    resumed.send(b"\r")?;
+    resumed.expect_visible("Workspace tree · Beta")?;
+    resumed.expect_visible("+ ")?;
+    resumed.expect_visible("separate-project")?;
+    resumed.send(b"\x1b")?;
+    resumed.expect_hidden("Workspace tree · Beta")?;
+    resumed.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    resumed.send(b":resume_workspace Alpha\r")?;
+    resumed.expect_visible("LINKED_WORKTREE_CONTENT")?;
+    resumed.expect_visible("SAVED_AGENT")?;
+    resumed.send(b" m")?;
+    resumed.expect_visible("Workspace tree · Alpha")?;
+    resumed.expect_visible("unavailable · missing-topic")?;
+    resumed.expect_visible("* linked-topic")?;
+    resumed.expect_hidden("separate-project")?;
+    resumed.resize(48, 14)?;
+    resumed.expect_visible("Workspace tree · Alpha")?;
+    resumed.expect_visible("missing-topic")?;
+    assert_eq!(
+        store.active_agent("default").map_err(io::Error::other)?,
+        Some(binding),
+    );
+    resumed.send(b"\x1b")?;
+    resumed.expect_hidden("Workspace tree · Alpha")?;
+    resumed.send(b":thread general\r")?;
+    resumed.expect_visible("General")?;
+    resumed.send(b"\x03")?;
+    resumed.finish(true)?;
+    resumed.restored()?;
+
+    let mut again = Pty::spawn(&mut command, false)?;
+    again.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    again.send(b":resume_workspace\r")?;
+    again.expect_visible("General")?;
+    again.expect_visible("SAVED_AGENT")?;
+    again.send(b"\x03")?;
+    again.finish(true)?;
+    again.restored()
 }

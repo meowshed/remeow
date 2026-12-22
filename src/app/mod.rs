@@ -21,6 +21,7 @@ pub(crate) mod search;
 pub(crate) mod tracker;
 pub(crate) mod watch;
 pub mod workers;
+pub(crate) mod workspace_sessions;
 pub(crate) mod worktree_navigation;
 pub(crate) mod worktree_tasks;
 
@@ -82,6 +83,7 @@ pub enum Modal {
     },
     Prompt(Prompt),
     Worktrees(worktree_navigation::Picker),
+    WorkspaceSession(workspace_sessions::Dialog),
     AgentTarget {
         selected: Option<PathBuf>,
         path: String,
@@ -180,6 +182,7 @@ pub enum Update {
     ConversationRefresh,
     Launch(Box<launch::Request>),
     WorktreeTask(Box<worktree_tasks::Request>),
+    WorkspaceSession(Box<workspace_sessions::Work>),
     Tracker(Box<tracker::Request>),
 }
 
@@ -215,6 +218,7 @@ pub struct App {
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
     pub(crate) navigation: worktree_navigation::History,
+    pub(crate) sessions: workspace_sessions::State,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
@@ -270,6 +274,7 @@ impl App {
             draft_retry: None,
             repository_notice: None,
             navigation: worktree_navigation::History::default(),
+            sessions: workspace_sessions::State::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,
@@ -304,8 +309,21 @@ impl App {
         &mut self,
         request: RepositoryRequest,
     ) -> io::Result<(RepositoryScan, WorkspaceVersion)> {
+        let resuming = matches!(&request, RepositoryRequest::ResumeWorkspace(_));
+        self.sessions.attaching = self.sessions.detached
+            && matches!(
+                &request,
+                RepositoryRequest::OpenWorktree(_)
+                    | RepositoryRequest::Worktree(_)
+                    | RepositoryRequest::CreatedWorktree(_)
+            );
+        if !resuming {
+            self.sessions.pending = None;
+        }
         let mut scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
-        if self
+        if let Some(retained) = self.sessions.retained() {
+            scan.restore(retained);
+        } else if self
             .repository
             .as_ref()
             .is_none_or(|view| view.comparison.workspace.root != scan.directory())
@@ -313,7 +331,8 @@ impl App {
         {
             scan.restore(self.navigation.retained_views(self.repository.is_none()));
         }
-        if scan.directory() != self.workspace
+        if resuming
+            || scan.directory() != self.workspace
             || self
                 .repository
                 .as_ref()
@@ -345,12 +364,17 @@ impl App {
                 if view.review.generation != self.repository_version {
                     return;
                 }
-                let same_workspace = self
-                    .repository
-                    .as_ref()
-                    .is_some_and(|old| old.comparison.workspace.id == view.comparison.workspace.id);
+                let resumed = self.install_workspace_session(&view.comparison.workspace);
+                let attaching = std::mem::take(&mut self.sessions.attaching);
+                let same_workspace = !resumed
+                    && !attaching
+                    && self.repository.as_ref().is_some_and(|old| {
+                        old.comparison.workspace.id == view.comparison.workspace.id
+                    });
                 if !same_workspace {
-                    self.remember_worktree();
+                    if !resumed && !attaching {
+                        self.remember_worktree();
+                    }
                     self.explore = Explore::default();
                     self.zoom = false;
                     self.auxiliary = auxiliary::Auxiliary::default();
@@ -386,16 +410,25 @@ impl App {
                 }
                 self.workspace.clone_from(&view.comparison.workspace.root);
                 self.repository = Some(view);
+                if attaching {
+                    self.sessions.detached = false;
+                    self.sessions.notice = None;
+                }
                 self.repository_notice = None;
                 if !same_workspace {
                     self.restore_worktree();
                     self.remember_worktree();
+                    if resumed {
+                        self.restore_workspace_tree();
+                    }
                 }
                 self.refresh_worktree_picker();
                 self.risk_scanned(same_workspace, filtered);
                 self.fit_review();
             }
             Ok(None) => {
+                self.sessions.pending = None;
+                self.sessions.attaching = false;
                 self.repository = None;
                 self.auxiliary = auxiliary::Auxiliary::default();
                 self.search.quickfix = None;
@@ -407,6 +440,8 @@ impl App {
                 self.repository_notice = Some("No Git worktree found".into());
             }
             Err(error) => {
+                self.sessions.pending = None;
+                self.sessions.attaching = false;
                 self.repository_notice = Some(
                     error
                         .to_string()

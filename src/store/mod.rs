@@ -10,6 +10,8 @@ mod location;
 mod operations;
 mod threads;
 mod tracker;
+mod workspace_sessions;
+pub(crate) use workspace_sessions::WorkspaceSessionEntry;
 
 use std::{fs, io, path::Path, time::Duration};
 
@@ -47,7 +49,7 @@ use crate::{
 
 pub(crate) use location::{decode as decode_path, encode as encode_path};
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -427,6 +429,16 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
             "CREATE TABLE tui_navigation (
                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                 state BLOB NOT NULL CHECK (length(state) <= 524288)
+            ) STRICT",
+        )?;
+    }
+    if version < 10 {
+        tx.execute_batch(
+            "CREATE TABLE workspace_session (
+                id INTEGER PRIMARY KEY,
+                name TEXT UNIQUE,
+                state BLOB NOT NULL CHECK (length(state) <= 524288),
+                recent INTEGER NOT NULL
             ) STRICT",
         )?;
     }

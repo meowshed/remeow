@@ -34,6 +34,7 @@ impl Command {
         match self {
             Self::Base
             | Self::Worktree
+            | Self::WorkspaceAttach
             | Self::OpenSource
             | Self::OpenContext
             | Self::UseCheckpoint
@@ -57,6 +58,8 @@ impl Command {
             | Self::OpenAgentTerminal
             | Self::OpenThread
             | Self::DirectiveThread
+            | Self::SaveWorkspace
+            | Self::ResumeWorkspace
             | Self::AgentConnect => ArgumentKind::OptionalText,
             Self::ReviewRow
             | Self::ResizeSidebar
@@ -66,7 +69,8 @@ impl Command {
             | Self::WorktreeField
             | Self::TrackerField
             | Self::SidebarFile
-            | Self::DrawerItem => ArgumentKind::Number,
+            | Self::DrawerItem
+            | Self::WorkspaceSessionRow => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,
             Self::ReviewRange => ArgumentKind::Range,
             _ => ArgumentKind::None,
@@ -80,7 +84,10 @@ impl Command {
             ArgumentKind::Text
                 if matches!(
                     self,
-                    Self::OpenSource | Self::OpenContext | Self::ExportReject
+                    Self::OpenSource
+                        | Self::OpenContext
+                        | Self::ExportReject
+                        | Self::WorkspaceAttach
                 ) =>
             {
                 " PATH"
@@ -101,7 +108,12 @@ impl Command {
                 " [BRANCH]"
             }
             ArgumentKind::OptionalText if self == Self::SendAgentTask => " [WORKTREE]",
-            ArgumentKind::OptionalText if self == Self::CreateCheckpoint => " [NAME]",
+            ArgumentKind::OptionalText
+                if matches!(self, Self::CreateCheckpoint | Self::SaveWorkspace) =>
+            {
+                " [NAME]"
+            }
+            ArgumentKind::OptionalText if self == Self::ResumeWorkspace => " [ID|NAME]",
             ArgumentKind::OptionalText if self == Self::OpenThread => " [general|ID]",
             ArgumentKind::OptionalText => " [ID]",
             ArgumentKind::Number
