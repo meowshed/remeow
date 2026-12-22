@@ -87,10 +87,11 @@ Verification and scope are specified in [#9](https://github.com/meowshed/remeow/
 ## REQ-0018
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/review/risk.rs, src/app/risk.rs, src/ui/review.rs, tests/pty.rs]
 
 Remeow MUST show the evidence or availability behind each risk tag presented to the reviewer.
 

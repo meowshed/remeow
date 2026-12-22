@@ -67,6 +67,7 @@ struct Pending {
     action: Action,
     origin: Origin,
     picker: Option<u64>,
+    blast: Option<(super::risk::BlastKey, crate::review::risk::Symbol)>,
 }
 
 #[derive(Default)]
@@ -248,7 +249,7 @@ impl App {
                         self.language_notice("Source position changed; choose a symbol again"),
                     );
                 }
-                return Some(self.language_query(action, byte, String::new(), None));
+                return Some(self.language_query(action, byte, String::new(), None, None));
             }
         }
         if let Some(Modal::LanguagePreview { offset }) = &mut self.modal {
@@ -308,7 +309,7 @@ impl App {
         let rows = tokens(site.text.lines().nth(site.line).unwrap_or_default());
         let update = match rows.as_slice() {
             [] => self.language_notice("This source line has no symbol"),
-            [row] => self.language_query(action, row.byte, String::new(), None),
+            [row] => self.language_query(action, row.byte, String::new(), None, None),
             _ => {
                 self.language.original_selection = Some(site.origin(self.repository_version));
                 self.modal = Some(Modal::LanguageTokens {
@@ -466,10 +467,36 @@ impl App {
                 .as_ref()
                 .is_none_or(|picker| picker.id != id)
         });
-        if picker_changed || !self.valid_origin(&pending.origin) {
-            return self.language.pending.take().map(|pending| pending.client);
+        if picker_changed || !self.valid_language_reply(pending) {
+            return self.take_obsolete_language_query();
         }
         None
+    }
+
+    fn take_obsolete_language_query(&mut self) -> Option<u64> {
+        let pending = self.language.pending.take()?;
+        if let Some((key, _)) = pending.blast {
+            self.forget_blast(&key);
+        }
+        Some(pending.client)
+    }
+
+    pub(super) fn reference_client(&self, path: &Path) -> Option<u64> {
+        self.language_client(path).map(|(client, _)| client)
+    }
+
+    pub(super) fn query_blast(
+        &mut self,
+        key: super::risk::BlastKey,
+        symbol: crate::review::risk::Symbol,
+    ) -> Update {
+        self.language_query(
+            Action::Blast,
+            key.byte,
+            String::new(),
+            None,
+            Some((key, symbol)),
+        )
     }
 
     fn language_client(&self, path: &Path) -> Option<(u64, String)> {
@@ -517,6 +544,7 @@ impl App {
         byte: usize,
         text: String,
         picker: Option<u64>,
+        blast: Option<(super::risk::BlastKey, crate::review::risk::Symbol)>,
     ) -> Update {
         let site = match self.language_site() {
             Ok(site) => site,
@@ -528,6 +556,8 @@ impl App {
         };
         let document = site.document(language);
         let origin = site.origin(self.repository_version);
+        let line = blast.as_ref().map_or(origin.line, |(key, _)| key.line);
+        self.take_obsolete_language_query();
         self.language.sequence += 1;
         let id = self.language.sequence;
         self.language.send = Some((
@@ -536,7 +566,7 @@ impl App {
                 id,
                 action,
                 document,
-                line: origin.line,
+                line,
                 byte,
                 text,
             })),
@@ -547,6 +577,7 @@ impl App {
             action,
             origin,
             picker,
+            blast,
         });
         self.language.notice = None;
         Update::Language(Work::Send)
@@ -567,20 +598,19 @@ impl App {
         if let Some(error) = error {
             return self.picker_batch(search::Batch::Done(id, search::Status::Error(error.into())));
         }
-        self.language_query(Action::Symbols, 0, query, Some(id))
+        self.language_query(Action::Symbols, 0, query, Some(id), None)
     }
 
     pub(crate) fn language_send_failed(&mut self, error: io::Error) -> Update {
-        if let Some(picker) = self
-            .language
-            .pending
-            .take()
-            .and_then(|pending| pending.picker)
-        {
+        let pending = self.language.pending.take();
+        if let Some(picker) = pending.as_ref().and_then(|pending| pending.picker) {
             self.picker_batch(search::Batch::Done(
                 picker,
                 search::Status::Error(error.to_string()),
             ))
+        } else if let Some((key, symbol)) = pending.and_then(|pending| pending.blast) {
+            self.finish_blast(key, &symbol, Err(error));
+            Update::Redraw
         } else {
             self.language_notice(error.to_string())
         }
@@ -592,6 +622,20 @@ impl App {
                 site.path == origin.path
                     && site.identity == origin.identity
                     && site.line == origin.line
+            })
+    }
+
+    fn valid_language_reply(&self, pending: &Pending) -> bool {
+        if pending.blast.is_none() {
+            return self.valid_origin(&pending.origin);
+        }
+        let origin = &pending.origin;
+        origin.version == self.repository_version
+            && self.repository.as_ref().is_some_and(|view| {
+                view.review.files.iter().any(|file| {
+                    file.path == origin.path
+                        && file.source_identity(Side::Current) == Some(origin.identity)
+                })
             })
     }
 
@@ -666,13 +710,20 @@ impl App {
                     return Update::Unchanged;
                 }
                 let pending = self.language.pending.take().expect("matching query");
-                if !self.valid_origin(&pending.origin) {
+                if !self.valid_language_reply(&pending) {
+                    if let Some((key, _)) = pending.blast {
+                        self.forget_blast(&key);
+                    }
                     return Update::Unchanged;
+                }
+                if let Some((key, symbol)) = pending.blast {
+                    self.finish_blast(key, &symbol, result);
+                    return Update::Redraw;
                 }
                 if let Some(picker) = pending.picker {
                     match result {
                         Ok(lsp::Answer::Locations(locations)) => {
-                            let rows = location_hits(locations);
+                            let rows = location_hits(locations.items);
                             let first = self.picker_batch(search::Batch::Hits(picker, rows));
                             self.picker_batch(search::Batch::Done(
                                 picker,
@@ -704,7 +755,7 @@ impl App {
                     }
                     Ok(lsp::Answer::Hover(_)) => self.language_notice("No hover information"),
                     Ok(lsp::Answer::Locations(locations)) => {
-                        let mut rows = location_hits(locations);
+                        let mut rows = location_hits(locations.items);
                         if rows.is_empty() {
                             return self.language_notice("No source locations in this workspace");
                         }

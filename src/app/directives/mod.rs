@@ -89,6 +89,7 @@ impl App {
             );
         }
         self.directives = state;
+        self.refresh_risk_filter();
     }
 
     pub(crate) fn finish_directive(
@@ -596,6 +597,18 @@ impl App {
         Some(update)
     }
 
+    pub(crate) fn has_open_directive(&self, cursor: Cursor) -> bool {
+        self.repository
+            .as_ref()
+            .and_then(|view| view.review.files.get(cursor.file))
+            .is_some_and(|file| {
+                self.directives
+                    .entries
+                    .iter()
+                    .any(|entry| entry.actionable() && directive_near(entry, file, cursor.row))
+            })
+    }
+
     pub(crate) fn needs_fix(&self, cursor: Cursor) -> bool {
         self.repository
             .as_ref()
@@ -608,33 +621,34 @@ fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool
         return false;
     };
     entries.iter().any(|entry| {
-        if !entry.actionable() || entry.saved.directive.kind != DirectiveKind::Fix {
-            return false;
-        }
-        let anchor = entry.location();
-        let Ok(path) = anchor.path.to_native() else {
-            return false;
-        };
-        if path != file.path && file.renamed_from.as_ref() != Some(&path) {
-            return false;
-        }
-        if entry.attached.is_none() {
-            return true;
-        }
-        let Some(index) = cursor.row.hunk() else {
-            return true;
-        };
-        let Some(range) = anchor.range else {
-            return true;
-        };
-        let hunk = &file.hunks[index];
-        let lines = if anchor.side == Side::Current {
-            &hunk.current
-        } else {
-            &hunk.base
-        };
-        range.start.saturating_sub(1) < lines.end && lines.start < range.end
+        entry.actionable()
+            && entry.saved.directive.kind == DirectiveKind::Fix
+            && directive_near(entry, file, cursor.row)
     })
+}
+
+fn directive_near(entry: &Entry, file: &crate::review::File, row: Row) -> bool {
+    let anchor = entry.location();
+    let Ok(path) = anchor.path.to_native() else {
+        return false;
+    };
+    if path != file.path && file.renamed_from.as_ref() != Some(&path) {
+        return false;
+    }
+    if entry.attached.is_none() {
+        return true;
+    }
+    let Some(index) = row.hunk() else { return true };
+    let Some(range) = anchor.range else {
+        return true;
+    };
+    let hunk = &file.hunks[index];
+    let lines = if anchor.side == Side::Current {
+        &hunk.current
+    } else {
+        &hunk.base
+    };
+    range.start.saturating_sub(1) < lines.end && lines.start < range.end
 }
 
 fn intersects(left: &Location, right: &Location) -> bool {

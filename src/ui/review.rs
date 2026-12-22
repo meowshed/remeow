@@ -64,7 +64,9 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                 )
             },
         )),
-        if let Some(checkpoint) = &repository.checkpoint {
+        if let Some(lens) = app.risk_lens() {
+            Line::from(format!("{lens} · {projection}{label}"))
+        } else if let Some(checkpoint) = &repository.checkpoint {
             let age = checkpoint
                 .metadata
                 .as_ref()
@@ -92,6 +94,12 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         }
         return lines;
     }
+    if app.review.is_empty() && app.review.risk_filter().is_some() {
+        lines.push(Line::from(
+            "No risk or open directives in this view · :review_all",
+        ));
+        return lines;
+    }
     let body = height.saturating_sub(lines.len());
     lines.extend(app.review.rows(body).map(|(cursor, selected)| {
         let file = &review.files[cursor.file];
@@ -111,7 +119,8 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
     let folded = app.review.folded(cursor);
     let icon = if folded { "▸" } else { "▾" };
     let mut style = Style::new();
-    let value = match cursor.row {
+    let tags = app.risk_labels(file, cursor.row);
+    let mut value = match cursor.row {
         Row::File => {
             style = style.fg(theme.active_border.resolve(app.truecolor));
             let kind = match file.kind {
@@ -162,9 +171,6 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
             if app.needs_fix(cursor) {
                 line.push_str(" · [needs fix]");
             }
-            if let Some(priority) = file.risk_priority {
-                write!(line, " · risk {priority}").unwrap();
-            }
             line
         }
         Row::Detail => {
@@ -214,6 +220,14 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
             ));
         }
     };
+    for tag in tags {
+        write!(value, " [{tag}]").unwrap();
+    }
+    if matches!(cursor.row, Row::File)
+        && let Some(hint) = file.risk.noise
+    {
+        write!(value, " · {}", hint.label()).unwrap();
+    }
     if selected || app.review.in_selection(cursor, file) {
         style = style.add_modifier(Modifier::REVERSED);
     }
@@ -627,6 +641,56 @@ mod tests {
                 row: Row::File
             }
         );
+    }
+
+    #[test]
+    fn large_risk_summary_drills_to_old_and_current_evidence_and_keeps_the_cursor() {
+        let mut app = App::new("/demo", 105, 23);
+        app.settings.risk.summary_hunks = 120;
+        let mut changes = (0..120)
+            .map(|index| {
+                change(
+                    &format!("generated/doc-{index:03}.txt"),
+                    "previous\n",
+                    "updated\n",
+                )
+            })
+            .collect::<Vec<_>>();
+        changes.push(change(
+            "src/api.rs",
+            "pub fn api() -> u32 { 0 }\n",
+            "pub fn api() -> u64 { 0 }\n",
+        ));
+        changes.push(change(
+            "src/t.rs",
+            "#[test]\nfn t() { assert!(true); }\n",
+            "#[test]\nfn t() {}\n",
+        ));
+        load(&mut app, changes);
+        let screen = render(&app, 105, 23);
+        assert!(screen.contains("Structural summary"));
+        assert!(screen.contains("TEST-WEAKENED"));
+        assert!(screen.contains("PUBLIC-API"));
+        assert!(screen.contains("No source rule for this type 120"));
+        keys(&mut app, "jj");
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        let cursor = app.review.cursor();
+        assert_eq!(selected(&app), Some("fn t() { assert!(true); }\n"));
+        named(&mut app, "risk_filter");
+        assert_eq!(app.review.cursor(), cursor);
+        let screen = render(&app, 105, 23);
+        assert!(screen.contains("2 shown · 120 hidden"));
+        assert!(!screen.contains("doc-000"));
+        named(&mut app, "risk_resort");
+        assert_eq!(app.review.cursor(), cursor);
+        keys(&mut app, "v");
+        assert_eq!(app.review.cursor(), cursor);
+        named(&mut app, "review_all");
+        assert_eq!(app.review.cursor(), cursor);
+        named(&mut app, "risk_summary");
+        keys(&mut app, "jjj");
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(selected(&app), Some("pub fn api() -> u64 { 0 }\n"));
     }
 
     #[test]

@@ -94,7 +94,11 @@ async fn approved_server_negotiates_utf8_and_utf16_and_closes_cleanly() {
         match event(&mut receiver).await {
             Event::Reply {
                 query: 11,
-                result: Ok(Answer::Locations(items)),
+                result:
+                    Ok(Answer::Locations(Locations {
+                        items,
+                        partial: false,
+                    })),
                 ..
             } => {
                 assert_eq!(items.len(), 1);

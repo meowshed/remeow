@@ -8,7 +8,7 @@
 │ -    3      │ remove me                                │
 │ +         2 │ новая 東 京                                │
 │      4    3 │ end                                      │
-│ ▾ beta.bin · untracked                                 │
+│ ▾ beta.bin · untracked [UNTRACKED]                     │
 │   Base: absent · Current: binary (3 bytes)             │
 └────────────────────────────────────────────────────────┘
 NORMAL  Main  ? help                       [Connect agent]

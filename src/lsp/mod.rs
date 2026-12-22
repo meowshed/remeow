@@ -188,6 +188,7 @@ pub enum Action {
     Definition,
     ContextDefinition,
     References,
+    Blast,
     Implementations,
     Hover,
     Symbols,
@@ -199,7 +200,7 @@ impl Action {
             Self::Definition | Self::ContextDefinition => {
                 ("textDocument/definition", "definitionProvider")
             }
-            Self::References => ("textDocument/references", "referencesProvider"),
+            Self::References | Self::Blast => ("textDocument/references", "referencesProvider"),
             Self::Implementations => ("textDocument/implementation", "implementationProvider"),
             Self::Hover => ("textDocument/hover", "hoverProvider"),
             Self::Symbols => ("workspace/symbol", "workspaceSymbolProvider"),
@@ -245,8 +246,13 @@ pub(crate) struct Diagnostic {
 }
 
 pub(crate) enum Answer {
-    Locations(Vec<Location>),
+    Locations(Locations),
     Hover(String),
+}
+
+pub(crate) struct Locations {
+    pub items: Vec<Location>,
+    pub partial: bool,
 }
 
 pub(crate) enum Event {
@@ -592,8 +598,9 @@ impl<'a> Server<'a> {
             };
             let uri = file_uri(&self.plan.workspace.root.join(&query.document.source.path));
             let mut params = json!({"textDocument":{"uri":uri},"position":position});
-            if query.action == Action::References {
-                params["context"] = json!({"includeDeclaration":true});
+            if matches!(query.action, Action::References | Action::Blast) {
+                params["context"] =
+                    json!({"includeDeclaration":query.action == Action::References});
             }
             params
         };
@@ -721,6 +728,7 @@ impl<'a> Server<'a> {
             value => std::slice::from_ref(value),
         };
         let mut locations = Vec::new();
+        let mut partial = values.len() > MAX_RESULTS;
         for value in values.iter().take(MAX_RESULTS) {
             let point = value.get("location").unwrap_or(value);
             let uri = point
@@ -731,10 +739,11 @@ impl<'a> Server<'a> {
                 .get("range")
                 .or_else(|| point.get("targetSelectionRange"))
                 .and_then(decode_range);
-            if let (Some(path), Some(range)) = (
-                uri.and_then(|uri| relative_uri(&self.plan.workspace.root, uri)),
-                range,
-            ) {
+            if let Some(path) = uri.and_then(|uri| relative_uri(&self.plan.workspace.root, uri)) {
+                let Some(range) = range else {
+                    partial = true;
+                    continue;
+                };
                 let label = value
                     .get("name")
                     .and_then(Value::as_str)
@@ -748,7 +757,10 @@ impl<'a> Server<'a> {
             }
         }
         if locations.is_empty() {
-            return Ok(Answer::Locations(locations));
+            return Ok(Answer::Locations(Locations {
+                items: locations,
+                partial,
+            }));
         }
         let workspace = self.plan.workspace.clone();
         let encoding = self.encoding;
@@ -757,12 +769,16 @@ impl<'a> Server<'a> {
             .iter()
             .map(|doc| (doc.source.path.clone(), doc.source.clone()))
             .collect();
+        let expected = locations.len();
         let locations = tokio::task::spawn_blocking(move || {
             verified_locations(workspace, encoding, docs, locations)
         })
         .await
         .map_err(io::Error::other)??;
-        Ok(Answer::Locations(locations))
+        Ok(Answer::Locations(Locations {
+            partial: partial || locations.len() != expected,
+            items: locations,
+        }))
     }
 
     async fn reply(&self, id: u64, result: io::Result<Answer>) {

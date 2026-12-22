@@ -14,6 +14,7 @@ mod prompt;
 mod protection;
 pub(crate) mod reject;
 pub(crate) mod repository;
+pub(crate) mod risk;
 pub mod runtime;
 pub(crate) mod search;
 pub(crate) mod watch;
@@ -107,6 +108,7 @@ pub enum Modal {
         offset: usize,
     },
     Picker,
+    Risk(risk::Panel),
     LanguageLoading,
     LanguagePreview {
         offset: u16,
@@ -185,6 +187,7 @@ pub struct App {
     pub(crate) explore: Explore,
     pub(crate) search: search::State,
     pub(crate) language: language::State,
+    pub(crate) risk: risk::State,
     pub(crate) directives: directives::State,
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
@@ -236,6 +239,7 @@ impl App {
             explore: Explore::default(),
             search: search::State::default(),
             language: language::State::default(),
+            risk: risk::State::default(),
             directives: directives::State::default(),
             binding_ticket: None,
             launch_ticket: None,
@@ -281,6 +285,7 @@ impl App {
         self.settings = settings;
         self.truecolor = truecolor;
         self.language.notice = None;
+        self.refresh_risk_filter();
         self.invalidate_context();
     }
 
@@ -346,6 +351,7 @@ impl App {
                     .filter(|old| old.comparison.workspace.id == view.comparison.workspace.id)
                     .map(|old| old.review.as_ref());
                 let height = self.review_height();
+                let filtered = self.review.risk_filter().is_some();
                 self.review.update(old, &view.review, height);
                 if let Some(state) = view.directives.take() {
                     self.install_directives(state, &view.review);
@@ -359,6 +365,7 @@ impl App {
                 }
                 self.repository = Some(view);
                 self.repository_notice = None;
+                self.risk_scanned(same_workspace, filtered);
                 self.fit_review();
             }
             Ok(None) => {

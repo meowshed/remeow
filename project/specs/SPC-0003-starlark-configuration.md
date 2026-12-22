@@ -56,7 +56,8 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   external project overlay, then `--leader KEY` and `--no-mouse`. The external
   overlay applies even when the checked-in overlay is untrusted. Theme roles replace
   individual colors. Keymap bindings use one to eight strokes and can use
-  `<Leader>`. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
+  `<Leader>`. Risk settings control which [review evidence](SPC-0030-risk-evidence.md)
+  appears and when to offer the structural summary. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
   and an ID removes that value.
 - The shell uses the configured colors and key bindings. RGB roles may specify

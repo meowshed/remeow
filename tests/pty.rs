@@ -2633,3 +2633,111 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     assert!(fs::read_to_string(log)?.contains("shutdown"));
     terminal.restored()
 }
+
+#[test]
+fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("details.md"), "# EXISTING_REQUIREMENT\n")?;
+    fs::write(root.join("extra.rs"), "fn caller() { api(); }\n")?;
+    fs::write(root.join("test.rs"), "#[test]\nfn t() { assert!(ok()); }\n")?;
+    fs::write(root.join("api.rs"), "pub fn api() -> u32 { 0 }\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(root.join("details.md"), "# UPDATED_REQUIREMENT\n")?;
+    fs::write(root.join("test.rs"), "#[test]\nfn t() {}\n")?;
+    fs::write(root.join("api.rs"), "pub fn api() -> u64 { 0 }\n")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let config = area.path().join("risk.star");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    let log = area.path().join("mock-risk-lsp.jsonl");
+    fs::write(
+        &config,
+        format!(
+            r#"settings = config(language_servers = [language_server(
+        id = "risk-lsp", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["rust"],
+        workspace_opt_in = [{:?}], initialization_options = {{"testReferences": True}}
+    )])"#,
+            fixture.to_str().unwrap(),
+            log.to_str().unwrap(),
+            root.to_str().unwrap()
+        ),
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"PUBLIC-API", 0)?;
+    terminal.send(b":lsp_start\r")?;
+    terminal.expect(b"Executable", 0)?;
+    let before = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"ready", before)?;
+    let before = terminal.output.len();
+    terminal.send(b":blast_radius\r")?;
+    terminal.expect(b"external", before)?;
+    assert!(fs::read_to_string(&log)?.contains("\"references\": false"));
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(b":risk_filter\r")?;
+    terminal.expect(b"hidden", 0)?;
+    terminal.send(b":open details.md\r")?;
+    terminal.expect(b"Explore", 0)?;
+    let before = terminal.output.len();
+    terminal.send(b"cREVISIT_REQUIREMENT\r")?;
+    terminal.expect(b"saved", before)?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if store
+            .session("default")
+            .map_err(io::Error::other)?
+            .is_some_and(|session| !session.state.directives.is_empty())
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "directive written from Explore");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let before = terminal.output.len();
+    terminal.send(b"R")?;
+    terminal.expect(b"directives", before)?;
+    let before = terminal.output.len();
+    terminal.send(b":risk_summary\r")?;
+    terminal.expect(b"Structural", before)?;
+    terminal.expect(b"REVISIT_REQUIREMENT", before)?;
+    terminal.send(b"j\r")?;
+    terminal.send(b"]r]rcVERIFY_RISK_JUMP\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(session) = store.session("default").map_err(io::Error::other)?
+            && let Some(annotation) = session
+                .state
+                .directives
+                .iter()
+                .find(|entry| entry.directive.instruction == "VERIFY_RISK_JUMP")
+        {
+            assert_eq!(annotation.directive.location.path.display(), "test.rs");
+            assert_eq!(
+                annotation.directive.location.side,
+                remeow::packet::Side::Baseline
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "risk jump selected the original assertion"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

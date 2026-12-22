@@ -7,7 +7,7 @@
 │›-    2 old λ                                │ +    2 новая 東 京                             │
 │ -    3 remove me                            │                                              │
 │      4 end                                  │      3 end                                   │
-│ ▾ beta.bin · untracked                                                                     │
+│ ▾ beta.bin · untracked [UNTRACKED]                                                         │
 │   Base: absent · Current: binary (3 bytes)                                                 │
 │                                                                                            │
 └────────────────────────────────────────────────────────────────────────────────────────────┘

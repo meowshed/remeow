@@ -1,5 +1,4 @@
 use std::{
-    cmp::Reverse,
     collections::HashMap,
     io,
     ops::Range,
@@ -38,7 +37,7 @@ pub(crate) struct File {
     pub(super) base_mode: Option<FileMode>,
     pub(super) current_mode: Option<FileMode>,
     pub provenance: Provenance,
-    pub risk_priority: Option<u16>,
+    pub risk: super::risk::FileRisk,
     pub hunks: Vec<Hunk>,
     pub added: u32,
     pub removed: u32,
@@ -263,6 +262,7 @@ impl Review {
                     if Instant::now() < syntax_deadline {
                         file.parse_syntax(&mut syntax_remaining, cancel);
                     }
+                    file.risk = super::risk::FileRisk::analyse(&file, cancel);
                     Arc::new(file)
                 },
                 |file| Arc::clone(file),
@@ -273,9 +273,6 @@ impl Review {
             remaining -= file.input_lines();
             files.push(file);
         }
-        files.sort_by(|a, b| {
-            (Reverse(a.risk_priority), &a.path).cmp(&(Reverse(b.risk_priority), &b.path))
-        });
         let revision = comparison
             .base
             .revision
@@ -303,6 +300,13 @@ impl Review {
 }
 
 impl File {
+    pub(super) fn side_absent(&self, side: Side) -> bool {
+        matches!(
+            (side, self.kind),
+            (Side::Base, ChangeKind::Added) | (Side::Current, ChangeKind::Deleted)
+        )
+    }
+
     fn input_lines(&self) -> usize {
         self.base.as_ref().map_or(0, Text::len) + self.current.as_ref().map_or(0, Text::len)
     }
@@ -344,7 +348,7 @@ impl File {
             base_mode: change.base.as_ref().and_then(|version| version.mode),
             current_mode: change.working.as_ref().and_then(|version| version.mode),
             provenance: change.provenance,
-            risk_priority: None,
+            risk: super::risk::FileRisk::default(),
             hunks: Vec::new(),
             added: 0,
             removed: 0,
