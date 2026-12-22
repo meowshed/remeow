@@ -88,7 +88,7 @@ async fn github(
     let Endpoint::Commit { sha } = &query.endpoint else {
         anyhow::bail!("GitHub checks are available for published Git commits");
     };
-    let mut command = Command::new(super::profile::resolve_executable("gh")?);
+    let mut command = super::profile::named_command("gh")?;
     command
         .current_dir(&workspace.root)
         .env("GH_PROMPT_DISABLED", "1")

@@ -3,7 +3,6 @@ use std::{collections::BTreeMap, time::Duration};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -74,7 +73,7 @@ async fn github(
     query: &Query,
     cancel: &CancellationToken,
 ) -> Result<Vec<Task>> {
-    let mut command = Command::new(super::profile::resolve_executable("gh")?);
+    let mut command = super::profile::named_command("gh")?;
     command
         .current_dir(&workspace.root)
         .env("GH_PROMPT_DISABLED", "1")
