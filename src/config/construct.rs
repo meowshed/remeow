@@ -51,6 +51,8 @@ struct LayerFields {
     agent_defaults: Option<super::schema::AgentDefaults>,
     editor: Option<Json>,
     backends: Vec<Json>,
+    dashboard: Option<super::dashboard::DashboardPatch>,
+    dashboard_widgets: Vec<Json>,
 }
 
 #[starlark_module]
@@ -128,6 +130,14 @@ pub(super) fn constructors(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         editor_adapter(json_fields(&fields)?)?;
         Ok(tag(heap, "editor", fields))
+    }
+
+    fn dashboard_widget<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        declaration(json_fields(&fields)?, super::dashboard::Widget::validate)?;
+        Ok(tag(heap, "dashboard_widget", fields))
     }
 
     fn backend<'v>(
@@ -321,7 +331,24 @@ fn decode_layer(value: Json) -> Result<Layer> {
     if let Some(risk) = &raw.risk {
         risk.validate()?;
     }
+    if let Some(dashboard) = &raw.dashboard {
+        dashboard.validate()?;
+    }
+    let dashboard_widgets: Vec<Declaration<super::dashboard::Widget>> = declarations(
+        raw.dashboard_widgets,
+        "dashboard_widget",
+        super::dashboard::Widget::validate,
+    )?;
+    for widget in &dashboard_widgets {
+        ensure!(
+            !super::dashboard::BUILT_INS.contains(&widget.id.as_str()),
+            "dashboard widget ID {:?} is reserved",
+            widget.id
+        );
+    }
     Ok(Layer {
+        dashboard: raw.dashboard,
+        dashboard_widgets,
         risk: raw.risk,
         storage: raw
             .storage

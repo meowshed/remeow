@@ -1,5 +1,6 @@
 mod auxiliary;
 mod conversations;
+mod dashboard;
 mod explore;
 mod protections;
 mod review;
@@ -341,6 +342,10 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
 }
 
 fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits: &mut HitMap) {
+    if matches!(modal, Modal::Dashboard) {
+        dashboard::draw(frame, app, area, hits);
+        return;
+    }
     if matches!(modal, Modal::Picker) {
         search::draw(frame, app, area);
         return;
@@ -1267,6 +1272,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
             ("Worktree agent", lines)
         }
+        Modal::Dashboard => unreachable!("dashboard renders in its own frame"),
         Modal::WorkspaceSession(dialog) => {
             let (title, selected, rows, detach) = app.workspace_dialog_rows(dialog);
             let visible =

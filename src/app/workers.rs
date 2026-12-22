@@ -31,10 +31,11 @@ pub enum ReadKind {
     Config,
     Conversation,
     Tracker,
+    Dashboard,
 }
 
 impl ReadKind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Refresh,
         Self::Search,
         Self::Config,
@@ -43,6 +44,7 @@ impl ReadKind {
         Self::PickerPreview,
         Self::LanguagePlan,
         Self::Tracker,
+        Self::Dashboard,
     ];
 
     fn index(self) -> usize {
@@ -55,6 +57,7 @@ impl ReadKind {
             Self::PickerPreview => 5,
             Self::LanguagePlan => 6,
             Self::Tracker => 7,
+            Self::Dashboard => 8,
         }
     }
 }
@@ -120,6 +123,7 @@ impl<T: Send + 'static> Workers<T> {
             self.cancel_read(ReadKind::PickerPreview);
             self.cancel_read(ReadKind::LanguagePlan);
             self.cancel_read(ReadKind::Conversation);
+            self.cancel_read(ReadKind::Dashboard);
         }
     }
 

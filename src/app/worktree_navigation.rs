@@ -118,7 +118,7 @@ struct ReviewLocation {
 }
 
 impl Bookmark {
-    fn is_path(&self, path: &Path) -> bool {
+    pub(super) fn is_path(&self, path: &Path) -> bool {
         self.root == encode_path(path.as_os_str())
     }
 

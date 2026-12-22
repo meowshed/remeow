@@ -56,6 +56,7 @@ enum ReadResult {
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
     WorkspaceSession(Box<app::workspace_sessions::ResultView>),
+    Dashboard(Box<app::dashboard::ResultView>),
     WorktreeTask(
         Box<(
             io::Result<app::worktree_tasks::Response>,
@@ -229,6 +230,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     runtime.invalidate();
                 }
+                Update::DashboardRefresh => request_dashboard(&mut app, &mut runtime),
                 Update::WorkspaceSession(request) => {
                     let result = runtime.workers.effect(move |_| async move {
                         tokio::task::spawn_blocking(move || request.run())
@@ -451,6 +453,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     continue;
                 }
                 match (completion.lane, completion.result) {
+                    (Lane::Read(ReadKind::Dashboard), result) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Dashboard(dashboard) => Ok(*dashboard),
+                            _ => Err(io::Error::other("unexpected dashboard completion")),
+                        });
+                        app.dashboard_finished(completion.ticket, outcome);
+                    }
                     (Lane::Read(ReadKind::Refresh), Ok(ReadResult::Repository(view))) => {
                         let changed = view.as_ref().is_some_and(|view| {
                             view.comparison.workspace.root != config_root
@@ -472,6 +481,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             );
                         }
                         app.scanned(Ok(view.map(|view| *view)));
+                        if app.dashboard_startup()
+                            || matches!(app.modal, Some(app::Modal::Dashboard))
+                        {
+                            request_dashboard(&mut app, &mut runtime);
+                        }
                         if !changed {
                             app.continue_task();
                         }
@@ -498,6 +512,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         terminal.mouse_capture(loaded.effective.mouse.capture)?;
                         user_settings = loaded.user;
                         app.configure(loaded.effective, truecolor);
+                        if matches!(app.modal, Some(app::Modal::Dashboard)) {
+                            request_dashboard(&mut app, &mut runtime);
+                        }
                         app.config_notice = Some(if lsp_changed {
                             "Configuration reloaded. LSP changes apply at next server start.".into()
                         } else {
@@ -989,6 +1006,20 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
             });
         app.chat.poll = Some(ticket);
     }
+}
+
+fn request_dashboard(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    if let Some(job) = app.dashboard_job() {
+        let ticket = runtime
+            .workers
+            .read_blocking(ReadKind::Dashboard, move |cancel| {
+                job.run(&cancel)
+                    .map(|result| ReadResult::Dashboard(Box::new(result)))
+                    .map_err(config_error)
+            });
+        app.dashboard.ticket = Some(ticket);
+    }
+    runtime.invalidate();
 }
 
 fn request_repository(
