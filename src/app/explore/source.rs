@@ -83,8 +83,12 @@ impl Document {
         self.starts.len()
     }
 
-    pub(super) fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
+    }
+
+    pub(crate) fn identity(&self) -> blake3::Hash {
+        self.identity
     }
 
     pub(super) fn same_contents(&self, document: &Self) -> bool {

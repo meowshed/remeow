@@ -30,6 +30,9 @@ In Visual mode use `if` or `af` to select a function or section.
 Use Leader `/` for live grep and `Ctrl-s` to switch between source, changed
 files, diff lines and directives. `Ctrl-q` sends the current results to the
 [Quickfix drawer](project/specs/SPC-0028-search-and-quickfix.md).
+Use `:lsp_start` on a current file to approve a configured language server.
+`gd` opens definitions, `gD` opens them in Context, and Leader `s` finds
+workspace symbols. See [language servers](project/specs/SPC-0029-language-server.md).
 
 Press `c` on source or a diff to write a directive. Leader `c` opens the
 checklist. See [review directives](project/specs/SPC-0011-review-directives.md).

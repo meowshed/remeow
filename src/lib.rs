@@ -6,6 +6,7 @@ pub mod app;
 pub mod config;
 pub mod domain;
 pub mod handoff;
+mod lsp;
 pub mod packet;
 mod review;
 pub mod store;
@@ -14,6 +15,7 @@ pub mod ui;
 pub mod vcs;
 
 use std::{
+    collections::BTreeMap,
     future::Future,
     io::{self, IsTerminal},
     time::Duration,
@@ -26,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use app::{
     App, RepositoryRequest, Update, binding, conversations, directives,
     explore::{Request as ExploreRequest, Response as ExploreResponse},
+    language,
     repository::RepositoryView,
     runtime::{Runtime, RuntimeEvent},
     search,
@@ -45,6 +48,8 @@ enum ReadResult {
     Explore(Box<ExploreResponse>),
     Picker,
     PickerPreview(Box<search::Preview>),
+    SymbolQuery(u64),
+    LanguagePlan(Box<lsp::Plan>),
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
@@ -116,6 +121,8 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     chat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut reconcile_after_scan = None;
     let (picker_sender, mut picker_receiver) = tokio::sync::mpsc::unbounded_channel();
+    let (language_sender, mut language_receiver) = tokio::sync::mpsc::channel(24);
+    let mut language_clients = LanguageClients::default();
     let result = loop {
         let event = tokio::select! {
             biased;
@@ -124,13 +131,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             () = app.wait_worktree_change() => Ok(RuntimeEvent::WorktreeChanged),
             _ = chat_tick.tick() => Ok(RuntimeEvent::PollConversation),
             Some(batch) = picker_receiver.recv() => {
-                match app.picker_batch(batch) {
-                    Update::Search(search::Work::Preview) => request_picker_preview(&mut app, &mut runtime),
-                    Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
-                    Update::Directive(request) => request_directive(&mut app, &mut runtime, request),
-                    Update::Unchanged => {}
-                    _ => runtime.invalidate(),
-                }
+                let update = app.picker_batch(batch);
+                apply_search_result(&mut app, &mut runtime, update);
+                continue;
+            },
+            Some(event) = language_receiver.recv() => {
+                let update = app.language_event(event);
+                apply_search_result(&mut app, &mut runtime, update);
                 continue;
             },
             event = runtime.next(&mut input) => event,
@@ -154,6 +161,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 Update::Search(search::Work::Query) => {
                     runtime.workers.cancel_read(ReadKind::PickerPreview);
                     if let Some((query, lifetime)) = app.picker_query() {
+                        if query.scope == search::Scope::Symbols {
+                            runtime.workers.read(ReadKind::Picker, move |cancel| async move {
+                                tokio::select! {
+                                    () = tokio::time::sleep(Duration::from_millis(100)) => Ok(ReadResult::SymbolQuery(query.id)),
+                                    () = cancel.cancelled() => Err(io::ErrorKind::Interrupted.into()),
+                                }
+                            });
+                            runtime.invalidate();
+                            continue;
+                        }
                         let sender = picker_sender.clone();
                         // The modal cancels queries on close, and the worker lane
                         // cancels them when the workspace changes.
@@ -180,6 +197,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
                 Update::Search(search::Work::Preview) => {
                     request_picker_preview(&mut app, &mut runtime)
+                }
+                Update::Language(work) => {
+                    language_clients.request(&mut app, &mut runtime, work, &language_sender);
                 }
                 Update::Directive(request) => request_directive(&mut app, &mut runtime, request),
                 Update::Agent(request) => {
@@ -335,6 +355,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 ),
             },
             Ok(RuntimeEvent::Render) => {
+                language_clients.sync(&mut app);
                 if let Err(error) =
                     terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
                 {
@@ -578,12 +599,39 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             request_repository(&mut app, &mut runtime, request);
                         }
                     }
-                    (Lane::Read(ReadKind::Picker), result) => {
-                        if let Err(error) = result
-                            && let Some(picker) = &mut app.search.picker
+                    (Lane::Read(ReadKind::Picker), result) => match result {
+                        Ok(ReadResult::SymbolQuery(id))
+                            if app
+                                .search
+                                .picker
+                                .as_ref()
+                                .is_some_and(|picker| picker.id == id) =>
                         {
-                            picker.status = search::Status::Error(error.to_string());
+                            match app.search_symbols() {
+                                Update::Language(work) => language_clients.request(
+                                    &mut app,
+                                    &mut runtime,
+                                    work,
+                                    &language_sender,
+                                ),
+                                update => apply_search_result(&mut app, &mut runtime, update),
+                            }
                         }
+                        Err(error) => {
+                            if let Some(picker) = &mut app.search.picker {
+                                picker.status = search::Status::Error(error.to_string());
+                            }
+                        }
+                        _ => {}
+                    },
+                    (Lane::Read(ReadKind::LanguagePlan), result) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::LanguagePlan(plan) => Ok(*plan),
+                            _ => Err(io::Error::other(
+                                "unexpected language-server plan completion",
+                            )),
+                        });
+                        app.prepared_language(completion.ticket, outcome);
                     }
                     (Lane::Read(ReadKind::PickerPreview), result) => {
                         let preview = result.and_then(|result| match result {
@@ -610,6 +658,8 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
 
     drop(input);
     drop(terminal);
+    drop(language_receiver);
+    language_clients.shutdown().await;
     // Finish accepted pin writes even if their view is no longer visible.
     let _ = runtime.workers.shutdown().await;
     result
@@ -720,6 +770,105 @@ fn request_explore(app: &mut App, runtime: &mut Runtime<ReadResult>, request: Ex
         );
     }
     runtime.invalidate();
+}
+
+fn apply_search_result(app: &mut App, runtime: &mut Runtime<ReadResult>, update: Update) {
+    match update {
+        Update::Search(search::Work::Preview) => request_picker_preview(app, runtime),
+        Update::Explore(request) => request_explore(app, runtime, request),
+        Update::Directive(request) => request_directive(app, runtime, request),
+        Update::Unchanged => {}
+        _ => runtime.invalidate(),
+    }
+}
+
+#[derive(Default)]
+struct LanguageClients {
+    clients: BTreeMap<u64, lsp::Client>,
+    reaping: tokio::task::JoinSet<()>,
+}
+
+impl LanguageClients {
+    fn request(
+        &mut self,
+        app: &mut App,
+        runtime: &mut Runtime<ReadResult>,
+        work: language::Work,
+        events: &tokio::sync::mpsc::Sender<lsp::Event>,
+    ) {
+        match work {
+            language::Work::Prepare => {
+                if let Some(plan) = app.language.preparation.take() {
+                    app.language.ticket = Some(runtime.workers.read_blocking(
+                        ReadKind::LanguagePlan,
+                        move |cancel| {
+                            lsp::Plan::prepare(
+                                plan.workspace,
+                                plan.id,
+                                plan.entry,
+                                &plan.path,
+                                &cancel,
+                            )
+                            .map(|plan| ReadResult::LanguagePlan(Box::new(plan)))
+                            .map_err(io::Error::other)
+                        },
+                    ));
+                }
+            }
+            language::Work::Start => {
+                if let Some((id, plan)) = app.language.launch.take() {
+                    self.clients
+                        .insert(id, lsp::Client::start(id, plan, events.clone()));
+                }
+            }
+            language::Work::Send => {
+                if let Some((id, intent)) = app.language.send.take()
+                    && let Err(error) = self.send(id, intent)
+                {
+                    let update = app.language_send_failed(error);
+                    apply_search_result(app, runtime, update);
+                }
+            }
+            language::Work::Stop => self.sync(app),
+        }
+        runtime.invalidate();
+    }
+
+    fn send(&self, id: u64, intent: lsp::Intent) -> io::Result<()> {
+        self.clients
+            .get(&id)
+            .ok_or_else(|| io::Error::other("Language server is stopped"))?
+            .send(intent)
+    }
+
+    fn sync(&mut self, app: &mut App) {
+        app.forget_stale_language_clients();
+        let wanted = app
+            .language_client_ids()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut obsolete = self.clients.extract_if(.., |id, _| !wanted.contains(id));
+        for (_, client) in &mut obsolete {
+            client.cancel();
+            self.reaping.spawn(client.stop());
+        }
+        while self.reaping.try_join_next().is_some() {}
+        if let Some(id) = app.obsolete_language_query() {
+            let _ = self.send(id, lsp::Intent::Cancel);
+        }
+        if let Some((id, document)) = app.language_sync()
+            && self.send(id, lsp::Intent::Sync(document)).is_err()
+        {
+            app.retry_language_sync(id);
+        }
+    }
+
+    async fn shutdown(mut self) {
+        for client in self.clients.into_values() {
+            client.cancel();
+            self.reaping.spawn(client.stop());
+        }
+        while self.reaping.join_next().await.is_some() {}
+    }
 }
 
 fn request_picker_preview(app: &mut App, runtime: &mut Runtime<ReadResult>) {

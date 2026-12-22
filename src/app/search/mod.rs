@@ -185,17 +185,10 @@ impl App {
                 KeyCode::Char('v') => self.pick_location(true),
                 KeyCode::Char('p') => self.pick_pin(),
                 KeyCode::Char('q') if !picker.rows.is_empty() => {
-                    self.search.quickfix = Some(picker.rows.clone());
-                    self.auxiliary.drawer = picker.selected;
+                    let rows = picker.rows.clone();
+                    let selected = picker.selected;
                     self.close_picker();
-                    self.drawer = true;
-                    self.zoom = false;
-                    if self.pane_visible(Pane::Drawer) {
-                        self.focus = Pane::Drawer;
-                    }
-                    self.fit_review();
-                    self.fit_explore();
-                    Update::Redraw
+                    self.install_quickfix(rows, selected)
                 }
                 _ => Update::Unchanged,
             });
@@ -412,7 +405,20 @@ impl App {
         Some(self.open_search_hit(row, false))
     }
 
-    fn open_search_hit(&mut self, hit: Hit, context: bool) -> Update {
+    pub(super) fn install_quickfix(&mut self, rows: Vec<Hit>, selected: usize) -> Update {
+        self.search.quickfix = Some(rows);
+        self.auxiliary.drawer = selected;
+        self.drawer = true;
+        self.zoom = false;
+        if self.pane_visible(Pane::Drawer) {
+            self.focus = Pane::Drawer;
+        }
+        self.fit_review();
+        self.fit_explore();
+        Update::Redraw
+    }
+
+    pub(super) fn open_search_hit(&mut self, hit: Hit, context: bool) -> Update {
         self.explore.notice = None;
         match hit.location {
             Location::Live {

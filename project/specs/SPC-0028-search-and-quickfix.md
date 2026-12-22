@@ -59,9 +59,8 @@ folder it follows the Explore directory catalog and its ignore rules. Readers
 read up to 1 MiB per file without following symlinks. Live grep takes at most
 200 results and scans up to 100,000 paths or roughly 96 MiB of text per query.
 Search workers stream batches for the active input, preserve selection as the
-list grows and discard results from superseded queries. Leader `s` shows the
-availability of the workspace-symbol provider. That provider is tracked in
-[#19](https://github.com/meowshed/remeow/issues/19).
+list grows and discard results from superseded queries. Leader `s` uses the active [language
+server](SPC-0029-language-server.md) when it supports workspace symbols.
 
 ## Failure paths
 

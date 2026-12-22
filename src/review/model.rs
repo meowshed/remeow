@@ -444,7 +444,7 @@ impl File {
         blake3::hash(self.path.as_os_str().as_encoded_bytes())
     }
 
-    pub(super) fn source_identity(&self, side: Side) -> Option<Digest> {
+    pub(crate) fn source_identity(&self, side: Side) -> Option<Digest> {
         self.source(side).map(|source| source.identity)
     }
 

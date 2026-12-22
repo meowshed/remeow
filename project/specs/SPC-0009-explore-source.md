@@ -38,7 +38,7 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
   `gg/G`, or `Ctrl-d/u` to move through a file. `/` searches for a literal
   string, with `n/N` to repeat the search forwards or backwards.
 - `Ctrl-o` and `Ctrl-i` traverse jump history across Review and Explore.
-  `Alt-i` and `g i` are alternatives for forward jumps. A new jump from
+  `Alt-i` and `g I` are alternatives for forward jumps. A new jump from
   an older entry starts a new branch of history. A worktree switch resets
   the jump history.
 - `p` toggles a whole-file pin in Normal mode. `V` starts a linewise

@@ -29,6 +29,17 @@ pub(crate) enum ContextSource {
 }
 
 impl ContextSource {
+    pub fn current_identity(&self) -> Option<blake3::Hash> {
+        match self {
+            Self::Review {
+                file,
+                side: Side::Current,
+            } => file.source_identity(Side::Current),
+            Self::Review { .. } => None,
+            Self::Explore(document) => Some(document.identity()),
+        }
+    }
+
     pub fn path(&self) -> &Path {
         match self {
             Self::Review {

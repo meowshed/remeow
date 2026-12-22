@@ -306,7 +306,7 @@ fn code_spans(
     file: &File,
     row: ReviewLine,
     side: Side,
-    prefix: String,
+    mut prefix: String,
     style: Style,
     width: u16,
 ) -> Vec<Span<'static>> {
@@ -315,6 +315,15 @@ fn code_spans(
         Side::Current => row.current,
     }
     .expect("a rendered source line has a line number");
+    if side == Side::Current
+        && let Some(identity) = file.source_identity(side)
+        && app
+            .diagnostic_at(&file.path, identity, number as usize)
+            .is_some()
+    {
+        prefix.pop();
+        prefix.push('!');
+    }
     let source = file
         .source_line(side, number)
         .expect("a rendered source line has bytes");

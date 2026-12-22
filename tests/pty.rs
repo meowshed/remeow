@@ -1402,7 +1402,11 @@ if [ "$2" = broken ]; then
     printf '%s\n' FIXTURE_PROVIDER_UNAVAILABLE >&2
     exit 7
 fi
-printf '{"version":1,"adapter":"local","provider":"fixture","instance":"%s","label":"AGENT_%s","workspace":"%s","target":{"id":"fixture-agent","kind":"terminal","fields":{"name":"%s"}}}\n' "$2" "$2" "$1" "$2"
+case "$2" in
+  chosen) label=BRAVO ;;
+  second) label=ZULU ;;
+esac
+printf '{"version":1,"adapter":"local","provider":"fixture","instance":"%s","label":"%s","workspace":"%s","target":{"id":"fixture-agent","kind":"terminal","fields":{"name":"%s"}}}\n' "$2" "$label" "$1" "$2"
 "#,
     )?;
     fs::set_permissions(&process, fs::Permissions::from_mode(0o700))?;
@@ -1447,13 +1451,14 @@ settings = config(
     terminal.expect(b"[Launch]", 0)?;
     assert!(!log.exists());
     terminal.send(b"\r")?;
-    terminal.expect(b"AGENT_chosen", 0)?;
+    terminal.expect(b"BRAVO", 0)?;
     assert!(
         store
             .active_agent("default")
             .map_err(io::Error::other)?
             .is_none()
     );
+    let before_binding = terminal.output.len();
     terminal.send(b"\r")?;
 
     let wait_binding = |terminal: &mut Pty, instance: &str| -> io::Result<i64> {
@@ -1473,13 +1478,15 @@ settings = config(
         }
     };
     let initial = wait_binding(&mut terminal, "chosen")?;
+    // The effect commits before the TUI receives its completion and refreshes.
+    terminal.expect(b"BRAVO", before_binding)?;
     let after = terminal.output.len();
     terminal.send(b" n")?;
     terminal.expect(b"New agent session", after)?;
     terminal.send(b"j\r")?;
     terminal.expect(b"[Launch]", after)?;
     terminal.send(b"\r")?;
-    terminal.expect(b"AGENT_second", after)?;
+    terminal.expect(b"ZULU", after)?;
     assert_eq!(
         store
             .active_agent("default")
@@ -1488,9 +1495,11 @@ settings = config(
             .id,
         initial
     );
+    let before_binding = terminal.output.len();
     terminal.send(b"\r")?;
     let next = wait_binding(&mut terminal, "second")?;
     assert_ne!(initial, next);
+    terminal.expect(b"ZULU", before_binding)?;
 
     let after = terminal.output.len();
     terminal.send(b":new_agent\r")?;
@@ -2543,5 +2552,84 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
     terminal.expect(b"again", before)?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers() -> io::Result<()>
+{
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.c"), "first();\nsecond();\n")?;
+    fixture_git(&root, &["add", "source.c"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    let log = area.path().join("mock-lsp.jsonl");
+    let declaration = |workspace| {
+        format!(
+            "settings = config(language_servers = [language_server(id = \"fixture-lsp\", argv = [\"python3\", {:?}, {:?}, \"utf-16\"], filetypes = [\"c\"], workspace_opt_in = {workspace})])",
+            fixture.to_str().unwrap(),
+            log.to_str().unwrap(),
+        )
+    };
+    let config = area.path().join("lsp.star");
+    fs::write(&config, declaration("[]"))?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"changed", 0)?;
+    terminal.send(b":open source.c\r")?;
+    terminal.expect(b"second", 0)?;
+    terminal.send(b":lsp_start\r")?;
+    terminal.expect(b"opt-in", 0)?;
+    assert!(!log.exists());
+
+    fs::write(
+        &config,
+        declaration(&format!("[{:?}]", root.to_str().unwrap())),
+    )?;
+    terminal.send(b":reload\r")?;
+    terminal.expect(b"Configuration", 0)?;
+    terminal.send(b":lsp_start\r")?;
+    terminal.expect(b"Executable", 0)?;
+    assert!(!log.exists());
+    let before = terminal.output.len();
+    terminal.send(b"\r")?;
+    terminal.expect(b"ready", before)?;
+    let before = terminal.output.len();
+    terminal.send(b"jK")?;
+    terminal.expect(b"MOCK_HOVER", before)?;
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    let before = terminal.output.len();
+    terminal.send(b"gD")?;
+    terminal.expect(b"Context", before)?;
+    let before = terminal.output.len();
+    terminal.send(b" sMOCK_SYM")?;
+    terminal.expect(b"MOCK_SYMBOL", before)?;
+    terminal.send(b"\x11")?;
+    terminal.expect(b"Quickfix", before)?;
+    terminal.send(b"]q")?;
+    let deadline = Instant::now() + WAIT;
+    while !fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("definition")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "mock server received the definition request"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    assert!(fs::read_to_string(log)?.contains("shutdown"));
     terminal.restored()
 }

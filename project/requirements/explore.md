@@ -48,10 +48,11 @@ Verification and scope are specified in [#18](https://github.com/meowshed/remeow
 ## REQ-0017
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/lsp/source.rs, src/lsp/transport.rs, src/lsp/tests.rs, tests/pty.rs]
 
 Remeow MUST apply configured language-server navigation and diagnostics to the document version and revision side they represent.
 

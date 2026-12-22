@@ -191,7 +191,7 @@ fn checked_argument(value: &str) -> Result<&str> {
     Ok(value)
 }
 
-fn resolve_executable(name: &str) -> Result<PathBuf> {
+pub(crate) fn resolve_executable(name: &str) -> Result<PathBuf> {
     let command = Path::new(name);
     if command.is_absolute() {
         let path = command
@@ -246,7 +246,7 @@ fn open_executable(path: &Path) -> std::io::Result<File> {
     File::open(path)
 }
 
-fn fingerprint(path: &Path, cancel: &CancellationToken) -> Result<String> {
+pub(crate) fn fingerprint(path: &Path, cancel: &CancellationToken) -> Result<String> {
     const LIMIT: u64 = 256 * 1024 * 1024;
     let mut file = open_executable(path)?;
     let before = file.metadata()?;
