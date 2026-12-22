@@ -9,6 +9,7 @@ pub(crate) mod handoff;
 pub(crate) mod launch;
 mod pointer;
 mod prompt;
+pub(crate) mod reject;
 pub(crate) mod repository;
 pub mod runtime;
 pub(crate) mod watch;
@@ -92,6 +93,7 @@ pub enum Modal {
         selected: usize,
     },
     CheckpointName(String),
+    Reject(reject::Dialog),
     Files {
         query: String,
         selected: usize,
@@ -142,6 +144,7 @@ pub enum Update {
     Agent(Box<binding::Request>),
     Handoff(Box<handoff::Request>),
     Checkpoint(Box<checkpoints::Request>),
+    Reject(Box<reject::Request>),
     Conversation(Box<conversations::Request>),
     ConversationRefresh,
     Launch(Box<launch::Request>),
@@ -167,6 +170,8 @@ pub struct App {
     pub(crate) handoff_notice: Option<String>,
     pub(crate) checkpoint_ticket: Option<Ticket>,
     pub(crate) checkpoint_notice: Option<String>,
+    pub(crate) reject_ticket: Option<Ticket>,
+    pub(crate) reject_preview: Option<std::sync::Arc<crate::review::reject::Plan>>,
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
@@ -212,6 +217,8 @@ impl App {
             handoff_notice: None,
             checkpoint_ticket: None,
             checkpoint_notice: None,
+            reject_ticket: None,
+            reject_preview: None,
             reattach_directive: None,
             draft_retry: None,
             repository_notice: None,
@@ -256,6 +263,7 @@ impl App {
         {
             self.repository_version.session += 1;
         }
+        self.reject_preview = None;
         self.repository_version.generation += 1;
         self.explore.read = None;
         self.invalidate_context();

@@ -53,6 +53,7 @@ enum ReadResult {
     Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
+    Reject(Box<app::reject::Response>),
     ConversationRead(Box<conversations::Reading>),
     ConversationWrite(conversations::Response),
 }
@@ -221,6 +222,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }) {
                         Ok(ticket) => app.chat.effect = Some(ticket),
                         Err(error) => app.chat.notice = Some(error.to_string()),
+                    }
+                    runtime.invalidate();
+                }
+                Update::Reject(request) => {
+                    match runtime.workers.effect(move |cancel| async move {
+                        tokio::task::spawn_blocking(move || request.run(&cancel))
+                            .await
+                            .map_err(io::Error::other)?
+                            .map(|response| ReadResult::Reject(Box::new(response)))
+                            .map_err(io::Error::other)
+                    }) {
+                        Ok(ticket) => app.reject_ticket = Some(ticket),
+                        Err(error) => app.reject_failed(error),
                     }
                     runtime.invalidate();
                 }
@@ -466,6 +480,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if app.finish_handoff(outcome, draft) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
+                    }
+                    (Lane::Effect, result) if app.reject_ticket == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Reject(response) => Ok(*response),
+                            _ => Err(io::Error::other("unexpected reverse patch completion")),
+                        });
+                        app.finish_reject(completion.ticket, outcome);
                     }
                     (Lane::Effect, result) if app.checkpoint_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {

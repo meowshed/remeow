@@ -64,8 +64,8 @@ an existing session and reading its history require only local database data.
   acquires the same lock, observes affected paths, and records applied,
   unapplied or needs attention. Mixed or externally edited paths retain the
   recovery images. Recovery classification reads the worktree and updates the
-  journal. Guarded Reject and Undo writes are implemented by
-  [#13](https://github.com/meowshed/remeow/issues/13).
+  journal. The TUI exposes this journal as
+  [read-only Undo evidence](SPC-0023-reverse-patch.md).
 - The default retention budget is 64 snapshots, 400,000 manifest rows and
   512 MiB of unique blob bytes per worktree. Pruning selects the oldest
   eligible snapshot and removes blobs only when no snapshot refers to them.

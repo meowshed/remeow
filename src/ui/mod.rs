@@ -370,6 +370,70 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 ],
             )
         }
+        Modal::Reject(dialog) => {
+            use crate::app::reject::Dialog as Reject;
+            let visible = usize::from(area.height.saturating_sub(7)).max(1);
+            match dialog {
+                Reject::Loading => ("Reverse patch", vec![Line::raw("Checking source…")]),
+                Reject::Patch { offset } => {
+                    let mut lines = Vec::new();
+                    if let Some(plan) = &app.reject_preview {
+                        lines.push(Line::raw(format!(
+                            "File  {}",
+                            crate::vcs::display_path(&plan.path)
+                        )));
+                        lines.push(Line::raw(format!("Base  {}", display_text(&plan.base))));
+                        lines.push(Line::raw("Preview only · write coordination unavailable"));
+                        let patch = plan.patch.split_terminator('\n');
+                        let offset = (*offset).min(patch.clone().count().saturating_sub(visible));
+                        lines.extend(
+                            patch
+                                .skip(offset)
+                                .take(visible)
+                                .map(|line| Line::raw(display_text(line))),
+                        );
+                    }
+                    lines.push(Line::raw(":reject_patch PATH · j/k scroll · Esc return"));
+                    ("Reverse patch", lines)
+                }
+                Reject::History { records, offset } => {
+                    use crate::store::MutationState;
+                    let mut lines = vec![Line::raw(
+                        "Restore unavailable · write coordination required",
+                    )];
+                    if records.is_empty() {
+                        lines.push(Line::raw("No recorded file writes"));
+                    }
+                    lines.extend(records.iter().skip(*offset).take(visible).map(|record| {
+                        let state = match record.state {
+                            MutationState::Applied => "applied",
+                            MutationState::NotApplied => "not applied",
+                            MutationState::Pending => "pending",
+                            MutationState::NeedsAttention => "needs attention",
+                        };
+                        Line::raw(format!(
+                            "{} · checkpoints {} → {} · {state}",
+                            display_text(&record.id),
+                            record.before_id,
+                            record.after_id
+                        ))
+                    }));
+                    lines.push(Line::raw("Esc return"));
+                    ("Undo evidence", lines)
+                }
+                Reject::Exported(path) => (
+                    "Patch exported",
+                    vec![
+                        Line::raw(crate::vcs::display_path(path)),
+                        Line::raw("Esc return"),
+                    ],
+                ),
+                Reject::Unavailable(error) => (
+                    "Reverse patch unavailable",
+                    vec![Line::raw(display_text(error)), Line::raw("Esc return")],
+                ),
+            }
+        }
         Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
         Modal::Handoff(Dialog::Draft(draft)) => {
             let mut lines = vec![Line::raw("Goal · Alt-Enter newline")];
@@ -1001,6 +1065,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             | Modal::Launch(_)
             | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }
+            | Modal::Reject(_)
     );
     let width = area.width.min(if diagnostic {
         92

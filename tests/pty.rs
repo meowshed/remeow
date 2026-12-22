@@ -680,6 +680,23 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     restarted.expect(&committed.as_bytes()[..12], 0)?;
     restarted.send(b"\t")?;
     restarted.expect(b"NEW_AGENT_REVISION", 0)?;
+    restarted.send(b"]cx")?;
+    restarted.expect(b"counterpart", 0)?;
+    restarted.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    let before = restarted.output.len();
+    restarted.send(b":base HEAD^\r")?;
+    restarted.expect(&head.as_bytes()[..12], before)?;
+    restarted.send(b":use_checkpoint 1\r")?;
+    restarted.expect(b"Design", before)?;
+    restarted.send(b"]cx")?;
+    restarted.expect(b":reject_patch", before)?;
+    let patch = temp.path().join("iteration.patch");
+    restarted.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
+    restarted.expect(b"Patch exported", before)?;
+    let contents = fs::read_to_string(&patch)?;
+    assert!(contents.contains("-# NEW_AGENT_REVISION\n+# BEFORE_CHECKPOINT\n"));
+    fixture_git(&root, &["apply", "--check", patch.to_str().unwrap()])?;
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()
@@ -1940,4 +1957,115 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     terminal.restored()?;
     assert!(!plain.join(".git").exists());
     Ok(())
+}
+
+#[test]
+fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    let patch = area.path().join("reverse.patch");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let source = root.join("design draft.md");
+    let spacer = (0..10)
+        .map(|n| format!("context {n}\r\n"))
+        .collect::<String>();
+    let original = format!("BEFORE_VERSION\r\n{spacer}original tail");
+    let current = format!("CURRENT_VERSION\r\n{spacer}changed tail");
+    fs::write(&source, &original)?;
+    fixture_git(&root, &["add", "design draft.md"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("staged.txt"), "staged change\n")?;
+    fixture_git(&root, &["add", "staged.txt"])?;
+    let index = fs::read(root.join(".git/index"))?;
+    fs::write(&source, &current)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"CURRENT_VERSION", 0)?;
+    terminal.send(b"]cx")?;
+    terminal.expect(b":reject_patch", 0)?;
+    let export = format!(":reject_patch {}\r", patch.display());
+    terminal.send(export.as_bytes())?;
+    terminal.expect(b"Patch exported", 0)?;
+    let contents = fs::read_to_string(&patch)?;
+    assert!(contents.contains("-CURRENT_VERSION\r\n+BEFORE_VERSION\r\n"));
+    assert!(!contents.contains("changed tail"));
+    fixture_git(&root, &["apply", "--check", patch.to_str().unwrap()])?;
+    assert_eq!(fs::read_to_string(&source)?, current);
+    assert_eq!(fs::read(root.join(".git/index"))?, index);
+
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    let before = terminal.output.len();
+    terminal.send(export.as_bytes())?;
+    terminal.expect(b"destination", before)?;
+    assert_eq!(fs::read_to_string(&patch)?, contents);
+
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    let new_source = format!("EXTERNAL_VERSION\r\n{spacer}changed tail");
+    fs::write(&source, &new_source)?;
+    let refused = area.path().join("stale.patch");
+    let before = terminal.output.len();
+    terminal.send(format!(":reject_patch {}\r", refused.display()).as_bytes())?;
+    terminal.expect(b"since the preview", before)?;
+    assert!(!refused.exists());
+    assert_eq!(fs::read_to_string(&source)?, new_source);
+
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(b":undo_reject\r")?;
+    terminal.expect(b"Undo evidence", 0)?;
+    assert_eq!(fs::read(root.join(".git/index"))?, index);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn reverse_patch_can_describe_whole_file_changes() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let removed = root.join("a-removed.sh");
+    let new = root.join("z-untracked.txt");
+    fs::write(&removed, "#!/bin/sh\nprintf fixture")?;
+    fs::set_permissions(&removed, fs::Permissions::from_mode(0o755))?;
+    fixture_git(&root, &["add", "a-removed.sh"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::remove_file(&removed)?;
+    fs::write(&new, "untracked without newline")?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"untracked without newline", 0)?;
+    for (name, mode) in [
+        ("restore.patch", "new file mode 100755"),
+        ("delete.patch", "deleted file mode 100644"),
+    ] {
+        let path = area.path().join(name);
+        let before = terminal.output.len();
+        terminal.send(b"]cx")?;
+        terminal.expect(b":reject_patch", before)?;
+        terminal.send(format!(":reject_patch {}\r", path.display()).as_bytes())?;
+        terminal.expect(b"Patch exported", before)?;
+        let patch = fs::read_to_string(&path)?;
+        assert!(patch.contains(mode));
+        assert!(patch.contains("\\ No newline at end of file\n"));
+        fixture_git(&root, &["apply", "--check", path.to_str().unwrap()])?;
+        terminal.send(b"\x1b")?;
+        thread::sleep(Duration::from_millis(60));
+    }
+    assert!(!removed.exists());
+    assert_eq!(fs::read_to_string(new)?, "untracked without newline");
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
 }
