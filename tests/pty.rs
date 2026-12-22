@@ -538,7 +538,9 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     fs::create_dir(&root)?;
     fixture_git(&root, &["init", "--initial-branch=main"])?;
     fs::write(root.join("design.md"), "# WORKFLOW_FIXTURE\n")?;
-    fixture_git(&root, &["add", "design.md"])?;
+    fs::write(root.join(".gitignore"), "ignored.md\n")?;
+    fs::write(root.join("ignored.md"), "WORKFLOW_FIXTURE\n")?;
+    fixture_git(&root, &["add", "design.md", ".gitignore"])?;
     fixture_git(&root, &["commit", "-m", "fixture"])?;
     let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
     let mut store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
@@ -564,9 +566,13 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     let mut terminal = Pty::spawn(&mut command, false)?;
     let revision = &base.revision.as_ref().unwrap().id.as_bytes()[..12];
     terminal.expect(revision, 0)?;
+    terminal.send(b" /WORKFLOW_FIXTURE")?;
+    terminal.expect(b"Current", 0)?;
+    terminal.send(b"\x10")?;
+    terminal.expect(b"Pinned", 0)?;
     terminal.send(b":open design.md\r")?;
-    terminal.expect(b"WORKFLOW_FIXTURE", 0)?;
-    terminal.send(b"pcVERIFY_WORKFLOW\r")?;
+    terminal.expect(b"Explore", 0)?;
+    terminal.send(b"cVERIFY_WORKFLOW\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
         let session = store.session("default").map_err(io::Error::other)?.unwrap();
@@ -620,7 +626,15 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     let packet = claim.packet.content();
     assert_eq!(packet.instruction.as_deref(), Some("Maintain the rule"));
     assert_eq!(packet.directives[0].instruction, "VERIFY_WORKFLOW");
-    assert_eq!(packet.pins.len(), 1);
+    let [pin] = packet.pins.as_slice() else {
+        panic!("one verified search pin expected")
+    };
+    assert_eq!(pin.location.path.display(), "design.md");
+    assert_eq!(pin.location.range, Some(LineRange { start: 1, end: 1 }));
+    assert_eq!(
+        pin.location.excerpt.as_deref(),
+        Some("# WORKFLOW_FIXTURE\n")
+    );
     let mut restarted = Pty::spawn(&mut command, false)?;
     restarted.expect(revision, 0)?;
     restarted.send(b":handoffs\r")?;
@@ -927,6 +941,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
         )
         .env("REMEOW_TEST_EDITOR_ARGS", &editor_args);
     let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.resize(68, 25)?;
     terminal.expect(b"changed", 0)?;
     terminal.send(b"R fnotes\r")?;
     terminal.expect(b"PIN_SOURCE_FIRST", 0)?;
@@ -2446,6 +2461,86 @@ fn syntax_objects_work_in_explore_and_keep_the_old_side_in_review() -> io::Resul
         );
         terminal.receive(Duration::from_millis(20))?;
     }
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let path = root.join("plan file.md");
+    fs::write(&path, "# Title\nPICKER_HISTORICAL_LINE\n")?;
+    fixture_git(&root, &["add", "plan file.md"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(&path, "# Title\nPICKER_LIVE_LINE\n")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect(b"PICKER_LIVE_LINE", 0)?;
+    terminal.send(b"]ca")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if store
+            .session("default")
+            .map_err(io::Error::other)?
+            .is_some_and(|session| {
+                session
+                    .state
+                    .marks
+                    .iter()
+                    .any(|entry| entry.state == ReviewState::Accepted)
+            })
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "review hunk was accepted");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let before = terminal.output.len();
+    terminal.send(b" /\x13\x13HISTORICAL_LINE")?;
+    terminal.expect(b"Historical", before)?;
+    terminal.send(b"\x11")?;
+    terminal.expect(b"Quickfix", before)?;
+    terminal.send(b"]qcCHECK_PICKER_HISTORY\r")?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(session) = store.session("default").map_err(io::Error::other)?
+            && let Some(annotation) = session.state.directives.first()
+        {
+            assert_eq!(
+                annotation.directive.location.side,
+                remeow::packet::Side::Baseline
+            );
+            assert_eq!(
+                annotation.directive.location.range,
+                Some(LineRange { start: 2, end: 2 })
+            );
+            assert_eq!(
+                annotation.directive.location.excerpt.as_deref(),
+                Some("PICKER_HISTORICAL_LINE\n")
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "saved directive from the historical Quickfix row"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let before = terminal.output.len();
+    terminal.send(b" /LIVE_LINE")?;
+    terminal.expect(b"Current", before)?;
+    fs::write(&path, "# Title\nInserted line\nPICKER_LIVE_LINE\n")?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"again", before)?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()

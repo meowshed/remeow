@@ -117,6 +117,33 @@ fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
 
 fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     let visible = usize::from(area.height.saturating_sub(2));
+    if let Some(rows) = &app.search.quickfix {
+        let visible = visible.saturating_sub(1);
+        let selected = app.auxiliary.drawer.min(rows.len().saturating_sub(1));
+        let first = selected.saturating_sub(visible.saturating_sub(1));
+        let mut lines = vec![Line::raw(format!(
+            "Quickfix · {} results · [q / ]q",
+            rows.len()
+        ))];
+        for (index, hit) in rows.iter().enumerate().skip(first).take(visible) {
+            row_hit(
+                hits,
+                area,
+                lines.len(),
+                Command::DrawerItem,
+                Argument::Number(index + 1),
+            );
+            lines.push(
+                Line::raw(format!(
+                    "{}  {}",
+                    hit.location.label(),
+                    display_text(&hit.snippet)
+                ))
+                .style(selected_style(app, Pane::Drawer, index == selected)),
+            );
+        }
+        return lines;
+    }
     let selected = app
         .auxiliary
         .drawer

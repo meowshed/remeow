@@ -35,10 +35,11 @@ Verification and scope are specified in [#15](https://github.com/meowshed/remeow
 ## REQ-0016
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
+- tests: [src/app/search/provider.rs, tests/pty.rs]
 
 Remeow MUST preserve an actionable source location for results exposed by its file, text, directive and symbol pickers.
 

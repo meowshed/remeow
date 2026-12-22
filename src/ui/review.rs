@@ -442,7 +442,7 @@ mod tests {
             review: review.into(),
             worktrees: Vec::new(),
             refs: Vec::new(),
-            files: Vec::new(),
+            files: Default::default(),
             watch: None,
             directives: None,
             protections: Vec::new(),

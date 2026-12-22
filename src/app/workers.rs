@@ -25,16 +25,20 @@ const EFFECT_CAPACITY: usize = 8;
 pub enum ReadKind {
     Refresh,
     Search,
+    Picker,
+    PickerPreview,
     Config,
     Conversation,
 }
 
 impl ReadKind {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 6] = [
         Self::Refresh,
         Self::Search,
         Self::Config,
         Self::Conversation,
+        Self::Picker,
+        Self::PickerPreview,
     ];
 
     fn index(self) -> usize {
@@ -43,6 +47,8 @@ impl ReadKind {
             Self::Search => 1,
             Self::Config => 2,
             Self::Conversation => 3,
+            Self::Picker => 4,
+            Self::PickerPreview => 5,
         }
     }
 }
@@ -101,6 +107,8 @@ impl<T: Send + 'static> Workers<T> {
             self.workspace = workspace;
             self.cancel_read(ReadKind::Refresh);
             self.cancel_read(ReadKind::Search);
+            self.cancel_read(ReadKind::Picker);
+            self.cancel_read(ReadKind::PickerPreview);
             self.cancel_read(ReadKind::Conversation);
         }
     }

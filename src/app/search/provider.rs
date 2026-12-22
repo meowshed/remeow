@@ -1,0 +1,619 @@
+use std::{
+    io,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use regex::{Regex, RegexBuilder};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    domain::WorkspaceVersion,
+    review::{Cursor, File, Review, Row, Side},
+    vcs::{Workspace, display_path, git::TextReader},
+};
+
+pub(super) const RESULT_LIMIT: usize = 200;
+const BYTE_LIMIT: usize = 96 * 1024 * 1024;
+const PATH_LIMIT: usize = 100_000;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Scope {
+    #[default]
+    Files,
+    Repo,
+    Changed,
+    Diff,
+    Directives,
+    Symbols,
+}
+
+impl Scope {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Files => "Repository files",
+            Self::Repo => "Live grep · Repo",
+            Self::Changed => "Live grep · Changed files",
+            Self::Diff => "Live grep · Diff only",
+            Self::Directives => "Live grep · Directives",
+            Self::Symbols => "Workspace symbols",
+        }
+    }
+
+    pub(super) fn next(self) -> Self {
+        match self {
+            Self::Repo => Self::Changed,
+            Self::Changed => Self::Diff,
+            Self::Diff => Self::Directives,
+            Self::Directives => Self::Repo,
+            _ => self,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Hit {
+    pub location: Location,
+    pub snippet: String,
+}
+
+#[derive(Clone)]
+pub(crate) enum Location {
+    Live {
+        path: PathBuf,
+        line: Option<usize>,
+        identity: Option<blake3::Hash>,
+    },
+    Diff {
+        file: Arc<File>,
+        side: Side,
+        line: usize,
+        cursor: Cursor,
+        version: WorkspaceVersion,
+    },
+    Directive {
+        id: String,
+        path: PathBuf,
+        line: Option<usize>,
+    },
+}
+
+impl Location {
+    pub(crate) fn label(&self) -> String {
+        match self {
+            Self::Live { path, line, .. } => line_label(path, *line),
+            Self::Diff {
+                file, side, line, ..
+            } => {
+                let (mark, path) = match side {
+                    Side::Base => ('-', file.renamed_from.as_ref().unwrap_or(&file.path)),
+                    Side::Current => ('+', &file.path),
+                };
+                format!("{mark} {}", line_label(path, Some(*line)))
+            }
+            Self::Directive { id, path, line } => format!("{id} {}", line_label(path, *line)),
+        }
+    }
+}
+
+fn line_label(path: &std::path::Path, line: Option<usize>) -> String {
+    let mut label = display_path(path);
+    if let Some(line) = line {
+        label.push_str(&format!(":{}", line + 1));
+    }
+    label
+}
+
+pub(crate) struct Query {
+    pub id: u64,
+    pub scope: Scope,
+    pub query: String,
+    pub workspace: Workspace,
+    pub files: Arc<[PathBuf]>,
+    pub review: Arc<Review>,
+    pub file_scope: Option<usize>,
+    pub notes: Vec<(Location, String)>,
+}
+
+#[derive(Debug)]
+pub(crate) enum Status {
+    Working,
+    Ready {
+        result_limit: bool,
+        scan_limit: bool,
+        skipped: usize,
+    },
+    Error(String),
+}
+
+pub(crate) enum Batch {
+    Hits(u64, Vec<Hit>),
+    Done(u64, Status),
+}
+
+pub(crate) fn run(query: Query, cancel: &CancellationToken, send: impl FnMut(Batch)) {
+    let mut output = Output::new(query.id, send);
+    let outcome = query.collect(cancel, &mut output);
+    if !cancel.is_cancelled() {
+        output.flush();
+        let status = match outcome {
+            Ok(()) => Status::Ready {
+                result_limit: output.count >= RESULT_LIMIT,
+                scan_limit: output.scan_limit,
+                skipped: output.skipped,
+            },
+            Err(error) => Status::Error(error.to_string()),
+        };
+        (output.send)(Batch::Done(query.id, status));
+    }
+}
+
+struct Output<F> {
+    id: u64,
+    send: F,
+    rows: Vec<Hit>,
+    count: usize,
+    skipped: usize,
+    scan_limit: bool,
+    last: Instant,
+}
+
+impl<F: FnMut(Batch)> Output<F> {
+    fn new(id: u64, send: F) -> Self {
+        Self {
+            id,
+            send,
+            rows: Vec::new(),
+            count: 0,
+            skipped: 0,
+            scan_limit: false,
+            last: Instant::now(),
+        }
+    }
+
+    fn push(&mut self, location: Location, text: &str) -> bool {
+        if self.count >= RESULT_LIMIT {
+            return false;
+        }
+        self.count += 1;
+        self.rows.push(Hit {
+            location,
+            snippet: excerpt(text),
+        });
+        if self.count == 1
+            || self.rows.len() == 12
+            || self.last.elapsed() >= Duration::from_millis(40)
+        {
+            self.flush();
+        }
+        self.count < RESULT_LIMIT
+    }
+
+    fn flush(&mut self) {
+        if !self.rows.is_empty() {
+            (self.send)(Batch::Hits(self.id, std::mem::take(&mut self.rows)));
+            self.last = Instant::now();
+        }
+    }
+}
+
+impl Query {
+    fn collect(
+        &self,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
+        match self.scope {
+            Scope::Files => {
+                self.fuzzy(cancel, output);
+                return Ok(());
+            }
+            Scope::Symbols => {
+                return Err(io::Error::other(
+                    "Workspace symbols require an LSP provider",
+                ));
+            }
+            _ if self.query.is_empty() => return Ok(()),
+            _ => {}
+        }
+        let pattern = RegexBuilder::new(&self.query)
+            .size_limit(1024 * 1024)
+            .dfa_size_limit(1024 * 1024)
+            .build()
+            .map_err(|error| {
+                let detail = error.to_string();
+                let reason = detail.lines().last().unwrap_or(&detail);
+                io::Error::other(format!("Invalid regex · {reason}"))
+            })?;
+        match self.scope {
+            Scope::Repo | Scope::Changed => self.grep(&pattern, cancel, output),
+            Scope::Diff => {
+                self.diff(&pattern, cancel, output);
+                Ok(())
+            }
+            Scope::Directives => {
+                for (location, text) in &self.notes {
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    if let Some(line) = text.lines().find(|line| pattern.is_match(line))
+                        && !output.push(location.clone(), line)
+                    {
+                        break;
+                    }
+                }
+                Ok(())
+            }
+            _ => unreachable!("scope handled before compiling the pattern"),
+        }
+    }
+
+    fn fuzzy(&self, cancel: &CancellationToken, output: &mut Output<impl FnMut(Batch)>) {
+        let query = self.query.to_lowercase();
+        let mut best = std::collections::BinaryHeap::new();
+        for (index, path) in self.files.iter().enumerate() {
+            if cancel.is_cancelled() {
+                return;
+            }
+            if query.is_empty() && index == RESULT_LIMIT {
+                break;
+            }
+            if let Some(score) = fuzzy_score(&display_path(path).to_lowercase(), &query) {
+                best.push((score, index));
+                if best.len() > RESULT_LIMIT {
+                    best.pop();
+                }
+            }
+        }
+        for (_, index) in best.into_sorted_vec() {
+            if !output.push(
+                Location::Live {
+                    path: self.files[index].clone(),
+                    line: None,
+                    identity: None,
+                },
+                "",
+            ) {
+                break;
+            }
+        }
+    }
+
+    fn grep(
+        &self,
+        pattern: &Regex,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
+        if self
+            .workspace
+            .backend()
+            .discover(&self.workspace.root)?
+            .as_ref()
+            != Some(&self.workspace)
+        {
+            return Err(io::Error::other("Search workspace identity changed"));
+        }
+        let reader = TextReader::open(&self.workspace)?;
+        let catalog = self.workspace.source_paths()?;
+        let paths: Vec<_> = if self.scope == Scope::Changed {
+            let mut paths: Vec<_> = self
+                .review
+                .files
+                .iter()
+                .filter_map(|file| {
+                    catalog
+                        .binary_search(&file.path)
+                        .ok()
+                        .map(|index| &catalog[index])
+                })
+                .collect();
+            paths.sort_unstable();
+            paths.dedup();
+            paths
+        } else {
+            catalog.iter().collect()
+        };
+        let mut bytes = 0usize;
+        for (index, path) in paths.into_iter().enumerate() {
+            if cancel.is_cancelled() {
+                break;
+            }
+            if index >= PATH_LIMIT || bytes >= BYTE_LIMIT {
+                output.scan_limit = true;
+                break;
+            }
+            let Ok(raw) = reader.read(path) else {
+                output.skipped += 1;
+                continue;
+            };
+            bytes += raw.len();
+            let text = std::str::from_utf8(&raw).expect("text reader validates UTF-8");
+            let mut identity = None;
+            for (line, content) in text.lines().enumerate() {
+                if cancel.is_cancelled() {
+                    return Ok(());
+                }
+                if pattern.is_match(content) {
+                    let identity = *identity.get_or_insert_with(|| blake3::hash(&raw));
+                    if !output.push(
+                        Location::Live {
+                            path: path.clone(),
+                            line: Some(line),
+                            identity: Some(identity),
+                        },
+                        content,
+                    ) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn diff(
+        &self,
+        pattern: &Regex,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) {
+        for (index, file) in self.review.files.iter().enumerate() {
+            if self.file_scope.is_some_and(|scope| scope != index) {
+                continue;
+            }
+            for (hunk_index, hunk) in file.hunks.iter().enumerate() {
+                for (line_index, row) in hunk.lines.iter().enumerate() {
+                    if cancel.is_cancelled() {
+                        return;
+                    }
+                    let (side, line) = match (row.base, row.current) {
+                        (Some(line), None) => (Side::Base, line),
+                        (None, Some(line)) => (Side::Current, line),
+                        _ => continue,
+                    };
+                    let content = file
+                        .source_line(side, line)
+                        .unwrap_or_default()
+                        .trim_end_matches(['\r', '\n']);
+                    if pattern.is_match(content)
+                        && !output.push(
+                            Location::Diff {
+                                file: Arc::clone(file),
+                                side,
+                                line: line as usize,
+                                cursor: Cursor {
+                                    file: index,
+                                    row: Row::Line(hunk_index, line_index),
+                                },
+                                version: self.review.generation,
+                            },
+                            content,
+                        )
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn excerpt(text: &str) -> String {
+    let end = text.floor_char_boundary(text.len().min(384));
+    text[..end].to_owned()
+}
+
+/// Lower scores prefer contiguous matches, then smaller gaps and earlier starts.
+fn fuzzy_score(path: &str, query: &str) -> Option<(bool, usize, usize)> {
+    if let Some(start) = path.find(query) {
+        return Some((false, 0, start));
+    }
+    let mut letters = path.char_indices();
+    let mut start = None;
+    let mut end = 0;
+    for next in query.chars() {
+        let (index, letter) = letters.find(|&(_, letter)| letter == next)?;
+        start.get_or_insert(index);
+        end = index + letter.len_utf8();
+    }
+    let start = start?;
+    Some((true, end - start - query.len(), start))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::{fs, path::Path, process::Command};
+
+    use super::*;
+    use crate::vcs::{VcsBackend, git::GitBackend};
+
+    fn git(root: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "user.name=Search Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn fixture() -> (tempfile::TempDir, Query, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        git(root, &["init"]);
+        fs::write(root.join(".gitignore"), "artifact.txt\n").unwrap();
+        fs::write(root.join("source.rs"), "RED needle\nKEPT needle\n").unwrap();
+        fs::write(root.join("deleted.rs"), "DELETED needle\n").unwrap();
+        fs::write(root.join("stable.txt"), "STABLE needle\n").unwrap();
+        git(root, &["add", "."]);
+        git(root, &["commit", "-m", "search test"]);
+        fs::write(root.join("source.rs"), "BLUE needle\nKEPT needle\n").unwrap();
+        fs::remove_file(root.join("deleted.rs")).unwrap();
+        fs::write(root.join("artifact.txt"), "IGNORED needle\n").unwrap();
+        #[cfg(target_os = "linux")]
+        let unusual = {
+            use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+            PathBuf::from(OsString::from_vec(b"non utf8 \xff\nname.txt".to_vec()))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let unusual = PathBuf::from("non ascii ž\nname.txt");
+        fs::write(root.join(&unusual), "UNICODE žirafa needle\n").unwrap();
+        let workspace = GitBackend.discover(root).unwrap().unwrap();
+        let files = workspace.source_paths().unwrap().into();
+        let base = GitBackend.resolve_base(&workspace, "HEAD").unwrap();
+        let cancel = CancellationToken::new();
+        let comparison = GitBackend.compare(&workspace, &base, &cancel).unwrap();
+        let review = Arc::new(Review::build(&comparison, Default::default(), &cancel).unwrap());
+        let query = Query {
+            id: 2,
+            scope: Scope::Repo,
+            query: "needle".into(),
+            workspace,
+            files,
+            review,
+            file_scope: None,
+            notes: Vec::new(),
+        };
+        (temp, query, unusual)
+    }
+
+    fn collect(query: Query) -> (Vec<Hit>, Status) {
+        let (mut rows, mut status) = (Vec::new(), Status::Working);
+        run(query, &CancellationToken::new(), |batch| match batch {
+            Batch::Hits(2, hits) => rows.extend(hits),
+            Batch::Done(2, result) => status = result,
+            _ => panic!("wrong query generation"),
+        });
+        (rows, status)
+    }
+
+    #[test]
+    fn live_paths_exclude_ignored_files_and_preserve_unusual_names() {
+        let (_temp, query, unusual) = fixture();
+        let (rows, status) = collect(query);
+        assert!(matches!(status, Status::Ready { .. }));
+        let snippets: Vec<_> = rows.iter().map(|row| row.snippet.as_str()).collect();
+        assert_eq!(
+            snippets,
+            [
+                "UNICODE žirafa needle",
+                "BLUE needle",
+                "KEPT needle",
+                "STABLE needle"
+            ]
+        );
+        assert!(
+            matches!(&rows[0].location, Location::Live { path, line: Some(0), identity: Some(_) } if *path == unusual)
+        );
+
+        let (_temp, mut query, _) = fixture();
+        query.scope = Scope::Changed;
+        let (rows, _) = collect(query);
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|row| !row.snippet.contains("STABLE")));
+    }
+
+    #[test]
+    fn diff_search_carries_both_sides_and_honors_single_file_scope() {
+        let (_temp, mut query, _) = fixture();
+        query.scope = Scope::Diff;
+        query.file_scope = query
+            .review
+            .files
+            .iter()
+            .position(|file| file.path == Path::new("source.rs"));
+        let (rows, _) = collect(query);
+        assert_eq!(rows.len(), 2);
+        assert!(matches!(
+            &rows[0].location,
+            Location::Diff {
+                side: Side::Base,
+                line: 0,
+                ..
+            }
+        ));
+        assert_eq!(rows[0].snippet, "RED needle");
+        assert!(matches!(
+            &rows[1].location,
+            Location::Diff {
+                side: Side::Current,
+                line: 0,
+                ..
+            }
+        ));
+        assert_eq!(rows[1].snippet, "BLUE needle");
+        let (_temp, mut query, _) = fixture();
+        query.scope = Scope::Diff;
+        let (rows, _) = collect(query);
+        assert!(rows.iter().any(|row| matches!(&row.location, Location::Diff { file, side: Side::Base, .. } if file.path == Path::new("deleted.rs"))));
+    }
+
+    #[test]
+    fn empty_invalid_bounded_and_cancelled_queries_have_distinct_outcomes() {
+        let (temp, mut query, _) = fixture();
+        query.query = String::new();
+        assert!(collect(query).0.is_empty());
+        drop(temp);
+        let (_temp, mut query, _) = fixture();
+        query.query = "[".into();
+        assert!(
+            matches!(collect(query).1, Status::Error(error) if error.contains("Invalid regex"))
+        );
+        let (_temp, query, _) = fixture();
+        fs::write(
+            query.workspace.root.join("a-many.txt"),
+            "repeat needle\n".repeat(RESULT_LIMIT + 10),
+        )
+        .unwrap();
+        let cancel = CancellationToken::new();
+        let mut partial = Vec::new();
+        run(
+            Query {
+                workspace: query.workspace.clone(),
+                review: Arc::clone(&query.review),
+                files: Arc::clone(&query.files),
+                notes: Vec::new(),
+                query: query.query.clone(),
+                scope: query.scope,
+                id: query.id,
+                file_scope: None,
+            },
+            &cancel,
+            |batch| {
+                assert!(matches!(batch, Batch::Hits(2, _)));
+                partial.push(batch);
+                cancel.cancel();
+            },
+        );
+        assert_eq!(partial.len(), 1);
+        let (rows, status) = collect(query);
+        assert_eq!(rows.len(), RESULT_LIMIT);
+        assert!(matches!(
+            status,
+            Status::Ready {
+                result_limit: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn fuzzy_matching_prefers_contiguous_names_and_accepts_unicode() {
+        assert!(fuzzy_score("src/notes.rs", "notes") < fuzzy_score("notes/te.rs", "ntrs"));
+        assert!(fuzzy_score("src/žirafa.rs", "žrf").is_some());
+        assert!(fuzzy_score("src/žirafa.rs", "žzx").is_none());
+    }
+}

@@ -67,7 +67,7 @@ fn review_app() -> App {
         comparison: comparison.into(),
         review: review.into(),
         refs: vec!["feature/one".into(), "feature/two".into()],
-        files: Vec::new(),
+        files: Default::default(),
         watch: None,
         directives: None,
         protections: Vec::new(),
@@ -168,7 +168,10 @@ fn delay_and_popup_cover_every_prefix_with_contextual_hints() {
             hints.iter().any(|(label, _, _)| *label == continuation),
             "{prefix}"
         );
-        assert!(!hints.iter().any(|(label, _, _)| *label == "/"));
+        assert_eq!(
+            hints.iter().any(|(label, _, _)| *label == "/"),
+            prefix == ' '
+        );
         let screen = render(&mut app);
         assert!(screen.contains(app.chord_label().unwrap()));
         input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);

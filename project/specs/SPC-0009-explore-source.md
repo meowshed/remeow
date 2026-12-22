@@ -2,7 +2,7 @@
 id: SPC-0009
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-22
 states: [REQ-0007]
 ---
 
@@ -32,8 +32,8 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
 
 ## Behaviour
 
-- `R` switches between Review and Explore. Leader `f` filters repository
-  paths by text and opens the selected file. `:open PATH` takes a repository
+- `R` switches between Review and Explore. Leader `f` opens the [fuzzy file
+  picker](SPC-0028-search-and-quickfix.md). `:open PATH` takes a repository
   path and completes textual paths. Quote a path with spaces. Use `j/k`,
   `gg/G`, or `Ctrl-d/u` to move through a file. `/` searches for a literal
   string, with `n/N` to repeat the search forwards or backwards.

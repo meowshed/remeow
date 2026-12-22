@@ -34,7 +34,7 @@ pub(crate) struct RepositoryView {
     pub review: Arc<Review>,
     pub worktrees: Vec<WorkspaceLocation>,
     pub refs: Vec<String>,
-    pub files: Vec<PathBuf>,
+    pub files: Arc<[PathBuf]>,
     pub watch: Option<WatchRead>,
     pub directives: Option<directives::State>,
     pub protections: Vec<protection::Entry>,
@@ -283,7 +283,7 @@ impl RepositoryScan {
         } else {
             Vec::new()
         };
-        let files = workspace.source_paths().unwrap_or_default();
+        let files = workspace.source_paths().unwrap_or_default().into();
         let mut directives = directives::State::load(&comparison, cancel);
         let protections = match protection::load(&workspace, cancel) {
             Ok(entries) => entries,

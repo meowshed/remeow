@@ -77,6 +77,9 @@ impl App {
         if let Some(available) = self.reject_available(command) {
             return available;
         }
+        if let Some(available) = self.search_available(command) {
+            return available;
+        }
         if let Some(available) = self.auxiliary_available(command) {
             return available;
         }
@@ -245,6 +248,7 @@ impl App {
         if self.modal.is_some()
             && matches!(command, Command::Cancel | Command::Close | Command::Help)
         {
+            self.close_picker();
             self.modal = None;
             self.hits = HitMap::default();
             return Update::Redraw;
@@ -321,6 +325,9 @@ impl App {
         }
         if let Some(update) = self.reject_action(&action) {
             self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.search_command(command) {
             return update;
         }
         if let Some(update) = self.auxiliary_action(&action) {

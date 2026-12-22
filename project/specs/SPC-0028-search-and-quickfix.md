@@ -1,0 +1,72 @@
+---
+id: SPC-0028
+artifact: spec
+status: live
+revised: 2026-12-22
+states: [REQ-0016]
+---
+
+# Search and Quickfix
+
+## Scope
+
+The shared picker searches file names, current source, review rows and saved
+directives in Explore and Review.
+
+## Behaviour
+
+Leader `f` finds files in the latest observed source catalog. Case-insensitive
+matching prefers contiguous text and also accepts ordered letters from the
+path. Results show review marks for changed, accepted and needs-fix files.
+
+Leader `/` searches a case-sensitive Unicode regular expression one line at
+a time. `Ctrl-s` cycles the search scope.
+
+| Scope | Search input |
+| --- | --- |
+| Repo | Regular working files from the current source catalog |
+| Changed files | Working files in that catalog and in the active comparison |
+| Diff only | Removed and added rows on their respective sides of the active comparison, including folds and off-screen rows. The `f` filter limits this scope to the current file. |
+| Directives | Stored directive text, including resolved directives. Each hit opens the directive history. |
+
+Use the arrow keys to select a result. In wide terminals the preview shows
+source context with syntax styling where a parser is available. Enter opens the
+result. `Ctrl-v` opens source in the Context Split where terminal width permits.
+A diff jump unfolds its target without changing the saved acceptance mark. A
+working-tree text result opens only if its observed contents still match. A diff
+result is actionable for its original comparison generation.
+
+`Ctrl-p` adds the selected current file or exact source line to the context
+basket once its preview is ready. Remeow verifies the source catalog and file
+contents before persisting the pin. The pinned excerpt can be included in the
+next handoff. Historical results retain their source side and can be inspected
+in a split or in Review.
+
+`Ctrl-q` copies the results currently received into Quickfix. `]q` and `[q`
+cycle entries. The drawer also accepts Enter or mouse selection. Further
+searching leaves the saved list intact. `:quickfix_clear` returns the drawer
+to the directive list. Quickfix belongs to the current worktree and clears
+when changing worktrees.
+
+`/` searches literally in the focused source, context pane or Review
+projection. `n` and `N` repeat with wraparound. To search changed lines behind
+folds in Review, use the Diff only scope.
+
+## Boundary
+
+In Git, the catalog lists tracked and nonignored untracked paths. In a plain
+folder it follows the Explore directory catalog and its ignore rules. Readers
+read up to 1 MiB per file without following symlinks. Live grep takes at most
+200 results and scans up to 100,000 paths or roughly 96 MiB of text per query.
+Search workers stream batches for the active input, preserve selection as the
+list grows and discard results from superseded queries. Leader `s` shows the
+availability of the workspace-symbol provider. That provider is tracked in
+[#19](https://github.com/meowshed/remeow/issues/19).
+
+## Failure paths
+
+The picker reports its result cap, scan cap and invalid expressions. It skips
+missing files, non-UTF-8 content, binaries and nonregular files during grep.
+When a current result or its catalog membership changes, search again before
+pinning. When a comparison is refreshed or replaced, repeat diff search to
+get results for the new generation.
