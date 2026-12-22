@@ -140,7 +140,7 @@ impl Manifest {
 
     fn target(&mut self) -> Result<Option<Workspace>> {
         ensure!(
-            !self.members.is_empty() && self.members.len() <= MEMBER_LIMIT,
+            self.members.len() <= MEMBER_LIMIT,
             "saved workspace session has invalid membership"
         );
         for member in &mut self.members {
@@ -371,7 +371,8 @@ impl App {
             return None;
         };
         let member = &self.sessions.manifest.members[index];
-        (self.sessions.manifest.active.as_ref() != Some(&member.identity)).then_some(index)
+        (self.sessions.detached || self.sessions.manifest.active.as_ref() != Some(&member.identity))
+            .then_some(index)
     }
 
     pub(super) fn workspace_session_action(&mut self, action: &Invocation) -> Option<Update> {
@@ -695,7 +696,9 @@ impl App {
                         Node::Member(index) => {
                             let member = &self.sessions.manifest.members[index];
                             member.label(
-                                self.sessions.manifest.active.as_ref() == Some(&member.identity),
+                                !self.sessions.detached
+                                    && self.sessions.manifest.active.as_ref()
+                                        == Some(&member.identity),
                             )
                         }
                     })
