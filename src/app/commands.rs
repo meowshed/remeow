@@ -279,6 +279,12 @@ impl App {
             self.directives.notice = None;
             return Update::Redraw;
         }
+        if self.modal.is_none() && command != Command::Cancel {
+            self.binding_notice = None;
+            self.handoff_notice = None;
+            self.worktree_task_notice = None;
+            self.checkpoint_notice = None;
+        }
         self.chord = None;
         if let Some(Modal::Prompt(prompt)) = &mut self.modal
             && command == Command::Cancel

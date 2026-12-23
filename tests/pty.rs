@@ -1650,8 +1650,21 @@ settings = config(
         }
     };
     let initial = wait_binding(&mut terminal, "chosen")?;
-    // The effect commits before the TUI receives its completion and refreshes.
     terminal.expect(b"BRAVO", before_binding)?;
+    terminal.expect_visible("Connected BRAVO")?;
+    terminal.send(b":open base\r")?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_hidden("Connected BRAVO")?;
+    terminal.send(b"cACTUAL_DIRECTIVE_FEEDBACK\r")?;
+    terminal.expect_visible("Directive saved")?;
+    assert_eq!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .id,
+        initial
+    );
     let after = terminal.output.len();
     terminal.send(b" n")?;
     terminal.expect(b"New agent session", after)?;
