@@ -36,14 +36,41 @@ case "$version" in
 esac
 target=$(rustc -vV | sed -n 's/^host: //p')
 case "$target" in
-    aarch64-apple-darwin|x86_64-unknown-linux-gnu) ;;
+    aarch64-apple-darwin|x86_64-apple-darwin|\
+    aarch64-unknown-linux-gnu|x86_64-unknown-linux-gnu|\
+    aarch64-unknown-linux-musl|x86_64-unknown-linux-musl) ;;
     *) printf 'The alpha package matrix does not include %s\n' "$target" >&2; exit 1 ;;
 esac
+if [[ ${PACKAGE_TARGET:-$target} != "$target" ]]; then
+    printf 'Expected native compiler for %s, got %s\n' "$PACKAGE_TARGET" "$target" >&2
+    exit 1
+fi
 
 cargo build --locked --release --bin remeow --target "$target" --target-dir "$build_dir" \
     --message-format json-render-diagnostics > "$stage/build.jsonl"
 cargo metadata --locked --format-version 1 --filter-platform "$target" > "$stage/metadata.json"
 binary="$build_dir/$target/release/remeow"
+case "$target" in
+    aarch64-apple-darwin) test "$(lipo -archs "$binary")" = arm64 ;;
+    x86_64-apple-darwin) test "$(lipo -archs "$binary")" = x86_64 ;;
+    *-linux-*)
+        case "$target" in
+            aarch64-*) machine='AArch64' ;;
+            x86_64-*) machine='Advanced Micro Devices X86-64' ;;
+        esac
+        LC_ALL=C readelf -h "$binary" | grep -Eq "Machine:[[:space:]]+$machine$"
+        segments=$(LC_ALL=C readelf -l "$binary")
+        case "$target" in
+            *-gnu) grep -q 'ld-linux' <<< "$segments" ;;
+            *-musl)
+                if grep -Eq 'INTERP|Requesting program interpreter' <<< "$segments"; then
+                    printf 'Expected a static musl executable\n' >&2
+                    exit 1
+                fi
+                ;;
+        esac
+        ;;
+esac
 
 name="remeow-$version-$target"
 bundle="$stage/$name"
@@ -119,8 +146,9 @@ if missing:
     print("Dependency notices for further review:", ", ".join(missing))
 PYTHON
 
-workspace="$stage/smoke-worktree"
-git init -q --initial-branch=main "$workspace"
+source_repo="$stage/smoke-repo"
+git init -q --initial-branch=main "$source_repo"
+workspace="$source_repo"
 commit() {
     git -C "$workspace" -c user.name='ReMeow Candidate' \
         -c user.email='candidate@example.invalid' -c commit.gpgsign=false \
@@ -129,6 +157,8 @@ commit() {
 printf 'initial\n' > "$workspace/review.txt"
 git -C "$workspace" add review.txt
 commit 'Initial fixture'
+workspace="$stage/smoke-worktree"
+git -C "$source_repo" worktree add --quiet -b candidate-smoke "$workspace"
 export XDG_CONFIG_HOME="$stage/config" XDG_STATE_HOME="$stage/state"
 "$app" --workspace "$workspace" agents install opencode --scope user \
     --server http://127.0.0.1:4096 --dry-run --json |

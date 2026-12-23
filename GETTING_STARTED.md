@@ -8,8 +8,10 @@ the review session, filesystem checkpoint and shared threads.
 
 Unpack the archive for your platform. Add the executable and bundled
 agent helpers to your PATH.
-The candidate builds cover macOS ARM64 and Linux x86_64. The Linux archive
-from CI is built on Debian 12 (Bookworm) and checked on Ubuntu 22.04.
+Candidate builds cover macOS and Linux on x86_64 and ARM64. Choose the
+`-linux-gnu` archive on glibc distributions and the `-linux-musl` archive
+on Alpine Linux. The CI builds use Debian 12 (Bookworm) for glibc and
+Alpine for static musl. Both glibc architectures are checked on Ubuntu 22.04.
 
 ```sh
 release=/absolute/path/to/unpacked/remeow

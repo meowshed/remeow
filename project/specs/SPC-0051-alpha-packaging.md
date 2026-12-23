@@ -10,19 +10,21 @@ states: [REQ-0052]
 
 ## Scope
 
-The candidate matrix builds native Linux x86_64 and macOS ARM64 archives.
+The candidate matrix builds x86_64 and ARM64 archives for macOS and Linux.
+Linux has separate glibc and static musl builds.
 The [Alpha candidate workflow](../../.github/workflows/candidate.yml)
-verifies both archives on the runners and records their checksums in
-the job summaries. The packaging command keeps local copies for review.
+verifies each archive on a native runner, records the checksums in the
+job summaries and exposes the archives as CI artifacts. The packaging
+command keeps local copies for review.
 
 ## Boundary
 
 The packaging command reads a committed Git revision and builds its locked
 Rust source on the matching host. Cargo supplies the package version.
 The archive records the revision, target triple and compiler version.
-The Linux CI job uses a pinned Rust image based on Debian 12 (Bookworm)
-and checks the resulting binary in an Ubuntu 22.04 x86_64 container.
-Local Linux builds use the host's compiler and C library.
+Linux CI uses pinned Rust images based on Debian 12 (Bookworm) for
+glibc and Alpine for musl. It checks glibc binaries in native Ubuntu
+22.04 containers. Local Linux builds use the host's compiler and C library.
 
 ## Behaviour
 
@@ -45,12 +47,13 @@ the outstanding reviews remain visible. Project distribution terms and
 notice review are tracked in [#129](https://github.com/meowshed/remeow/issues/129).
 The command provides a SHA-256 checksum beside the archive.
 
-The packaging command verifies the checksum and unpacks the archive
-in a temporary directory. It checks the binary version, packet schema,
+The packaging command checks the native binary architecture and Linux ABI,
+verifies the checksum and unpacks the archive in a temporary directory.
+It checks the binary version, packet schema,
 helper modes, plugin files and the unchanged project license. It also
-verifies that a checkpoint diff shows a committed edit in a clean fixture
-worktree. The GitHub workflow
-runs the same command for both platform targets. The Linux compatibility
+verifies that a checkpoint diff shows a committed edit in a clean linked
+Git worktree. The GitHub workflow runs the same command for the six Unix
+targets. The glibc compatibility
 check requires the extracted binary to report its version and return its
 packet schema with empty standard error on Ubuntu 22.04.
 
