@@ -18,6 +18,8 @@ revised: 2026-12-22
 Remeow MUST restore the review session and its retained snapshots from locally retained data after restart.
 
 Verification and scope are specified in [#7](https://github.com/meowshed/remeow/issues/7).
+The bundled runtime update and compatibility checks are tracked in
+[#122](https://github.com/meowshed/remeow/issues/122).
 
 ## REQ-0012
 

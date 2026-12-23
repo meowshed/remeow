@@ -19,7 +19,7 @@ lsp-types = "0.97"
 notify = "8"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 regex = "1"
-rusqlite = { version = "0.39", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 starlark = "0.14.3"
