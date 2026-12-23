@@ -18,6 +18,8 @@ revised: 2026-12-22
 Remeow MUST identify the backend, workspace and exact comparison endpoints represented by each review view.
 
 Verification and scope are specified in [#4](https://github.com/meowshed/remeow/issues/4).
+The historical object reuse and release-mode probe are tracked in
+[#117](https://github.com/meowshed/remeow/issues/117).
 
 ## REQ-0006
 
