@@ -437,6 +437,31 @@ fn empty_and_sha256_git_worktrees_have_explicit_compare_endpoints() {
 }
 
 #[test]
+fn worktree_preview_rejects_reserved_and_expanded_branch_names() {
+    let area = tempfile::tempdir().unwrap();
+    let repo = Repo::new("sha1");
+    repo.write("base.txt", "original\n");
+    repo.commit_all("base");
+    repo.git(&["switch", "-c", "previous-branch"]);
+    repo.git(&["switch", "main"]);
+
+    let backend = GitBackend;
+    let source = backend.discover(repo.root()).unwrap().unwrap();
+    let before = backend.workspaces(&source).unwrap();
+    let target = area.path().join("checkout");
+    for branch in ["HEAD", "@{-1}"] {
+        assert!(
+            backend
+                .preview_worktree(&source, &target, branch, "HEAD")
+                .is_err(),
+            "preview accepted an invalid literal branch name {branch}"
+        );
+    }
+    assert!(!target.exists());
+    assert_eq!(backend.workspaces(&source).unwrap(), before);
+}
+
+#[test]
 fn worktree_creation_pins_its_commit_and_rejects_branch_or_path_collisions() {
     let area = tempfile::tempdir().unwrap();
     let repo = Repo::new("sha1");

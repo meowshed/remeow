@@ -205,7 +205,8 @@ ReMeow MUST let the reviewer approve a new Git worktree and send a structured
 task in the chosen worktree, using its own binding and checkpoint. A later
 launch or handoff failure MUST leave the created checkout recoverable.
 
-Verification and scope are specified in [#46](https://github.com/meowshed/remeow/issues/46).
+Verification and scope are specified in [#46](https://github.com/meowshed/remeow/issues/46)
+and [#162](https://github.com/meowshed/remeow/issues/162).
 
 ## REQ-0038
 
