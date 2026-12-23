@@ -38,7 +38,8 @@ def purl(kind, name, version):
 
 def document(names, opener, revision=None):
     with opener("BUILD.txt") as stream:
-        version, target, recorded_revision = stream.read().decode("utf-8").splitlines()[:3]
+        build = stream.read().decode("utf-8").splitlines()
+    version, target, recorded_revision = build[:3]
     version = version.removeprefix("Version ")
     target = target.removeprefix("Target ")
     recorded_revision = recorded_revision.removeprefix("Source revision ")
@@ -58,6 +59,9 @@ def document(names, opener, revision=None):
         "licenses": [{"license": {"id": "Apache-2.0"}}],
         "properties": [property_value("target", target), property_value("source-revision", recorded_revision)],
     })
+    for line in build[3:]:
+        if line.startswith("Signing "):
+            root["properties"].append(property_value("platform-signing", line.removeprefix("Signing ")))
 
     components = []
     for package in inventory["packages"]:
