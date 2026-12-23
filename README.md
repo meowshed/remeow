@@ -133,6 +133,8 @@ The [Pi preset](project/specs/SPC-0047-pi-integration.md) opens a native
 interactive Pi session with a `/remeow` command for queue pickup.
 The [Copilot CLI preset](project/specs/SPC-0048-copilot-integration.md)
 binds a native Copilot session and uses a local review pickup skill.
+The [Antigravity CLI preset](project/specs/SPC-0049-agy-integration.md)
+uses a native plugin to identify local conversations for review pickup.
 
 Use `remeow agents list` to inspect installed integration pieces. Use
 `remeow agents install PRESET --scope user --dry-run` to preview Codex or
