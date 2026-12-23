@@ -262,9 +262,10 @@ class Codex:
                                  "--review-session", self.review_session, "receive", identity])
             instructions = (
                 f"Read queued ReMeow deliveries with {prefix} list and new thread events with "
-                f"{prefix} comments list. Claim an exact delivery by ID. Post replies in the "
-                "matching thread with stable request IDs, then acknowledge that delivery and "
-                "checkpoint the comment cursor after processing. Leave thread resolution to the reviewer."
+                f"{prefix} comments list. Use claim HANDOFF_ID and ack HANDOFF_ID for a review packet. "
+                "Use comments delivery CHAT_ID and comments ack CHAT_ID for a chat message. "
+                "Post replies in the matching thread with stable request IDs and the delivery ID. "
+                "Checkpoint the comments cursor after processing the page. Leave thread resolution to the reviewer."
             )
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": hook, "additionalContext": instructions,

@@ -60,8 +60,10 @@ export default function remeow(pi: ExtensionAPI) {
         "Read the ReMeow review queue and unread thread messages for this Pi session.",
         command + " list",
         command + " comments list",
-        "Claim the exact delivery ID with claim DELIVERY_ID. Reply using comments post with a stable request ID.",
-        "Acknowledge the delivery and checkpoint the comments cursor after processing the page.",
+        "Use claim HANDOFF_ID and ack HANDOFF_ID for a review packet.",
+        "For a chat message use comments delivery CHAT_ID and comments ack CHAT_ID.",
+        "Reply using comments post with a stable request ID and the delivery ID.",
+        "Checkpoint the comments cursor after processing the entire page.",
         "The reviewer resolves threads in ReMeow.",
         args,
       ].filter(Boolean).join("\n"))

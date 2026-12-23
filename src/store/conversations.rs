@@ -285,6 +285,38 @@ impl Store {
         Ok(false)
     }
 
+    pub fn delivered_message(
+        &self,
+        access: &CommentAccess<'_>,
+        delivery_id: &str,
+    ) -> Result<(Message, ConversationReceipt)> {
+        self.verified_agent(access.session, access.binding, access.observed)?;
+        let message = parse_chat_id(delivery_id).context("provide a chat delivery ID")?;
+        self.connection
+            .query_row(
+                &format!(
+                    "SELECT {}, d.acknowledged
+                     FROM conversation_delivery d JOIN thread_message m ON m.id = d.message_id
+                     WHERE d.message_id = ?1 AND d.session_id = ?2 AND d.binding_id = ?3",
+                    threads::MESSAGE_COLUMNS
+                ),
+                params![message, access.session, access.binding],
+                |row| {
+                    Ok((
+                        threads::message_row(row, 0)?,
+                        ConversationReceipt {
+                            delivery_id: delivery_id.to_owned(),
+                            message_id: message,
+                            binding: access.binding,
+                            acknowledged: row.get(7)?,
+                        },
+                    ))
+                },
+            )
+            .optional()?
+            .context("delivery is unavailable for this binding")
+    }
+
     pub fn acknowledge_message(
         &mut self,
         access: &CommentAccess<'_>,

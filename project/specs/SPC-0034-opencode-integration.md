@@ -100,8 +100,10 @@ observation in the user's ReMeow state directory. The receiver verifies
 the endpoint, worktree and active binding before addressing the registered
 `remeow` command to that session with the delivery ID. OpenCode queues the
 command if the session becomes busy after the readiness check. The command
-handles only the named delivery. The receiver fetches its contents and
-acknowledges them through the existing CLI.
+handles only the named delivery. The receiver uses `claim` and `ack` for
+a review packet and `comments delivery` and `comments ack` for a chat ID.
+Neither path advances the shared comments cursor. When handling a page
+during manual pickup, the receiver checkpoints after processing the page.
 
 Notification requires an idle session and no outstanding permission request.
 A failed readiness check leaves the item eligible for retry. Once a command
