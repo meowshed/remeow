@@ -58,16 +58,19 @@ def verify_attestations(archive, sbom, repo, ref, revision):
         raise ValueError("the verified CycloneDX predicate does not match the supplied SBOM")
 
 
-def verify_tagged_signing(sbom, ref):
-    if not ref.startswith("refs/tags/"):
+def verify_tagged_signing(sbom, ref, expected_target=None):
+    tagged = ref.startswith("refs/tags/")
+    if not tagged and expected_target is None:
         return
     application = json.loads(sbom.read_text(encoding="utf-8"))["metadata"]["component"]
-    if ref != f"refs/tags/v{application['version']}":
+    if tagged and ref != f"refs/tags/v{application['version']}":
         raise ValueError("candidate version does not match the release tag")
     metadata = {p["name"]: p["value"] for p in application["properties"]}
     target = metadata["remeow:target"]
+    if expected_target is not None and target != expected_target:
+        raise ValueError(f"candidate target {target} does not match {expected_target}")
     expected = NATIVE_SIGNING.get(target)
-    if expected and metadata.get("remeow:platform-signing") != expected:
+    if tagged and expected and metadata.get("remeow:platform-signing") != expected:
         raise ValueError(f"missing verified platform signing for {target}")
 
 
@@ -79,6 +82,7 @@ def main():
     parser.add_argument("--repo", default="meowshed/remeow")
     parser.add_argument("--ref", required=True, help="expected Git ref, such as a release tag")
     parser.add_argument("--revision", required=True, help="expected full source commit ID")
+    parser.add_argument("--target", help="expected native target triple")
     args = parser.parse_args()
     try:
         if args.archive.resolve() == args.sbom.resolve():
@@ -88,7 +92,7 @@ def main():
             sys.executable, Path(__file__).with_name("release-sbom.py"), "verify",
             str(args.archive), str(args.sbom), "--revision", args.revision,
         ], check=True)
-        verify_tagged_signing(args.sbom, args.ref)
+        verify_tagged_signing(args.sbom, args.ref, args.target)
         verify_attestations(args.archive, args.sbom, args.repo, args.ref, args.revision)
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"release verification: {error}\n")

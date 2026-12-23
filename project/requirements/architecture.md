@@ -152,7 +152,7 @@ Verification and scope are specified in [#157](https://github.com/meowshed/remeo
 - revised: 2026-12-23
 - verification: behavioural
 - imposed: Candidate integrity decision
-- tests: [.github/workflows/release-integrity.yml, tools/verify-release.py, tools/test-repository-checks.py]
+- tests: [.github/workflows/release-integrity.yml, tools/verify-release.py, tools/promote-release.py, tools/test-repository-checks.py]
 
 A candidate integrity dry run MUST attest the verified candidate archive
 and CycloneDX inventory from protected `main`. A signing run MUST use a
@@ -161,5 +161,8 @@ timestamped Authenticode signatures before attesting the final archives.
 Verification MUST check the published checksums, signer workflow, source
 ref and revision, and the exact SBOM predicate. Both modes retain the
 outputs as workflow artifacts.
+Publication MUST use the complete verified signed distribution from the
+protected tag and check the hosted draft assets against the verified bytes.
 
-Verification and scope are specified in [#158](https://github.com/meowshed/remeow/issues/158).
+Verification and scope are specified in [#158](https://github.com/meowshed/remeow/issues/158)
+and [#181](https://github.com/meowshed/remeow/issues/181).

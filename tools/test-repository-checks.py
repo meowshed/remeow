@@ -25,6 +25,7 @@ COVERAGE = runpy.run_path(TOOLS / "check-coverage.py")
 SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 RELEASE = runpy.run_path(TOOLS / "verify-release.py")
 SIGNING = runpy.run_path(TOOLS / "signed-candidate.py")
+PROMOTION = runpy.run_path(TOOLS / "promote-release.py")
 
 
 class LicenseHeaders(unittest.TestCase):
@@ -173,10 +174,110 @@ class ReleaseSbom(unittest.TestCase):
             signed_sbom = output / sidecar.name
             RELEASE["verify_checksums"](output / checksums.name, (output / zip_path.name, signed_sbom))
             RELEASE["verify_tagged_signing"](signed_sbom, tag)
+            with self.assertRaisesRegex(ValueError, "candidate target"):
+                RELEASE["verify_tagged_signing"](signed_sbom, tag, "x86_64-pc-windows-msvc")
             expected["components"].pop()
             sidecar.write_text(json.dumps(expected), encoding="utf-8")
             modified = subprocess.run([*command, "verify", zip_path, sidecar], capture_output=True)
             self.assertIn(b"SBOM does not match", modified.stderr)
+
+
+class ReleasePromotion(unittest.TestCase):
+    tag = "v0.1.0-alpha"
+    revision = "a" * 40
+    repo = "meowshed/remeow"
+
+    def test_requires_exact_distribution_and_checks_each_native_target(self):
+        with TemporaryDirectory() as area:
+            root = Path(area)
+            for target in PROMOTION["TARGETS"]:
+                stem = f"remeow-0.1.0-alpha-{target}"
+                extension = "zip" if "windows" in target else "tar.gz"
+                for suffix in (extension, "cdx.json", f"{extension}.sha256"):
+                    (root / f"{stem}.{suffix}").touch()
+            with patch.object(subprocess, "run") as verify:
+                expected = PROMOTION["verify_distribution"](root, self.repo, self.tag, self.revision)
+                self.assertEqual(len(expected), 24)
+                self.assertEqual([call.args[0][-1] for call in verify.call_args_list],
+                                 list(PROMOTION["TARGETS"]))
+                (root / "another.zip").touch()
+                with self.assertRaisesRegex(ValueError, "unexpected distribution contents"):
+                    PROMOTION["verify_distribution"](root, self.repo, self.tag, self.revision)
+                self.assertEqual(verify.call_count, 8)
+
+    def test_retries_a_draft_and_rejects_modified_assets_before_publication(self):
+        promote = PROMOTION["promote"]
+        remote_assets = {}
+        remote_release = None
+        calls = []
+
+        def find_release(_repo, _tag):
+            if remote_release is None:
+                return None
+            return {**remote_release, "assets": [{"name": name} for name in remote_assets]}
+
+        def github(*arguments):
+            nonlocal remote_release
+            operation = arguments[1]
+            calls.append(operation)
+            if operation == "create":
+                remote_release = {"draft": True, "prerelease": True}
+            elif operation == "upload":
+                for name in arguments[3:arguments.index("--repo")]:
+                    path = Path(name)
+                    remote_assets[path.name] = path.read_bytes()
+            elif operation == "download":
+                output = Path(arguments[arguments.index("--dir") + 1])
+                for name, content in remote_assets.items():
+                    (output / name).write_bytes(content)
+            elif operation == "edit":
+                remote_release["draft"] = False
+            else:
+                self.fail(f"unexpected GitHub operation {operation}")
+
+        with TemporaryDirectory() as area, patch.dict(promote.__globals__, {
+            "verify_tag": lambda *_: None,
+            "verify_distribution": lambda *_: {"archive.zip", "archive.cdx.json"},
+            "find_release": find_release,
+            "gh": github,
+        }), redirect_stdout(StringIO()):
+            root = Path(area)
+            archive = root / "archive.zip"
+            sbom = root / "archive.cdx.json"
+            archive.write_bytes(b"checked archive")
+            sbom.write_bytes(b"checked inventory")
+
+            def go(mode):
+                promote(mode, root, self.repo, self.tag, self.revision, root / "notes.md")
+
+            go("stage")
+            self.assertEqual(calls, ["create", "upload", "download"])
+            remote_assets.pop(sbom.name)
+            with self.assertRaisesRegex(ValueError, "unexpected hosted assets"):
+                go("publish")
+            go("stage")
+            self.assertEqual(calls[-3:], ["download", "upload", "download"])
+            remote_assets[archive.name] = b"unexpected archive"
+            with self.assertRaisesRegex(ValueError, "hosted asset bytes differ"):
+                go("publish")
+            self.assertNotIn("edit", calls)
+
+            remote_assets[archive.name] = archive.read_bytes()
+            go("publish")
+            self.assertEqual(calls[-3:], ["download", "edit", "download"])
+            with self.assertRaisesRegex(ValueError, "unpublished prerelease draft"):
+                go("stage")
+
+    def test_requires_the_remote_tag_to_resolve_to_the_selected_commit(self):
+        verify_tag = PROMOTION["verify_tag"]
+        objects = [{"object": {"type": "tag", "sha": "b" * 40}},
+                   {"object": {"type": "commit", "sha": self.revision}}]
+        with patch.dict(verify_tag.__globals__, {"api": lambda *_: objects.pop(0)}):
+            verify_tag(self.repo, self.tag, self.revision)
+        with patch.dict(verify_tag.__globals__, {"api": lambda *_: {
+            "object": {"type": "commit", "sha": "c" * 40},
+        }}), self.assertRaisesRegex(ValueError, "remote tag"):
+            verify_tag(self.repo, self.tag, self.revision)
 
 
 class ReleaseIntegrity(unittest.TestCase):
