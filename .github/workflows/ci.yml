@@ -147,15 +147,3 @@ jobs:
             | all($required[]; $jobs[.].result == "success")
               and all(.[]; .result == "success" or .result == "skipped")
           ' <<< "$JOBS" || { jq 'map_values(.result)' <<< "$JOBS"; exit 1; }
-
-  transition:
-    name: Repository checks
-    needs: ci
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Preserve the existing required status during migration
-        env:
-          CI_RESULT: ${{ needs.ci.result }}
-        run: test "$CI_RESULT" = success

@@ -24,10 +24,15 @@ PRs check the scoped squash subject and issue trailers. Contributor authors sign
 
 The aggregate `CI` check requires successful formats, tooling, Rust and dependency jobs. It runs on PRs, merge groups, pushes to `main`, manual dispatch and the nightly schedule. A push can reuse a successful merge-group run only when the checkout has the exact same SHA. Each other revision receives the full gate.
 
-## Transition and failure paths
+The active `main` ruleset requires the `CI` check and the merge queue. It
+permits signed, linear squash merges, dismisses stale approvals and
+requires resolved review conversations. The queue checks all entries in
+each group, builds up to four entries and merges one PR at a time.
+GitHub takes the squash subject and body from the PR.
 
-`Repository checks` mirrors the aggregate check while GitHub's required
-status migrates to `CI`. During the transition the contribution job reports
-missing DCO sign-offs. The `REMEOW_REQUIRE_DCO` repository variable activates
-enforcement after the queue is verified. Required jobs that fail, are
-cancelled or unexpectedly skip prevent the aggregate check from passing.
+## Failure paths
+
+Required jobs that fail, are cancelled or unexpectedly skip prevent the
+aggregate check from passing. The `REMEOW_REQUIRE_DCO` repository variable
+enables the per-author sign-off gate. A missing sign-off fails contribution
+verification when enforcement is enabled.
