@@ -28,6 +28,7 @@ export default {
           const instructions = [
             "Read the ReMeow queue and new thread events for this session.",
             "Run these commands through your normal shell tool. Stop if the binding does not match.",
+            "When the invocation names a delivery, handle only that delivery.",
             prefix + " list",
             prefix + " comments list",
             "Claim an exact delivery with the same prefix followed by claim DELIVERY_ID.",

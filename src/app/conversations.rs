@@ -7,7 +7,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Modal, Update};
 use crate::{
-    adapter::{HostRequest, wake_profile},
+    adapter::{HostRequest, notify_queued, wake_profile},
     config::{
         Command, Settings,
         invocation::{Argument, Invocation},
@@ -102,6 +102,8 @@ impl Request {
                 binding,
                 body,
             } => {
+                let sender_workspace = workspace.clone();
+                let recipient = binding.clone();
                 let receipt = tokio::task::spawn_blocking(move || {
                     Store::open(&workspace)?.send_message(
                         DEFAULT_SESSION,
@@ -115,10 +117,20 @@ impl Request {
                     )
                 })
                 .await??;
+                let notice = notify_queued(
+                    sender_workspace,
+                    &recipient,
+                    receipt.delivery_id.clone(),
+                    true,
+                    settings,
+                    cancel,
+                )
+                .await
+                .unwrap_or_else(|| "Queued for pickup".into());
                 (
                     format!(
-                        "{} · Queued for pickup · binding #{}",
-                        receipt.delivery_id, receipt.binding
+                        "{notice} · {} · binding #{}",
+                        receipt.delivery_id, receipt.binding,
                     ),
                     true,
                 )

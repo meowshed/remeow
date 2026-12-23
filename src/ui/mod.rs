@@ -1736,10 +1736,21 @@ fn draw_handoff_preview(
         .scroll((offset, 0)),
         body,
     );
-    frame.render_widget(
-        Paragraph::new("Enter publish · j/k scroll · Esc cancel"),
-        footer,
-    );
+    let publish =
+        if crate::adapter::wake_profile(&app.settings, &plan.binding.observation.adapter, false)
+            .is_some()
+            && plan
+                .binding
+                .observation
+                .target
+                .fields
+                .contains_key("observation_file")
+        {
+            "Enter publish and notify · j/k scroll · Esc cancel"
+        } else {
+            "Enter publish · j/k scroll · Esc cancel"
+        };
+    frame.render_widget(Paragraph::new(publish), footer);
     hits.insert(footer, Hit::Action(Invocation::plain(Command::Choose)));
 }
 

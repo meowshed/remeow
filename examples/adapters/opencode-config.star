@@ -3,6 +3,8 @@ server = "http://127.0.0.1:4096"
 helper = "remeow-opencode"
 # Add your configured OpenCode provider/model IDs here.
 models = ["default"]
+# Enable notification through the plugin in this exact local session.
+notify = False
 environment = [
     "HOME", "PATH", "TMPDIR", "OPENCODE_PASSWORD", "OPENCODE_USERNAME",
     "REMEOW_OPENCODE_PASSWORD_FILE", "REMEOW_OPENCODE_BINARY", "REMEOW_BINARY",
@@ -20,6 +22,28 @@ terminal = [
     "--",
 ]
 
+def lifecycle():
+    result = {
+        "discover": "discover",
+        "launch": "launch",
+        "profiles": ["opencode-discover", "opencode-launch"],
+    }
+    if notify:
+        result["chat_wake_profile"] = "opencode-wake"
+        result["review_wake_profile"] = "opencode-wake"
+    return result
+
+wake_profiles = [
+    command_profile(
+        id = "opencode-wake",
+        purpose = "wake",
+        target_kind = "opencode",
+        parameters = {"delivery": "token"},
+        argv = [helper, "--server", "{target.server}", "wake", "{target.session}", "{arg.delivery}"],
+        env_allow = environment,
+    ),
+] if notify else []
+
 settings = config(
     command_profiles = [
         command_profile(
@@ -31,15 +55,12 @@ settings = config(
             argv = common + ["launch", "--model", "{arg.model}", "--"] + terminal, env_allow = environment,
             parameters = {"model": "token"},
         ),
-    ],
+    ] + wake_profiles,
     adapters = [
         adapter(
             id = "opencode", module = "opencode.star", review_delivery = False,
             agents = {"opencode": {"provider": "opencode", "models": models}},
-            lifecycle = {
-                "discover": "discover", "launch": "launch",
-                "profiles": ["opencode-discover", "opencode-launch"],
-            },
+            lifecycle = lifecycle(),
         ),
     ],
 )

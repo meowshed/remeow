@@ -2,7 +2,7 @@
 id: SPC-0017
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states: [REQ-0029]
 ---
 
@@ -49,6 +49,8 @@ Resolving a directive remains a human action.
 ## Behaviour
 
 Queue publication, a requested wake and acknowledgement are separate.
+A configured lifecycle `chat_wake_profile` requests a notification after
+publication. The request uses the active binding's saved observation.
 The message stays visible across restart. The receiver can reclaim it by
 reading its thread or replaying a known cursor. `:retry_message chat-ID`
 checks the original receipt and can invoke a configured wake profile.

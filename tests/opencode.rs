@@ -336,3 +336,63 @@ fn opencode_binds_exact_sessions_and_resumes_a_durable_review() {
         assert_eq!(response(&mut receive(&["activity"]))["activity"], activity);
     }
 }
+
+#[test]
+fn opencode_wake_retries_readiness_without_repeating_an_uncertain_submission() {
+    let fixture = Fixture::new();
+    let config = fs::read_to_string(&fixture.config).unwrap();
+    fs::write(
+        &fixture.config,
+        config.replace("notify = False", "notify = True"),
+    )
+    .unwrap();
+    let observe = |root: &Path| fixture.lifecycle(root, &["discover", "opencode"])[0].clone();
+    let primary = observe(&fixture.primary);
+    let other = observe(&fixture.other);
+    let binding = respond_with(
+        &mut fixture.cli(&fixture.primary, &["agent", "connect", "-", "--json"]),
+        &primary,
+    )["binding"]["id"]
+        .to_string();
+    let delivery = fixture.queue(&fixture.primary, "Retry after the session is idle");
+    let wake = |observed: &Value| {
+        fixture
+            .cli(
+                &fixture.primary,
+                &[
+                    "adapter",
+                    "wake",
+                    &delivery,
+                    "--binding",
+                    &binding,
+                    "--observed",
+                    observed["target"]["fields"]["observation_file"]
+                        .as_str()
+                        .unwrap(),
+                ],
+            )
+            .output()
+            .unwrap()
+    };
+    let fault = fixture.root.join("fault");
+    let calls = fixture.root.join("wake-log");
+    assert!(!wake(&other).status.success());
+    fs::write(&fault, "working").unwrap();
+    assert!(!wake(&primary).status.success());
+    assert!(!calls.exists());
+
+    fs::write(&fault, "uncertain").unwrap();
+    assert!(!wake(&primary).status.success());
+    fs::remove_file(fault).unwrap();
+    let repeated = wake(&primary);
+    assert!(!repeated.status.success());
+    assert!(String::from_utf8_lossy(&repeated.stderr).contains("notification already attempted"));
+    assert_eq!(
+        fs::read_to_string(calls).unwrap(),
+        format!("ReMeow delivery {delivery}\n")
+    );
+    let queue =
+        response(&mut fixture.receiver(&fixture.primary, &["receive", "ses_primary", "list"]));
+    assert_eq!(queue["queue"][0]["packet_id"], delivery);
+    assert_eq!(queue["queue"][0]["acknowledged"], false);
+}

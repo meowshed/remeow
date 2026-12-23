@@ -60,6 +60,15 @@ def main():
         data = [{"id": "fixture-permission"}] if fault == "permission" else []
     elif operation == "session.active":
         data = {"ses_" + first.name: {}} if fault == "working" else {}
+    elif operation == "command.list":
+        data = [{"name": "remeow"}]
+    elif operation == "session.command":
+        assert args[args.index("--param") + 1] == "sessionID=ses_" + first.name
+        body = json.loads(args[args.index("--data") + 1])
+        assert body["name"] == "remeow" and body["delivery"] == "queue"
+        with (root / "wake-log").open("a") as log:
+            log.write(body["text"] + "\n")
+        return int(fault == "uncertain")
     else:
         raise AssertionError(operation)
     print(json.dumps({"data": data}))

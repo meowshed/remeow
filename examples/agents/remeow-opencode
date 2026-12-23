@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 SESSION = re.compile(r"ses_[A-Za-z0-9]{1,100}")
 VERSION = re.compile(r"2\.5\.[0-9]+")
 MODEL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+(?:#[A-Za-z0-9_.-]+)?")
+DELIVERY = re.compile(r"(?:handoff-[a-f0-9]{64}|chat-[1-9][0-9]{0,18})")
 
 
 def require(condition, message):
@@ -128,7 +129,35 @@ class OpenCode:
         page = self.call("session.list", "directory=" + str(self.workspace),
                          "parentID=null", "archived=false", "limit=20")["data"]
         require(isinstance(page, list) and len(page) <= 20, "invalid OpenCode session list")
-        return [self.observation(item) for item in page]
+        return [self.save_observation(self.observation(item)) for item in page]
+
+    def state_directory(self):
+        state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "remeow"
+        require(state.is_absolute(), "provide an absolute ReMeow state directory")
+        for path in (state, state / "opencode"):
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            mode = path.lstat()
+            require(stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid()
+                    and mode.st_mode & (stat.S_IRWXG | stat.S_IRWXO) == 0,
+                    "OpenCode observations require a private ReMeow state directory")
+        return state / "opencode"
+
+    def observation_path(self, identity):
+        endpoint = urlsplit(self.server)
+        host = endpoint.hostname.replace(":", "_")
+        return self.state_directory() / f"{host}-{endpoint.port}-{identity}.json"
+
+    def save_observation(self, observation):
+        path = self.observation_path(observation["instance"])
+        observation["target"]["fields"]["observation_file"] = str(path)
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump(observation, handle)
+        try:
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return observation
 
     def observe(self, identity):
         require(SESSION.fullmatch(identity), "provide an exact OpenCode session ID")
@@ -166,23 +195,24 @@ class OpenCode:
                            capture_output=True, env=env, check=True, timeout=8)
         except (OSError, subprocess.SubprocessError) as error:
             raise ValueError(f"terminal launch could not be confirmed; reopen saved OpenCode session {identity}") from error
-        return observation
+        return self.save_observation(observation)
 
     def open(self, observation):
         command = [self.binary, "--server", self.server, "--session", observation["instance"]]
         os.chdir(self.workspace)
         os.execve(self.binary, command, self.environment)
 
-    def report(self, observation, binding, observed):
-        identity = observation["instance"]
+    def activity(self, identity):
         permissions = self.call("session.permission.list", "sessionID=" + identity)["data"]
         active = self.call("session.active")["data"]
         require(isinstance(permissions, list) and isinstance(active, dict),
                 "OpenCode did not return verifiable activity")
         if permissions:
-            state = "needs_attention"
-        else:
-            state = "working" if identity in active else "idle"
+            return "needs_attention"
+        return "working" if identity in active else "idle"
+
+    def report(self, observation, binding, observed):
+        state = self.activity(observation["instance"])
         now = time.time_ns()
         subprocess.run(
             [self.remeow, "agent", "--session", self.review_session, "--json",
@@ -191,9 +221,7 @@ class OpenCode:
             cwd=self.workspace, stdin=subprocess.DEVNULL, check=True, timeout=5,
         )
 
-    def receive(self, observation, action):
-        require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
-                "choose list, claim, ack, comments or activity")
+    def binding(self, observation):
         status = subprocess.run(
             [self.remeow, "agent", "--session", self.review_session, "--json", "status"],
             cwd=self.workspace, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=5,
@@ -201,9 +229,39 @@ class OpenCode:
         binding = json.loads(status.stdout)["binding"]
         require(binding is not None, "bind this OpenCode session to the worktree in ReMeow first")
         saved = binding["observation"]
+        if source := saved["target"]["fields"].get("observation_file"):
+            require(source == str(self.observation_path(observation["instance"])),
+                    "the ReMeow OpenCode observation path changed")
+            observation["target"]["fields"]["observation_file"] = source
         require(all(saved[key] == observation[key] for key in
                     ("version", "adapter", "provider", "instance", "workspace", "target")),
                 "the active ReMeow binding belongs to another OpenCode session")
+        return binding
+
+    def wake(self, observation, delivery):
+        require(DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
+        self.binding(observation)
+        identity = observation["instance"]
+        require(self.activity(identity) == "idle", "OpenCode is working or needs attention")
+        commands = self.call("command.list", "location[directory]=" + str(self.workspace))["data"]
+        require(any(row.get("name") == "remeow" for row in commands),
+                "OpenCode did not register the ReMeow pickup command")
+        observation_file = self.observation_path(identity)
+        marker = observation_file.with_suffix(f".{delivery}.wake")
+        try:
+            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError as error:
+            raise ValueError("notification already attempted; use native pickup to recover") from error
+        os.close(fd)
+        self.call(
+            "session.command", "sessionID=" + identity,
+            body={"name": "remeow", "text": "ReMeow delivery " + delivery, "delivery": "queue"},
+        )
+
+    def receive(self, observation, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
+                "choose list, claim, ack, comments or activity")
+        binding = self.binding(observation)
         binding_id = str(binding["id"])
         with tempfile.TemporaryDirectory(prefix="remeow-opencode-") as directory:
             observed = str(Path(directory) / "target.json")
@@ -223,7 +281,7 @@ class OpenCode:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", required=True)
-    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--workspace")
     parser.add_argument("--review-session", default="default")
     operations = parser.add_subparsers(dest="operation", required=True)
     operations.add_parser("discover")
@@ -233,10 +291,16 @@ def main():
     for operation in ("observe", "open"):
         command = operations.add_parser(operation)
         command.add_argument("session")
+    wake = operations.add_parser("wake")
+    wake.add_argument("session")
+    wake.add_argument("delivery")
     receive = operations.add_parser("receive")
     receive.add_argument("session")
     receive.add_argument("action", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.operation == "wake" and args.workspace is None:
+        args.workspace = str(Path.cwd())
+    require(args.workspace, "provide --workspace for this operation")
     client = OpenCode(args)
     if args.operation == "discover":
         print(json.dumps(client.discover()))
@@ -249,7 +313,10 @@ def main():
             return client.receive(observation, args.action)
         if args.operation == "open":
             client.open(observation)
-        print(json.dumps(observation))
+        if args.operation == "wake":
+            client.wake(observation, args.delivery)
+        else:
+            print(json.dumps(client.save_observation(observation)))
     return 0
 
 

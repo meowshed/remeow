@@ -26,7 +26,7 @@ use crate::{
     agent::Observation,
     config::{Purpose, Settings, Sources, load::prepare_adapter},
     packet::ReviewPacket,
-    store::{DEFAULT_SESSION, Store},
+    store::{AgentBinding, DEFAULT_SESSION, Store},
     vcs::Workspace,
 };
 use effects::{Effect, PublishFile};
@@ -112,6 +112,40 @@ pub(crate) fn wake_profile(settings: &Settings, adapter: &str, chat: bool) -> Op
     configured.or_else(|| {
         let legacy = format!("{adapter}-wake");
         (chat && settings.command_profiles.contains_key(&legacy)).then_some(legacy)
+    })
+}
+
+pub(crate) async fn notify_queued(
+    workspace: Workspace,
+    binding: &AgentBinding,
+    delivery: String,
+    chat: bool,
+    settings: Settings,
+    cancel: CancellationToken,
+) -> Option<String> {
+    let lifecycle = settings
+        .adapters
+        .get(&binding.observation.adapter)?
+        .value
+        .lifecycle
+        .as_ref()?;
+    if chat {
+        lifecycle.chat_wake_profile.as_ref()?;
+    } else {
+        lifecycle.review_wake_profile.as_ref()?;
+    }
+    let Some(path) = binding.observation.target.fields.get("observation_file") else {
+        return Some("Queued for pickup · reconnect the agent to enable notification".into());
+    };
+    let request = HostRequest {
+        observation: workspace.root.join(path),
+        workspace,
+        binding: binding.id,
+        delivery: Some(delivery),
+    };
+    Some(match request.run(settings, cancel).await {
+        Ok(()) => "Wake requested · awaiting acknowledgement".into(),
+        Err(error) => format!("Queued for pickup · notification unavailable · {error:#}"),
     })
 }
 

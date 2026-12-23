@@ -5,10 +5,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::{App, Modal, Update, explore::MajorMode};
 use crate::{
-    config::{Command, Storage, invocation::Invocation},
+    adapter::notify_queued,
+    config::{Command, Settings, invocation::Invocation},
     handoff::{self, Draft, Preview},
     packet::{Intent, MAX_INSTRUCTION_BYTES},
-    store::{DEFAULT_SESSION, QueueReceipt, Store},
+    store::{AgentBinding, DEFAULT_SESSION, QueueReceipt, Store},
     vcs::Workspace,
 };
 
@@ -37,13 +38,14 @@ pub enum Request {
         workspace: Workspace,
         draft: Draft,
         approval: String,
+        binding: Box<AgentBinding>,
     },
     Queue(Workspace),
 }
 
 pub(crate) enum Response {
     Preview(Draft, Box<Preview>),
-    Published(QueueReceipt),
+    Published(QueueReceipt, Option<String>),
     Queue(Vec<QueueReceipt>),
 }
 
@@ -55,32 +57,63 @@ impl Request {
         }
     }
 
-    pub(crate) fn run(
+    pub(crate) async fn run(
         self,
-        storage: Storage,
-        cancel: &CancellationToken,
+        settings: Settings,
+        cancel: CancellationToken,
     ) -> anyhow::Result<Response> {
+        let storage = settings.storage.clone();
         match self {
             Self::Preview { workspace, draft } => {
-                let plan = handoff::preview(&workspace, DEFAULT_SESSION, &draft, storage, cancel)?;
-                Ok(Response::Preview(draft, Box::new(plan)))
+                tokio::task::spawn_blocking(move || {
+                    let plan =
+                        handoff::preview(&workspace, DEFAULT_SESSION, &draft, storage, &cancel)?;
+                    Ok(Response::Preview(draft, Box::new(plan)))
+                })
+                .await?
             }
             Self::Publish {
                 workspace,
                 draft,
                 approval,
-            } => handoff::publish(
-                &workspace,
-                DEFAULT_SESSION,
-                &draft,
-                &approval,
-                storage,
-                cancel,
-            )
-            .map(Response::Published),
-            Self::Queue(workspace) => Store::open(&workspace)?
-                .queued_handoffs(DEFAULT_SESSION)
-                .map(Response::Queue),
+                binding,
+            } => {
+                let publish_workspace = workspace.clone();
+                let publish_cancel = cancel.clone();
+                let receipt = tokio::task::spawn_blocking(move || {
+                    handoff::publish(
+                        &publish_workspace,
+                        DEFAULT_SESSION,
+                        &draft,
+                        &approval,
+                        storage,
+                        &publish_cancel,
+                    )
+                })
+                .await??;
+                let notification = if receipt.binding_id == binding.id && !receipt.acknowledged {
+                    notify_queued(
+                        workspace,
+                        &binding,
+                        receipt.packet_id.clone(),
+                        false,
+                        settings,
+                        cancel,
+                    )
+                    .await
+                } else {
+                    None
+                };
+                Ok(Response::Published(receipt, notification))
+            }
+            Self::Queue(workspace) => {
+                tokio::task::spawn_blocking(move || {
+                    Store::open(&workspace)?
+                        .queued_handoffs(DEFAULT_SESSION)
+                        .map(Response::Queue)
+                })
+                .await?
+            }
         }
     }
 }
@@ -192,6 +225,7 @@ impl App {
                         workspace: workspace.clone(),
                         draft,
                         approval: plan.approval,
+                        binding: Box::new(plan.binding),
                     },
                     _ => return None,
                 }
@@ -251,7 +285,7 @@ impl App {
             Ok(Response::Queue(entries)) if waiting => {
                 self.modal = Some(Modal::Handoff(Dialog::Queue { entries, offset: 0 }));
             }
-            Ok(Response::Published(receipt)) => {
+            Ok(Response::Published(receipt, notification)) => {
                 if draft
                     .as_ref()
                     .is_some_and(|draft| draft.intent == Intent::Task)
@@ -265,9 +299,14 @@ impl App {
                 if waiting {
                     self.modal = None;
                 }
-                self.handoff_notice = Some(format!(
-                    "Queued iteration {} · awaiting acknowledgement",
-                    receipt.iteration
+                let state = if receipt.acknowledged {
+                    "Acknowledged"
+                } else {
+                    "awaiting acknowledgement"
+                };
+                self.handoff_notice = Some(notification.map_or_else(
+                    || format!("Queued iteration {} · {state}", receipt.iteration),
+                    |notice| format!("{notice} · iteration {}", receipt.iteration),
                 ));
                 return true;
             }
