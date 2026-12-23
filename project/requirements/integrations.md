@@ -239,7 +239,8 @@ The receiver MUST reuse the durable handoff and comments CLI, including
 cursor checkpoints and idempotent acknowledgement.
 
 Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85)
-and [#96](https://github.com/meowshed/remeow/issues/96).
+and [#96](https://github.com/meowshed/remeow/issues/96). Credential handling
+for the Rex launch profile is tracked in [#132](https://github.com/meowshed/remeow/issues/132).
 
 ## REQ-0040
 

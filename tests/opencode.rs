@@ -3,7 +3,7 @@
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
@@ -94,6 +94,7 @@ impl Fixture {
             .env("XDG_STATE_HOME", self.root.join("state"))
             .env("REMEOW_OPENCODE_BINARY", self.root.join("opencode"))
             .env("REMEOW_BINARY", env!("CARGO_BIN_EXE_remeow"))
+            .env_remove("REMEOW_OPENCODE_PASSWORD_FILE")
             .env("OPENCODE_PASSWORD", "fixture-only");
         command
     }
@@ -174,6 +175,46 @@ fn respond_with(command: &mut Command, body: &Value) -> Value {
         .write_all(body.to_string().as_bytes())
         .unwrap();
     serde_json::from_slice(&checked(child.wait_with_output().unwrap()).stdout).unwrap()
+}
+
+#[test]
+fn opencode_uses_a_private_credential_reference_for_terminal_launch() {
+    let fixture = Fixture::new();
+    let password = fixture.root.join("password");
+    fs::write(&password, "fixture-only\n").unwrap();
+    fs::set_permissions(&password, fs::Permissions::from_mode(0o600)).unwrap();
+    let invoke = |path: &Path| {
+        let terminal = fixture.root.join("terminal");
+        fixture
+            .receiver(
+                &fixture.primary,
+                &["launch", "--", terminal.to_str().unwrap()],
+            )
+            .env_remove("OPENCODE_PASSWORD")
+            .env("REMEOW_OPENCODE_PASSWORD_FILE", path)
+            .output()
+            .unwrap()
+    };
+    let output = checked(invoke(&password));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("fixture-only"));
+    let open = fixture.root.join("opened-primary");
+    assert!(open.is_file());
+
+    fs::set_permissions(&password, fs::Permissions::from_mode(0o644)).unwrap();
+    let output = invoke(&password);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("private user-owned file"));
+
+    fs::set_permissions(&password, fs::Permissions::from_mode(0o600)).unwrap();
+    let link = fixture.root.join("password-link");
+    symlink(&password, &link).unwrap();
+    let output = invoke(&link);
+    assert!(!output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("fixture-only"));
+
+    let preset = include_str!("../examples/adapters/opencode-config.star");
+    assert!(preset.contains(r#""--env", "REMEOW_OPENCODE_PASSWORD_FILE""#));
+    assert!(!preset.contains(r#""--env", "OPENCODE_PASSWORD""#));
 }
 
 #[test]
