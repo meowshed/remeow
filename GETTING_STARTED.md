@@ -8,6 +8,8 @@ the review session, filesystem checkpoint and shared threads.
 
 Unpack the archive for your platform. Add the executable and bundled
 agent helpers to your PATH.
+The candidate builds cover macOS ARM64 and Linux x86_64. The Linux archive
+from CI is built on Debian 12 (Bookworm) and checked on Ubuntu 22.04.
 
 ```sh
 release=/absolute/path/to/unpacked/remeow

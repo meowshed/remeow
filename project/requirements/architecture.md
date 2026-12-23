@@ -41,17 +41,20 @@ Verification and scope are specified in [#21](https://github.com/meowshed/remeow
 - revised: 2026-12-23
 - verification: behavioural
 - imposed: Alpha packaging decision
-- tests: [tools/package-candidate.sh, tools/candidate-notices.py]
+- tests: [tools/package-candidate.sh, tools/candidate-notices.py, .github/workflows/candidate.yml]
 
 An alpha release candidate MUST bundle the native binary, maintained
 integration files and product documentation from the same commit. Its
 version and archive integrity MUST be verifiable before publication.
 Each archive MUST include the target-specific dependency inventory and
 notice evidence available from the locked build.
+The Linux CI archive MUST pass the executable startup and packet schema
+checks on Ubuntu 22.04 x86_64.
 
 Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126)
-[#136](https://github.com/meowshed/remeow/issues/136) and
-[#149](https://github.com/meowshed/remeow/issues/149).
+[#136](https://github.com/meowshed/remeow/issues/136),
+[#149](https://github.com/meowshed/remeow/issues/149) and
+[#151](https://github.com/meowshed/remeow/issues/151).
 Outstanding distribution and notice decisions are tracked in
 [#129](https://github.com/meowshed/remeow/issues/129).
 
