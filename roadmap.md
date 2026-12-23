@@ -82,6 +82,8 @@ Provide verified CLI receivers and local presets for Rex, tmux, zellij, file
 and clipboard. Exercise the full flow with live worktree changes,
 terminal resize, a failed delivery and recovery. Publish measured interaction
 and terminal compatibility results through [#21](https://github.com/meowshed/remeow/issues/21).
+Use the [release validation specification](project/specs/SPC-0050-release-validation.md)
+to record evidence for the candidate revision and compatibility scope.
 
 Support Git and [Jujutsu](https://github.com/meowshed/remeow/issues/24) with
 native backends and [Sapling](https://github.com/meowshed/remeow/issues/26) as a
