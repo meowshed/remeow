@@ -26,7 +26,14 @@ The archive records the revision, target triple and compiler version.
 Run `bash tools/package-candidate.sh OUTPUT_DIRECTORY` to build a
 candidate from HEAD. The archive contains `bin/remeow`, the maintained
 examples and agent assets, and the documentation. It also contains root
-license and notice files present in the selected source. The command
+license and notice files present in the selected source. The
+`third-party` directory records dependencies reported by the Cargo build,
+including build tools, with the original notice files present in their
+crate sources. For selected crates without a packaged notice, it includes
+documents copied from pinned upstream revisions with their provenance.
+The inventory includes the bundled SQLite source notice and identifies
+crates with missing notice evidence for subsequent review.
+The command
 provides a SHA-256 checksum beside the archive.
 
 The packaging command verifies the checksum and unpacks the archive

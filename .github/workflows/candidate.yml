@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/candidate.yml'
       - 'tools/package-candidate.sh'
+      - 'tools/candidate-notices.py'
+      - 'tools/notice-sources/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
   workflow_dispatch:
