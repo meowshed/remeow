@@ -73,6 +73,10 @@ reads and junction handling. The glibc compatibility
 check requires the extracted binary to report its version and return its
 packet schema with empty standard error on Ubuntu 22.04.
 
+Windows release executables link the Visual C++ runtime statically. The
+packager checks the PE imports with LLVM tools from the pinned Rust
+toolchain. Install `llvm-tools-preview` for a local Windows candidate.
+
 ## Failure paths
 
 An unsupported host, an unexpected version, missing or mismatched project

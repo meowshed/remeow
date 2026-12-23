@@ -148,6 +148,9 @@ jobs:
       - name: Test native Windows worktree reads
         if: runner.os == 'Windows'
         run: cargo test --locked --lib vcs::git::worktree_windows::tests
+      - name: Install pinned tools for PE inspection
+        if: runner.os == 'Windows'
+        run: rustup component add llvm-tools-preview
       - name: Build and verify the Windows candidate
         if: runner.os == 'Windows'
         run: mise run package-candidate "$RUNNER_TEMP/candidate"
