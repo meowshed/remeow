@@ -1,0 +1,43 @@
+name: Alpha candidate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/candidate.yml'
+      - 'tools/package-candidate.sh'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the candidate
+        env:
+          PACKAGE_TARGET: ${{ matrix.target }}
+        run: |
+          bash tools/package-candidate.sh "$RUNNER_TEMP/candidate"
+          compgen -G "$RUNNER_TEMP/candidate/remeow-*-$PACKAGE_TARGET.tar.gz" >/dev/null
+          cat "$RUNNER_TEMP/candidate/"*.sha256 >> "$GITHUB_STEP_SUMMARY"

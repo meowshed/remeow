@@ -1,9 +1,10 @@
 [package]
 name = "remeow"
-version = "0.1.0"
+version = "0.1.0-alpha"
 edition = "2024"
 rust-version = "1.100"
 description = "A local terminal workbench for reviewing changes made with coding agents"
+repository = "https://github.com/meowshed/remeow"
 
 [dependencies]
 anyhow = "1"

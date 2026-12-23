@@ -34,6 +34,21 @@ identify the commit, tool versions, tested platforms and known gaps.
 
 Verification and scope are specified in [#21](https://github.com/meowshed/remeow/issues/21).
 
+## REQ-0052
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- imposed: Alpha packaging decision
+- tests: [tools/package-candidate.sh]
+
+An alpha release candidate MUST bundle the native binary, maintained
+integration files and product documentation from the same commit. Its
+version and archive integrity MUST be verifiable before publication.
+
+Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126).
+
 ## REQ-0043
 
 - class: functional
