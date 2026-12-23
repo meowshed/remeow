@@ -36,10 +36,50 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and verify the candidate
+      - name: Build and verify the Linux candidate
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/candidate"
+          docker run --rm --platform linux/amd64 \
+            --volume "$GITHUB_WORKSPACE:/checkout:ro" \
+            --volume "$RUNNER_TEMP/candidate:/candidate" \
+            --workdir /checkout \
+            --env CARGO_TARGET_DIR=/tmp/target \
+            docker.io/library/rust:1.100.1-bookworm@sha256:0a933300da219c824fb1c34a4ffef9a6579eaab7ddbf175c3f8db68ddab345c6 \
+            bash -euc '
+              git config --global --add safe.directory /checkout
+              bash tools/package-candidate.sh /candidate
+            '
+      - name: Verify the Linux candidate on Ubuntu 22.04
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          archive=("$RUNNER_TEMP/candidate"/remeow-*-x86_64-unknown-linux-gnu.tar.gz)
+          test "${#archive[@]}" -eq 1
+          test -f "${archive[0]}"
+          docker run --rm --network none --platform linux/amd64 \
+            --volume "${archive[0]}:/candidate.tar.gz:ro" \
+            docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f \
+            bash -euc '
+              tar -xzf /candidate.tar.gz -C /tmp
+              app=(/tmp/remeow-*-x86_64-unknown-linux-gnu/bin/remeow)
+              release=${app[0]#/tmp/remeow-}
+              expected=${release%-x86_64-unknown-linux-gnu/bin/remeow}
+              errors=$(mktemp)
+              if ! version=$("${app[0]}" --version 2>"$errors") ||
+                 ! "${app[0]}" packet schema 2>>"$errors" || [[ -s "$errors" ]]; then
+                cat "$errors" >&2
+                exit 1
+              fi
+              test "$version" = "remeow $expected"
+              printf "%s\n" "$version" >&2
+            ' | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)'
+      - name: Build and verify the macOS candidate
+        if: runner.os == 'macOS'
+        run: bash tools/package-candidate.sh "$RUNNER_TEMP/candidate"
+      - name: Record the candidate checksum
         env:
           PACKAGE_TARGET: ${{ matrix.target }}
         run: |
-          bash tools/package-candidate.sh "$RUNNER_TEMP/candidate"
           compgen -G "$RUNNER_TEMP/candidate/remeow-*-$PACKAGE_TARGET.tar.gz" >/dev/null
           cat "$RUNNER_TEMP/candidate/"*.sha256 >> "$GITHUB_STEP_SUMMARY"

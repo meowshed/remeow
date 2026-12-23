@@ -176,6 +176,7 @@ The initial release candidate follows the
 | Notify the bound session and verify exact General pickup | [#128](https://github.com/meowshed/remeow/issues/128), [#139](https://github.com/meowshed/remeow/issues/139) |
 | Keep workbench feedback current during the first review | [#140](https://github.com/meowshed/remeow/issues/140) |
 | Build and verify Linux x86_64 and macOS ARM64 candidates | [#126](https://github.com/meowshed/remeow/issues/126) |
+| Verify Linux candidate startup on Ubuntu 22.04 | [#151](https://github.com/meowshed/remeow/issues/151) |
 | Walk through the first review from an installed candidate | [#127](https://github.com/meowshed/remeow/issues/127) |
 | Inventory upstream dependency notices | [#136](https://github.com/meowshed/remeow/issues/136) |
 | Record approved distribution terms and review notices before public publication | [#129](https://github.com/meowshed/remeow/issues/129) |
