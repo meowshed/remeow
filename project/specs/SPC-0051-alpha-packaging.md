@@ -3,7 +3,7 @@ id: SPC-0051
 artifact: spec
 status: live
 revised: 2026-12-23
-states: [REQ-0052]
+states: [REQ-0052, REQ-0056]
 ---
 
 # Alpha candidate packaging
@@ -28,7 +28,7 @@ glibc and Alpine for musl. It checks glibc binaries in native Ubuntu
 
 ## Behaviour
 
-Run `bash tools/package-candidate.sh OUTPUT_DIRECTORY` to build a
+Run `mise run package-candidate OUTPUT_DIRECTORY` to build a
 candidate from HEAD. Unix targets use `.tar.gz` with `bin/remeow`.
 Windows targets use `.zip` with `bin/remeow.exe`. The archive contains the
 maintained examples, agent assets and documentation. It also contains the
@@ -48,7 +48,19 @@ preserve attribution materials for those crates alongside links to their
 sources. The archive smoke checks that the materials are present and that
 the outstanding reviews remain visible. Project distribution terms and
 notice review are tracked in [#129](https://github.com/meowshed/remeow/issues/129).
-The command provides a SHA-256 checksum beside the archive.
+
+The archive includes `Cargo.lock` and ships with a CycloneDX 1.5 inventory
+and a checksum file covering both. The SBOM lists crates reported by the
+build, including build tools, with registry checksums from the lock file.
+It also records the bundled SQLite version and notice and the content digests
+of agent assets and the executable. CI verifies the schema with CycloneDX CLI
+and regenerates the inventory from the archived evidence to check correspondence.
+
+From a directory containing a downloaded archive, inventory and checksum
+file, run `sha256sum --check ARCHIVE.sha256`. Then use
+`python3 tools/release-sbom.py verify ARCHIVE SBOM --revision SHA` from the
+source checkout with Python 3.11 or newer. This checks the declared revision,
+target, binary and asset digests against the inventory and the archive.
 
 The packaging command checks the native binary architecture and Linux ABI,
 verifies the checksum and unpacks the archive in a temporary directory.

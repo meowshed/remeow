@@ -4,6 +4,7 @@
 
 set -euo pipefail
 python=${PYTHON:-python3}
+"$python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Candidate packaging requires Python 3.11 or newer")'
 
 output=${1:?usage: bash tools/package-candidate.sh OUTPUT_DIRECTORY}
 mkdir -p "$output"
@@ -101,7 +102,7 @@ mkdir -p "$bundle/bin" "$bundle/third-party"
 "$python" tools/candidate-notices.py "$stage/metadata.json" "$stage/build.jsonl" "$target" "$bundle/third-party"
 cp -p "$binary" "$bundle/bin/$executable"
 cp -Rp examples project "$bundle/"
-cp -p README.md GETTING_STARTED.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
+cp -p Cargo.lock README.md GETTING_STARTED.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
 for notice in LICENSE LICENSE.md LICENSE.txt NOTICE NOTICE.md NOTICE.txt; do
     if [[ -f "$notice" ]]; then
         cp -p "$notice" "$bundle/"
@@ -111,18 +112,21 @@ printf 'Version %s\nTarget %s\nSource revision %s\n%s\n' \
     "$version" "$target" "$revision" "$(rustc --version)" > "$bundle/BUILD.txt"
 
 archive="$name.$extension"
+sbom="$name.cdx.json"
+"$python" tools/release-sbom.py generate "$bundle" "$stage/$sbom"
 cd "$stage"
 case "$extension" in
     zip) "$python" -m zipfile -c "$archive" "$name" ;;
-    tar.gz) tar -czf "$archive" "$name" ;;
+    tar.gz) COPYFILE_DISABLE=1 tar -czf "$archive" "$name" ;;
 esac
 if command -v sha256sum >/dev/null; then
-    sha256sum "$archive" > "$archive.sha256"
+    sha256sum "$archive" "$sbom" > "$archive.sha256"
     sha256sum -c "$archive.sha256"
 else
-    shasum -a 256 "$archive" > "$archive.sha256"
+    shasum -a 256 "$archive" "$sbom" > "$archive.sha256"
     shasum -a 256 -c "$archive.sha256"
 fi
+"$python" "$source/tools/release-sbom.py" verify "$archive" "$sbom" --revision "$revision"
 
 mkdir unpacked
 case "$extension" in
@@ -210,4 +214,4 @@ test -z "$(git -C "$workspace" status --porcelain)"
 "$app" --workspace "$workspace" state diff "$checkpoint" --json |
     "$python" -c 'import json, sys; assert [change["path"][0]["value"] for change in json.load(sys.stdin)["data"]["changes"]] == ["review.txt"]'
 
-mv "$archive" "$archive.sha256" "$output/"
+mv "$archive" "$archive.sha256" "$sbom" "$output/"
