@@ -86,8 +86,14 @@ assert {"libsqlite3-sys", "tree-sitter", "tree-sitter-md", "tree-sitter-rust"} <
 assert any(path.endswith("/SQLITE-SOURCE-NOTICE.txt")
            for path in packages["libsqlite3-sys"]["notice_files"])
 for package in inventory["packages"]:
-    for notice in package["notice_files"]:
-        assert (directory / notice).stat().st_size > 0, notice
+    evidence = {entry["path"] for entry in package["source_evidence"]}
+    assert evidence.isdisjoint(package["notice_files"]), package["name"]
+    for document in evidence.union(package["notice_files"]):
+        assert (directory / document).stat().st_size > 0, document
+for name, version in (("debugserver-types", "0.5.0"), ("fxhash", "0.2.1")):
+    package = packages.get(name)
+    if package and package["version"] == version:
+        assert package["source_evidence"], name
 missing = [f'{package["name"]}@{package["version"]}'
            for package in inventory["packages"] if not package["notice_files"]]
 print(f'{len(inventory["packages"])} compiled dependencies in notice inventory')

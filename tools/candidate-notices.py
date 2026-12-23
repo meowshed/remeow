@@ -54,6 +54,7 @@ def write_inventory(metadata_path, build_log, target, destination):
             shutil.copyfile(source, output)
             notices.append(target_path.as_posix())
         upstream = []
+        source_evidence = []
         if not notices:
             key = f'{package["name"]}@{package["version"]}'
             for entry in supplemental.get(key, ()):
@@ -62,8 +63,12 @@ def write_inventory(metadata_path, build_log, target, destination):
                 output = destination / target_path
                 output.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source_directory / name, output)
-                notices.append(target_path.as_posix())
-                upstream.append({"path": target_path.as_posix(), "source": entry["source"]})
+                provenance = {"path": target_path.as_posix(), "source": entry["source"]}
+                if entry.get("evidence_only", False):
+                    source_evidence.append(provenance)
+                else:
+                    notices.append(target_path.as_posix())
+                    upstream.append(provenance)
         if package["name"] == "libsqlite3-sys":
             # SQLite itself is bundled separately from the Rust wrapper's notice.
             header = (root / "sqlite3/sqlite3.h").read_text(encoding="utf-8")
@@ -81,6 +86,7 @@ def write_inventory(metadata_path, build_log, target, destination):
             "declared_license": package["license"],
             "notice_files": notices,
             "upstream_notices": upstream,
+            "source_evidence": source_evidence,
         })
 
     if not records:
@@ -94,7 +100,8 @@ def write_inventory(metadata_path, build_log, target, destination):
         "Cargo reports the compiled dependencies for this candidate target.\n"
         "The inventory includes tools used during compilation.\n"
         "The index identifies supplemental documents from pinned upstream sources.\n"
-        "An empty notice_files list identifies a package with missing notice evidence.\n"
+        "source_evidence lists records for attribution review.\n"
+        "An empty notice_files list identifies a package with an outstanding notice review.\n"
         "Project terms and the final notice review are tracked at\n"
         "https://github.com/meowshed/remeow/issues/129\n",
         encoding="utf-8",
