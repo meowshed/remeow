@@ -3537,14 +3537,18 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     resumed.expect_visible("unavailable · missing-topic")?;
     resumed.expect_visible("* linked-topic")?;
     resumed.expect_hidden("separate-project")?;
+    let before_resize = resumed.output.len();
     resumed.resize(48, 14)?;
+    resumed.expect(b"missing-topic", before_resize)?;
     resumed.expect_visible("Workspace tree · Alpha")?;
     resumed.expect_visible("missing-topic")?;
     assert_eq!(
         store.active_agent("default").map_err(io::Error::other)?,
         Some(binding),
     );
+    let before_close = resumed.output.len();
     resumed.send(b"\x1b")?;
+    resumed.expect(b"LINKED_WORKTREE_CONTENT", before_close)?;
     resumed.expect_hidden("Workspace tree · Alpha")?;
     resumed.send(b":")?;
     resumed.expect_visible("Tab complete")?;
