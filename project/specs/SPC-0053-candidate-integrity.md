@@ -29,9 +29,11 @@ identity. GitHub-hosted runners produce the signed statements.
 ## Behaviour
 
 The workflow records SLSA build provenance for each archive and SBOM and
-binds the CycloneDX predicate to the exact archive. From the trusted source
-checkout, verify a candidate with Python 3.11 or newer and an authenticated
-GitHub CLI.
+binds the CycloneDX predicate to the exact archive. The candidate workflow
+validates the CycloneDX schema before the attestation step passes the same
+inventory as the `https://cyclonedx.org/bom` predicate. From the trusted
+source checkout, verify a candidate with Python 3.11 or newer and an
+authenticated GitHub CLI.
 
 ```sh
 python3 tools/verify-release.py ARCHIVE SBOM ARCHIVE.sha256 \
