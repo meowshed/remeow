@@ -42,7 +42,7 @@ use app::{
     workers::{Lane, ReadKind, Workers},
 };
 use config::{Loaded, Options, Sources};
-use ui::terminal::TerminalSession;
+use ui::terminal::{TerminalSession, input_disconnected};
 
 /// Run the interactive shell until the user quits or its terminal closes.
 pub async fn run() -> io::Result<()> {
@@ -168,7 +168,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             signal = &mut stop => break signal,
             () = wait_input_deadline(app.input_deadline()) => Ok(RuntimeEvent::InputDeadline),
             () = app.wait_worktree_change() => Ok(RuntimeEvent::WorktreeChanged),
-            _ = chat_tick.tick() => Ok(RuntimeEvent::PollConversation),
+            _ = chat_tick.tick() => {
+                // A disconnected Unix PTY may close without delivering SIGHUP.
+                if input_disconnected() {
+                    break Ok(());
+                }
+                Ok(RuntimeEvent::PollConversation)
+            },
             Some(batch) = picker_receiver.recv() => {
                 let update = app.picker_batch(batch);
                 apply_search_result(&mut app, &mut runtime, update);
@@ -479,10 +485,10 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 if let Err(error) =
                     terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
                 {
-                    break if io::stdout().is_terminal() {
-                        Err(error)
-                    } else {
+                    break if input_disconnected() || !io::stdout().is_terminal() {
                         Ok(())
+                    } else {
+                        Err(error)
                     };
                 }
             }
@@ -872,7 +878,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 }
                 runtime.invalidate();
             }
-            Err(_) if !io::stdin().is_terminal() => break Ok(()),
+            Err(_) if input_disconnected() => break Ok(()),
             Err(error) => break Err(error),
         }
     };

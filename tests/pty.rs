@@ -371,15 +371,8 @@ fn terminal_disconnect_exits_the_shell() -> io::Result<()> {
         .env("XDG_STATE_HOME", area.path().join("state"));
     let mut terminal = Pty::spawn(&mut command, true)?;
     terminal.expect(b"\x1b[25;9HMain", 0)?;
+    // This fixture has no controlling terminal to deliver SIGHUP.
     drop(terminal.master.take());
-    // This fixture does not install a controlling terminal. Deliver the
-    // hangup the kernel normally sends on disconnection.
-    if terminal.child.try_wait()?.is_none()
-        && let Err(error) = terminal.signal(Signal::SIGHUP)
-        && error.raw_os_error() != Some(Errno::ESRCH as i32)
-    {
-        return Err(error);
-    }
     terminal.finish(true)
 }
 
