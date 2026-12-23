@@ -326,3 +326,19 @@ native session and worktree before using the shared handoff and comments CLI.
 Activity MUST come from observable Pi lifecycle events and expire when stale.
 
 Verification and scope are specified in [#88](https://github.com/meowshed/remeow/issues/88).
+
+## REQ-0050
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: GitHub Copilot CLI integration product decision
+- tests: [tests/copilot.rs]
+
+The Copilot CLI preset MUST launch a normal interactive session using the
+selected model and verify its native session UUID and current worktree.
+Review pickup MUST use the same local handoff and comments CLI and
+preserve the user's native Copilot configuration and permission decisions.
+
+Verification and scope are specified in [#87](https://github.com/meowshed/remeow/issues/87).
