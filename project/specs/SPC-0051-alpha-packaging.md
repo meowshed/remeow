@@ -32,9 +32,12 @@ including build tools, with the original notice files present in their
 crate sources. For selected crates without a packaged notice, it includes
 documents copied from pinned upstream revisions with their provenance.
 The inventory includes the bundled SQLite source notice and identifies
-crates with missing notice evidence for subsequent review.
-The command
-provides a SHA-256 checksum beside the archive.
+crates with an outstanding notice review. Its `source_evidence` entries
+preserve attribution materials for those crates alongside links to their
+sources. The archive smoke checks that the materials are present and that
+the outstanding reviews remain visible. Project distribution terms and
+notice review are tracked in [#129](https://github.com/meowshed/remeow/issues/129).
+The command provides a SHA-256 checksum beside the archive.
 
 The packaging command verifies the checksum and unpacks the archive
 in a temporary directory. It checks the binary version, packet schema,

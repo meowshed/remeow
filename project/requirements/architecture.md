@@ -51,6 +51,8 @@ notice evidence available from the locked build.
 
 Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126)
 and [#136](https://github.com/meowshed/remeow/issues/136).
+Outstanding distribution and notice decisions are tracked in
+[#129](https://github.com/meowshed/remeow/issues/129).
 
 ## REQ-0053
 

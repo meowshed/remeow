@@ -29,6 +29,18 @@
       "source": "https://github.com/facebook/buck2/blob/becbbf440f3d3c16523b5af62b350cb7a4626469/NOTICE"
     }
   ],
+  "debugserver-types@0.5.0": [
+    {
+      "document": "microsoft-dap-spec-license.txt",
+      "evidence_only": true,
+      "source": "https://github.com/microsoft/debug-adapter-protocol/blob/4102c794ea44a36ec7153dfa3cc1609f1a0e792d/License.txt"
+    },
+    {
+      "document": "microsoft-dap-node-license.txt",
+      "evidence_only": true,
+      "source": "https://github.com/microsoft/vscode-debugadapter-node/blob/4672359e8d27a78f88a4ff944ffa19a2d3ad10c1/License.txt"
+    }
+  ],
   "display_container@0.9.0": [
     {
       "document": "buck2-mit.txt",
@@ -37,6 +49,28 @@
     {
       "document": "buck2-apache.txt",
       "source": "https://github.com/facebook/buck2/blob/e79c226bb41f295f5bb12c74301384668c6b0098/LICENSE-APACHE"
+    }
+  ],
+  "fxhash@0.2.1": [
+    {
+      "document": "fxhash-source-notice.txt",
+      "evidence_only": true,
+      "source": "https://github.com/cbreeden/fxhash/blob/537570af68de22d2f4bbdd5bee5d6e07268e6f42/lib.rs#L1-L9"
+    },
+    {
+      "document": "rust-project-copyright-excerpt.txt",
+      "evidence_only": true,
+      "source": "https://github.com/rust-lang/rust/blob/56124baa9e73f28c0709e59e74783cf234a978cf/COPYRIGHT#L1-L17"
+    },
+    {
+      "document": "rust-project-apache.txt",
+      "evidence_only": true,
+      "source": "https://github.com/rust-lang/rust/blob/56124baa9e73f28c0709e59e74783cf234a978cf/LICENSE-APACHE"
+    },
+    {
+      "document": "rust-project-mit.txt",
+      "evidence_only": true,
+      "source": "https://github.com/rust-lang/rust/blob/56124baa9e73f28c0709e59e74783cf234a978cf/LICENSE-MIT"
     }
   ],
   "lock_free_hashtable@0.1.4": [
