@@ -89,12 +89,21 @@ impl Workspace {
     }
 
     pub(crate) fn is_control_name(&self, component: &std::ffi::OsStr) -> bool {
-        matches!(component.to_str(), Some(".git" | ".jj"))
+        is_repository_control_name(component)
             || self
                 .script
                 .as_ref()
                 .is_some_and(|script| component == script.marker())
     }
+}
+
+fn is_repository_control_name(component: &std::ffi::OsStr) -> bool {
+    #[cfg(windows)]
+    return component
+        .to_str()
+        .is_some_and(|name| name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case(".jj"));
+    #[cfg(not(windows))]
+    matches!(component.to_str(), Some(".git" | ".jj"))
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

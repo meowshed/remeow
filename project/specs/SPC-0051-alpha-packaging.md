@@ -10,8 +10,8 @@ states: [REQ-0052]
 
 ## Scope
 
-The candidate matrix builds x86_64 and ARM64 archives for macOS and Linux.
-Linux has separate glibc and static musl builds.
+The candidate matrix builds x86_64 and ARM64 archives for macOS, Linux
+and Windows. Linux has separate glibc and static musl builds.
 The [Alpha candidate workflow](../../.github/workflows/candidate.yml)
 verifies each archive on a native runner, records the checksums in the
 job summaries and exposes the archives as CI artifacts. The packaging
@@ -29,8 +29,9 @@ glibc and Alpine for musl. It checks glibc binaries in native Ubuntu
 ## Behaviour
 
 Run `bash tools/package-candidate.sh OUTPUT_DIRECTORY` to build a
-candidate from HEAD. The archive contains `bin/remeow`, the maintained
-examples and agent assets, and the documentation. It also contains the
+candidate from HEAD. Unix targets use `.tar.gz` with `bin/remeow`.
+Windows targets use `.zip` with `bin/remeow.exe`. The archive contains the
+maintained examples, agent assets and documentation. It also contains the
 project's Apache License 2.0 text in `LICENSE` and any other root license
 and notice files present in the selected source. Cargo metadata declares
 `Apache-2.0`. The `third-party` directory records dependencies reported by the Cargo build,
@@ -50,10 +51,11 @@ The command provides a SHA-256 checksum beside the archive.
 The packaging command checks the native binary architecture and Linux ABI,
 verifies the checksum and unpacks the archive in a temporary directory.
 It checks the binary version, packet schema,
-helper modes, plugin files and the unchanged project license. It also
+helpers, plugin files and the unchanged project license. It also
 verifies that a checkpoint diff shows a committed edit in a clean linked
-Git worktree. The GitHub workflow runs the same command for the six Unix
-targets. The glibc compatibility
+Git worktree. Unix archives also verify executable helper permissions and
+the OpenCode setup preview. Windows CI verifies handle-relative file
+reads and junction handling. The glibc compatibility
 check requires the extracted binary to report its version and return its
 packet schema with empty standard error on Ubuntu 22.04.
 

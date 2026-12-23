@@ -11,6 +11,7 @@ on:
       - 'tools/package-candidate.sh'
       - 'tools/candidate-notices.py'
       - 'tools/notice-sources/**'
+      - 'src/vcs/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'LICENSE'
@@ -46,11 +47,18 @@ jobs:
             target: x86_64-apple-darwin
           - runner: macos-15
             target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     env:
       PACKAGE_TARGET: ${{ matrix.target }}
       CONTAINER_PLATFORM: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,10 +115,37 @@ jobs:
         env:
           MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: bash tools/package-candidate.sh "$RUNNER_TEMP/candidate"
+      - name: Install native rustup if missing
+        if: runner.os == 'Windows'
+        run: |
+          if command -v rustup >/dev/null; then exit 0; fi
+          url="https://static.rust-lang.org/rustup/dist/$PACKAGE_TARGET/rustup-init.exe"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/rustup-init.exe" "$url"
+          expected=$(curl --proto '=https' --tlsv1.2 -fsSL "$url.sha256" | cut -d' ' -f1)
+          actual=$(sha256sum "$RUNNER_TEMP/rustup-init.exe" | cut -d' ' -f1)
+          test "$expected" = "$actual"
+          "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none
+          printf '%s\\bin\n' "${CARGO_HOME:-$USERPROFILE\.cargo}" >> "$GITHUB_PATH"
+      - name: Select the pinned native Windows toolchain
+        if: runner.os == 'Windows'
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          rustup toolchain install "$channel-$PACKAGE_TARGET" --profile minimal
+          printf 'RUSTUP_TOOLCHAIN=%s-%s\n' "$channel" "$PACKAGE_TARGET" >> "$GITHUB_ENV"
+      - name: Test native Windows worktree reads
+        if: runner.os == 'Windows'
+        run: cargo test --locked --lib vcs::git::worktree_windows::tests
+      - name: Build and verify the Windows candidate
+        if: runner.os == 'Windows'
+        env:
+          PYTHON: python
+        run: bash tools/package-candidate.sh "$RUNNER_TEMP/candidate"
       - name: Record the candidate checksum
         run: |
-          compgen -G "$RUNNER_TEMP/candidate/remeow-*-$PACKAGE_TARGET.tar.gz" >/dev/null
-          cat "$RUNNER_TEMP/candidate/"*.sha256 >> "$GITHUB_STEP_SUMMARY"
+          checksums=("$RUNNER_TEMP/candidate"/remeow-*-"$PACKAGE_TARGET".*.sha256)
+          test "${#checksums[@]}" -eq 1
+          cat "${checksums[0]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: candidate-${{ matrix.target }}

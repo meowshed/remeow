@@ -8,10 +8,14 @@ the review session, filesystem checkpoint and shared threads.
 
 Unpack the archive for your platform. Add the executable and bundled
 agent helpers to your PATH.
-Candidate builds cover macOS and Linux on x86_64 and ARM64. Choose the
+Candidate builds cover macOS, Linux and Windows on x86_64 and ARM64. Choose the
 `-linux-gnu` archive on glibc distributions and the `-linux-musl` archive
 on Alpine Linux. The CI builds use Debian 12 (Bookworm) for glibc and
 Alpine for static musl. Both glibc architectures are checked on Ubuntu 22.04.
+
+On Windows, unpack the ZIP and use `bin\remeow.exe` from PowerShell or a
+terminal with Git for Windows on PATH. The OpenCode walkthrough below uses
+Unix shell commands and helper launchers.
 
 ```sh
 release=/absolute/path/to/unpacked/remeow

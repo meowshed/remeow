@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 set -euo pipefail
+python=${PYTHON:-python3}
 
 output=${1:?usage: bash tools/package-candidate.sh OUTPUT_DIRECTORY}
 mkdir -p "$output"
@@ -20,7 +21,7 @@ mkdir "$source"
 git -C "$root" archive "$revision" | tar -xf - -C "$source"
 cd "$source"
 
-version=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
+version=$(cargo metadata --locked --no-deps --format-version 1 | "$python" -c '
 import json
 import sys
 
@@ -38,7 +39,8 @@ target=$(rustc -vV | sed -n 's/^host: //p')
 case "$target" in
     aarch64-apple-darwin|x86_64-apple-darwin|\
     aarch64-unknown-linux-gnu|x86_64-unknown-linux-gnu|\
-    aarch64-unknown-linux-musl|x86_64-unknown-linux-musl) ;;
+    aarch64-unknown-linux-musl|x86_64-unknown-linux-musl|\
+    aarch64-pc-windows-msvc|x86_64-pc-windows-msvc) ;;
     *) printf 'The alpha package matrix does not include %s\n' "$target" >&2; exit 1 ;;
 esac
 if [[ ${PACKAGE_TARGET:-$target} != "$target" ]]; then
@@ -49,7 +51,13 @@ fi
 cargo build --locked --release --bin remeow --target "$target" --target-dir "$build_dir" \
     --message-format json-render-diagnostics > "$stage/build.jsonl"
 cargo metadata --locked --format-version 1 --filter-platform "$target" > "$stage/metadata.json"
-binary="$build_dir/$target/release/remeow"
+executable=remeow
+extension=tar.gz
+if [[ "$target" == *-windows-msvc ]]; then
+    executable=remeow.exe
+    extension=zip
+fi
+binary="$build_dir/$target/release/$executable"
 case "$target" in
     aarch64-apple-darwin) test "$(lipo -archs "$binary")" = arm64 ;;
     x86_64-apple-darwin) test "$(lipo -archs "$binary")" = x86_64 ;;
@@ -70,13 +78,28 @@ case "$target" in
                 ;;
         esac
         ;;
+    *-windows-msvc)
+        "$python" - "$binary" "$target" <<'PYTHON'
+from pathlib import Path
+from struct import unpack
+import sys
+
+expected = {"aarch64-pc-windows-msvc": 0xAA64, "x86_64-pc-windows-msvc": 0x8664}
+with Path(sys.argv[1]).open("rb") as executable:
+    header = executable.read(64)
+    assert header[:2] == b"MZ"
+    executable.seek(unpack("<I", header[60:64])[0])
+    assert executable.read(4) == b"PE\0\0"
+    assert unpack("<H", executable.read(2))[0] == expected[sys.argv[2]]
+PYTHON
+        ;;
 esac
 
 name="remeow-$version-$target"
 bundle="$stage/$name"
 mkdir -p "$bundle/bin" "$bundle/third-party"
-python3 tools/candidate-notices.py "$stage/metadata.json" "$stage/build.jsonl" "$target" "$bundle/third-party"
-cp -p "$binary" "$bundle/bin/remeow"
+"$python" tools/candidate-notices.py "$stage/metadata.json" "$stage/build.jsonl" "$target" "$bundle/third-party"
+cp -p "$binary" "$bundle/bin/$executable"
 cp -Rp examples project "$bundle/"
 cp -p README.md GETTING_STARTED.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
 for notice in LICENSE LICENSE.md LICENSE.txt NOTICE NOTICE.md NOTICE.txt; do
@@ -87,9 +110,12 @@ done
 printf 'Version %s\nTarget %s\nSource revision %s\n%s\n' \
     "$version" "$target" "$revision" "$(rustc --version)" > "$bundle/BUILD.txt"
 
-archive="$name.tar.gz"
+archive="$name.$extension"
 cd "$stage"
-tar -czf "$archive" "$name"
+case "$extension" in
+    zip) "$python" -m zipfile -c "$archive" "$name" ;;
+    tar.gz) tar -czf "$archive" "$name" ;;
+esac
 if command -v sha256sum >/dev/null; then
     sha256sum "$archive" > "$archive.sha256"
     sha256sum -c "$archive.sha256"
@@ -99,20 +125,27 @@ else
 fi
 
 mkdir unpacked
-tar -xzf "$archive" -C unpacked
+case "$extension" in
+    zip) "$python" -m zipfile -e "$archive" unpacked ;;
+    tar.gz) tar -xzf "$archive" -C unpacked ;;
+esac
 installed="$stage/unpacked/$name"
-app="$installed/bin/remeow"
+app="$installed/bin/$executable"
 cmp "$source/LICENSE" "$installed/LICENSE"
 test "$("$app" --version)" = "remeow $version"
-"$app" packet schema | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)'
+"$app" packet schema | "$python" -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)'
 for helper in remeow-codex remeow-opencode remeow-pi remeow-copilot remeow-agy; do
-    test -x "$installed/examples/agents/$helper"
+    if [[ "$extension" == zip ]]; then
+        test -f "$installed/examples/agents/$helper"
+    else
+        test -x "$installed/examples/agents/$helper"
+    fi
 done
 test -f "$installed/examples/agents/agy-plugin/hooks.json"
 test -f "$installed/examples/agents/copilot-plugin/plugin.json"
 test -f "$installed/examples/agents/opencode-plugin/index.js"
 test -s "$installed/GETTING_STARTED.md"
-python3 - "$installed/third-party" "$target" <<'PYTHON'
+"$python" - "$installed/third-party" "$target" <<'PYTHON'
 import json
 from pathlib import Path
 import sys
@@ -160,16 +193,18 @@ commit 'Initial fixture'
 workspace="$stage/smoke-worktree"
 git -C "$source_repo" worktree add --quiet -b candidate-smoke "$workspace"
 export XDG_CONFIG_HOME="$stage/config" XDG_STATE_HOME="$stage/state"
-"$app" --workspace "$workspace" agents install opencode --scope user \
-    --server http://127.0.0.1:4096 --dry-run --json |
-    python3 -c 'import json, sys; assert json.load(sys.stdin)["result"] == "preview"'
+if [[ "$extension" != zip ]]; then
+    "$app" --workspace "$workspace" agents install opencode --scope user \
+        --server http://127.0.0.1:4096 --dry-run --json |
+        "$python" -c 'import json, sys; assert json.load(sys.stdin)["result"] == "preview"'
+fi
 checkpoint=$("$app" --workspace "$workspace" state capture --json |
-    python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["snapshot"]["id"])')
+    "$python" -c 'import json, sys; print(json.load(sys.stdin)["data"]["snapshot"]["id"])')
 printf 'updated\n' > "$workspace/review.txt"
 git -C "$workspace" add review.txt
 commit 'Fixture agent revision'
 test -z "$(git -C "$workspace" status --porcelain)"
 "$app" --workspace "$workspace" state diff "$checkpoint" --json |
-    python3 -c 'import json, sys; assert [change["path"][0]["value"] for change in json.load(sys.stdin)["data"]["changes"]] == ["review.txt"]'
+    "$python" -c 'import json, sys; assert [change["path"][0]["value"] for change in json.load(sys.stdin)["data"]["changes"]] == ["review.txt"]'
 
 mv "$archive" "$archive.sha256" "$output/"

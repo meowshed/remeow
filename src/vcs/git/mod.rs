@@ -3,7 +3,7 @@
 
 //! Git plumbing adapter for native worktrees.
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod checkpoint;
 mod create_worktree;
 pub use create_worktree::WorktreePlan;
@@ -13,9 +13,11 @@ mod stage;
 pub(crate) use stage::{
     IndexSource, apply_stage, check_stage_attributes, stage_patch, stage_source,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod snapshot;
 pub(super) mod worktree;
+#[cfg(windows)]
+mod worktree_windows;
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -31,7 +33,7 @@ use super::{
     BackendId, Baseline, Capabilities, Change, ChangeKind, Comparison, Content, FileVersion,
     Provenance, Revision, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) use checkpoint::{observe, observe_file};
 pub(crate) use metadata::{MetadataEvent, MetadataPaths};
 use plumbing::{ObjectEntry, Objects, Tree, checked, invalid, line, object_id, run};
@@ -113,7 +115,7 @@ impl VcsBackend for GitBackend {
         Ok(None)
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn capture_snapshot(
         &self,
         workspace: &Workspace,
@@ -282,18 +284,18 @@ pub(crate) fn read_snapshot_entry(
     path: &Path,
     limit: u64,
 ) -> io::Result<super::snapshot::SnapshotFile> {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let view = worktree::WorkingTree::open(&workspace.root)?;
         view.snapshot_entry(path, None, false, limit)
             .map(|(entry, _)| entry)
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (workspace, path, limit);
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "artifact file access needs a Unix worktree",
+            "artifact file access is unavailable on this platform",
         ))
     }
 }
