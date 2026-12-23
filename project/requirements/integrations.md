@@ -348,3 +348,19 @@ Review pickup MUST use the same local handoff and comments CLI and
 preserve the user's native Copilot configuration and permission decisions.
 
 Verification and scope are specified in [#87](https://github.com/meowshed/remeow/issues/87).
+
+## REQ-0051
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Google Antigravity CLI integration product decision
+- tests: [tests/agy.rs]
+
+The Antigravity CLI preset MUST start an ordinary local interactive
+conversation. Pickup MUST use the exact native root conversation and
+workspace reported by its hook and verify the active ReMeow binding.
+Unavailable native identity MUST leave delivery queued for later pickup.
+
+Verification and scope are specified in [#89](https://github.com/meowshed/remeow/issues/89).

@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""Receive a ReMeow handoff in an exact local Antigravity CLI conversation."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
+VERSION = re.compile(r"1\.5\.(?:2[2-9]|[3-9][0-9]|[0-9]{3,})")
+LIMIT = 64 * 1024
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def directory(value):
+    path = Path(value)
+    require(path.is_absolute(), "provide an absolute agy worktree path")
+    path = path.resolve(strict=True)
+    require(path.is_dir(), "the agy worktree is unavailable")
+    return path
+
+
+def native_home():
+    return (Path.home() / ".gemini" / "antigravity-cli").resolve()
+
+
+def state(create=False):
+    base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "remeow"
+    for path in (base, base / "agy"):
+        if create:
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        mode = path.lstat()
+        require(stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid()
+                and mode.st_mode & (stat.S_IRWXG | stat.S_IRWXO) == 0,
+                "agy observations require a private ReMeow state directory")
+    return base / "agy"
+
+
+def read_object(stream):
+    data = stream.read(LIMIT + 1)
+    require(len(data) <= LIMIT, "agy observation exceeds the size limit")
+    value = json.loads(data)
+    require(isinstance(value, dict), "invalid agy observation")
+    return value
+
+
+def transcript(identity, value):
+    logs = native_home() / "brain" / identity / ".system_generated" / "logs"
+    reported = Path(value).expanduser()
+    require(reported.name in ("transcript.jsonl", "transcript_full.jsonl"),
+            "unexpected local agy transcript name")
+    safe = logs / reported.name
+    require(reported.resolve() == safe and safe.resolve() == safe,
+            "the conversation transcript is outside local agy storage")
+    return safe
+
+
+def observation(root, identity):
+    require(UUID.fullmatch(identity), "provide an exact agy conversation UUID")
+    record = state() / (identity + ".json")
+    require(not record.is_symlink(), "invalid agy observation")
+    with record.open("rb") as source:
+        payload = read_object(source)
+    require(payload["id"] == identity and directory(payload["root"]) == root,
+            "the agy conversation belongs to another workspace")
+    file = transcript(identity, payload["transcript"])
+    require(file.is_file() or (not payload["persisted"] and time.time() - payload["registered"] < 120),
+            "the local agy conversation is unavailable")
+    return {
+        "version": 1, "provider": "agy", "adapter": "agy", "instance": identity,
+        "workspace": str(root), "label": "Antigravity · " + identity,
+        "target": {"id": identity, "kind": "agy", "fields": {"conversation": identity, "transcript": str(file)}},
+    }
+
+
+def discover(root):
+    try:
+        records = sorted(state().glob("*.json"), key=lambda path: path.lstat().st_mtime_ns, reverse=True)
+    except FileNotFoundError:
+        return []
+    output = []
+    for record in records[:200]:
+        try:
+            output.append(observation(root, record.stem))
+        except (OSError, KeyError, ValueError):
+            continue
+        if len(output) == 20:
+            break
+    return output
+
+
+def register(event, review):
+    expected_root = os.environ.get("REMEOW_AGY_WORKSPACE")
+    if not expected_root:
+        return {}
+    require(event["hookEventName"] in ("SessionStart", "PreInvocation", "Stop"),
+            "unexpected agy lifecycle event")
+    identity = event["conversationId"]
+    require(isinstance(identity, str) and UUID.fullmatch(identity), "unexpected agy conversation ID")
+    require(event.get("rootConversationId") in (None, "", identity),
+            "the agy hook belongs to a subagent")
+    expected = os.environ.get("REMEOW_AGY_EXPECTED")
+    require(not expected or expected == identity, "agy resumed a different conversation")
+    root = directory(event["cwd"])
+    require([directory(path) for path in event["workspacePaths"]] == [root],
+            "ReMeow requires an exact single agy workspace")
+    require(directory(expected_root) == root, "agy changed workspaces")
+    file = transcript(identity, event["transcriptPath"])
+    record = state(create=True) / (identity + ".json")
+    started = time.time()
+    persisted = file.is_file()
+    if record.exists():
+        with record.open("rb") as source:
+            existing = read_object(source)
+        require(existing["root"] == str(root) and existing["transcript"] == str(file),
+                "agy conversation was observed in a different workspace")
+        started = existing["registered"]
+        require(not existing["persisted"] or persisted, "the native agy transcript disappeared")
+    token = os.environ.get("REMEOW_AGY_LAUNCH")
+    require(not token or UUID.fullmatch(token), "invalid agy launch token")
+    payload = {"id": identity, "root": str(root), "transcript": str(file),
+               "registered": started, "persisted": persisted, "launch": token}
+    with tempfile.NamedTemporaryFile(dir=record.parent, mode="w", delete=False) as handle:
+        temp = Path(handle.name)
+        json.dump(payload, handle)
+    try:
+        temp.replace(record)
+    finally:
+        temp.unlink(missing_ok=True)
+    output = {}
+    if event["hookEventName"] == "SessionStart":
+        prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(root),
+                             "--review-session", review, "receive", identity])
+        output = {"injectSteps": [{"systemMessage": {"systemMessage":
+            "When the user invokes /remeow, use this exact local ReMeow receiver prefix: " + prefix
+            + ". Review is pull-only and requires the human to bind this conversation first."}}]}
+    return output
+
+
+def native():
+    cli = shutil.which(os.environ.get("REMEOW_AGY_BINARY", "agy"))
+    require(cli, "install the Antigravity CLI")
+    version = subprocess.run([cli, "--version"], check=True, text=True,
+                             capture_output=True, timeout=6).stdout.strip()
+    require(VERSION.fullmatch(version), "the preset requires agy 1.5.22 or later in the 1.5 series")
+    return cli
+
+
+def start(root, model, identity=None, token=None):
+    command = [native()]
+    require(MODEL.fullmatch(model), "choose a configured agy model")
+    if identity:
+        observation(root, identity)
+        command.extend(["--conversation", identity])
+    if model != "default":
+        command.extend(["--model", model])
+    env = dict(os.environ, REMEOW_AGY_WORKSPACE=str(root))
+    for key, value in [("REMEOW_AGY_EXPECTED", identity), ("REMEOW_AGY_LAUNCH", token)]:
+        env.pop(key, None)
+        if value:
+            env[key] = value
+    os.chdir(root)
+    os.execvpe(command[0], command, env)
+
+
+def launch(root, review, model, terminal):
+    native()
+    require(terminal and MODEL.fullmatch(model), "configure the terminal launcher and agy model")
+    token = str(uuid.uuid4())
+    command = [*terminal, str(Path(__file__).resolve()), "--workspace", str(root),
+               "--review-session", review, "start", "--model", model, "--launch-token", token]
+    subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=8)
+    until = time.monotonic() + 4
+    while time.monotonic() < until:
+        for target in discover(root):
+            with (state() / (target["instance"] + ".json")).open("rb") as source:
+                if read_object(source)["launch"] == token:
+                    return target
+        time.sleep(.15)
+    raise ValueError("the native agy tab opened before it reported an identity; finish setup or start a turn, then discover the session")
+
+
+def receive(root, review, identity, action):
+    require(action and action[0] in ("list", "claim", "ack", "comments"), "choose a ReMeow receiver operation")
+    observed = observation(root, identity)
+    remeow = os.environ.get("REMEOW_BINARY", "remeow")
+    status = subprocess.run([remeow, "agent", "--session", review, "--json", "status"],
+                            cwd=root, capture_output=True, check=True, timeout=5)
+    binding = json.loads(status.stdout)["binding"]
+    require(binding is not None, "bind the exact agy conversation in ReMeow first")
+    saved = binding["observation"]
+    fields = ("version", "provider", "adapter", "instance", "workspace", "target")
+    require(all(saved[key] == observed[key] for key in fields), "the ReMeow binding belongs to another session")
+    with tempfile.TemporaryDirectory(prefix="remeow-agy-observation-") as temp:
+        path = Path(temp) / "target.json"
+        path.write_text(json.dumps(observed))
+        env = dict(os.environ, REMEOW_BINARY=remeow, REMEOW_BINDING=str(binding["id"]),
+                   REMEOW_OBSERVED=str(path), REMEOW_SESSION=review, REMEOW_CONSUMER=identity)
+        env.pop("REMEOW_DIRECTORY", None)
+        wrapper = Path(__file__).resolve().with_name("remeow-receiver.sh")
+        return subprocess.run(["bash", wrapper, *action], cwd=root, env=env).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace")
+    parser.add_argument("--review-session", default=os.environ.get("REMEOW_AGY_REVIEW_SESSION", "default"))
+    commands = parser.add_subparsers(dest="operation", required=True)
+    commands.add_parser("hook")
+    commands.add_parser("discover")
+    launcher = commands.add_parser("launch")
+    launcher.add_argument("--model", default="default")
+    launcher.add_argument("terminal", nargs=argparse.REMAINDER)
+    resume = commands.add_parser("open")
+    resume.add_argument("identity")
+    resume.add_argument("--model", default="default")
+    fresh = commands.add_parser("start")
+    fresh.add_argument("--launch-token", required=True)
+    fresh.add_argument("--model", default="default")
+    observe = commands.add_parser("observe")
+    observe.add_argument("identity")
+    pickup = commands.add_parser("receive")
+    pickup.add_argument("identity")
+    pickup.add_argument("action", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if args.operation == "hook":
+        print(json.dumps(register(read_object(sys.stdin.buffer), args.review_session)))
+        return 0
+    require(args.workspace, "supply --workspace from your ReMeow binding")
+    root = directory(args.workspace)
+    if args.operation == "discover":
+        print(json.dumps(discover(root)))
+    elif args.operation == "observe":
+        print(json.dumps(observation(root, args.identity)))
+    elif args.operation == "receive":
+        return receive(root, args.review_session, args.identity, args.action)
+    elif args.operation in ("start", "open"):
+        os.environ["REMEOW_AGY_REVIEW_SESSION"] = args.review_session
+        start(root, args.model, getattr(args, "identity", None), getattr(args, "launch_token", None))
+    else:
+        terminal = args.terminal[1:] if args.terminal[:1] == ["--"] else args.terminal
+        print(json.dumps(launch(root, args.review_session, args.model, terminal)))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print("remeow-agy: " + str(error), file=sys.stderr)
+        sys.exit(2)

@@ -1,0 +1,7 @@
+{
+  "remeow-local": {
+    "SessionStart": [{"command": "remeow-agy hook", "timeout": 5}],
+    "PreInvocation": [{"command": "remeow-agy hook", "timeout": 5}],
+    "Stop": [{"command": "remeow-agy hook", "timeout": 5}]
+  }
+}
