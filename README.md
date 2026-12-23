@@ -130,6 +130,11 @@ session discovery, launch and pickup through the native `/remeow` command.
 The [Codex CLI preset](project/specs/SPC-0035-codex-integration.md) covers
 thread discovery, interactive terminal launch and native hooks.
 
+Use `remeow agents list` to inspect installed integration pieces. Use
+`remeow agents install PRESET --scope user --dry-run` to preview Codex or
+OpenCode setup and `remeow agents doctor PRESET` to check a local installation.
+See [agent integration setup](project/specs/SPC-0046-agent-setup.md).
+
 Use `remeow state capture` in a Git worktree to save a local snapshot.
 `remeow state status` lists history and storage use, and
 `remeow state diff ID` compares a retained snapshot with the working tree.

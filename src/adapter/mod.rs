@@ -7,6 +7,7 @@ mod effects;
 pub mod lifecycle;
 pub(crate) mod profile;
 mod reader;
+pub mod setup;
 pub(crate) mod tracker;
 pub(crate) mod vcs;
 
