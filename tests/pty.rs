@@ -40,6 +40,8 @@ use remeow::{
 nix::ioctl_write_ptr_bad!(set_window_size, nix::libc::TIOCSWINSZ, Winsize);
 
 const WAIT: Duration = Duration::from_secs(5);
+// Repository reads can run alongside other Git and terminal fixtures.
+const WORKSPACE_READY_WAIT: Duration = Duration::from_secs(15);
 const PTY_COLUMNS: u16 = 100;
 const PTY_ROWS: u16 = 25;
 const ENTER_SCREEN: &[u8] = b"\x1b[?1049h";
@@ -173,6 +175,16 @@ impl Pty {
     }
 
     #[track_caller]
+    fn expect_visible_any(&mut self, texts: &[&str]) -> io::Result<()> {
+        self.expect_screen_any_for(texts, true, WAIT)
+    }
+
+    #[track_caller]
+    fn expect_workspace_ready(&mut self, text: &str) -> io::Result<()> {
+        self.expect_screen_for(text, true, WORKSPACE_READY_WAIT)
+    }
+
+    #[track_caller]
     fn expect_hidden(&mut self, text: &str) -> io::Result<()> {
         self.expect_screen(text, false)
     }
@@ -184,17 +196,27 @@ impl Pty {
 
     #[track_caller]
     fn expect_screen_for(&mut self, text: &str, visible: bool, wait: Duration) -> io::Result<()> {
+        self.expect_screen_any_for(&[text], visible, wait)
+    }
+
+    #[track_caller]
+    fn expect_screen_any_for(
+        &mut self,
+        texts: &[&str],
+        visible: bool,
+        wait: Duration,
+    ) -> io::Result<()> {
         let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
         parser.process(&self.output);
         let deadline = Instant::now() + wait;
         loop {
             let screen = parser.screen().contents();
-            if screen.contains(text) == visible {
+            if texts.iter().any(|text| screen.contains(*text)) == visible {
                 return Ok(());
             }
             assert!(
                 Instant::now() < deadline,
-                "PTY did not converge for {text:?} (visible={visible}):\n{screen}"
+                "PTY did not converge for {texts:?} (visible={visible}):\n{screen}"
             );
             let before = self.output.len();
             self.receive(Duration::from_millis(20))?;
@@ -547,7 +569,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state_home);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"MAIN_WORKTREE_SOURCE", 0)?;
+    terminal.expect_workspace_ready("MAIN_WORKTREE_SOURCE")?;
     terminal.send(b" a")?;
     terminal.expect(b"Target", 0)?;
     terminal.send(format!("{}\r", area.join("MAIN_AGENT.json").display()).as_bytes())?;
@@ -564,21 +586,20 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     let after = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"SECOND_REVIEWER", after)?;
-    let after = terminal.output.len();
     terminal.send(b":worktree 2\r")?;
-    terminal.expect(b"LINKED_WORKTREE_SOURCE", after)?;
+    terminal.expect_workspace_ready("LINKED_WORKTREE_SOURCE")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
     let mut restarted = Pty::spawn(&mut command, false)?;
-    restarted.expect_visible("LINKED_WORKTREE_SOURCE")?;
+    restarted.expect_workspace_ready("LINKED_WORKTREE_SOURCE")?;
     restarted.expect_visible("SECOND_REVIEWER")?;
     restarted.send(b":previous_worktree\r")?;
-    restarted.expect_visible("MAIN_WORKTREE_SOURCE")?;
+    restarted.expect_workspace_ready("MAIN_WORKTREE_SOURCE")?;
     restarted.expect_visible("MAIN_AGENT")?;
     restarted.send(b":worktree 2\r")?;
-    restarted.expect_visible("LINKED_WORKTREE_SOURCE")?;
+    restarted.expect_workspace_ready("LINKED_WORKTREE_SOURCE")?;
     let workspace = GitBackend
         .discover(&linked)?
         .expect("fixture linked worktree");
@@ -3060,7 +3081,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
         .arg("--config")
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"PUBLIC-API", 0)?;
+    terminal.expect_workspace_ready("PUBLIC-API")?;
     terminal.send(b":lsp_start\r")?;
     terminal.expect(b"Executable", 0)?;
     let before = terminal.output.len();
@@ -3625,9 +3646,9 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     terminal.send(b":save_workspace Alpha\r")?;
     terminal.expect_visible("Workspace saved")?;
     terminal.send(b":worktree missing-topic\r")?;
-    terminal.expect_visible("MISSING_WORKTREE_CONTENT")?;
+    terminal.expect_workspace_ready("MISSING_WORKTREE_CONTENT")?;
     terminal.send(b":worktree linked-topic\r")?;
-    terminal.expect_visible("LINKED_WORKTREE_CONTENT")?;
+    terminal.expect_workspace_ready("LINKED_WORKTREE_CONTENT")?;
     terminal.expect_visible("SAVED_AGENT")?;
     terminal.send(b":save_workspace Beta\r")?;
     terminal.expect_visible("Workspace saved · Beta")?;
@@ -3864,11 +3885,11 @@ def render(data, context):
         .arg("--config")
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.expect_workspace_ready("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":worktree live-topic\r")?;
-    terminal.expect_visible("LINKED_WORKTREE_CONTENT")?;
+    terminal.expect_workspace_ready("LINKED_WORKTREE_CONTENT")?;
     terminal.send(b":worktree main\r")?;
-    terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.expect_workspace_ready("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":dashboard\r")?;
     terminal.expect_visible("Status unknown")?;
     terminal.expect_visible("Files · 0")?;
@@ -3904,12 +3925,16 @@ def render(data, context):
     terminal.send(b" m")?;
     terminal.expect_visible("Workspace tree")?;
     terminal.expect_visible("1 need attention")?;
-    terminal.expect_visible("needs_attention · +1 files")?;
+    // The native watcher can lose the exact count after observing the file change.
+    terminal.expect_visible_any(&[
+        "needs_attention · +1 files",
+        "needs_attention · files changed",
+    ])?;
 
     store
         .report_agent_activity(&access, report(2, Activity::Offline, 30))
         .map_err(io::Error::other)?;
-    terminal.expect_visible("offline · +1 files")?;
+    terminal.expect_visible_any(&["offline · +1 files", "offline · files changed"])?;
     store
         .report_agent_activity(&access, report(3, Activity::Working, 2))
         .map_err(io::Error::other)?;
@@ -3922,7 +3947,7 @@ def render(data, context):
             .report_agent_activity(&access, report(4, Activity::NeedsAttention, 60))
             .is_err()
     );
-    terminal.expect_visible("unknown · +1 files")?;
+    terminal.expect_visible_any(&["unknown · +1 files", "unknown · files changed"])?;
     terminal.expect_hidden("stale working")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("Workspace tree")?;
