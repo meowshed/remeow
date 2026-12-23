@@ -12,13 +12,21 @@ states: [REQ-0054]
 
 ReMeow uses the repository checks in [#153](https://github.com/meowshed/remeow/issues/153) for contributions and changes to `main`. Candidate packaging uses its own [platform workflow](SPC-0051-alpha-packaging.md).
 
-## Local verification
+## Boundary
+
+Local verification reads the checkout and its Git index. The GitHub CI
+workflow evaluates the PR, merge-group or pushed revision selected by the
+event. The repository ruleset controls which verified revision can land.
+
+## Behaviour
+
+### Local verification
 
 `rust-toolchain.toml` pins Rust and its components. [mise](../../mise.toml) pins the tools for tests, workflow checks, Markdown and dependency audits. `mise run verify-fast` checks workspace formatting, SPDX, documentation format and the repository scripts. `mise run verify` adds Clippy, nextest and doctests. `mise run verify-push` also builds the binary and documentation and audits the locked dependency graph.
 
 The optional staged hook reads index contents so a partially staged file is checked as it will be committed. `tools/check.sh` remains a Cargo-based check for an existing checkout and provides the shared metadata step.
 
-## GitHub verification
+### GitHub verification
 
 PRs check the scoped squash subject and issue trailers. Contributor authors sign off on their own work. The bot exception applies solely to GitHub-verified Dependabot updates to Cargo manifests or the lockfile. A separate workflow can prepare squash metadata for those PRs using the trusted default branch code.
 
