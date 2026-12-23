@@ -2,7 +2,7 @@
 id: vision
 artifact: vision
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 ---
 
 # ReMeow
@@ -26,9 +26,9 @@ the reviewer moves among projects, code, diffs and an external editor.
 Open an existing Git worktree. Read the code in Explore, pin files or source
 ranges, and record feedback in shared review threads. Bind a concrete running
 agent instance to the current review session. A structured handoff through
-`S` previews that recipient, the review directives, pinned context and accepted
-changes. Accept records the bytes the reviewer inspected. Changed bytes return
-to review.
+`S` previews that recipient, the review directives and pinned context.
+Accept records the bytes the reviewer inspected. Changed bytes return to
+review. The reviewer resolves a directive after verifying the result.
 Confirmation records a filesystem checkpoint and an outbox item. A configured
 agent command, plugin or hook receives a delivery reference and can fetch the
 structured payload through the CLI. The outbox records queue publication,
@@ -44,20 +44,22 @@ review session and binding limit what an agent can read and where it can reply.
 A VCS comparison shows changes against a chosen native revision. A filesystem
 comparison shows net additions, edits and deletions between two observed sets
 of working-file contents. The earlier endpoint can be a manual checkpoint or
-the last successful handoff. The delta still shows the net edits when the
+the last published handoff. The delta still shows the net edits when the
 agent commits them or updates the index.
 Prove this phase with two review and reply iterations using a real agent that
 commits changes. Confirm that the checkpoint diff still shows those edits.
 
-## Phase 2. Converse in Remeow
+## Phase 2. Converse in ReMeow
 
 Each worktree has one durable **General** thread for task context, questions
 and progress. It follows the worktree across review sessions, base changes and
 restarts. An inline thread follows a source location in Explore or Review.
 It holds questions, replies and review directives alongside the affected code.
 An ambiguous location remains visible for the reviewer to reattach. Read and
-write both kinds of thread in Remeow, see unread replies, and retry failed
+write both kinds of thread in ReMeow, see unread replies, and retry failed
 messages. Ordinary chat leaves the review checkpoint intact.
+A native notification carries a delivery ID. The agent can read an exact
+notified message with the CLI while keeping its history cursor.
 
 Show the bound agent's status as idle, working, needs attention or offline
 when the integration supplies fresh evidence for that instance. Otherwise show
@@ -65,10 +67,11 @@ unknown. Filesystem activity has a separate indicator.
 **Open agent terminal** uses an adapter to bring up the bound session in its
 native host. Live logs, terminal input and approvals stay in that host.
 
-## Phase 3. Start work in Remeow
+## Phase 3. Start work in ReMeow
 
 Create a linked Git worktree from a chosen base, branch and checkout path or
-use one already open. Choose the integration, agent and model to open a
+use one already open. Start from a GitHub issue to link its task context
+to the new checkout. Choose the integration, agent and model to open a
 normal interactive agent session in the configured terminal host. Bind the
 review to that concrete instance or to an existing interactive session.
 A task preview shows the worktree, recipient, goal and context.

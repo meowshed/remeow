@@ -164,3 +164,18 @@ per-worktree review sessions and the agent status supplied by the active binding
 
 The initial assumptions about timing, risk precision, target discovery and
 usability remain hypotheses until the corresponding fixtures or product trial run.
+
+## Release candidate 0.1.0-alpha
+
+The initial release candidate follows the
+[compatibility gate](project/specs/SPC-0050-release-validation.md) and
+[readiness audit](https://github.com/meowshed/remeow/issues/125).
+
+| Work | Issue |
+| --- | --- |
+| Notify the bound session and verify exact General pickup | [#128](https://github.com/meowshed/remeow/issues/128), [#139](https://github.com/meowshed/remeow/issues/139) |
+| Keep workbench feedback current during the first review | [#140](https://github.com/meowshed/remeow/issues/140) |
+| Build and verify Linux x86_64 and macOS ARM64 candidates | [#126](https://github.com/meowshed/remeow/issues/126) |
+| Walk through the first review from an installed candidate | [#127](https://github.com/meowshed/remeow/issues/127) |
+| Inventory upstream dependency notices | [#136](https://github.com/meowshed/remeow/issues/136) |
+| Record approved distribution terms and review notices before public publication | [#129](https://github.com/meowshed/remeow/issues/129) |
