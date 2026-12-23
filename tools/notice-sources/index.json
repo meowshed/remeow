@@ -54,7 +54,6 @@
   "fxhash@0.2.1": [
     {
       "document": "fxhash-source-notice.txt",
-      "evidence_only": true,
       "source": "https://github.com/cbreeden/fxhash/blob/537570af68de22d2f4bbdd5bee5d6e07268e6f42/lib.rs#L1-L9"
     },
     {
@@ -64,7 +63,6 @@
     },
     {
       "document": "rust-project-apache.txt",
-      "evidence_only": true,
       "source": "https://github.com/rust-lang/rust/blob/56124baa9e73f28c0709e59e74783cf234a978cf/LICENSE-APACHE"
     },
     {

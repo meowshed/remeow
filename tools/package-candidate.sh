@@ -106,6 +106,9 @@ for name, version in (("debugserver-types", "0.5.0"), ("fxhash", "0.2.1")):
     package = packages.get(name)
     if package and package["version"] == version:
         assert package["source_evidence"], name
+fxhash = packages.get("fxhash")
+if fxhash and fxhash["version"] == "0.2.1":
+    assert {"fxhash/0.2.1/fxhash-source-notice.txt", "fxhash/0.2.1/rust-project-apache.txt"} <= set(fxhash["notice_files"])
 starlark_syntax = packages.get("starlark_syntax")
 if starlark_syntax and starlark_syntax["version"] == "0.14.2":
     notice = "starlark_syntax/0.14.2/starlark-rust-apache.txt"

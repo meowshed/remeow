@@ -38,7 +38,9 @@ A crate can name its notice explicitly with Cargo's `license-file`.
 For selected crates without a packaged notice, the archive includes
 documents copied from pinned upstream revisions with their provenance.
 The inventory includes the bundled SQLite source notice and identifies
-crates with an outstanding notice review. Its `source_evidence` entries
+crates with an outstanding notice review. The inventory records the
+Apache-2.0 alternative for `fxhash` using its published source notice
+and the full license text. Its `source_evidence` entries
 preserve attribution materials for those crates alongside links to their
 sources. The archive smoke checks that the materials are present and that
 the outstanding reviews remain visible. Project distribution terms and
