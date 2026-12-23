@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Bind and use the ReMeow CLI in a native GitHub Copilot CLI session."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
+VERSION = re.compile(r"GitHub Copilot CLI 1\.0\.[0-9]+\.")
+LIMIT = 64 * 1024
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def workspace(value):
+    directory = Path(value)
+    require(directory.is_absolute(), "provide an absolute Copilot workspace")
+    directory = directory.resolve(strict=True)
+    require(directory.is_dir(), "Copilot workspace is unavailable")
+    return directory
+
+
+def saved_identity(manifest):
+    mode = manifest.lstat()
+    require(stat.S_ISREG(mode.st_mode) and mode.st_uid == os.getuid(),
+            "Copilot session metadata must be a regular user-owned file")
+    with manifest.open("rb") as source:
+        data = source.read(LIMIT + 1)
+    require(len(data) <= LIMIT, "Copilot session metadata exceeds the size limit")
+    values = {}
+    for line in data.decode().splitlines():
+        key, separator, value = line.partition(": ")
+        if separator and key in ("id", "cwd"):
+            require(key not in values, "duplicate native Copilot session metadata")
+            if value.startswith('"'):
+                value = json.loads(value)
+            elif value.startswith("'"):
+                require(value.endswith("'"), "unsupported Copilot workspace scalar")
+                value = value[1:-1].replace("''", "'")
+            require(isinstance(value, str) and value, "unsupported Copilot workspace scalar")
+            values[key] = value
+    require(values.keys() == {"id", "cwd"}, "incomplete native Copilot session metadata")
+    return values
+
+
+class Copilot:
+    def __init__(self, args):
+        self.root = workspace(args.workspace)
+        self.review = args.review_session
+        self.home = Path(os.environ.get("COPILOT_HOME", Path.home() / ".copilot")).expanduser().resolve()
+        self.sessions = self.home / "session-state"
+        self.helper = Path(__file__).resolve()
+        self.plugin = self.helper.with_name("copilot-plugin")
+        self.binary = shutil.which(os.environ.get("REMEOW_COPILOT_BINARY", "copilot"))
+        self.remeow = os.environ.get("REMEOW_BINARY", "remeow")
+
+    def verify_binary(self):
+        require(self.binary, "install the Copilot CLI 1.0 binary")
+        version = subprocess.run([self.binary, "--no-auto-update", "--version"], check=True,
+                                 text=True, capture_output=True, timeout=8).stdout.splitlines()
+        require(version and VERSION.fullmatch(version[0]), "the preset requires Copilot CLI 1.0")
+
+    def observe(self, identity):
+        require(UUID.fullmatch(identity), "provide an exact Copilot session UUID")
+        directory = self.sessions / identity
+        require(not self.sessions.is_symlink() and not directory.is_symlink(),
+                "unexpected symbolic link in native Copilot session storage")
+        meta = saved_identity(directory / "workspace.yaml")
+        require(meta["id"] == identity and workspace(meta["cwd"]) == self.root,
+                "Copilot session belongs to another workspace")
+        return {
+            "version": 1, "provider": "copilot", "adapter": "copilot", "instance": identity,
+            "workspace": str(self.root), "label": "GitHub Copilot · " + identity,
+            "target": {"id": identity, "kind": "copilot",
+                       "fields": {"session": identity, "home": str(self.home)}},
+        }
+
+    def discover(self):
+        self.verify_binary()
+        if not self.sessions.is_dir():
+            return []
+        rows = [row for row in self.sessions.iterdir() if UUID.fullmatch(row.name)]
+        output = []
+        for row in sorted(rows, key=lambda row: row.lstat().st_mtime_ns, reverse=True)[:200]:
+            try:
+                output.append(self.observe(row.name))
+            except (OSError, ValueError):
+                continue
+            if len(output) == 20:
+                break
+        return output
+
+    def open(self, identity, model, fresh=False):
+        self.verify_binary()
+        require(UUID.fullmatch(identity), "provide an exact Copilot session UUID")
+        require(MODEL.fullmatch(model), "choose a configured Copilot model")
+        require(self.plugin.is_dir(), "the ReMeow Copilot plugin directory is missing")
+        if fresh:
+            require(not (self.sessions / identity).exists(), "the Copilot session ID is already in use")
+        else:
+            self.observe(identity)
+        environment = dict(os.environ, REMEOW_COPILOT_HELPER=str(self.helper),
+                           REMEOW_COPILOT_WORKSPACE=str(self.root), REMEOW_COPILOT_SESSION=identity,
+                           REMEOW_COPILOT_REVIEW_SESSION=self.review, COPILOT_HOME=str(self.home))
+        command = [self.binary, "--session-id", identity, "--plugin-dir", str(self.plugin)]
+        if model != "default":
+            command.extend(["--model", model])
+        os.chdir(self.root)
+        os.execvpe(self.binary, command, environment)
+
+    def launch(self, model, terminal):
+        self.verify_binary()
+        require(terminal and MODEL.fullmatch(model), "configure the terminal launcher and Copilot model")
+        identity = str(uuid.uuid4())
+        command = [*terminal, str(self.helper), "--workspace", str(self.root), "--review-session",
+                   self.review, "start", identity, "--model", model]
+        subprocess.run(command, cwd=self.root, stdin=subprocess.DEVNULL,
+                       capture_output=True, check=True, timeout=8)
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            try:
+                return self.observe(identity)
+            except FileNotFoundError:
+                time.sleep(.1)
+        raise ValueError(f"Copilot has not confirmed session {identity}; check the native terminal")
+
+    def receive(self, identity, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments"), "choose a ReMeow receiver operation")
+        observed = self.observe(identity)
+        status = subprocess.run([self.remeow, "agent", "--session", self.review, "--json", "status"],
+                                cwd=self.root, capture_output=True, check=True, timeout=5)
+        binding = json.loads(status.stdout)["binding"]
+        require(binding is not None, "bind the exact Copilot session in ReMeow first")
+        saved = binding["observation"]
+        fields = ("version", "provider", "adapter", "instance", "workspace", "target")
+        require(all(saved[key] == observed[key] for key in fields), "the ReMeow binding belongs to another session")
+        with tempfile.TemporaryDirectory(prefix="remeow-copilot-observation-") as temp:
+            path = Path(temp) / "target.json"
+            path.write_text(json.dumps(observed))
+            environment = dict(os.environ, REMEOW_BINARY=self.remeow, REMEOW_BINDING=str(binding["id"]),
+                               REMEOW_OBSERVED=str(path), REMEOW_SESSION=self.review, REMEOW_CONSUMER=identity)
+            environment.pop("REMEOW_DIRECTORY", None)
+            return subprocess.run(["bash", self.helper.with_name("remeow-receiver.sh"), *action],
+                                  cwd=self.root, env=environment).returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", default=os.environ.get("REMEOW_COPILOT_WORKSPACE"), required=False)
+    parser.add_argument("--review-session", default=os.environ.get("REMEOW_COPILOT_REVIEW_SESSION", "default"))
+    commands = parser.add_subparsers(dest="operation", required=True)
+    commands.add_parser("discover")
+    launch = commands.add_parser("launch")
+    launch.add_argument("--model", default="default")
+    launch.add_argument("terminal", nargs=argparse.REMAINDER)
+    observe = commands.add_parser("observe")
+    observe.add_argument("identity")
+    for action in ("open", "start"):
+        command = commands.add_parser(action)
+        command.add_argument("identity")
+        command.add_argument("--model", default="default")
+    receive = commands.add_parser("receive")
+    receive.add_argument("action", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    require(args.workspace, "supply --workspace from your ReMeow binding")
+    cli = Copilot(args)
+    if args.operation == "receive":
+        identity = os.environ.get("REMEOW_COPILOT_SESSION", "")
+        return cli.receive(identity, args.action)
+    if args.operation in ("open", "start"):
+        cli.open(args.identity, args.model, args.operation == "start")
+    elif args.operation == "discover":
+        print(json.dumps(cli.discover()))
+    elif args.operation == "observe":
+        print(json.dumps(cli.observe(args.identity)))
+    else:
+        terminal = args.terminal[1:] if args.terminal[:1] == ["--"] else args.terminal
+        print(json.dumps(cli.launch(args.model, terminal)))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print("remeow-copilot: " + str(error), file=sys.stderr)
+        sys.exit(2)
