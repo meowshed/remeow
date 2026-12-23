@@ -31,7 +31,9 @@ cursors are independent.
 The existing versioned [comments CLI](SPC-0014-comments-cli.md) publishes
 messages with stable `chat-ID` delivery references. A receiver can read with
 `comments list --consumer ID`, load an individual thread with `comments show`,
-and checkpoint the saved cursor only after consuming the page. It acknowledges
+and checkpoint the saved cursor only after consuming the page. With an
+exact notification it reads `comments delivery chat-ID`, which returns one
+message and receipt independently of that cursor. It acknowledges
 an exact message with `comments ack chat-ID` and can correlate a reply with
 `comments post --thread ID --id REPLY --stdin --delivery-id chat-ID`. The same
 reply field can reference a review packet. The reference

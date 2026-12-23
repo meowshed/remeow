@@ -33,11 +33,11 @@ case "${1:-}" in
         shift
         exec "${command[@]}" comments --session "$session" --json "${receiver[@]}" checkpoint --consumer "$REMEOW_CONSUMER" "$@"
         ;;
-      post|ack|source|import-reply)
+      post|delivery|ack|source|import-reply)
         exec "${command[@]}" comments --session "$session" --json "${receiver[@]}" "$@"
         ;;
     esac
-    printf '%s\n' 'Usage: remeow-receiver.sh comments list | show | checkpoint | post | ack | source | import-reply' >&2
+    printf '%s\n' 'Usage: remeow-receiver.sh comments list | show | checkpoint | post | delivery | ack | source | import-reply' >&2
     exit 2
     ;;
   *)

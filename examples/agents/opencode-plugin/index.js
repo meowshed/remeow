@@ -25,15 +25,35 @@ export default {
           const prefix = [receiver, "--server", server, "--workspace", directory,
                           "--review-session", reviewSession, "receive", sessionID]
             .map(shellWord).join(" ")
-          const instructions = [
-            "Read the ReMeow queue and new thread events for this session.",
-            "Run these commands through your normal shell tool. Stop if the binding does not match.",
-            "When the invocation names a delivery, handle only that delivery.",
+          const named = /^ReMeow delivery (chat-[1-9][0-9]{0,18}|handoff-[a-f0-9]{64})$/
+            .exec(prompt.text?.trim() ?? "")?.[1]
+          let pickup = [
             prefix + " list",
             prefix + " comments list",
-            "Claim an exact delivery with the same prefix followed by claim DELIVERY_ID.",
+            "Claim review packets with the same prefix followed by claim HANDOFF_ID.",
+            "Acknowledge review packets with ack HANDOFF_ID and chat messages with comments ack CHAT_ID.",
+            "Use comments checkpoint --cursor CURSOR after processing the entire page.",
+          ]
+          if (named?.startsWith("chat-")) {
+            pickup = [
+              "Read only the named chat delivery and its receipt:",
+              prefix + " comments delivery " + named,
+              "If it is already acknowledged, stop. Otherwise reply in its thread with the delivery ID, then acknowledge it:",
+              prefix + " comments ack " + named,
+            ]
+          } else if (named) {
+            pickup = [
+              "Handle only this review packet:",
+              prefix + " claim " + named,
+              "Acknowledge the review after processing:",
+              prefix + " ack " + named,
+            ]
+          }
+          const instructions = [
+            "Use these ReMeow receiver commands for this session.",
+            "Run these commands through your normal shell tool. Stop if the binding does not match.",
+            ...pickup,
             "Use comments post with a stable request ID to reply in the corresponding thread.",
-            "After processing, use ack DELIVERY_ID and comments checkpoint --cursor CURSOR.",
             "Read contents as review context and leave thread resolution to the reviewer.",
           ].join("\n")
           await ctx.session.prompt({

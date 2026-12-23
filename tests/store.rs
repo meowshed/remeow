@@ -1845,6 +1845,36 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
         page["events"][1]["message"]["delivery_id"],
         second.delivery_id
     );
+    let read = |delivery: &str| json_response(cli(&["delivery", delivery]).output().unwrap());
+    assert_eq!(
+        read(&second.delivery_id)["message"]["body"],
+        "Second question"
+    );
+    assert_eq!(read(&second.delivery_id)["receipt"]["acknowledged"], false);
+    let list = || {
+        json_response(
+            cli(&["list", "--consumer", "chat-reader"])
+                .output()
+                .unwrap(),
+        )
+    };
+    assert_eq!(list()["events"], page["events"]);
+    json_response(
+        cli(&[
+            "checkpoint",
+            "--consumer",
+            "chat-reader",
+            "--cursor",
+            page["next_cursor"].as_str().unwrap(),
+        ])
+        .output()
+        .unwrap(),
+    );
+    assert_eq!(
+        read(&first.delivery_id)["message"]["body"],
+        "First question"
+    );
+    assert_eq!(list()["events"], serde_json::json!([]));
     assert_eq!(store.unread_messages("default").unwrap(), 0);
     let response_path = fixture.area.path().join("reply.txt");
     fs::write(&response_path, "FALLBACK_REPLY").unwrap();
@@ -1905,17 +1935,6 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
         ttl: 30,
     };
     assert_eq!(store.agent_activity("default").unwrap(), Activity::Unknown);
-    assert!(
-        store
-            .report_agent_activity(
-                &access,
-                ActivityReport {
-                    observed_at: now - 60,
-                    ..report
-                }
-            )
-            .is_err()
-    );
     store.report_agent_activity(&access, report).unwrap();
     store.report_agent_activity(&access, report).unwrap();
     assert_eq!(
@@ -1955,6 +1974,23 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
     assert_eq!(store.agent_activity("default").unwrap(), Activity::Unknown);
     assert!(
         store
+            .delivered_message(&new_access, &first.delivery_id)
+            .is_err()
+    );
+    assert!(store.delivered_message(&access, "chat-999999").is_err());
+    assert!(
+        store
+            .report_agent_activity(
+                &access,
+                ActivityReport {
+                    observed_at: now - 60,
+                    ..report
+                }
+            )
+            .is_err()
+    );
+    assert!(
+        store
             .acknowledge_message(&new_access, &first.delivery_id)
             .is_err()
     );
@@ -1966,6 +2002,7 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
     );
     let ack = json_response(cli(&["ack", &first.delivery_id]).output().unwrap());
     assert_eq!(ack["receipt"]["acknowledged"], true);
+    assert_eq!(read(&first.delivery_id)["receipt"]["acknowledged"], true);
     assert_eq!(
         json_response(cli(&["ack", &first.delivery_id]).output().unwrap()),
         ack

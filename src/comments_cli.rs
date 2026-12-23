@@ -13,7 +13,7 @@ use remeow::{
     store::{
         CommentAccess, CommentCursorError, CommentEventKind, CommentPage, CommentPost,
         CommentQuery, CommentReceipt, CommentTarget, ConversationReceipt, DEFAULT_SESSION,
-        GENERAL_THREAD, ImportedReply, Store,
+        GENERAL_THREAD, ImportedReply, Message, Store,
     },
     vcs::display_text,
 };
@@ -79,6 +79,8 @@ enum Action {
         #[arg(long)]
         artifact_checkpoint: Option<i64>,
     },
+    /// Read one chat delivery by its exact ID without advancing a cursor.
+    Delivery { delivery_id: String },
     /// Acknowledge one queued conversation message.
     Ack { delivery_id: String },
     /// Import a bounded provider completion when a turn has no structured reply.
@@ -146,6 +148,10 @@ enum Response {
     },
     Source {
         source_version: String,
+    },
+    Delivery {
+        message: Message,
+        receipt: ConversationReceipt,
     },
     Acknowledged {
         receipt: ConversationReceipt,
@@ -295,6 +301,10 @@ fn execute(args: CommentArgs, options: Options) -> Result<Response> {
         Action::Source { path } => Ok(Response::Source {
             source_version: store.comment_source_version(&access, &path)?,
         }),
+        Action::Delivery { delivery_id } => {
+            let (message, receipt) = store.delivered_message(&access, &delivery_id)?;
+            Ok(Response::Delivery { message, receipt })
+        }
         Action::Ack { delivery_id } => Ok(Response::Acknowledged {
             receipt: store.acknowledge_message(&access, &delivery_id)?,
         }),
@@ -420,6 +430,19 @@ fn output(response: Response, json: bool) -> Result<()> {
         )?,
         Response::Checkpoint { cursor } => writeln!(stdout, "cursor {cursor}")?,
         Response::Source { source_version } => writeln!(stdout, "{source_version}")?,
+        Response::Delivery { message, receipt } => {
+            let state = if receipt.acknowledged {
+                "Acknowledged"
+            } else {
+                "Pending"
+            };
+            writeln!(
+                stdout,
+                "{} thread {} · {state}",
+                receipt.delivery_id, message.thread_id
+            )?;
+            writeln!(stdout, "{}", display_text(&message.body))?;
+        }
         Response::Acknowledged { receipt } => {
             writeln!(stdout, "Acknowledged {}", receipt.delivery_id)?
         }

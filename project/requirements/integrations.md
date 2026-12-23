@@ -106,9 +106,12 @@ Verification and scope are specified in [#37](https://github.com/meowshed/remeow
 - imposed: Product brief and owner follow-up
 - tests: [tests/store.rs]
 
-Remeow MUST expose a headless versioned agent CLI for worktree-scoped thread deltas, explicit reader checkpoints, and idempotent posts to General or source threads.
+Remeow MUST expose a headless versioned agent CLI for worktree-scoped thread deltas, explicit reader checkpoints, and idempotent posts to General or source threads. A verified recipient MUST be
+able to read one chat delivery independently of the cursor.
 
 Verification and scope are specified in [#36](https://github.com/meowshed/remeow/issues/36).
+Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
+
 
 ## REQ-0029
 
@@ -126,6 +129,7 @@ activity MUST reflect fresh observations for the active binding. A failed
 notification MUST preserve the queued message and its original recipient.
 
 Verification and scope are specified in [#44](https://github.com/meowshed/remeow/issues/44).
+Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
 
 
 ## REQ-0030
@@ -239,12 +243,14 @@ worktree against the active ReMeow binding.
 The receiver MUST reuse the durable handoff and comments CLI, including
 cursor checkpoints and idempotent acknowledgement. The opt-in notification
 MUST address the exact bound session and preserve pending permissions.
-A notification MUST leave consumption to the receiver.
+A notification MUST leave consumption to the receiver and provide the
+commands for the notified delivery type.
 
 Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85)
 and [#96](https://github.com/meowshed/remeow/issues/96). Credential handling
 for the Rex launch profile is tracked in [#132](https://github.com/meowshed/remeow/issues/132).
 Notification is specified in [#128](https://github.com/meowshed/remeow/issues/128).
+Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
 
 
 ## REQ-0040
