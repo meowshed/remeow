@@ -144,3 +144,22 @@ from the locked build and preserve bundled library and notice evidence.
 Candidate CI MUST verify the archive and inventory correspondence.
 
 Verification and scope are specified in [#157](https://github.com/meowshed/remeow/issues/157).
+
+## REQ-0057
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- imposed: Candidate integrity decision
+- tests: [.github/workflows/release-integrity.yml, tools/verify-release.py, tools/test-repository-checks.py]
+
+A candidate integrity dry run MUST attest the verified candidate archive
+and CycloneDX inventory from protected `main`. A signing run MUST use a
+protected release tag and require verified Developer ID notarization and
+timestamped Authenticode signatures before attesting the final archives.
+Verification MUST check the published checksums, signer workflow, source
+ref and revision, and the exact SBOM predicate. Both modes retain the
+outputs as workflow artifacts.
+
+Verification and scope are specified in [#158](https://github.com/meowshed/remeow/issues/158).

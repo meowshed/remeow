@@ -4,6 +4,7 @@
 """Regression checks for the scripts run before entering the merge queue."""
 
 from contextlib import redirect_stdout
+import hashlib
 from io import StringIO
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import sys
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -21,6 +23,8 @@ HEADERS = runpy.run_path(TOOLS / "license-headers.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
 COVERAGE = runpy.run_path(TOOLS / "check-coverage.py")
 SBOM = runpy.run_path(TOOLS / "release-sbom.py")
+RELEASE = runpy.run_path(TOOLS / "verify-release.py")
+SIGNING = runpy.run_path(TOOLS / "signed-candidate.py")
 
 
 class LicenseHeaders(unittest.TestCase):
@@ -106,6 +110,7 @@ class ReleaseSbom(unittest.TestCase):
                 f"third-party/{native_notice}": "SQLite notice",
                 "bin/remeow.exe": "executable fixture",
                 "examples/agents/opencode-plugin/index.js": "plugin fixture",
+                "README.md": "candidate documentation",
             }
             bundle = root / "candidate"
             for name, content in files.items():
@@ -141,10 +146,85 @@ class ReleaseSbom(unittest.TestCase):
             sidecar.unlink()
             missing = subprocess.run([*command, "verify", zip_path, sidecar], capture_output=True)
             self.assertNotEqual(missing.returncode, 0)
+            sidecar.write_text(json.dumps(expected), encoding="utf-8")
+            checksums = root / "candidate.zip.sha256"
+            checksums.write_text("".join(
+                f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                for path in (zip_path, sidecar)
+            ), encoding="utf-8")
+            staging, output = root / "signing", root / "signed"
+            SIGNING["prepare"](zip_path, sidecar, checksums, staging, revision)
+            prepared = staging / "candidate"
+            tag = "refs/tags/v0.1.0-alpha"
+            with self.assertRaisesRegex(ValueError, "missing verified platform signing"):
+                RELEASE["verify_tagged_signing"](sidecar, tag)
+
+            def sign():
+                SIGNING["package"](sidecar, prepared, output, "authenticode-timestamped", revision)
+
+            with self.assertRaisesRegex(ValueError, "did not change the executable"):
+                sign()
+            (prepared / "bin/remeow.exe").write_bytes(b"signed executable fixture")
+            (prepared / "README.md").write_text("unexpected edit", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "files other than the executable were changed"):
+                sign()
+            (prepared / "README.md").write_text(files["README.md"], encoding="utf-8")
+            sign()
+            signed_sbom = output / sidecar.name
+            RELEASE["verify_checksums"](output / checksums.name, (output / zip_path.name, signed_sbom))
+            RELEASE["verify_tagged_signing"](signed_sbom, tag)
             expected["components"].pop()
             sidecar.write_text(json.dumps(expected), encoding="utf-8")
             modified = subprocess.run([*command, "verify", zip_path, sidecar], capture_output=True)
             self.assertIn(b"SBOM does not match", modified.stderr)
+
+
+class ReleaseIntegrity(unittest.TestCase):
+    def test_requires_checksums_for_exact_archive_and_sbom_bytes(self):
+        with TemporaryDirectory() as area:
+            root = Path(area)
+            archive, sbom = root / "candidate.tar.gz", root / "candidate.cdx.json"
+            archive.write_bytes(b"archive")
+            sbom.write_bytes(b"inventory")
+            manifest = root / "candidate.tar.gz.sha256"
+            manifest.write_text("".join(
+                f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                for path in (archive, sbom)
+            ), encoding="utf-8")
+            RELEASE["verify_checksums"](manifest, (archive, sbom))
+            sbom.write_bytes(b"modified inventory")
+            with self.assertRaisesRegex(ValueError, "mismatched checksum.*cdx.json"):
+                RELEASE["verify_checksums"](manifest, (archive, sbom))
+            manifest.write_text(manifest.read_text(encoding="utf-8") * 2, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate checksum"):
+                RELEASE["verify_checksums"](manifest, (archive, sbom))
+
+    def test_binds_provenance_and_sbom_to_the_workflow_ref_and_revision(self):
+        with TemporaryDirectory() as area:
+            archive, sbom = Path(area) / "candidate.tar.gz", Path(area) / "candidate.cdx.json"
+            expected = {"bomFormat": "CycloneDX", "components": []}
+            sbom.write_text(json.dumps(expected), encoding="utf-8")
+            repo = "meowshed/remeow"
+            ref, revision = "refs/heads/main", "b" * 40
+
+            def result(predicate):
+                contents = [{"verificationResult": {"statement": {"predicate": predicate}}}]
+                return subprocess.CompletedProcess([], 0, stdout=json.dumps(contents).encode())
+
+            with patch.object(subprocess, "run", side_effect=[result({}), result({}), result(expected)]) as gh:
+                RELEASE["verify_attestations"](archive, sbom, repo, ref, revision)
+            commands = [call.args[0] for call in gh.call_args_list]
+            for command, path, predicate in zip(commands, (archive, sbom, archive),
+                    (RELEASE["PROVENANCE_TYPE"], RELEASE["PROVENANCE_TYPE"], RELEASE["CYCLONEDX_TYPE"])):
+                self.assertEqual(command[:4], ["gh", "attestation", "verify", str(path.resolve())])
+                self.assertIn(f"{repo}/.github/workflows/release-integrity.yml", command)
+                self.assertEqual(command[command.index("--source-ref") + 1], ref)
+                self.assertEqual(command[command.index("--source-digest") + 1], revision)
+                self.assertEqual(command[command.index("--predicate-type") + 1], predicate)
+                self.assertIn("--deny-self-hosted-runners", command)
+            with patch.object(subprocess, "run", side_effect=[result({}), result({}), result({})]):
+                with self.assertRaisesRegex(ValueError, "predicate does not match"):
+                    RELEASE["verify_attestations"](archive, sbom, repo, ref, revision)
 
 
 class Contribution(unittest.TestCase):

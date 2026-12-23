@@ -1,0 +1,312 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: Candidate integrity
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify unsigned candidates on main or sign candidates for a protected tag
+        type: choice
+        options: [dry-run, sign]
+        default: dry-run
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Verify the trusted source ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the expected protected ref and source
+        env:
+          REF_PROTECTED: ${{ github.ref_protected }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          test "$REF_PROTECTED" = true
+          case "$MODE" in
+            dry-run) test "$GITHUB_REF" = refs/heads/main ;;
+            sign)
+              version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+              test "$GITHUB_REF" = "refs/tags/v$version"
+              git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+              ;;
+            *) exit 1 ;;
+          esac
+
+  build:
+    name: Build and verify candidates
+    needs: source
+    uses: ./.github/workflows/candidate.yml
+
+  sign-macos:
+    name: Sign and notarize ${{ matrix.target }}
+    needs: build
+    if: inputs.mode == 'sign'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    environment: release-signing-macos
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install python
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-${{ matrix.target }}
+          path: candidate
+      - name: Verify and prepare the unsigned archive
+        shell: bash
+        run: |
+          archives=(candidate/*.tar.gz)
+          inventories=(candidate/*.cdx.json)
+          test "${#archives[@]}" -eq 1
+          test "${#inventories[@]}" -eq 1
+          mise exec -- python tools/signed-candidate.py prepare "${archives[0]}" "${inventories[0]}" \
+            "${archives[0]}.sha256" "$RUNNER_TEMP/unsigned" --revision "$GITHUB_SHA"
+      - name: Sign the verified binary and wait for notarization
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          bins=("$RUNNER_TEMP/unsigned"/*/bin/remeow)
+          test "${#bins[@]}" -eq 1
+          bash tools/sign-macos-candidate.sh "${bins[0]}"
+          "${bins[0]}" --version
+      - name: Package the signed candidate and its SBOM
+        shell: bash
+        run: |
+          bundles=("$RUNNER_TEMP/unsigned"/remeow-*)
+          inventories=(candidate/*.cdx.json)
+          mise exec -- python tools/signed-candidate.py package "${inventories[0]}" "${bundles[0]}" \
+            "$RUNNER_TEMP/signed" --signing developer-id-notarized --revision "$GITHUB_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-candidate-${{ matrix.target }}
+          path: ${{ runner.temp }}/signed/*
+          if-no-files-found: error
+
+  sign-windows:
+    name: Sign and verify both Windows candidates
+    needs: build
+    if: inputs.mode == 'sign'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    environment: release-signing-windows
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install python
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: candidate-*-windows-msvc
+          path: candidates
+      - name: Verify configuration and prepare the unsigned archives
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          WINDOWS_SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = 'AZURE_CLIENT_ID', 'AZURE_TENANT_ID', 'AZURE_SUBSCRIPTION_ID',
+            'ARTIFACT_SIGNING_ENDPOINT', 'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE',
+            'WINDOWS_SIGNER_SUBJECT'
+          foreach ($name in $names) {
+            if (-not [Environment]::GetEnvironmentVariable($name)) { throw "Missing release setting $name" }
+          }
+          foreach ($target in 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc') {
+            $archive = @(Get-ChildItem "candidates/candidate-$target" -Filter '*.zip')
+            $inventory = @(Get-ChildItem "candidates/candidate-$target" -Filter '*.cdx.json')
+            if ($archive.Count -ne 1 -or $inventory.Count -ne 1) { throw "Missing candidate for $target" }
+            mise exec -- python tools/signed-candidate.py prepare $archive[0].FullName $inventory[0].FullName `
+              ($archive[0].FullName + '.sha256') "$env:RUNNER_TEMP/unsigned/$target" --revision $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files-folder: ${{ runner.temp }}\unsigned
+          files-folder-filter: exe
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify Authenticode signatures and package the signed candidates
+        env:
+          WINDOWS_SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($target in 'x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc') {
+            $bundle = @(Get-ChildItem "$env:RUNNER_TEMP/unsigned/$target" -Directory)
+            $inventory = @(Get-ChildItem "candidates/candidate-$target" -Filter '*.cdx.json')
+            if ($bundle.Count -ne 1 -or $inventory.Count -ne 1) { throw "Missing signed candidate for $target" }
+            $signature = Get-AuthenticodeSignature (Join-Path $bundle[0].FullName 'bin/remeow.exe')
+            if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+                $signature.SignerCertificate.Subject -cne $env:WINDOWS_SIGNER_SUBJECT) {
+              throw "Invalid, untimestamped, or unexpected Authenticode signature on $target"
+            }
+            mise exec -- python tools/signed-candidate.py package $inventory[0].FullName $bundle[0].FullName `
+              "$env:RUNNER_TEMP/signed/$target" --signing authenticode-timestamped --revision $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-candidate-x86_64-pc-windows-msvc
+          path: ${{ runner.temp }}/signed/x86_64-pc-windows-msvc/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-candidate-aarch64-pc-windows-msvc
+          path: ${{ runner.temp }}/signed/aarch64-pc-windows-msvc/*
+          if-no-files-found: error
+
+  attest:
+    name: Attest ${{ matrix.target }}
+    needs: [build, sign-macos, sign-windows]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+        (inputs.mode == 'dry-run' ||
+         (needs.sign-macos.result == 'success' && needs.sign-windows.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: write
+      artifact-metadata: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-gnu
+          - aarch64-unknown-linux-gnu
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+          - x86_64-apple-darwin
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.mode == 'sign' && (endsWith(matrix.target, '-darwin') || endsWith(matrix.target, '-windows-msvc')) && 'signed-candidate' || 'candidate' }}-${{ matrix.target }}
+          path: candidate
+      - name: Identify the verified files
+        id: files
+        shell: bash
+        run: |
+          shopt -s nullglob
+          archives=(candidate/*.tar.gz candidate/*.zip)
+          inventories=(candidate/*.cdx.json)
+          test "${#archives[@]}" -eq 1
+          test "${#inventories[@]}" -eq 1
+          (cd candidate && sha256sum --check ./*.sha256)
+          python3 tools/release-sbom.py verify "${archives[0]}" "${inventories[0]}" --revision "$GITHUB_SHA"
+          printf 'archive=%s\nsbom=%s\n' "${archives[0]}" "${inventories[0]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.files.outputs.archive }}
+            ${{ steps.files.outputs.sbom }}
+          create-storage-record: false
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.archive }}
+          sbom-path: ${{ steps.files.outputs.sbom }}
+          create-storage-record: false
+
+  verify:
+    name: Verify the candidate distribution
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: candidate-*
+          path: candidates
+      - if: inputs.mode == 'sign'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: signed-candidate-*
+          path: signed
+      - name: Verify the attestations using the consumer command
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          shopt -s nullglob
+          packages=(candidates/candidate-*)
+          test "${#packages[@]}" -eq 8
+          for package in "${packages[@]}"; do
+            if [[ "$MODE" == sign && ( "$package" == *-darwin || "$package" == *-windows-msvc ) ]]; then
+              package="signed/signed-${package##*/}"
+            fi
+            archives=("$package"/*.zip "$package"/*.tar.gz)
+            inventories=("$package"/*.cdx.json)
+            test "${#archives[@]}" -eq 1
+            test "${#inventories[@]}" -eq 1
+            python3 tools/verify-release.py "${archives[0]}" "${inventories[0]}" "${archives[0]}.sha256" \
+              --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --revision "$GITHUB_SHA"
+          done
+      - name: Record dry-run verification
+        if: inputs.mode == 'dry-run'
+        run: |
+          echo 'Verified SHA-256, build provenance and the CycloneDX attestation.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Platform signing, notarization and release publication were outside this dry run.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record signed candidate verification
+        if: inputs.mode == 'sign'
+        run: |
+          echo 'Verified hashes, provenance and SBOM attestations for the tagged candidates.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'macOS binaries were signed and notarized. Windows binaries carry timestamped Authenticode signatures.' >> "$GITHUB_STEP_SUMMARY"
