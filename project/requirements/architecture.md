@@ -77,7 +77,8 @@ The project license decision and dependency notice review are tracked in
 Alpha installation instructions MUST describe a complete first local
 review and recovery path with at least one native interactive agent.
 
-Verification and scope are specified in [#127](https://github.com/meowshed/remeow/issues/127).
+Verification and scope are specified in [#127](https://github.com/meowshed/remeow/issues/127)
+and [#182](https://github.com/meowshed/remeow/issues/182).
 
 ## REQ-0043
 

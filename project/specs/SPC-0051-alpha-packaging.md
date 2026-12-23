@@ -31,7 +31,7 @@ glibc and Alpine for musl. It checks glibc binaries in native Ubuntu
 Run `mise run package-candidate OUTPUT_DIRECTORY` to build a
 candidate from HEAD. Unix targets use `.tar.gz` with `bin/remeow`.
 Windows targets use `.zip` with `bin/remeow.exe`. The archive contains the
-maintained examples, agent assets and documentation. It also contains the
+maintained examples, agent assets, release notes and documentation. It also contains the
 project's Apache License 2.0 text in `LICENSE` and any other root license
 and notice files present in the selected source. Cargo metadata declares
 `Apache-2.0`. The `third-party` directory records dependencies reported by the Cargo build,

@@ -46,6 +46,10 @@ and cached picker p95 under 200 ms on the documented machine.
 Use the [first review walkthrough](../../GETTING_STARTED.md) with an
 unpacked candidate. Verify setup, publication, inspection and recovery
 in a disposable worktree before promoting the candidate.
+Use the [alpha release notes](../../RELEASE_NOTES.md) for the GitHub
+prerelease. Record the final validation revision and observed OpenCode,
+terminal and Git versions in [#182](https://github.com/meowshed/remeow/issues/182).
+Link the tagged verification run there once release signing completes.
 
 Record the native verification result and source revision for each
 candidate target. A local native archive smoke supplies platform evidence
