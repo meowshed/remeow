@@ -2,7 +2,7 @@
 id: SPC-0008
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-23
 states: [REQ-0021]
 ---
 
@@ -70,6 +70,11 @@ defaults to 300 milliseconds and can be set to zero.
   Use `--no-mouse` to start with native terminal selection. Starlark
   settings control the default capture and wheel step. The popup uses
   the existing text, status and modal border theme roles.
+
+A new action from the workbench clears previous binding, handoff,
+worktree-task and checkpoint notices from the status line. The agent
+indicator and the corresponding saved receipts remain accessible.
+The active dialog reports its own results.
 
 ## Failure paths
 
