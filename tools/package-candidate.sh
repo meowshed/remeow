@@ -116,7 +116,7 @@ mkdir -p "$bundle/bin" "$bundle/third-party"
 "$python" tools/candidate-notices.py "$stage/metadata.json" "$stage/build.jsonl" "$target" "$bundle/third-party"
 cp -p "$binary" "$bundle/bin/$executable"
 cp -Rp examples project "$bundle/"
-cp -p Cargo.lock README.md GETTING_STARTED.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
+cp -p Cargo.lock README.md GETTING_STARTED.md RELEASE_NOTES.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
 for notice in LICENSE LICENSE.md LICENSE.txt NOTICE NOTICE.md NOTICE.txt; do
     if [[ -f "$notice" ]]; then
         cp -p "$notice" "$bundle/"
@@ -163,6 +163,7 @@ test -f "$installed/examples/agents/agy-plugin/hooks.json"
 test -f "$installed/examples/agents/copilot-plugin/plugin.json"
 test -f "$installed/examples/agents/opencode-plugin/index.js"
 test -s "$installed/GETTING_STARTED.md"
+test -s "$installed/RELEASE_NOTES.md"
 "$python" - "$installed/third-party" "$target" <<'PYTHON'
 import json
 from pathlib import Path
