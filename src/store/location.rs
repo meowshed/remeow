@@ -108,8 +108,10 @@ fn resolve_missing(path: &Path) -> io::Result<PathBuf> {
     match path.canonicalize() {
         Ok(path) => Ok(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            if fs::symlink_metadata(path).is_ok() {
-                return Err(error);
+            match fs::symlink_metadata(path) {
+                Ok(_) => return path.canonicalize(),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
             }
             let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
                 return Err(error);

@@ -14,7 +14,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{self, Command, Output, Stdio},
-    sync::Arc,
+    sync::{Arc, Barrier},
 };
 
 use remeow::{
@@ -1766,6 +1766,27 @@ fn abrupt_store_fixture() {
         )
         .unwrap();
     process::exit(73);
+}
+
+#[test]
+fn state_cli_can_open_a_new_worktree_store_concurrently() {
+    let fixture = Fixture::new();
+    let gate = Barrier::new(8);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    gate.wait();
+                    json_response(fixture.cli(&["state", "--json", "status"]))
+                })
+            })
+            .collect();
+        for worker in workers {
+            let status = worker.join().unwrap();
+            assert_eq!(status["result"], "status");
+            assert_eq!(status["data"]["saved"], false);
+        }
+    });
 }
 
 #[test]

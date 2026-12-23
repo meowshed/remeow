@@ -21,11 +21,16 @@ pub use artifacts::{Artifact, ArtifactInput, ArtifactMedia, ArtifactSource};
 pub(crate) use conversations::WorkspaceInbox;
 pub(crate) use workspace_sessions::WorkspaceSessionEntry;
 
-use std::{fs, io, path::Path, time::Duration};
+use std::{
+    fs, io,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,6 +66,7 @@ const SCHEMA_VERSION: i64 = 12;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
+const DATABASE_BUSY_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_SESSION: &str = "default";
 
 #[derive(Clone, Copy, Debug)]
@@ -220,23 +226,27 @@ impl Store {
             workspace.id.identity.is_absolute(),
             "workspace identity must be absolute"
         );
-        let file = location::database(data, workspace)?;
-        let mut connection = Connection::open_with_flags(
-            &file,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )
-        .context("open the worktree database")?;
-        connection.busy_timeout(Duration::from_secs(3))?;
-        connection.pragma_update(None, "foreign_keys", true)?;
-        connection.pragma_update(None, "trusted_schema", false)?;
-        connection.pragma_update(None, "synchronous", "FULL")?;
-
-        open_schema(&mut connection, workspace)?;
-        let journal: String =
-            connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
-        if journal != "wal" {
-            connection.pragma_update(None, "journal_mode", "WAL")?;
-        }
+        let file = location::database(data, workspace).context("locate the worktree database")?;
+        let deadline = Instant::now() + DATABASE_BUSY_TIMEOUT;
+        let connection = loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match open_connection(&file, workspace, remaining) {
+                Ok(connection) => break connection,
+                Err(error)
+                    if error
+                        .downcast_ref::<rusqlite::Error>()
+                        .and_then(rusqlite::Error::sqlite_error_code)
+                        == Some(ErrorCode::DatabaseBusy)
+                        && Instant::now() < deadline =>
+                {
+                    // A connection can encounter SQLITE_BUSY before the busy
+                    // handler runs, including during WAL setup or cleanup.
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        connection.busy_timeout(DATABASE_BUSY_TIMEOUT)?;
         Ok(Self {
             connection,
             worktree_lock: location::worktree_lock(&file, workspace)?,
@@ -355,6 +365,31 @@ impl Store {
         transaction.commit()?;
         Ok(version)
     }
+}
+
+fn open_connection(file: &Path, workspace: &Workspace, timeout: Duration) -> Result<Connection> {
+    let mut connection = Connection::open_with_flags(
+        file,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .context("open the worktree database")?;
+    connection.busy_timeout(timeout)?;
+    connection.pragma_update(None, "foreign_keys", true)?;
+    connection.pragma_update(None, "trusted_schema", false)?;
+    connection
+        .pragma_update(None, "synchronous", "FULL")
+        .context("configure worktree database synchronization")?;
+
+    open_schema(&mut connection, workspace).context("open the worktree database schema")?;
+    let journal: String = connection
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .context("read the worktree database journal mode")?;
+    if journal != "wal" {
+        connection
+            .pragma_update(None, "journal_mode", "WAL")
+            .context("enable write-ahead logging for the worktree database")?;
+    }
+    Ok(connection)
 }
 
 fn schema(connection: &Connection) -> Result<(i64, i64)> {

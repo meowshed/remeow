@@ -26,8 +26,10 @@ Windows can use `%LOCALAPPDATA%/remeow`. Git capture requires Unix.
 The database directory is keyed by backend and canonical workspace identity.
 The database checks the stored identity, worktree root and SQLite
 application/schema versions on open. The initial schema is installed in one
-transaction. The store rejects locations under the worktree or its backend
-metadata. Unix database and lock files are private to the current user.
+transaction. Concurrent opens retry transient SQLite busy errors within the
+database's startup wait budget. The store rejects locations under the worktree
+or its backend metadata. Unix database and lock files are private to the
+current user.
 The bundled runtime uses SQLite 3.54 or later. This includes the fix for
 [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459).
 
