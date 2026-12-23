@@ -2,7 +2,7 @@
 id: SPC-0015
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-23
 states: [REQ-0010]
 ---
 
@@ -31,7 +31,10 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
 - Press `S` from Explore or Review. Add a goal and select context pins
   and directives. Enter previews the queue recipient and packet.
   Press Enter or Ctrl-`s` again to publish. Escape closes the draft or
-  preview. The packet gets its snapshot ID during publication.
+  preview. The packet gets its snapshot ID during publication. With a
+  configured lifecycle `review_wake_profile`, the TUI can request a
+  notification for the recorded binding after publication. The preview
+  identifies this action when the binding has a saved observation.
 - Leader `h` or `:handoffs` shows pending, claimed and acknowledged
   iterations. Agent status can remain unknown while an item waits for the
   receiver to call the CLI.

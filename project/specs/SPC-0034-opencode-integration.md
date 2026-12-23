@@ -91,11 +91,30 @@ list. A permission request reports `needs_attention`, a running session
 reports `working`, and an inactive session reports `idle`. A queued
 delivery, an activity sample, and acknowledgement are separate events.
 
+## Native pickup notification
+
+Set `notify = True` in the trusted Starlark preset to enable notification
+after queuing a review or message from the workbench. Reconnect any bound
+session that predates persisted observations. The preset stores the exact
+observation in the user's ReMeow state directory. The receiver verifies
+the endpoint, worktree and active binding before addressing the registered
+`remeow` command to that session with the delivery ID. OpenCode queues the
+command if the session becomes busy after the readiness check. The command
+handles only the named delivery. The receiver fetches its contents and
+acknowledges them through the existing CLI.
+
+Notification requires an idle session and no outstanding permission request.
+A failed readiness check leaves the item eligible for retry. Once a command
+submission starts, repeating it cannot start another turn for the same
+delivery. Use the native `/remeow` command to recover a pending item after
+an uncertain response. The TUI distinguishes sending the notification from
+acknowledgement by the agent. Manual pickup remains available with either
+configuration.
+
 ## Failure paths
 
 An unavailable server, invalid authentication, unexpected endpoint or
 version, missing session, mismatched directory, or changed binding
 prevents pickup. A model selection error or launcher failure after
-creation prints the new session ID for recovery through discovery. The preset offers explicit
-pickup. It advertises activity only from a fresh sample and leaves focus
-and wake to the user's terminal setup.
+creation prints the new session ID for recovery through discovery. The preset advertises activity only from a fresh sample.
+Focus remains configurable through the user's terminal setup.

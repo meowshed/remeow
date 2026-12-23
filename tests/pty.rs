@@ -594,6 +594,112 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
 }
 
 #[test]
+fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let base = area.path().canonicalize()?;
+    let root = base.join("primary");
+    let state = base.join("state");
+    let binary = base.join("opencode");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "before wake\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("source"), "AFTER_WAKE_FIXTURE\n")?;
+    fs::write(&binary, include_str!("fixtures/opencode.py"))?;
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700))?;
+    let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/agents/remeow-opencode");
+    let config = base.join("config.star");
+    fs::write(
+        &config,
+        include_str!("../examples/adapters/opencode-config.star")
+            .replace("notify = False", "notify = True")
+            .replace("\"remeow-opencode\"", &serde_json::to_string(&helper)?),
+    )?;
+    fs::write(
+        base.join("opencode.star"),
+        include_str!("../examples/adapters/opencode.star"),
+    )?;
+    let fixture_command = |executable: &Path| {
+        let mut command = Command::new(executable);
+        command
+            .current_dir(&root)
+            .env("XDG_CONFIG_HOME", base.join("config"))
+            .env("XDG_STATE_HOME", &state)
+            .env("REMEOW_OPENCODE_BINARY", &binary)
+            .env("REMEOW_BINARY", env!("CARGO_BIN_EXE_remeow"))
+            .env("OPENCODE_PASSWORD", "fixture-only")
+            .env_remove("REMEOW_OPENCODE_PASSWORD_FILE");
+        command
+    };
+    let target = fixture_command(&helper)
+        .args(["--server", "http://127.0.0.1:4096", "--workspace"])
+        .arg(&root)
+        .args(["observe", "ses_primary"])
+        .output()?;
+    assert!(
+        target.status.success(),
+        "{}",
+        String::from_utf8_lossy(&target.stderr)
+    );
+    let observation =
+        remeow::agent::Observation::read(target.stdout.as_slice()).map_err(io::Error::other)?;
+    let workspace = GitBackend.discover(&root)?.expect("native wake worktree");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let baseline = GitBackend.resolve_base(&workspace, "HEAD")?;
+    store
+        .open_session("default", &baseline)
+        .map_err(io::Error::other)?;
+    store
+        .connect_agent("default", &observation)
+        .map_err(io::Error::other)?;
+
+    let mut command = fixture_command(Path::new(env!("CARGO_BIN_EXE_remeow")));
+    command.arg("--config").arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("AFTER_WAKE_FIXTURE")?;
+    terminal.send(b"SWake the bound OpenCode review\r")?;
+    terminal.expect_visible("Enter publish and notify")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Wake requested")?;
+    let handoff = store.queued_handoffs("default").map_err(io::Error::other)?;
+    assert_eq!(handoff.len(), 1);
+    assert!(!handoff[0].acknowledged);
+
+    terminal.send(b":thread general\r")?;
+    terminal.expect_visible("[Compose]")?;
+    terminal.send(b"cFollow up from the workbench\r")?;
+    terminal.expect_visible("Follow up from the workbench")?;
+    terminal.expect_visible("[Retry chat-")?;
+    terminal.expect_visible("Wake requested")?;
+    let first = store
+        .conversation("default", remeow::store::GENERAL_THREAD)
+        .map_err(io::Error::other)?;
+    let chat = first.lines[0].receipt.as_ref().unwrap();
+    assert!(!chat.acknowledged);
+    let already_notified = format!(
+        "ReMeow delivery {}\nReMeow delivery {}\n",
+        handoff[0].packet_id, chat.delivery_id
+    );
+    assert_eq!(fs::read_to_string(base.join("wake-log"))?, already_notified);
+
+    fs::write(base.join("fault"), "permission")?;
+    terminal.send(b"cQueue while a permission is pending\r")?;
+    terminal.expect_visible("notification unavailable")?;
+    terminal.expect_visible("Queue while a permission is pending")?;
+    let conversation = store
+        .conversation("default", remeow::store::GENERAL_THREAD)
+        .map_err(io::Error::other)?;
+    assert_eq!(conversation.lines.len(), 2);
+    assert!(!conversation.lines[1].receipt.as_ref().unwrap().acknowledged);
+    assert_eq!(fs::read_to_string(base.join("wake-log"))?, already_notified);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?.join("repo");

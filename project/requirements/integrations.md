@@ -114,7 +114,7 @@ Verification and scope are specified in [#36](https://github.com/meowshed/remeow
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [tests/store.rs, tests/pty.rs]
@@ -122,7 +122,8 @@ Verification and scope are specified in [#36](https://github.com/meowshed/remeow
 ReMeow MUST let the reviewer send and read messages in a worktree's General
 and code threads from the TUI. A message MUST retain its assigned recipient
 and delivery acknowledgement independently of iteration checkpoints. Agent
-activity MUST reflect fresh observations for the active binding.
+activity MUST reflect fresh observations for the active binding. A failed
+notification MUST preserve the queued message and its original recipient.
 
 Verification and scope are specified in [#44](https://github.com/meowshed/remeow/issues/44).
 
@@ -226,21 +227,25 @@ Verification and scope are specified in [#48](https://github.com/meowshed/remeow
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
 - imposed: Owner follow-up
-- tests: [tests/opencode.rs]
+- tests: [tests/opencode.rs, tests/pty.rs]
 
 The OpenCode preset MUST discover existing sessions in the selected
 worktree and open a native interactive session there with the selected
 OpenCode model. Pickup MUST verify the server, OpenCode session and
 worktree against the active ReMeow binding.
 The receiver MUST reuse the durable handoff and comments CLI, including
-cursor checkpoints and idempotent acknowledgement.
+cursor checkpoints and idempotent acknowledgement. The opt-in notification
+MUST address the exact bound session and preserve pending permissions.
+A notification MUST leave consumption to the receiver.
 
 Verification and scope are specified in [#85](https://github.com/meowshed/remeow/issues/85)
 and [#96](https://github.com/meowshed/remeow/issues/96). Credential handling
 for the Rex launch profile is tracked in [#132](https://github.com/meowshed/remeow/issues/132).
+Notification is specified in [#128](https://github.com/meowshed/remeow/issues/128).
+
 
 ## REQ-0040
 

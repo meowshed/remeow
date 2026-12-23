@@ -327,15 +327,14 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     runtime.invalidate();
                 }
                 Update::Handoff(request) => {
-                    let storage = app.settings.storage.clone();
+                    let settings = app.settings.clone();
                     let draft = request.draft();
                     let retry = draft.clone();
                     match runtime.workers.effect(move |cancel| async move {
-                        let outcome =
-                            tokio::task::spawn_blocking(move || request.run(storage, &cancel))
-                                .await
-                                .map_err(io::Error::other)
-                                .and_then(|result| result.map_err(io::Error::other));
+                        let outcome = request
+                            .run(settings, cancel)
+                            .await
+                            .map_err(io::Error::other);
                         Ok(ReadResult::Handoff(Box::new(HandoffCompletion {
                             outcome,
                             draft,
