@@ -126,9 +126,32 @@ jobs:
       - run: mise install github:EmbarkStudios/cargo-deny
       - run: mise run deny
 
+  coverage:
+    name: Critical workflow coverage
+    needs: scope
+    if: needs.scope.outputs.reuse == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *toolchain
+      - run: rustup component add llvm-tools-preview
+      - *mise
+      - run: mise install python jj github:nextest-rs/nextest github:taiki-e/cargo-llvm-cov
+      - shell: bash
+        run: mise run coverage | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Retain the LLVM profile summary
+        if: ${{ !cancelled() && hashFiles('target/coverage/llvm.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: llvm-coverage
+          path: target/coverage/llvm.json
+          if-no-files-found: error
+          retention-days: 7
+
   ci:
     name: CI
-    needs: [scope, contribution, quick, rust, dependencies]
+    needs: [scope, contribution, quick, rust, dependencies, coverage]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -140,7 +163,7 @@ jobs:
         run: |
           expected=(scope)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then expected+=(contribution); fi
-          if [[ "$REUSE" != true ]]; then expected+=(quick rust dependencies); fi
+          if [[ "$REUSE" != true ]]; then expected+=(quick rust dependencies coverage); fi
           required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
           jq -e --argjson required "$required" '
             . as $jobs

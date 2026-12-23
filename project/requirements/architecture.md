@@ -106,3 +106,20 @@ Contributions MUST preserve verifiable provenance and follow the documented
 squash message and author sign-off policy.
 
 Verification and scope are specified in [#153](https://github.com/meowshed/remeow/issues/153).
+
+## REQ-0055
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- imposed: Critical workflow coverage decision
+- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tests/store.rs, tests/git_backend.rs]
+
+The repository MUST measure first-party Rust coverage through a pinned
+entry point that includes unit, CLI integration and PTY tests. CI MUST
+enforce line coverage for the workspace and critical product boundaries.
+The report MUST expose line and function counts and branch counts when
+available.
+
+Verification and scope are specified in [#154](https://github.com/meowshed/remeow/issues/154).

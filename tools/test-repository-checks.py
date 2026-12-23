@@ -3,6 +3,8 @@
 
 """Regression checks for the scripts run before entering the merge queue."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import runpy
 import subprocess
@@ -13,6 +15,7 @@ import unittest
 TOOLS = Path(__file__).resolve().parent
 HEADERS = runpy.run_path(TOOLS / "license-headers.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
+COVERAGE = runpy.run_path(TOOLS / "check-coverage.py")
 
 
 class LicenseHeaders(unittest.TestCase):
@@ -44,6 +47,33 @@ class LicenseHeaders(unittest.TestCase):
         self.assertIsNone(path_for(Path("tools/notice-sources/fixture.star")))
         self.assertEqual(path_for(Path("tests/runtime.rs")), b"//")
         self.assertEqual(path_for(Path("src/store/schema.sql")), b"--")
+
+
+class Coverage(unittest.TestCase):
+    def test_sums_line_counts_instead_of_averaging_files(self):
+        reports = [
+            {"lines": {"count": 100, "covered": 100}},
+            {"lines": {"count": 20, "covered": 0}},
+        ]
+        self.assertEqual(COVERAGE["totals"](reports, "lines"), (100, 120))
+
+    def test_requires_executed_cli_and_pty_entry_points(self):
+        report = {"lines": {"count": 20, "covered": 20},
+                  "functions": {"count": 1, "covered": 1}}
+        sources = {path: report for path in COVERAGE["ENTRY_POINTS"]}
+        for paths in COVERAGE["BOUNDARIES"].values():
+            path = paths[0]
+            sources.setdefault(path + "fixture.rs" if path.endswith("/") else path, report)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(COVERAGE["summarize"](sources), [])
+            sources["src/main.rs"] = {**report, "lines": {"count": 100, "covered": 0}}
+            self.assertEqual(COVERAGE["summarize"](sources), ["Workspace line coverage is below 83%"])
+            self.assertEqual(COVERAGE["summarize"](sources, report_only=True), [])
+            sources.pop("src/comments_cli.rs")
+            self.assertEqual(
+                COVERAGE["summarize"](sources, report_only=True),
+                ["no exercised functions in src/comments_cli.rs"],
+            )
 
 
 class Contribution(unittest.TestCase):

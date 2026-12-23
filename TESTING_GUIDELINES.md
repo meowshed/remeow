@@ -8,6 +8,15 @@ queueing. The required **CI** job runs the same tasks on the PR and merge-group
 revisions. `mise run test` runs nextest and then the doctests. Each test keeps
 its native entry points for subprocess and PTY coverage.
 
+Use `mise run coverage` to reproduce the CI coverage job. It uses
+`cargo-llvm-cov`, the pinned Rust toolchain with `llvm-tools-preview`
+and the usual nextest CI profile. If the component is missing, install
+it with `rustup component add llvm-tools-preview`. Mise also pins the `jj`
+executable required by the Jujutsu coverage fixtures. Read the workspace
+and critical boundary counts in the output or inspect
+`target/coverage/llvm.json`. Keep subprocess and PTY tests in the
+measurement so the report includes the binary used by reviewers and agents.
+
 `bash tools/check.sh BASE` runs the original Cargo-based verification when
 mise is unavailable. Pass a Git revision to include committed changes in the
 whitespace check. `bash tools/check.sh --metadata-only BASE` verifies the

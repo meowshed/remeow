@@ -3,7 +3,7 @@ id: SPC-0052
 artifact: spec
 status: live
 revised: 2026-12-23
-states: [REQ-0054]
+states: [REQ-0054, REQ-0055]
 ---
 
 # Repository verification gates
@@ -30,7 +30,7 @@ The optional staged hook reads index contents so a partially staged file is chec
 
 PRs check the scoped squash subject and issue trailers. Contributor authors sign off on their own work. The bot exception applies solely to GitHub-verified Dependabot updates to Cargo manifests or the lockfile. A separate workflow can prepare squash metadata for those PRs using the trusted default branch code.
 
-The aggregate `CI` check requires successful formats, tooling, Rust and dependency jobs. It runs on PRs, merge groups, pushes to `main`, manual dispatch and the nightly schedule. A push can reuse a successful merge-group run only when the checkout has the exact same SHA. Each other revision receives the full gate.
+The aggregate `CI` check requires successful formats, tooling, Rust, coverage and dependency jobs. It runs on PRs, merge groups, pushes to `main`, manual dispatch and the nightly schedule. A push can reuse a successful merge-group run only when the checkout has the exact same SHA. Each other revision receives the full gate.
 
 The active `main` ruleset requires the `CI` check and the merge queue. It
 permits signed, linear squash merges, dismisses stale approvals and
@@ -38,9 +38,27 @@ requires resolved review conversations. The queue checks all entries in
 each group, builds up to four entries and merges one PR at a time.
 GitHub takes the squash subject and body from the PR.
 
+### Critical workflow coverage
+
+`mise run coverage` instruments the normal nextest CI profile using LLVM
+tools for the pinned Rust toolchain. The `jj` executable is pinned so the
+Jujutsu fixtures run in local and CI measurements. Coverage includes child processes
+started by the CLI and PTY fixtures. The report counts first-party Rust
+under `src/` and shows covered and instrumented lines and functions for
+the workspace, state, checkpoints and VCS, delivery, adapters and config,
+review anchors, and terminal lifecycle. The stable toolchain does not
+produce branch counts. `target/coverage/llvm.json` holds the raw report.
+GitHub retains a copy for seven days and shows the same table as the local
+task in the job summary.
+
 ## Failure paths
 
 Required jobs that fail, are cancelled or unexpectedly skip prevent the
 aggregate check from passing. The `REMEOW_REQUIRE_DCO` repository variable
 enables the per-author sign-off gate. A missing sign-off fails contribution
 verification when enforcement is enabled.
+
+Missing profile data for critical boundaries and unexercised CLI or
+terminal entry points fail coverage verification, as does falling below
+any configured line floor. Floors and baseline evidence are tracked in
+[#154](https://github.com/meowshed/remeow/issues/154).

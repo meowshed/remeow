@@ -613,6 +613,40 @@ fn handoff_cli_queues_once_and_acknowledges_original_binding_out_of_order() {
 }
 
 #[test]
+fn cli_lists_and_compares_a_snapshot_without_recorded_scope() {
+    let fixture = Fixture::new();
+    fixture.write("spec.md", b"original\n");
+    fixture.commit_all();
+    let data = fixture.area.path().join("cli-state/remeow");
+    let mut store = Store::open_in(&data, &fixture.workspace, Retention::default()).unwrap();
+    store.open_session("default", &fixture.baseline()).unwrap();
+    let legacy = store
+        .capture(
+            &GitBackend,
+            "default",
+            CaptureLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .snapshot;
+    drop(store);
+
+    let id = legacy.id.to_string();
+    let status = fixture.cli(&["state", "status"]);
+    assert!(status.status.success(), "{status:?}");
+    assert!(String::from_utf8_lossy(&status.stdout).contains(&format!("Snapshot {id}\n")));
+
+    fixture.write("spec.md", b"updated\n");
+    let diff = fixture.cli(&["state", "diff", &id]);
+    assert!(diff.status.success(), "{diff:?}");
+    assert_eq!(diff.stdout, b"M spec.md\n");
+
+    let scope = fixture.cli(&["state", "scope", &id]);
+    assert!(!scope.status.success());
+    assert!(String::from_utf8_lossy(&scope.stderr).contains("predates recorded checkpoint scope"));
+}
+
+#[test]
 fn checkpoint_scope_and_delta_survive_index_head_and_config_changes() {
     let fixture = Fixture::new();
     fixture.write(".gitignore", b"private.md\nskip.log\n");
@@ -1814,13 +1848,23 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
         observed: &target,
     };
     let id = binding.id.to_string();
-    let cli = |args: &[&str]| {
+    let command = |args: &[&str], json: bool| {
         let mut command = fixture.command(&[]);
+        command.arg("comments");
+        if json {
+            command.arg("--json");
+        }
         command
-            .args(["comments", "--json", "--binding", &id, "--observed"])
+            .args(["--binding", &id, "--observed"])
             .arg(&target_path)
             .args(args);
         command
+    };
+    let cli = |args: &[&str]| command(args, true);
+    let plain = |args: &[&str]| {
+        let output = command(args, false).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
     };
     let before = store.session("default").unwrap().unwrap().state;
     let first = store
@@ -1854,6 +1898,15 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
         "Second question"
     );
     assert_eq!(read(&second.delivery_id)["receipt"]["acknowledged"], false);
+    let plain_delivery = plain(&["delivery", &second.delivery_id]);
+    assert!(plain_delivery.contains(&second.delivery_id));
+    assert!(plain_delivery.contains("Pending"));
+    assert!(plain_delivery.contains("Second question"));
+    assert!(!plain_delivery.contains("First question"));
+    let page_text = plain(&["list", "--limit", "1"]);
+    assert!(page_text.contains("First question"));
+    assert!(!page_text.contains("Second question"));
+    assert!(page_text.lines().last().unwrap().ends_with(" more"));
     let list = || {
         json_response(
             cli(&["list", "--consumer", "chat-reader"])
@@ -2005,6 +2058,11 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
     );
     let ack = json_response(cli(&["ack", &first.delivery_id]).output().unwrap());
     assert_eq!(ack["receipt"]["acknowledged"], true);
+    assert_eq!(
+        plain(&["ack", &first.delivery_id]),
+        format!("Acknowledged {}\n", first.delivery_id)
+    );
+    assert!(plain(&["delivery", &first.delivery_id]).contains("Acknowledged"));
     assert_eq!(read(&first.delivery_id)["receipt"]["acknowledged"], true);
     assert_eq!(
         json_response(cli(&["ack", &first.delivery_id]).output().unwrap()),

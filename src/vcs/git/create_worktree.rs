@@ -9,7 +9,7 @@ use std::{
 
 use super::{
     GitBackend,
-    plumbing::{checked, run},
+    plumbing::{checked, line, run},
 };
 use crate::vcs::{Baseline, VcsBackend, Workspace, display_path};
 
@@ -130,11 +130,14 @@ impl GitBackend {
         if plan.branch.is_empty() || plan.branch.starts_with('-') || plan.branch.len() > 255 {
             return Err(io::Error::other("enter a valid new Git branch"));
         }
-        let reference = format!("refs/heads/{}", plan.branch);
-        checked(run(
+        let validated = checked(run(
             &plan.source.root,
-            ["check-ref-format", reference.as_str()],
+            ["check-ref-format", "--branch", plan.branch.as_str()],
         )?)?;
+        if line(&validated) != plan.branch.as_bytes() {
+            return Err(io::Error::other("enter a literal Git branch name"));
+        }
+        let reference = format!("refs/heads/{}", plan.branch);
         let exists = run(
             &plan.source.root,
             ["show-ref", "--verify", "--quiet", reference.as_str()],

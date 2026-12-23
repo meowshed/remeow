@@ -2105,7 +2105,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"Directory", 0)?;
     terminal.send(b":base HEAD\r")?;
-    terminal.expect(b"unavailable", 0)?;
+    terminal.expect_visible("Command unavailable here")?;
     terminal.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
     terminal.send(b":open pin.txt\r")?;

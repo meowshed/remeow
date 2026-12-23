@@ -9,8 +9,10 @@ idiomatic_version_file_enable_tools = ["rust"]
 [tools]
 python = "3.13.15"
 node = "26.14.0"
+jj = "0.48.0"
 "github:nextest-rs/nextest" = { version = "0.9.145", version_prefix = "cargo-nextest-" }
 "github:EmbarkStudios/cargo-deny" = "0.22.3"
+"github:taiki-e/cargo-llvm-cov" = "0.9.4"
 "npm:markdownlint-cli2" = "0.24.2"
 "npm:prettier" = "3.10.2"
 actionlint = "1.7.12"
@@ -67,6 +69,15 @@ description = "Run all workspace tests and doctests"
 run = "cargo doc --locked --workspace --no-deps"
 env = { RUSTDOCFLAGS = "-D warnings" }
 description = "Build documentation with warnings denied"
+
+[tasks.coverage]
+run = [
+  "mkdir -p target/coverage",
+  "cargo llvm-cov nextest --locked --workspace --all-targets --profile ci --json --output-path target/coverage/llvm.json",
+  "python3 tools/check-coverage.py target/coverage/llvm.json",
+]
+env = { CARGO_INCREMENTAL = "0", CARGO_PROFILE_DEV_DEBUG = "0" }
+description = "Measure first-party Rust coverage and check the critical boundaries"
 
 [tasks.build]
 run = "cargo build --locked --workspace --bin remeow"
