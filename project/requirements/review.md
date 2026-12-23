@@ -110,7 +110,7 @@ Verification and scope are specified in [#20](https://github.com/meowshed/remeow
 
 Remeow MUST expose context-appropriate commands through command and argument completion, hints for all incomplete chords, and equivalent pointer actions where useful. Feedback from a new action MUST be visible after a completed agent binding or handoff.
 
-Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22) and [#140](https://github.com/meowshed/remeow/issues/140).
+Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22), [#140](https://github.com/meowshed/remeow/issues/140) and [#187](https://github.com/meowshed/remeow/issues/187).
 
 ## REQ-0036
 

@@ -262,6 +262,36 @@ settings = config(keymap=keymap(
 }
 
 #[test]
+fn same_worktree_refresh_preserves_a_pending_chord() {
+    let mut app = review_app();
+    press(&mut app, 'z');
+    assert_eq!(app.chord_label(), Some("z"));
+
+    app.configure(app.settings.clone(), false);
+    assert_eq!(app.chord_label(), Some("z"));
+    let (_, generation) = app.scan(RepositoryRequest::Refresh).unwrap();
+    assert_eq!(app.chord_label(), Some("z"));
+    let mut view = review_app().repository.unwrap();
+    view.review = Review::build(&view.comparison, generation, &CancellationToken::new())
+        .unwrap()
+        .into();
+    app.scanned(Ok(Some(view)));
+    assert_eq!(app.chord_label(), Some("z"));
+    press(&mut app, 'm');
+    assert!(app.review.folded(app.review.cursor()));
+
+    press(&mut app, 'z');
+    let mut settings = app.settings.clone();
+    settings.keymap.hint_delay_ms += 1;
+    app.configure(settings, false);
+    assert!(app.chord_label().is_none());
+
+    press(&mut app, 'z');
+    app.scan(RepositoryRequest::Worktree(2)).unwrap();
+    assert!(app.chord_label().is_none());
+}
+
+#[test]
 fn command_completion_keeps_cursor_suffix_quoting_unicode_and_fresh_context() {
     let mut app = review_app();
     let now = Instant::now();

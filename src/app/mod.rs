@@ -328,17 +328,21 @@ impl App {
     }
 
     pub fn configure(&mut self, settings: Settings, truecolor: bool) {
+        if self.settings.keymap != settings.keymap {
+            self.chord = None;
+        }
         self.settings = settings;
         self.truecolor = truecolor;
         self.language.notice = None;
         self.refresh_risk_filter();
-        self.invalidate_context();
+        self.invalidate_rendered_context();
     }
 
     pub(crate) fn scan(
         &mut self,
         request: RepositoryRequest,
     ) -> io::Result<(RepositoryScan, WorkspaceVersion)> {
+        let refreshing = matches!(&request, RepositoryRequest::Refresh);
         let resuming = matches!(&request, RepositoryRequest::ResumeWorkspace(_));
         self.sessions.attaching = self.sessions.detached
             && matches!(
@@ -378,7 +382,10 @@ impl App {
         self.close_picker();
         self.repository_version.generation += 1;
         self.explore.read = None;
-        self.invalidate_context();
+        if !refreshing {
+            self.chord = None;
+        }
+        self.invalidate_rendered_context();
         self.repository_notice = Some(if self.repository.is_some() {
             "Refreshing workspace…".into()
         } else {
@@ -388,7 +395,7 @@ impl App {
     }
 
     pub(crate) fn scanned(&mut self, result: io::Result<Option<RepositoryView>>) {
-        self.invalidate_context();
+        self.invalidate_rendered_context();
         match result {
             Ok(Some(mut view)) => {
                 if view.review.generation != self.repository_version {
@@ -401,6 +408,15 @@ impl App {
                     && self.repository.as_ref().is_some_and(|old| {
                         old.comparison.workspace.id == view.comparison.workspace.id
                     });
+                if !same_workspace
+                    || self.repository.as_ref().is_some_and(|old| {
+                        old.comparison.base != view.comparison.base
+                            || old.checkpoint.as_ref().map(|checkpoint| checkpoint.id)
+                                != view.checkpoint.as_ref().map(|checkpoint| checkpoint.id)
+                    })
+                {
+                    self.chord = None;
+                }
                 if !same_workspace {
                     if !resumed && !attaching {
                         self.remember_worktree();
@@ -457,6 +473,7 @@ impl App {
                 self.fit_review();
             }
             Ok(None) => {
+                self.chord = None;
                 self.sessions.pending = None;
                 self.sessions.attaching = false;
                 self.repository = None;
@@ -670,6 +687,10 @@ impl App {
 
     fn invalidate_context(&mut self) {
         self.chord = None;
+        self.invalidate_rendered_context();
+    }
+
+    fn invalidate_rendered_context(&mut self) {
         self.drag = None;
         self.hits = HitMap::default();
         if let Some(Modal::Prompt(prompt)) = &mut self.modal {
