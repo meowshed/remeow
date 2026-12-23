@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 ReMeow contributors
+-- SPDX-License-Identifier: Apache-2.0
+
 CREATE TABLE conversation_delivery (
     message_id INTEGER PRIMARY KEY,
     session_id TEXT NOT NULL,

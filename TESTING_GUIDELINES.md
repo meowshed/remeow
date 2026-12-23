@@ -2,32 +2,30 @@
 
 ## Required checks
 
-Run `bash tools/check.sh` from the repository root before opening or updating
-a pull request. Pass a Git revision, such as `bash tools/check.sh main`, to
-include committed changes since that revision. The same script runs in GitHub
-Actions as **Repository checks** for pull requests and pushes to `main`.
+Use `mise run verify-fast` for format and repository checks, `mise run verify`
+for the local test gate, and `mise run verify-push` for the full check before
+queueing. The required **CI** job runs the same tasks on the PR and merge-group
+revisions. `mise run test` runs nextest and then the doctests. Each test keeps
+its native entry points for subprocess and PTY coverage.
 
-The script checks whitespace, shell syntax, local Markdown links, requirement
-IDs, and roadmap dependency order. Run `actionlint` after changing a GitHub
-Actions workflow and `paw check` after changing the project record when
-Meowpaw is installed.
+`bash tools/check.sh BASE` runs the original Cargo-based verification when
+mise is unavailable. Pass a Git revision to include committed changes in the
+whitespace check. `bash tools/check.sh --metadata-only BASE` verifies the
+changes and project record without compiling Rust.
 
-Once the root Rust workspace exists, the required job also checks Rust
-formatting, runs Clippy with warnings denied, and runs workspace tests and
-doctests with the committed lockfile. The first Rust change adds
-`rust-toolchain.toml` and `Cargo.lock`. Run the same script locally with the
-Rust toolchain and the `rustfmt` and `clippy` components installed.
+Run `actionlint` after changing a GitHub Actions workflow and `paw check`
+after changing the project record when Meowpaw is installed.
 
 ## Evidence for product changes
 
-| Change | Evidence expected |
-| --- | --- |
-| App state, directives, packets, key routing | Deterministic unit tests for transitions, expiry, stale results and invalid input |
-| CLI, store and transport | Integration fixtures with temporary storage and synthetic data, including restart, duplicate delivery, interrupted writes and recovery |
-| VCS and worktree behavior | Temporary repositories and backend conformance fixtures, including index isolation, base retention, conflicts and concurrent external edits |
-| Terminal interaction | Render-buffer tests and PTY smoke tests for resize, focus, restoration, keyboard aliases and pointer behavior |
-| LSP and Starlark | Mock protocol or fake capability tests, plus real compatibility runs before claiming tool or provider support |
-| Risk heuristics and performance | Versioned fixture corpus with expected evidence, plus recorded hardware, versions, input size and measurements for release claims |
+| Change                                      | Evidence expected                                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| App state, directives, packets, key routing | Deterministic unit tests for transitions, expiry, stale results and invalid input                                                           |
+| CLI, store and transport                    | Integration fixtures with temporary storage and synthetic data, including restart, duplicate delivery, interrupted writes and recovery      |
+| VCS and worktree behavior                   | Temporary repositories and backend conformance fixtures, including index isolation, base retention, conflicts and concurrent external edits |
+| Terminal interaction                        | Render-buffer tests and PTY smoke tests for resize, focus, restoration, keyboard aliases and pointer behavior                               |
+| LSP and Starlark                            | Mock protocol or fake capability tests, plus real compatibility runs before claiming tool or provider support                               |
+| Risk heuristics and performance             | Versioned fixture corpus with expected evidence, plus recorded hardware, versions, input size and measurements for release claims           |
 
 Add a regression test when existing tests would miss a bug. Exercise feature
 acceptance criteria through normal entry points. Use temporary workspaces and

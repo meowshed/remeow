@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 ReMeow contributors
+-- SPDX-License-Identifier: Apache-2.0
+
 CREATE TABLE queued_handoff (
     packet_id TEXT PRIMARY KEY REFERENCES outbox_packet(id) ON DELETE CASCADE,
     session_id TEXT NOT NULL REFERENCES session(id),

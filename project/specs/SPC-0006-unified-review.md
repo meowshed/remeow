@@ -34,21 +34,21 @@ Starlark theme roles `diff_added` and `diff_removed`.
 
 ## Behaviour
 
-| Keys | Command | Action |
-| --- | --- | --- |
-| `j` / `k` | `:review_down` / `:review_up` | Move by a visible row |
-| `Ctrl-d` / `Ctrl-u` | `:review_half_down` / `:review_half_up` | Move by half a viewport |
-| `gg` / `G` | `:review_first` / `:review_last` | Go to the first or last visible row |
-| `]c` / `[c` | `:review_next_hunk` / `:review_previous_hunk` | Jump between visible changes |
-| `]u` / `[u` | `:review_next_unreviewed` / `:review_previous_unreviewed` | Jump between unreviewed changes |
-| `f` | `:review_file_scope` | Toggle between all files and the current file |
-| `v` | `:review_projection` | Toggle between unified and side-by-side |
-| `za` | `:review_toggle_fold` | Toggle the active file or hunk fold |
-| `zm` / `zR` | `:review_fold_all` / `:review_unfold_all` | Collapse or expand the stream |
-| `a` / `A` | `:review_accept_hunk` / `:review_accept_file` | Mark and collapse the hunk or file |
-| `x` | `:reject` | Preview a [reverse patch](SPC-0023-reverse-patch.md) for the hunk |
-| `u` | `:undo_reject` | Inspect recorded local recovery evidence |
-| `Alt-s` | `:stage_accepted` | Preview an [explicit Git stage](SPC-0026-accepted-staging.md) of the accepted hunk |
+| Keys                | Command                                                   | Action                                                                             |
+| ------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `j` / `k`           | `:review_down` / `:review_up`                             | Move by a visible row                                                              |
+| `Ctrl-d` / `Ctrl-u` | `:review_half_down` / `:review_half_up`                   | Move by half a viewport                                                            |
+| `gg` / `G`          | `:review_first` / `:review_last`                          | Go to the first or last visible row                                                |
+| `]c` / `[c`         | `:review_next_hunk` / `:review_previous_hunk`             | Jump between visible changes                                                       |
+| `]u` / `[u`         | `:review_next_unreviewed` / `:review_previous_unreviewed` | Jump between unreviewed changes                                                    |
+| `f`                 | `:review_file_scope`                                      | Toggle between all files and the current file                                      |
+| `v`                 | `:review_projection`                                      | Toggle between unified and side-by-side                                            |
+| `za`                | `:review_toggle_fold`                                     | Toggle the active file or hunk fold                                                |
+| `zm` / `zR`         | `:review_fold_all` / `:review_unfold_all`                 | Collapse or expand the stream                                                      |
+| `a` / `A`           | `:review_accept_hunk` / `:review_accept_file`             | Mark and collapse the hunk or file                                                 |
+| `x`                 | `:reject`                                                 | Preview a [reverse patch](SPC-0023-reverse-patch.md) for the hunk                  |
+| `u`                 | `:undo_reject`                                            | Inspect recorded local recovery evidence                                           |
+| `Alt-s`             | `:stage_accepted`                                         | Preview an [explicit Git stage](SPC-0026-accepted-staging.md) of the accepted hunk |
 
 Pane zoom uses `Ctrl-w z`. The legacy alternative to `Ctrl-i` for jump-forward
 is `Alt-i`. Jump history is added in the Explore work. Use `j/k` to scroll

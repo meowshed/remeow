@@ -51,14 +51,14 @@ in the backend's profile list. Decode receives `{"request": request,
 An approved metadata profile can declare `allow_no_match = True` when its
 tool returns exit status 1 and valid structured output for an empty match.
 
-| Operation | Request arguments | Provider response |
-| --- | --- | --- |
-| `probe` | None | A small object showing the verified provider |
-| `head` | `selector` is `HEAD` | Immutable `revision` and optional `label` |
-| `resolve` | `selector` is the provided revision expression | One immutable `revision` and optional `label` |
-| `inventory` | `base` is the pinned revision or null for a current source inventory | `entries` containing each relative path once |
-| `file_info` | `path`, `revision` | `mode` or null for a missing historical file, with optional `bytes` for preflight |
-| `file` | `path`, `revision` | Raw bytes on stdout |
+| Operation   | Request arguments                                                    | Provider response                                                                 |
+| ----------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `probe`     | None                                                                 | A small object showing the verified provider                                      |
+| `head`      | `selector` is `HEAD`                                                 | Immutable `revision` and optional `label`                                         |
+| `resolve`   | `selector` is the provided revision expression                       | One immutable `revision` and optional `label`                                     |
+| `inventory` | `base` is the pinned revision or null for a current source inventory | `entries` containing each relative path once                                      |
+| `file_info` | `path`, `revision`                                                   | `mode` or null for a missing historical file, with optional `bytes` for preflight |
+| `file`      | `path`, `revision`                                                   | Raw bytes on stdout                                                               |
 
 Inventory entries have a UTF-8 `path`, `status`, optional copy or rename
 `source`, and optional `base_mode`. Statuses are `clean`, `modified`,

@@ -44,8 +44,8 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
   durable receipts. The existing `adapter` CLI previews and delivers
   imported packets separately from session publication.
 - A receiver with fresh target evidence uses `handoff list --binding ID
-  --observed TARGET`. It claims a specific delivery with `handoff claim
-  DELIVERY --binding ID --observed TARGET --consumer NAME --json`.
+--observed TARGET`. It claims a specific delivery with `handoff claim
+DELIVERY --binding ID --observed TARGET --consumer NAME --json`.
   The same consumer can resume an interrupted claim and gets the same
   packet with `replayed: true`. Another consumer gets a conflict.
   Acknowledge only after accepting the packet, using `handoff ack` with

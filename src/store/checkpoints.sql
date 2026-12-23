@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 ReMeow contributors
+-- SPDX-License-Identifier: Apache-2.0
+
 CREATE TABLE checkpoint_metadata (
     snapshot_id INTEGER PRIMARY KEY REFERENCES snapshot(id) ON DELETE CASCADE,
     metadata BLOB NOT NULL

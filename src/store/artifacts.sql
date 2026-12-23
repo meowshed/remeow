@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 ReMeow contributors
+-- SPDX-License-Identifier: Apache-2.0
+
 CREATE TABLE thread_artifact (
     id INTEGER PRIMARY KEY,
     message_id INTEGER NOT NULL REFERENCES thread_message(id) ON DELETE CASCADE,

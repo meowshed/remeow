@@ -1,33 +1,161 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 name: CI
 
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
   push:
     branches: [main]
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: 'false'
 
 jobs:
-  checks:
-    name: Repository checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  scope:
+    name: Select verification scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      reuse: ${{ steps.scope.outputs.reuse }}
+    steps:
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reuse=false
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&status=success&head_sha=$GITHUB_SHA&per_page=1" \
+              --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .event == \"merge_group\" and .conclusion == \"success\") | .html_url" || true)
+            if [[ -n "$run" ]]; then
+              reuse=true
+              printf 'Exact revision %s passed in the [merge queue run](%s).\n' "$GITHUB_SHA" "$run" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+
+  contribution:
+    name: Contribution policy
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install Rust check components
-        if: ${{ hashFiles('Cargo.toml') != '' }}
-        run: rustup component add clippy rustfmt
-      - name: Run repository checks
+      - name: Check squash metadata and contribution provenance
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-        run: bash tools/check.sh "$BASE_SHA"
+          GH_TOKEN: ${{ github.token }}
+          REMEOW_REQUIRE_DCO: ${{ vars.REMEOW_REQUIRE_DCO }}
+        run: python3 tools/check-contribution.py
+
+  quick:
+    name: Formats and repository policy
+    needs: scope
+    if: needs.scope.outputs.reuse == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &toolchain
+        run: rustup toolchain install
+      - &mise
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install python node actionlint npm:prettier npm:markdownlint-cli2
+      - run: mise run verify-fast
+        env:
+          REMEOW_BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.event.before || '' }}
+
+  rust:
+    name: Rust build and tests
+    needs: scope
+    if: needs.scope.outputs.reuse == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - *mise
+      - run: mise install github:nextest-rs/nextest
+      - run: mise run check
+      - run: mise run test
+      - run: mise run doc
+      - run: mise run build
+
+  dependencies:
+    name: Dependency policy
+    needs: scope
+    if: needs.scope.outputs.reuse == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *toolchain
+      - *mise
+      - run: mise install github:EmbarkStudios/cargo-deny
+      - run: mise run deny
+
+  ci:
+    name: CI
+    needs: [scope, contribution, quick, rust, dependencies]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the expected jobs passed
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          REUSE: ${{ needs.scope.outputs.reuse }}
+        run: |
+          expected=(scope)
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then expected+=(contribution); fi
+          if [[ "$REUSE" != true ]]; then expected+=(quick rust dependencies); fi
+          required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
+          jq -e --argjson required "$required" '
+            . as $jobs
+            | all($required[]; $jobs[.].result == "success")
+              and all(.[]; .result == "success" or .result == "skipped")
+          ' <<< "$JOBS" || { jq 'map_values(.result)' <<< "$JOBS"; exit 1; }
+
+  transition:
+    name: Repository checks
+    needs: ci
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Preserve the existing required status during migration
+        env:
+          CI_RESULT: ${{ needs.ci.result }}
+        run: test "$CI_RESULT" = success

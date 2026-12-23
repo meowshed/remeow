@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 mod adapter_cli;
 mod agent_cli;
 mod comments_cli;

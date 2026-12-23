@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Conservative source evidence tied to a single comparison. A hint can
 //! prioritize review, while insufficient source remains visible as coverage.
 

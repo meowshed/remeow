@@ -22,12 +22,12 @@ path. Results show review marks for changed, accepted and needs-fix files.
 Leader `/` searches a case-sensitive Unicode regular expression one line at
 a time. `Ctrl-s` cycles the search scope.
 
-| Scope | Search input |
-| --- | --- |
-| Repo | Regular working files from the current source catalog |
-| Changed files | Working files in that catalog and in the active comparison |
-| Diff only | Removed and added rows on their respective sides of the active comparison, including folds and off-screen rows. The `f` filter limits this scope to the current file. |
-| Directives | Stored directive text, including resolved directives. Each hit opens the directive history. |
+| Scope         | Search input                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repo          | Regular working files from the current source catalog                                                                                                                 |
+| Changed files | Working files in that catalog and in the active comparison                                                                                                            |
+| Diff only     | Removed and added rows on their respective sides of the active comparison, including folds and off-screen rows. The `f` filter limits this scope to the current file. |
+| Directives    | Stored directive text, including resolved directives. Each hit opens the directive history.                                                                           |
 
 Use the arrow keys to select a result. In wide terminals the preview shows
 source context with syntax styling where a parser is available. Enter opens the

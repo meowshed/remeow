@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Read-only language-server sessions. Approved configuration owns process
 //! launch. Protocol messages can only produce in-workspace source evidence.
 

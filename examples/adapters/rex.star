@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 api_version = 1
 
 def full_id(value, prefix):

@@ -18,13 +18,13 @@ diff to reported findings and hunks with open directives.
 
 ## Boundary
 
-| Tag | Evidence |
-| --- | --- |
+| Tag             | Evidence                                                                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TEST-WEAKENED` | A Rust test gains `#[ignore]`, loses its test marker, has fewer recognized `assert!` variants or leaves the changed file. Assertion counts and a disappearing test need review. |
-| `SWALLOWED-ERR` | A Rust function gains an `Err` match arm with an empty block or unit result. The report identifies the new arm as a heuristic. |
-| `PUBLIC-API` | A Rust declaration with plain `pub` is added, removed or changes its parsed signature. |
-| `DEPENDENCY` | A single-line version string in a supported Cargo dependency table changes. |
-| `UNTRACKED` | Git reports a working file outside the index. |
+| `SWALLOWED-ERR` | A Rust function gains an `Err` match arm with an empty block or unit result. The report identifies the new arm as a heuristic.                                                  |
+| `PUBLIC-API`    | A Rust declaration with plain `pub` is added, removed or changes its parsed signature.                                                                                          |
+| `DEPENDENCY`    | A single-line version string in a supported Cargo dependency table changes.                                                                                                     |
+| `UNTRACKED`     | Git reports a working file outside the index.                                                                                                                                   |
 
 Rust syntax analysis uses the same bounded source parses as Review. Shared
 Tree-sitter queries are prepared before the comparison's analysis deadline.

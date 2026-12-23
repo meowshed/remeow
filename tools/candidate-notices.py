@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Preserve upstream notice evidence for dependencies reported by a Cargo build."""
 
 import json

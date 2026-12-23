@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Validated, declarative Starlark settings. Loading settings does not launch
 //! servers, command profiles, or extension modules.
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Durable per-worktree review state and iteration history.
 
 pub(crate) mod artifacts;

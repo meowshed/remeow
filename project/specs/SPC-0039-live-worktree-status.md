@@ -34,7 +34,7 @@ Leader `T` uses that command directly for the current agent.
   count when no changes arrived during the scan.
 - Provider hooks can record a status with
   `remeow agent activity BINDING --observed TARGET_FILE --state STATE
-  --sequence N --observed-at UNIX_SECONDS --ttl SECONDS`. The optional
+--sequence N --observed-at UNIX_SECONDS --ttl SECONDS`. The optional
   `--detail` carries a short tool label or the reason for an attention request.
   The store verifies the exact binding and checks sequence and observation
   time. An expired report is labeled stale. An absent report is unknown.

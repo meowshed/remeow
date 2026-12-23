@@ -89,3 +89,20 @@ and refresh the dashboard without blocking terminal input.
 
 Verification and scope are specified in [#53](https://github.com/meowshed/remeow/issues/53)
 and [SPC-0038](../specs/SPC-0038-workspace-dashboard.md).
+
+## REQ-0054
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- imposed: Repository tooling parity decision
+- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tools/license-headers.py, mise.toml]
+
+Repository checks MUST run through shared pinned local and CI entry points.
+The required gate MUST verify the actual merge-group revision before a
+queued squash reaches `main`. First-party sources MUST carry SPDX attribution.
+Contributions MUST preserve verifiable provenance and follow the documented
+squash message and author sign-off policy.
+
+Verification and scope are specified in [#153](https://github.com/meowshed/remeow/issues/153).

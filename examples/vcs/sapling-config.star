@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 def sapling_read(name, arguments, parameters = {}, allow_no_match = False):
     return command_profile(
         id = "sapling-" + name,

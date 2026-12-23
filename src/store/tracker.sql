@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 ReMeow contributors
+-- SPDX-License-Identifier: Apache-2.0
+
 CREATE TABLE linked_task (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     data TEXT NOT NULL

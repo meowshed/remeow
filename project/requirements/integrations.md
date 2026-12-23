@@ -112,7 +112,6 @@ able to read one chat delivery independently of the cursor.
 Verification and scope are specified in [#36](https://github.com/meowshed/remeow/issues/36).
 Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
 
-
 ## REQ-0029
 
 - class: functional
@@ -130,7 +129,6 @@ notification MUST preserve the queued message and its original recipient.
 
 Verification and scope are specified in [#44](https://github.com/meowshed/remeow/issues/44).
 Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
-
 
 ## REQ-0030
 
@@ -251,7 +249,6 @@ and [#96](https://github.com/meowshed/remeow/issues/96). Credential handling
 for the Rex launch profile is tracked in [#132](https://github.com/meowshed/remeow/issues/132).
 Notification is specified in [#128](https://github.com/meowshed/remeow/issues/128).
 Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
-
 
 ## REQ-0040
 

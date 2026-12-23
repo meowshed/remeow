@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use std::{future::pending, io, time::Duration};
 
 use crossterm::event::Event;

@@ -17,10 +17,11 @@ The CLI and terminal shell share validated settings. See
 ## Boundary
 
 A file exports `settings = config(...)`. The configuration schema is version
+
 1. The evaluator exposes ordinary Starlark operations plus typed constructors
-for themes, keymaps, storage limits, language servers, command profiles,
-adapters, and VCS backends. Loading settings registers declarations as data.
-The host evaluates registered delivery modules when it prepares an adapter.
+   for themes, keymaps, storage limits, language servers, command profiles,
+   adapters, and VCS backends. Loading settings registers declarations as data.
+   The host evaluates registered delivery modules when it prepares an adapter.
 
 Language server definitions include argument vectors, filetypes and globs,
 root markers, priority, JSON initialization options and settings, names of

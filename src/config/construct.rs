@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value as Json};

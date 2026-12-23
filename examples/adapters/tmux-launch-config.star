@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 load("multiplexers-config.star", "launch_profile", "multiplexer", "profiles")
 
 # Set these to the exact local session and its socket.

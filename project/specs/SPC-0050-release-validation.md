@@ -26,14 +26,14 @@ data and reports.
 
 ## Behaviour
 
-| Area | Verification |
-| --- | --- |
-| Source and iteration endpoints | Compare exact Git and Jujutsu revisions, Sapling historical bytes and filesystem checkpoints. Check a committed edit remains in the iteration delta, and compare a plain folder. |
+| Area                            | Verification                                                                                                                                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source and iteration endpoints  | Compare exact Git and Jujutsu revisions, Sapling historical bytes and filesystem checkpoints. Check a committed edit remains in the iteration delta, and compare a plain folder.                                                |
 | Worktree scope and agent pickup | Bind a real client instance in one worktree and keep a second checkout isolated. Run two interactive review turns, commit fixture edits and verify General and code replies, explicit acknowledgement and saved unread cursors. |
-| Permission and delivery | Hold a queued item while the receiver is unavailable or needs attention. Check that uncertain notification, retries and restart preserve the exact recipient and require a receiver acknowledgement. |
-| Review and recovery | Review a rewritten Markdown section and explicitly reattach an ambiguous thread. Verify known edits to protected regions, strict reverse patch application and concurrent CLI or TUI writes through SQLite WAL. |
-| Terminal and packaging | Exercise resize, keyboard routing and mode restoration. Verify advertised native transports with exact targets. Build and install the locked package in a clean destination and verify its version and shipped adapters. |
-| Performance | Measure release-build time to the first diff frame, cursor p95, cached picker p95 and checkpoint capture time on the same corpus. Include both repeated and distinct historical Git blobs. |
+| Permission and delivery         | Hold a queued item while the receiver is unavailable or needs attention. Check that uncertain notification, retries and restart preserve the exact recipient and require a receiver acknowledgement.                            |
+| Review and recovery             | Review a rewritten Markdown section and explicitly reattach an ambiguous thread. Verify known edits to protected regions, strict reverse patch application and concurrent CLI or TUI writes through SQLite WAL.                 |
+| Terminal and packaging          | Exercise resize, keyboard routing and mode restoration. Verify advertised native transports with exact targets. Build and install the locked package in a clean destination and verify its version and shipped adapters.        |
+| Performance                     | Measure release-build time to the first diff frame, cursor p95, cached picker p95 and checkpoint capture time on the same corpus. Include both repeated and distinct historical Git blobs.                                      |
 
 Run `bash tools/check.sh` and the opt-in release probe with
 `cargo test --release --test pty release_probe -- --ignored --nocapture`.

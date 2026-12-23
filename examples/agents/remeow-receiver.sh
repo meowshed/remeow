@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 set -euo pipefail
 
 : "${REMEOW_BINDING:?set the saved agent binding ID}"

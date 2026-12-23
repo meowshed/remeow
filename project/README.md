@@ -1,12 +1,12 @@
 # Remeow project record
 
-| Artifact | Location | Purpose |
-| --- | --- | --- |
-| Vision | [vision.md](vision.md) | Audience, goals, boundaries, and risks |
-| Requirements | `project/requirements/<topic>.md` | Obligations the product must meet |
-| Specifications | `project/specs/SPC-NNNN-<topic>.md` | Behavior the system implements |
+| Artifact                                   | Location                                                   | Purpose                                                 |
+| ------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------- |
+| Vision                                     | [vision.md](vision.md)                                     | Audience, goals, boundaries, and risks                  |
+| Requirements                               | `project/requirements/<topic>.md`                          | Obligations the product must meet                       |
+| Specifications                             | `project/specs/SPC-NNNN-<topic>.md`                        | Behavior the system implements                          |
 | Research, decisions, features, and defects | [GitHub Issues](https://github.com/meowshed/remeow/issues) | Evidence, rationale, acceptance criteria, and open work |
-| Roadmap | [roadmap.md](../roadmap.md) | Execution order and issue dependencies |
+| Roadmap                                    | [roadmap.md](../roadmap.md)                                | Execution order and issue dependencies                  |
 
 ## Requirements
 
