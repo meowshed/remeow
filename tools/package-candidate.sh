@@ -29,12 +29,15 @@ case "$target" in
     *) printf 'The alpha package matrix does not include %s\n' "$target" >&2; exit 1 ;;
 esac
 
-cargo build --locked --release --bin remeow --target "$target" --target-dir "$build_dir"
+cargo build --locked --release --bin remeow --target "$target" --target-dir "$build_dir" \
+    --message-format json-render-diagnostics > "$stage/build.jsonl"
+cargo metadata --locked --format-version 1 --filter-platform "$target" > "$stage/metadata.json"
 binary="$build_dir/$target/release/remeow"
 
 name="remeow-$version-$target"
 bundle="$stage/$name"
-mkdir -p "$bundle/bin"
+mkdir -p "$bundle/bin" "$bundle/third-party"
+python3 tools/candidate-notices.py "$stage/metadata.json" "$stage/build.jsonl" "$target" "$bundle/third-party"
 cp -p "$binary" "$bundle/bin/remeow"
 cp -Rp examples project "$bundle/"
 cp -p README.md GETTING_STARTED.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
@@ -70,6 +73,27 @@ test -f "$installed/examples/agents/agy-plugin/hooks.json"
 test -f "$installed/examples/agents/copilot-plugin/plugin.json"
 test -f "$installed/examples/agents/opencode-plugin/index.js"
 test -s "$installed/GETTING_STARTED.md"
+python3 - "$installed/third-party" "$target" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+directory = Path(sys.argv[1])
+inventory = json.loads((directory / "index.json").read_text(encoding="utf-8"))
+assert inventory["target"] == sys.argv[2]
+packages = {package["name"]: package for package in inventory["packages"]}
+assert {"libsqlite3-sys", "tree-sitter", "tree-sitter-md", "tree-sitter-rust"} <= packages.keys()
+assert any(path.endswith("/SQLITE-SOURCE-NOTICE.txt")
+           for path in packages["libsqlite3-sys"]["notice_files"])
+for package in inventory["packages"]:
+    for notice in package["notice_files"]:
+        assert (directory / notice).stat().st_size > 0, notice
+missing = [f'{package["name"]}@{package["version"]}'
+           for package in inventory["packages"] if not package["notice_files"]]
+print(f'{len(inventory["packages"])} compiled dependencies in notice inventory')
+if missing:
+    print("Dependency notices for further review:", ", ".join(missing))
+PYTHON
 
 workspace="$stage/smoke-worktree"
 git init -q --initial-branch=main "$workspace"
