@@ -15,6 +15,9 @@ workflow verifies provenance and SBOM attestations for the native candidate
 matrix. The `dry-run` mode exercises this on protected `main`. The `sign`
 mode also signs and verifies platform executables for a protected release
 tag. Both modes retain their outputs as CI artifacts.
+Only a successful tagged signing run retains the `verified-distribution`
+artifact. It contains the final archive, CycloneDX inventory and checksum
+manifest for each of the eight target triples.
 
 ## Boundary
 
@@ -62,6 +65,39 @@ and checksums, and records the platform verification in the attested inventory.
 Use the protected tag ref with the same verification command to verify a
 signed candidate.
 
+## Stage and publish an alpha
+
+After the maintainer selects the revision, create its protected version tag
+and run Candidate integrity in `sign` mode on that tag. Approve the signing
+environments and wait for consumer verification of all eight targets. Then
+use Python 3.11 or newer and an authenticated GitHub CLI with release write
+access. Download the verified distribution from that exact run into a new
+directory. Set `RUN_ID` to the signing run and `REVISION` to its full commit.
+
+```sh
+TAG=v0.1.0-alpha
+gh run download "$RUN_ID" -n verified-distribution --dir dist
+python3 tools/promote-release.py stage dist \
+  --tag "$TAG" --revision "$REVISION" --notes RELEASE_NOTES.md
+```
+
+The command resolves the existing tag, checks the exact file set, and runs
+consumer verification for each target before creating or completing a draft.
+It downloads the uploaded assets and compares them with the locally verified
+bytes. Staging can resume a partial draft whose existing assets all match.
+Review the draft and its release notes before making it public. Keep other
+draft edits paused during promotion.
+
+```sh
+python3 tools/promote-release.py publish dist --tag "$TAG" --revision "$REVISION"
+```
+
+Publication rechecks the local distribution and downloads the entire draft
+to verify it before publishing. The command marks the release as a GitHub
+prerelease and verifies the served assets again. To verify a downloaded asset
+as a consumer, take its checksum and inventory from the same GitHub release
+and pass `--ref "refs/tags/$TAG"` to `tools/verify-release.py`.
+
 ## Failure paths
 
 Missing files, checksum mismatches, mismatched source identity and missing
@@ -72,3 +108,8 @@ requires the platform signing record for macOS and Windows.
 
 Release promotion is a separate maintainer decision. Distribution depends on the
 attribution review in [#129](https://github.com/meowshed/remeow/issues/129).
+Promotion refuses an existing public release, an incomplete draft, a
+modified asset or a tag that points at another revision. An interrupted
+upload can be resumed with `stage`. A failed check after publication must be
+investigated using the published artifact and the signing run.
+See [#181](https://github.com/meowshed/remeow/issues/181).

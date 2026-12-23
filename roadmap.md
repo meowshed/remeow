@@ -170,6 +170,17 @@ usability remain hypotheses until the corresponding fixtures or product trial ru
 The initial release candidate follows the
 [compatibility gate](project/specs/SPC-0050-release-validation.md) and
 [readiness audit](https://github.com/meowshed/remeow/issues/125).
+The [remaining release gates](https://github.com/meowshed/remeow/issues/180)
+track first publication.
+
+1. Complete [protected-main attestation verification](https://github.com/meowshed/remeow/issues/173).
+2. Record the [installed walkthrough and release notes](https://github.com/meowshed/remeow/issues/182).
+3. Configure the signing identities and verify the [signed tag distribution](https://github.com/meowshed/remeow/issues/158).
+4. Use the [release promotion tooling](https://github.com/meowshed/remeow/issues/181)
+   to verify the draft and [ship the alpha](https://github.com/meowshed/remeow/issues/183).
+
+The [macOS PTY test investigation](https://github.com/meowshed/remeow/issues/179)
+tracks the intermittent local test results separately.
 
 | Work                                                                            | Issue                                                                                                        |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
