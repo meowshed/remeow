@@ -22,6 +22,8 @@ command keeps local copies for review.
 The packaging command reads a committed Git revision and builds its locked
 Rust source on the matching host. Cargo supplies the package version.
 The archive records the revision, target triple and compiler version.
+GitHub Actions uses the standard macOS 26 image for Apple Silicon.
+Both macOS builds target macOS 11 or later.
 Linux CI uses pinned Rust images based on Debian 12 (Bookworm) for
 glibc and Alpine for musl. It checks glibc binaries in native Ubuntu
 22.04 containers. Local Linux builds use the host's compiler and C library.
