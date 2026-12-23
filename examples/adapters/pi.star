@@ -1,0 +1,7 @@
+api_version = 1
+
+def discover(request, context):
+    return {"profile": "pi-discover", "timeout_ms": 15000}
+
+def launch(request, context):
+    return {"profile": "pi-launch", "args": {"model": request["model"] or "default"}, "timeout_ms": 30000}

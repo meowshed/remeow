@@ -310,3 +310,19 @@ ReMeow MUST let the operator preview, install, diagnose, and uninstall the
 managed parts of a supported local agent integration in an explicit user or
 project scope. Setup MUST preserve user-owned files and identify edited
 managed files. Interrupted operations MUST remain recoverable.
+
+## REQ-0049
+
+- class: functional
+- status: approved
+- revised: 2026-12-22
+- verification: behavioural
+- imposed: Pi CLI integration product decision
+- tests: [tests/pi.rs]
+
+The Pi preset MUST open and resume ordinary interactive sessions while
+using the selected native model settings. Pickup MUST verify the exact
+native session and worktree before using the shared handoff and comments CLI.
+Activity MUST come from observable Pi lifecycle events and expire when stale.
+
+Verification and scope are specified in [#88](https://github.com/meowshed/remeow/issues/88).
