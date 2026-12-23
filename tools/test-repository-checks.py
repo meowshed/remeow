@@ -5,17 +5,22 @@
 
 from contextlib import redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import runpy
 import subprocess
+import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+import zipfile
 
 
 TOOLS = Path(__file__).resolve().parent
 HEADERS = runpy.run_path(TOOLS / "license-headers.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
 COVERAGE = runpy.run_path(TOOLS / "check-coverage.py")
+SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 
 
 class LicenseHeaders(unittest.TestCase):
@@ -74,6 +79,72 @@ class Coverage(unittest.TestCase):
                 COVERAGE["summarize"](sources, report_only=True),
                 ["no exercised functions in src/comments_cli.rs"],
             )
+class ReleaseSbom(unittest.TestCase):
+    def test_inventory_matches_native_crates_bundled_libraries_and_assets(self):
+        with TemporaryDirectory() as area:
+            root = Path(area)
+            target = "aarch64-pc-windows-msvc"
+            revision = "a" * 40
+            native_notice = "libsqlite3-sys/1.0/SQLITE-SOURCE-NOTICE.txt"
+            crates = ["libsqlite3-sys", "windows-sys", "unix-only"]
+            source = "registry+https://github.com/rust-lang/crates.io-index"
+            inventory = {"target": target, "packages": [
+                {"name": name, "version": "1.0", "source": source, "declared_license": "MIT",
+                 "notice_files": [native_notice] if name == "libsqlite3-sys" else [],
+                 "source_evidence": [], "bundled": [
+                     {"name": "SQLite", "version": "3.53.0", "notice": native_notice},
+                 ] if name == "libsqlite3-sys" else []}
+                for name in crates[:2]
+            ]}
+            files = {
+                "BUILD.txt": f"Version 0.1.0-alpha\nTarget {target}\nSource revision {revision}\n",
+                "Cargo.lock": "".join(
+                    f'[[package]]\nname = "{name}"\nversion = "1.0"\nsource = "{source}"\n'
+                    f'checksum = "{"0" * 64}"\n' for name in crates
+                ),
+                "third-party/index.json": json.dumps(inventory),
+                f"third-party/{native_notice}": "SQLite notice",
+                "bin/remeow.exe": "executable fixture",
+                "examples/agents/opencode-plugin/index.js": "plugin fixture",
+            }
+            bundle = root / "candidate"
+            for name, content in files.items():
+                path = bundle / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            sidecar = root / "candidate.cdx.json"
+            command = [sys.executable, TOOLS / "release-sbom.py"]
+            subprocess.run([*command, "generate", bundle, sidecar], check=True, capture_output=True)
+            expected = json.loads(sidecar.read_text(encoding="utf-8"))
+            by_ref = {entry["bom-ref"]: entry for entry in expected["components"]}
+            self.assertEqual(set(by_ref), {
+                "pkg:cargo/libsqlite3-sys@1.0", "pkg:cargo/windows-sys@1.0", "pkg:generic/sqlite@3.53.0",
+                "file:examples/agents/opencode-plugin/index.js",
+            })
+            self.assertEqual(by_ref["pkg:cargo/windows-sys@1.0"]["hashes"][0]["content"], "0" * 64)
+            self.assertEqual(by_ref["pkg:cargo/windows-sys@1.0"]["properties"], [
+                {"name": "remeow:notice-status", "value": "review"},
+            ])
+            tar_path = root / "candidate.tar.gz"
+            with tarfile.open(tar_path, "w:gz") as archive:
+                archive.add(bundle, arcname="candidate")
+            zip_path = root / "candidate.zip"
+            with zipfile.ZipFile(zip_path, "w") as archive:
+                for name in files:
+                    archive.write(bundle / name, f"candidate/{name}")
+            for archive in [tar_path, zip_path]:
+                self.assertEqual(SBOM["from_archive"](archive, revision), expected)
+            failed = subprocess.run(
+                [*command, "verify", zip_path, sidecar, "--revision", "b" * 40], capture_output=True,
+            )
+            self.assertIn(b"source revision does not match", failed.stderr)
+            sidecar.unlink()
+            missing = subprocess.run([*command, "verify", zip_path, sidecar], capture_output=True)
+            self.assertNotEqual(missing.returncode, 0)
+            expected["components"].pop()
+            sidecar.write_text(json.dumps(expected), encoding="utf-8")
+            modified = subprocess.run([*command, "verify", zip_path, sidecar], capture_output=True)
+            self.assertIn(b"SBOM does not match", modified.stderr)
 
 
 class Contribution(unittest.TestCase):

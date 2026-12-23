@@ -63,6 +63,7 @@ def write_inventory(metadata_path, build_log, target, destination):
             notices.append(target_path.as_posix())
         upstream = []
         source_evidence = []
+        bundled = []
         if not notices:
             key = f'{package["name"]}@{package["version"]}'
             for entry in supplemental.get(key, ()):
@@ -86,6 +87,10 @@ def write_inventory(metadata_path, build_log, target, destination):
             target_path = directory / "SQLITE-SOURCE-NOTICE.txt"
             (destination / target_path).write_text(opening, encoding="utf-8")
             notices.append(target_path.as_posix())
+            sqlite_version = re.search(r'^#define SQLITE_VERSION\s+"([^"\n]+)"', header, re.MULTILINE)
+            if not sqlite_version:
+                raise ValueError("could not read the bundled SQLite version")
+            bundled.append({"name": "SQLite", "version": sqlite_version[1], "notice": target_path.as_posix()})
         records.append({
             "name": package["name"],
             "version": package["version"],
@@ -95,6 +100,7 @@ def write_inventory(metadata_path, build_log, target, destination):
             "notice_files": notices,
             "upstream_notices": upstream,
             "source_evidence": source_evidence,
+            "bundled": bundled,
         })
 
     if not records:

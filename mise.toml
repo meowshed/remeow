@@ -37,7 +37,7 @@ run = [{ task = "verify-fast" }, { task = "check" }, { task = "doc" }]
 run = [
   'bash tools/check.sh --metadata-only "${REMEOW_BASE_SHA:-}"',
   "python3 tools/license-headers.py",
-  "python3 tools/test-repository-checks.py",
+  "mise exec -- python3 tools/test-repository-checks.py",
   "actionlint",
 ]
 description = "Check the project record, SPDX headers, workflow syntax and tooling fixtures"
@@ -121,5 +121,10 @@ description = "Restore the clone's default Git hook directory"
 
 [tasks.package-candidate]
 usage = 'arg "<output>" help="Directory for a local alpha archive"'
-run = 'bash tools/package-candidate.sh "$usage_output"'
+shell = "bash -c"
+run = """
+export PYTHON="$(mise exec -- python -c 'import sys; print(sys.executable)')"
+if command -v cygpath >/dev/null; then PYTHON=$(cygpath -u "$PYTHON"); fi
+bash tools/package-candidate.sh "$usage_output"
+"""
 description = "Build and verify a local native alpha candidate"

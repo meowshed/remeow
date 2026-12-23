@@ -126,3 +126,19 @@ The report MUST expose line and function counts and branch counts when
 available.
 
 Verification and scope are specified in [#154](https://github.com/meowshed/remeow/issues/154).
+
+## REQ-0056
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- imposed: Candidate SBOM decision
+- tests: [.github/workflows/candidate.yml, tools/package-candidate.sh, tools/test-repository-checks.py]
+
+Each candidate archive MUST have a valid CycloneDX SBOM for its exact
+source revision, target, binary and agent assets. The inventory MUST come
+from the locked build and preserve bundled library and notice evidence.
+Candidate CI MUST verify the archive and inventory correspondence.
+
+Verification and scope are specified in [#157](https://github.com/meowshed/remeow/issues/157).
