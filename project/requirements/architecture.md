@@ -49,6 +49,20 @@ version and archive integrity MUST be verifiable before publication.
 
 Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126).
 
+## REQ-0053
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: evaluation
+- imposed: Alpha onboarding decision
+- tests: [tests/setup.rs, tests/pty.rs]
+
+Alpha installation instructions MUST describe a complete first local
+review and recovery path with at least one native interactive agent.
+
+Verification and scope are specified in [#127](https://github.com/meowshed/remeow/issues/127).
+
 ## REQ-0043
 
 - class: functional

@@ -3,7 +3,7 @@ id: SPC-0050
 artifact: spec
 status: live
 revised: 2026-12-23
-states: [REQ-0020]
+states: [REQ-0020, REQ-0053]
 ---
 
 # Review workflow release validation
@@ -42,6 +42,15 @@ The probe renders 50,000 diff lines and indexes 10,100 paths. Set
 hardware, corpus sizes, revision and complete timing results with the
 release report. The initial evaluation targets cursor p95 under 50 ms
 and cached picker p95 under 200 ms on the documented machine.
+
+Use the [first review walkthrough](../../GETTING_STARTED.md) with an
+unpacked candidate. Verify setup, publication, inspection and recovery
+in a disposable worktree before promoting the candidate.
+
+Record the native verification result and source revision for each
+candidate target. A local native archive smoke supplies platform evidence
+while a hosted runner is waiting for capacity. Record the hosted job's
+status alongside the local result.
 
 ## Failure paths
 
