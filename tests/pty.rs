@@ -152,6 +152,7 @@ impl Pty {
         }
     }
 
+    #[track_caller]
     fn expect(&mut self, bytes: &[u8], after: usize) -> io::Result<()> {
         let deadline = Instant::now() + WAIT;
         while position(&self.output[after..], bytes).is_none() {
@@ -166,18 +167,22 @@ impl Pty {
         Ok(())
     }
 
+    #[track_caller]
     fn expect_visible(&mut self, text: &str) -> io::Result<()> {
         self.expect_screen(text, true)
     }
 
+    #[track_caller]
     fn expect_hidden(&mut self, text: &str) -> io::Result<()> {
         self.expect_screen(text, false)
     }
 
+    #[track_caller]
     fn expect_screen(&mut self, text: &str, visible: bool) -> io::Result<()> {
         self.expect_screen_for(text, visible, WAIT)
     }
 
+    #[track_caller]
     fn expect_screen_for(&mut self, text: &str, visible: bool, wait: Duration) -> io::Result<()> {
         let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
         parser.process(&self.output);

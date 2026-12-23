@@ -79,8 +79,10 @@ The active dialog reports its own results.
 ## Failure paths
 
 An unavailable or malformed command keeps the prompt open with a diagnostic.
-A context or layout change clears the active prefix or rendered hit targets
-as applicable. A stale hit from a resized or regenerated viewport cannot
+A workspace, comparison, layout or keymap change clears the active prefix
+as applicable. A refresh of the current comparison preserves the prefix and
+the continuation checks availability against the updated view. A stale hit
+from a resized or regenerated viewport cannot
 invoke an action until a new frame publishes its hit map. No review operation
 can be selected from a deleted or hidden rendered row. Narrow terminals
 retain the prefix in the status line and clip the popup to the available
