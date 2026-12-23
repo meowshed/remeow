@@ -36,6 +36,28 @@ thread_local! {
     static OWNS_TERMINAL: Cell<bool> = const { Cell::new(false) };
 }
 
+pub(crate) fn input_disconnected() -> bool {
+    let input = io::stdin();
+    if !input.is_terminal() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+        // A macOS PTY slave can still report terminal attributes after hangup.
+        let mut descriptors = [PollFd::new(&input, PollFlags::IN)];
+        let immediate = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        poll(&mut descriptors, Some(&immediate)).is_ok()
+            && descriptors[0].revents().contains(PollFlags::HUP)
+    }
+    #[cfg(not(unix))]
+    false
+}
+
 /// Exclusive owner of the application's terminal modes.
 pub struct TerminalSession {
     terminal: DefaultTerminal,

@@ -2,7 +2,7 @@
 id: SPC-0001
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states: [REQ-0001]
 ---
 
@@ -58,8 +58,10 @@ through its typed result interface.
 ## Failure paths
 
 Non-interactive invocation reports that a terminal is required. EOF or a
-terminal hangup ends the loop. The UI thread's panic hook restores terminal
-modes before reporting the panic. A worker panic results in a failed completion.
+terminal hangup ends the loop. On Unix, loss of a PTY also ends the loop
+when the process receives no hangup signal. The UI thread's panic hook
+restores terminal modes before reporting the panic. A worker panic results in
+a failed completion.
 
 The scheduler rejects a new effect with `WouldBlock` when its lane is full.
 Jobs use cooperative cancellation. A directly owned subprocess started through

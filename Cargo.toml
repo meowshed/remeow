@@ -36,7 +36,9 @@ tree-sitter-md = "0.5"
 tree-sitter-rust = "0.24"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs", "process"] }
+# Crossterm's Mio reader can spin on EOF in EventStream::poll_next.
+crossterm = { version = "0.29", features = ["use-dev-tty"] }
+rustix = { version = "1", features = ["event", "fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 cap-fs-ext = "4.0.3"
