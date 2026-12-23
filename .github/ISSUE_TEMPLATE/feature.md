@@ -21,8 +21,8 @@ labels: "type:feature"
 ## Alternatives
 
 | Alternative | Advantages | Why it was passed over |
-| --- | --- | --- |
-| | | |
+| ----------- | ---------- | ---------------------- |
+|             |            |                        |
 
 ## What it costs
 

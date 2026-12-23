@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Backend-neutral representation of retained working-copy contents.
 
 use std::{

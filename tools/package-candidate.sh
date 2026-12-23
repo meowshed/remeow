@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 set -euo pipefail
 
 output=${1:?usage: bash tools/package-candidate.sh OUTPUT_DIRECTORY}

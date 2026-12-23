@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Explicit target observations shared by the shell, CLI and delivery store.
 
 use std::{

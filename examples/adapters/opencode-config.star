@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Use a trusted OpenCode server listening on loopback.
 server = "http://127.0.0.1:4096"
 helper = "remeow-opencode"

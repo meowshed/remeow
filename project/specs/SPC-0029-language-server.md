@@ -41,14 +41,14 @@ requests to edit the workspace or execute a command.
 
 ## Behaviour
 
-| Action | Result |
-| --- | --- |
+| Action      | Result                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------- |
 | `gd` / `gD` | Open the definition in the main view or Context Split. Multiple locations open in Quickfix. |
-| `gr` / `gi` | Open references or implementations in Quickfix. |
-| `K` | Show the server's hover text. |
-| Leader `s` | Find workspace symbols using the active file's server. |
-| `]d` / `[d` | Jump to the next or previous diagnostic in the active source, with wraparound. |
-| `:lsp_stop` | Stop the active connections and clear their diagnostics. |
+| `gr` / `gi` | Open references or implementations in Quickfix.                                             |
+| `K`         | Show the server's hover text.                                                               |
+| Leader `s`  | Find workspace symbols using the active file's server.                                      |
+| `]d` / `[d` | Jump to the next or previous diagnostic in the active source, with wraparound.              |
+| `:lsp_stop` | Stop the active connections and clear their diagnostics.                                    |
 
 When a row has several identifier tokens, a picker chooses the occurrence to
 send. Definitions and symbol results reuse source navigation and its jump

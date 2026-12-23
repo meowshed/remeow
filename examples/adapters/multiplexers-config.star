@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Start with trusted local configuration. Set the helper to its absolute path
 # or put multiplexer.py on PATH. Provider configuration stays with the agent.
 helper = "multiplexer.py"

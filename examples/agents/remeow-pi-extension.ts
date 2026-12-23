@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 
 function quote(value: string) {

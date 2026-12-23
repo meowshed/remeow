@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Read-only repository and working-copy models shared by VCS providers.
 
 use std::{

@@ -74,7 +74,6 @@ scoped to Git worktrees.
 
 Verification and scope are specified in [#42](https://github.com/meowshed/remeow/issues/42).
 
-
 ## REQ-0041
 
 - class: functional
@@ -90,7 +89,6 @@ comparison and review location for the selected worktree, and restore the
 last active worktree when reopened from the same starting checkout.
 
 Verification and scope are specified in [#51](https://github.com/meowshed/remeow/issues/51).
-
 
 ## REQ-0042
 

@@ -1,0 +1,4 @@
+{
+  "ignores": ["examples/packets/**", "tools/notice-sources/**", "**/third-party/**"],
+  "gitignore": true
+}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 //! Prepare a user-scripted delivery and execute it against an explicit approval.
 
 pub(crate) mod artifact;

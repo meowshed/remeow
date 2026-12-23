@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
 use super::{
     App, Modal, Mode, Pane, Update,
     directives::{Capture, Request},

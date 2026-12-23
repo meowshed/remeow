@@ -60,7 +60,7 @@ remeow --workspace "$workspace" handoff --session default preview --task --goal 
   "id": "SPC-0042",
   "label": "Date parsing contract",
   "version": "2",
-  "path": [{"encoding": "utf8", "value": "design.md"}]
+  "path": [{ "encoding": "utf8", "value": "design.md" }]
 }
 ```
 

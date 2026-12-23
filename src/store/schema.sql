@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 ReMeow contributors
+-- SPDX-License-Identifier: Apache-2.0
+
 CREATE TABLE workspace (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     backend TEXT NOT NULL,

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify local OpenCode sessions and route them through the ReMeow CLI."""
 
 import argparse

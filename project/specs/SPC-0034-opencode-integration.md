@@ -55,13 +55,15 @@ adding its local directory to the trusted OpenCode configuration. The optional
 
 ```json
 {
-  "plugins": [{
-    "package": "/absolute/path/to/examples/agents/opencode-plugin",
-    "options": {
-      "server": "http://127.0.0.1:4096",
-      "receiver": "/absolute/path/to/examples/agents/remeow-opencode"
+  "plugins": [
+    {
+      "package": "/absolute/path/to/examples/agents/opencode-plugin",
+      "options": {
+        "server": "http://127.0.0.1:4096",
+        "receiver": "/absolute/path/to/examples/agents/remeow-opencode"
+      }
     }
-  }]
+  ]
 }
 ```
 

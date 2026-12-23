@@ -18,7 +18,7 @@
    delivers, and the checks run. Use `Closes #N` when merging completes the issue.
 5. Review the change against the issue, requirements, and specification. Run
    the checks in [the testing guidelines](TESTING_GUIDELINES.md). Squash merge
-   after review and the required **Repository checks** job passes.
+   after review and the required **CI** job passes in the merge queue.
 
 ## Issues and roadmap
 
@@ -29,19 +29,51 @@ records execution order for scheduled issues.
 
 Apply one label from each axis.
 
-| Axis | Labels |
-| --- | --- |
-| Type | `type:feature`, `type:research`, `type:bug` |
-| Area | `area:project`, `area:tooling`, `area:vcs`, `area:review`, `area:explore`, `area:integration`, `area:config`, `area:state` |
-| Scope | `scope:single-area`, `scope:cross-cutting` |
-| Priority | `priority:critical`, `priority:high`, `priority:medium`, `priority:low` |
-| Track | `track:discovery`, `track:foundation`, `track:core-loop`, `track:semantic`, `track:ecosystem`, `track:hardening`, `track:deferred` |
+| Axis     | Labels                                                                                                                             |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Type     | `type:feature`, `type:research`, `type:bug`                                                                                        |
+| Area     | `area:project`, `area:tooling`, `area:vcs`, `area:review`, `area:explore`, `area:integration`, `area:config`, `area:state`         |
+| Scope    | `scope:single-area`, `scope:cross-cutting`                                                                                         |
+| Priority | `priority:critical`, `priority:high`, `priority:medium`, `priority:low`                                                            |
+| Track    | `track:discovery`, `track:foundation`, `track:core-loop`, `track:semantic`, `track:ecosystem`, `track:hardening`, `track:deferred` |
 
 For cross-cutting work, select the primary area and use `scope:cross-cutting`.
 Synchronize labels with `bash .github/setup-labels.sh`.
 
+## Verification
+
+Use the [contributor setup](CONTRIBUTING.md) to install the pinned mise
+tools. Run `mise run verify-fast` while iterating, `mise run verify` before
+committing, and `mise run verify-push` before pushing or queueing.
+
+The aggregate GitHub **CI** check runs on PRs and merge groups. Use Merge
+Queue for signed squash merges into `main`. Verify the landed commit and its
+checks. See the [repository verification specification](project/specs/SPC-0052-repository-gates.md).
+
 ## Commits
 
 Use signed Conventional Commits with a scope, an imperative subject of at most
-72 characters, and a `Refs: #N` trailer for tracked work. The initial repository
-setup predates the issue workflow.
+72 characters including the PR suffix, and a `Refs: #N` trailer. Add
+`Closes #N` before the trailer when the change meets the issue's criteria.
+GitHub uses the PR subject and its short body as the squash message. Put
+long verification results in a PR comment or linked check output.
+
+Authors certify their own contributions under the
+[Developer Certificate of Origin](https://developercertificate.org/) by
+adding a `Signed-off-by` trailer using their approved Git identity.
+This is separate from the cryptographic commit signature.
+
+## Source attribution
+
+First-party executable and configuration sources carry these tags in the
+appropriate comment syntax. Preserve dates and existing notices.
+
+```rust
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+```
+
+Run `mise run add-license-headers` after adding source files. Review any
+existing attribution or conflicting license flagged by the tool. Keep
+third-party evidence and byte-sensitive fixtures unchanged. Run
+`mise run check-license-headers` to verify the source tree.

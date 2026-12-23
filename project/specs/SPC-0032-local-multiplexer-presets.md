@@ -26,13 +26,13 @@ terminal pane tag distinguishes a recipient from the currently focused pane.
 
 ## Behaviour
 
-| Operation | Reported outcome |
-| --- | --- |
-| Queue a review or chat message | Durable publication for the selected binding |
-| Use the Open agent terminal action | The native host reports the requested focus outcome |
-| Run the approved compatibility paste | The host processed an explicit paste request |
-| Export a file or copy to clipboard | File creation or successful clipboard command |
-| Acknowledge a delivery through the CLI | The bound receiver acknowledged that delivery ID |
+| Operation                              | Reported outcome                                    |
+| -------------------------------------- | --------------------------------------------------- |
+| Queue a review or chat message         | Durable publication for the selected binding        |
+| Use the Open agent terminal action     | The native host reports the requested focus outcome |
+| Run the approved compatibility paste   | The host processed an explicit paste request        |
+| Export a file or copy to clipboard     | File creation or successful clipboard command       |
+| Acknowledge a delivery through the CLI | The bound receiver acknowledged that delivery ID    |
 
 Use the [local presets](../../examples/adapters/README.md) to generate an
 observation and configure focus. tmux and Zellij compatibility paste

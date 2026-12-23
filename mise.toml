@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
+min_version = "2026.12.3"
+
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+python = "3.13.15"
+node = "26.14.0"
+"github:nextest-rs/nextest" = { version = "0.9.145", version_prefix = "cargo-nextest-" }
+"github:EmbarkStudios/cargo-deny" = "0.22.3"
+"npm:markdownlint-cli2" = "0.24.2"
+"npm:prettier" = "3.10.2"
+actionlint = "1.7.12"
+
+[tasks.verify-fast]
+description = "Check formats, SPDX headers and repository tooling"
+run = [{ task = "meta" }, { task = "fmt-check" }, { task = "lint-md" }, { task = "fmt-md-check" }]
+
+[tasks.verify]
+description = "Run the local review gate, including Clippy and all tests"
+run = [{ task = "verify-fast" }, { task = "check" }, { task = "test" }]
+
+[tasks.verify-push]
+description = "Run the full merge-group checks locally"
+run = [{ task = "verify" }, { task = "doc" }, { task = "build" }, { task = "deny" }]
+
+[tasks.gate]
+description = "Check the change before opening a PR"
+run = [{ task = "verify-fast" }, { task = "check" }, { task = "doc" }]
+
+[tasks.meta]
+run = [
+  'bash tools/check.sh --metadata-only "${REMEOW_BASE_SHA:-}"',
+  "python3 tools/license-headers.py",
+  "python3 tools/test-repository-checks.py",
+  "actionlint",
+]
+description = "Check the project record, SPDX headers, workflow syntax and tooling fixtures"
+
+[tasks.fmt]
+run = "cargo fmt --all"
+description = "Format workspace Rust code"
+
+[tasks.fmt-check]
+run = "cargo fmt --all -- --check"
+description = "Check workspace Rust formatting"
+
+[tasks.check]
+run = "cargo clippy --locked --workspace --all-targets -- -D warnings"
+description = "Run Clippy with warnings denied"
+
+[tasks.typecheck]
+run = "cargo check --locked --workspace --all-targets"
+description = "Type-check the workspace"
+
+[tasks.test]
+run = [
+  "cargo nextest run --locked --workspace --all-targets --profile ci",
+  "cargo test --locked --workspace --doc",
+]
+description = "Run all workspace tests and doctests"
+
+[tasks.doc]
+run = "cargo doc --locked --workspace --no-deps"
+env = { RUSTDOCFLAGS = "-D warnings" }
+description = "Build documentation with warnings denied"
+
+[tasks.build]
+run = "cargo build --locked --workspace --bin remeow"
+description = "Build the development binary"
+
+[tasks.build-release]
+run = "cargo build --locked --release --bin remeow"
+description = "Build the release binary"
+
+[tasks.deny]
+run = "cargo deny --locked check advisories bans licenses sources"
+description = "Audit the locked dependency graph"
+
+[tasks.lint-md]
+run = "markdownlint-cli2 '**/*.md'"
+description = "Lint project Markdown"
+
+[tasks.fmt-md]
+run = "prettier --write '**/*.md'"
+description = "Format project Markdown"
+
+[tasks.fmt-md-check]
+run = "prettier --check '**/*.md'"
+description = "Check project Markdown formatting"
+
+[tasks.add-license-headers]
+run = "python3 tools/license-headers.py --apply"
+description = "Add missing SPDX headers to first-party source"
+
+[tasks.check-license-headers]
+run = "python3 tools/license-headers.py"
+description = "Verify first-party SPDX headers"
+
+[tasks.hooks]
+run = "git config core.hooksPath .githooks"
+description = "Install the staged formatting and SPDX hook for this clone"
+
+[tasks.unhooks]
+run = "git config --unset core.hooksPath"
+description = "Restore the clone's default Git hook directory"
+
+[tasks.package-candidate]
+usage = 'arg "<output>" help="Directory for a local alpha archive"'
+run = 'bash tools/package-candidate.sh "$usage_output"'
+description = "Build and verify a local native alpha candidate"

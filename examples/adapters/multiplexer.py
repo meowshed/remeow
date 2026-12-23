@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Observe, focus, or explicitly paste into a verified local multiplexer pane."""
 
 import argparse

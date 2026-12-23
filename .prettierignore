@@ -1,0 +1,4 @@
+target/
+examples/packets/
+tools/notice-sources/
+**/third-party/

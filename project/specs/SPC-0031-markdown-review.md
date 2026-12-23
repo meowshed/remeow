@@ -24,15 +24,15 @@ Raw and formatted views preserve line breaks and source numbering.
 
 ## Behaviour
 
-| Action | Key or command |
-| --- | --- |
-| Open the outline | Leader `o` or `:outline` |
-| Visit the previous or next heading | `[m` or `]m` |
-| Toggle raw Markdown | Leader `M` or `:markdown_raw` |
-| Fold the section under the cursor in Explore | `za` |
-| Pin the entire current section in Explore or live Context | `:pin_section` |
-| Preview acceptance of changes in the current Review section | Leader `A` or `:accept_section` |
-| Follow a reference on the current line | `gd` for the main pane, `gD` for Context |
+| Action                                                      | Key or command                           |
+| ----------------------------------------------------------- | ---------------------------------------- |
+| Open the outline                                            | Leader `o` or `:outline`                 |
+| Visit the previous or next heading                          | `[m` or `]m`                             |
+| Toggle raw Markdown                                         | Leader `M` or `:markdown_raw`            |
+| Fold the section under the cursor in Explore                | `za`                                     |
+| Pin the entire current section in Explore or live Context   | `:pin_section`                           |
+| Preview acceptance of changes in the current Review section | Leader `A` or `:accept_section`          |
+| Follow a reference on the current line                      | `gd` for the main pane, `gD` for Context |
 
 Use `c` to annotate a source line or selection, and `E` to open the
 source in the external editor. Open a spec beside a code diff with

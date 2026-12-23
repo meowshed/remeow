@@ -1,0 +1,33 @@
+---
+id: SPC-0052
+artifact: spec
+status: live
+revised: 2026-12-23
+states: [REQ-0054]
+---
+
+# Repository verification gates
+
+## Scope
+
+ReMeow uses the repository checks in [#153](https://github.com/meowshed/remeow/issues/153) for contributions and changes to `main`. Candidate packaging uses its own [platform workflow](SPC-0051-alpha-packaging.md).
+
+## Local verification
+
+`rust-toolchain.toml` pins Rust and its components. [mise](../../mise.toml) pins the tools for tests, workflow checks, Markdown and dependency audits. `mise run verify-fast` checks workspace formatting, SPDX, documentation format and the repository scripts. `mise run verify` adds Clippy, nextest and doctests. `mise run verify-push` also builds the binary and documentation and audits the locked dependency graph.
+
+The optional staged hook reads index contents so a partially staged file is checked as it will be committed. `tools/check.sh` remains a Cargo-based check for an existing checkout and provides the shared metadata step.
+
+## GitHub verification
+
+PRs check the scoped squash subject and issue trailers. Contributor authors sign off on their own work. The bot exception applies solely to GitHub-verified Dependabot updates to Cargo manifests or the lockfile. A separate workflow can prepare squash metadata for those PRs using the trusted default branch code.
+
+The aggregate `CI` check requires successful formats, tooling, Rust and dependency jobs. It runs on PRs, merge groups, pushes to `main`, manual dispatch and the nightly schedule. A push can reuse a successful merge-group run only when the checkout has the exact same SHA. Each other revision receives the full gate.
+
+## Transition and failure paths
+
+`Repository checks` mirrors the aggregate check while GitHub's required
+status migrates to `CI`. During the transition the contribution job reports
+missing DCO sign-offs. The `REMEOW_REQUIRE_DCO` repository variable activates
+enforcement after the queue is verified. Required jobs that fail, are
+cancelled or unexpectedly skip prevent the aggregate check from passing.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 # Load from a trusted local configuration and keep the helper on PATH.
 helper = "remeow-codex"
 # Add your configured Codex model IDs here.

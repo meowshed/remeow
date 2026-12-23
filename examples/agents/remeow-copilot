@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
 """Bind and use the ReMeow CLI in a native GitHub Copilot CLI session."""
 
 import argparse
