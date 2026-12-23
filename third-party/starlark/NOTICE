@@ -1,0 +1,14 @@
+Starlark in Rust 0.14.3, distributed under Apache License 2.0.
+Upstream repository: https://github.com/facebook/starlark-rust
+Upstream revision: e6bcc4effd909c006e3843ce2f82167c22f2d909
+Published crate SHA-256: 96df274e6a186b63cb91f3f7014a0badd228f1ed174fe0d617ddba41ed0c6459
+
+ReMeow changes the local package version to 0.14.3+remeow.1, removes the
+unused Debug Adapter Protocol module and its debugserver-types dependency,
+and adds this notice and the upstream license text to the source copy.
+ReMeow also trims one blank Rustdoc comment in src/values/layout/heap/send.rs.
+The interpreter source and upstream attribution headers are retained.
+
+The Go conformance fixtures under testcases/eval/go retain their BSD-3-Clause
+license from https://github.com/google/starlark-go. The exact upstream
+revisions are recorded in the fixture headers.

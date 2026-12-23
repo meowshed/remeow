@@ -43,11 +43,11 @@ run = [
 description = "Check the project record, SPDX headers, workflow syntax and tooling fixtures"
 
 [tasks.fmt]
-run = "cargo fmt --all"
+run = "cargo fmt --package remeow"
 description = "Format workspace Rust code"
 
 [tasks.fmt-check]
-run = "cargo fmt --all -- --check"
+run = "cargo fmt --package remeow -- --check"
 description = "Check workspace Rust formatting"
 
 [tasks.check]

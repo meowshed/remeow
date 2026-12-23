@@ -180,12 +180,13 @@ for package in inventory["packages"]:
     assert evidence.isdisjoint(package["notice_files"]), package["name"]
     for document in evidence.union(package["notice_files"]):
         assert (directory / document).stat().st_size > 0, document
-for name, version in (("debugserver-types", "0.5.0"), ("fxhash", "0.2.1")):
-    package = packages.get(name)
-    if package and package["version"] == version:
-        assert package["source_evidence"], name
+assert "debugserver-types" not in packages, "the Starlark DAP dependency must stay out of candidates"
+starlark = packages["starlark"]
+starlark_notices = set(starlark["notice_files"])
+assert {f"starlark/{starlark['version']}/{name}" for name in ("LICENSE", "NOTICE")} <= starlark_notices
 fxhash = packages.get("fxhash")
 if fxhash and fxhash["version"] == "0.2.1":
+    assert fxhash["source_evidence"], "fxhash"
     assert {"fxhash/0.2.1/fxhash-source-notice.txt", "fxhash/0.2.1/rust-project-apache.txt"} <= set(fxhash["notice_files"])
 starlark_syntax = packages.get("starlark_syntax")
 if starlark_syntax and starlark_syntax["version"] == "0.14.2":
