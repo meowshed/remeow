@@ -41,7 +41,7 @@ Verification and scope are specified in [#21](https://github.com/meowshed/remeow
 - revised: 2026-12-23
 - verification: behavioural
 - imposed: Alpha packaging decision
-- tests: [tools/package-candidate.sh, tools/candidate-notices.py, .github/workflows/candidate.yml]
+- tests: [tools/package-candidate.sh, tools/candidate-notices.py, .github/workflows/candidate.yml, src/vcs/git/worktree_windows.rs]
 
 An alpha release candidate MUST bundle the native binary, maintained
 integration files and product documentation from the same commit. Its
@@ -50,13 +50,16 @@ Cargo metadata MUST declare the approved `Apache-2.0` project license,
 and the archive MUST contain the unchanged `LICENSE` from that commit.
 Each archive MUST include the target-specific dependency inventory and
 notice evidence available from the locked build.
-The Linux CI archive MUST pass the executable startup and packet schema
-checks on Ubuntu 22.04 x86_64.
+The glibc Linux CI archives MUST pass executable startup and packet schema
+checks on Ubuntu 22.04 on x86_64 and ARM64. Linux musl candidates MUST use
+static linking. Each native candidate MUST pass a linked-worktree checkpoint
+smoke test on its native architecture.
 
 Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126)
 [#136](https://github.com/meowshed/remeow/issues/136),
-[#149](https://github.com/meowshed/remeow/issues/149) and
-[#151](https://github.com/meowshed/remeow/issues/151).
+[#149](https://github.com/meowshed/remeow/issues/149),
+[#151](https://github.com/meowshed/remeow/issues/151) and
+[#156](https://github.com/meowshed/remeow/issues/156).
 The project license decision and dependency notice review are tracked in
 [#129](https://github.com/meowshed/remeow/issues/129).
 

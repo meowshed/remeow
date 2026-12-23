@@ -298,7 +298,10 @@ mod platform {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+use super::worktree_windows as platform;
+
+#[cfg(not(any(unix, windows)))]
 mod platform {
     use super::*;
     use crate::vcs::FileMode;
@@ -325,7 +328,7 @@ mod platform {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(super) use platform::Stamp;
 pub(in crate::vcs) use platform::WorkingTree;
 

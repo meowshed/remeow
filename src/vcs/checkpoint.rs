@@ -73,7 +73,7 @@ impl CaptureScope {
                 RepoPath::from_relative(&path).map_err(io::Error::other)?;
                 if path
                     .components()
-                    .any(|part| matches!(part.as_os_str().to_str(), Some(".git" | ".jj")))
+                    .any(|part| super::is_repository_control_name(part.as_os_str()))
                 {
                     return Err(io::Error::other(
                         "checkpoint cannot include repository control data",
@@ -123,9 +123,9 @@ pub(crate) fn observe_file(
             "checkpoint cannot include repository control data",
         ));
     }
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     return super::git::observe_file(workspace, path, limit);
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (workspace, limit);
         Err(io::Error::new(
@@ -278,9 +278,9 @@ fn observe(
     limits: CaptureLimits,
     cancel: &CancellationToken,
 ) -> io::Result<Observation> {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     return super::git::observe(workspace, scope, policy, limits, cancel);
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (workspace, scope, policy, limits, cancel);
         Err(io::Error::new(
