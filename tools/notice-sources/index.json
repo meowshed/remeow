@@ -151,6 +151,12 @@
       "source": "https://github.com/facebook/starlark-rust/blob/0c8d107ab963362ba47ee3ab9e0173bc39bd101d/LICENSE"
     }
   ],
+  "starlark_syntax@0.14.2": [
+    {
+      "document": "starlark-rust-apache.txt",
+      "source": "https://github.com/facebook/starlark-rust/blob/0c8d107ab963362ba47ee3ab9e0173bc39bd101d/LICENSE"
+    }
+  ],
   "static_interner@0.1.3": [
     {
       "document": "buck2-apache.txt",

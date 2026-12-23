@@ -94,6 +94,12 @@ for name, version in (("debugserver-types", "0.5.0"), ("fxhash", "0.2.1")):
     package = packages.get(name)
     if package and package["version"] == version:
         assert package["source_evidence"], name
+starlark_syntax = packages.get("starlark_syntax")
+if starlark_syntax and starlark_syntax["version"] == "0.14.2":
+    notice = "starlark_syntax/0.14.2/starlark-rust-apache.txt"
+    assert notice in starlark_syntax["notice_files"]
+    assert any(entry["path"] == notice for entry in starlark_syntax["upstream_notices"])
+    assert "starlark_syntax/0.14.2/testcases/parse/license.star" not in starlark_syntax["notice_files"]
 missing = [f'{package["name"]}@{package["version"]}'
            for package in inventory["packages"] if not package["notice_files"]]
 print(f'{len(inventory["packages"])} compiled dependencies in notice inventory')

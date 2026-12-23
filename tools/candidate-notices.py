@@ -11,6 +11,7 @@ NOTICE_NAME = re.compile(
     r"^(?:licen[cs]es?|notices?|copying|copyright|unlicense)(?:$|[-_. ])",
     re.IGNORECASE,
 )
+SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".js", ".py", ".rs", ".sh", ".star", ".ts"}
 
 
 def dependency_ids(build_log):
@@ -26,7 +27,11 @@ def notice_paths(package, root):
     documents = set()
     for path in root.rglob("*"):
         relative = path.relative_to(root)
-        if path.is_file() and any(NOTICE_NAME.match(part) for part in relative.parts):
+        if (
+            path.is_file()
+            and path.suffix.casefold() not in SOURCE_SUFFIXES
+            and any(NOTICE_NAME.match(part) for part in relative.parts)
+        ):
             documents.add(relative)
     if package["license_file"]:
         documents.add(Path(package["license_file"]))

@@ -50,7 +50,8 @@ Each archive MUST include the target-specific dependency inventory and
 notice evidence available from the locked build.
 
 Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126)
-and [#136](https://github.com/meowshed/remeow/issues/136).
+[#136](https://github.com/meowshed/remeow/issues/136) and
+[#149](https://github.com/meowshed/remeow/issues/149).
 Outstanding distribution and notice decisions are tracked in
 [#129](https://github.com/meowshed/remeow/issues/129).
 
