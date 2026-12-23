@@ -37,7 +37,7 @@ bundle="$stage/$name"
 mkdir -p "$bundle/bin"
 cp -p "$binary" "$bundle/bin/remeow"
 cp -Rp examples project "$bundle/"
-cp -p README.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
+cp -p README.md GETTING_STARTED.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
 for notice in LICENSE LICENSE.md LICENSE.txt NOTICE NOTICE.md NOTICE.txt; do
     if [[ -f "$notice" ]]; then
         cp -p "$notice" "$bundle/"
@@ -69,6 +69,7 @@ done
 test -f "$installed/examples/agents/agy-plugin/hooks.json"
 test -f "$installed/examples/agents/copilot-plugin/plugin.json"
 test -f "$installed/examples/agents/opencode-plugin/index.js"
+test -s "$installed/GETTING_STARTED.md"
 
 workspace="$stage/smoke-worktree"
 git init -q --initial-branch=main "$workspace"
@@ -81,6 +82,9 @@ printf 'initial\n' > "$workspace/review.txt"
 git -C "$workspace" add review.txt
 commit 'Initial fixture'
 export XDG_CONFIG_HOME="$stage/config" XDG_STATE_HOME="$stage/state"
+"$app" --workspace "$workspace" agents install opencode --scope user \
+    --server http://127.0.0.1:4096 --dry-run --json |
+    python3 -c 'import json, sys; assert json.load(sys.stdin)["result"] == "preview"'
 checkpoint=$("$app" --workspace "$workspace" state capture --json |
     python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["snapshot"]["id"])')
 printf 'updated\n' > "$workspace/review.txt"
