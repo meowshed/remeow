@@ -22,12 +22,15 @@ Verification and scope are specified in [#3](https://github.com/meowshed/remeow/
 ## REQ-0020
 
 - class: functional
-- status: draft
-- revised: 2026-12-20
+- status: approved
+- revised: 2026-12-23
 - verification: evaluation
 - imposed: Product brief and owner follow-up
+- tests: [tests/adapters.rs, tests/codex.rs, tests/jujutsu.rs, tests/opencode.rs, tests/pty.rs, tests/runtime.rs, tests/sapling.rs, tests/store.rs, tests/workflows.rs]
 
-Remeow MUST pass its published end-to-end integration, recovery, and supported-terminal verification before a v1 release.
+Remeow MUST pass the documented integration, recovery and supported-terminal
+gates for the release's declared compatibility. Each release report MUST
+identify the commit, tool versions, tested platforms and known gaps.
 
 Verification and scope are specified in [#21](https://github.com/meowshed/remeow/issues/21).
 
