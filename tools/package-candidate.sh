@@ -17,8 +17,16 @@ mkdir "$source"
 git -C "$root" archive "$revision" | tar -xf - -C "$source"
 cd "$source"
 
-version=$(cargo metadata --locked --no-deps --format-version 1 |
-    python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "remeow"))')
+version=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
+import json
+import sys
+
+package = next(package for package in json.load(sys.stdin)["packages"] if package["name"] == "remeow")
+if package["license"] != "Apache-2.0":
+    sys.exit("Expected Apache-2.0 in ReMeow Cargo metadata")
+print(package["version"])
+')
+test -s LICENSE
 case "$version" in
     *-alpha|*-alpha.*) ;;
     *) printf 'Expected an alpha version, found %s\n' "$version" >&2; exit 1 ;;
@@ -64,6 +72,7 @@ mkdir unpacked
 tar -xzf "$archive" -C unpacked
 installed="$stage/unpacked/$name"
 app="$installed/bin/remeow"
+cmp "$source/LICENSE" "$installed/LICENSE"
 test "$("$app" --version)" = "remeow $version"
 "$app" packet schema | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)'
 for helper in remeow-codex remeow-opencode remeow-pi remeow-copilot remeow-agy; do

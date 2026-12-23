@@ -46,6 +46,8 @@ Verification and scope are specified in [#21](https://github.com/meowshed/remeow
 An alpha release candidate MUST bundle the native binary, maintained
 integration files and product documentation from the same commit. Its
 version and archive integrity MUST be verifiable before publication.
+Cargo metadata MUST declare the approved `Apache-2.0` project license,
+and the archive MUST contain the unchanged `LICENSE` from that commit.
 Each archive MUST include the target-specific dependency inventory and
 notice evidence available from the locked build.
 The Linux CI archive MUST pass the executable startup and packet schema
@@ -55,7 +57,7 @@ Verification and scope are specified in [#126](https://github.com/meowshed/remeo
 [#136](https://github.com/meowshed/remeow/issues/136),
 [#149](https://github.com/meowshed/remeow/issues/149) and
 [#151](https://github.com/meowshed/remeow/issues/151).
-Outstanding distribution and notice decisions are tracked in
+The project license decision and dependency notice review are tracked in
 [#129](https://github.com/meowshed/remeow/issues/129).
 
 ## REQ-0053

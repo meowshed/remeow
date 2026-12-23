@@ -155,3 +155,5 @@ See the [session storage specification](project/specs/SPC-0005-session-state.md)
 - [Testing guidelines](TESTING_GUIDELINES.md)
 - [Roadmap](roadmap.md)
 - [GitHub Issues](https://github.com/meowshed/remeow/issues)
+
+ReMeow is licensed under the [Apache License 2.0](LICENSE).

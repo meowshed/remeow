@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.100"
 description = "A local terminal workbench for reviewing changes made with coding agents"
 repository = "https://github.com/meowshed/remeow"
+license = "Apache-2.0"
 
 [dependencies]
 anyhow = "1"
