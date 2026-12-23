@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -33,6 +34,34 @@ def endpoint(value):
     return value
 
 
+def environment():
+    env = dict(os.environ)
+    if source := env.get("REMEOW_OPENCODE_PASSWORD_FILE"):
+        path = Path(source).expanduser()
+        require(path.is_absolute(), "provide an absolute OpenCode password file path")
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError as error:
+            raise ValueError("could not open the private OpenCode password file") from error
+        with os.fdopen(fd, "rb") as file:
+            mode = os.fstat(file.fileno())
+            require(stat.S_ISREG(mode.st_mode) and mode.st_uid == os.getuid()
+                    and mode.st_mode & (stat.S_IRWXG | stat.S_IRWXO) == 0,
+                    "the OpenCode password file must be a regular private user-owned file")
+            data = file.read(4097)
+        require(len(data) <= 4096, "the OpenCode password file exceeds the size limit")
+        try:
+            password = data.decode().removesuffix("\n").removesuffix("\r")
+        except UnicodeDecodeError as error:
+            raise ValueError("the OpenCode password file must contain one UTF-8 line") from error
+        require(password and not any(character in password for character in "\r\n\x00"),
+                "the OpenCode password file must contain one nonempty line")
+        env["OPENCODE_PASSWORD"] = password
+    require(bool(env.get("OPENCODE_PASSWORD")),
+            "set REMEOW_OPENCODE_PASSWORD_FILE or export OPENCODE_PASSWORD for the local server")
+    return env
+
+
 class OpenCode:
     def __init__(self, args):
         self.workspace = Path(args.workspace).resolve(strict=True)
@@ -42,7 +71,7 @@ class OpenCode:
         self.binary = shutil.which(os.environ.get("REMEOW_OPENCODE_BINARY", "opencode"))
         require(self.binary, "OpenCode CLI is unavailable")
         self.binary = str(Path(self.binary).absolute())
-        require(bool(os.environ.get("OPENCODE_PASSWORD")), "export OPENCODE_PASSWORD for the local server")
+        self.environment = environment()
         info = self.call("server.info")
         require(self.server in info.get("urls", []),
                 "OpenCode did not identify itself at the configured endpoint")
@@ -57,7 +86,7 @@ class OpenCode:
             command.extend(["--param", param])
         if body is not None:
             command.extend(["--data", json.dumps(body)])
-        result = subprocess.run(command, cwd=self.workspace, stdin=subprocess.DEVNULL,
+        result = subprocess.run(command, cwd=self.workspace, env=self.environment, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=5)
         require(result.returncode == 0,
                 f"OpenCode {operation} failed; check the local server, authentication and session")
@@ -142,7 +171,7 @@ class OpenCode:
     def open(self, observation):
         command = [self.binary, "--server", self.server, "--session", observation["instance"]]
         os.chdir(self.workspace)
-        os.execv(self.binary, command)
+        os.execve(self.binary, command, self.environment)
 
     def report(self, observation, binding, observed):
         identity = observation["instance"]

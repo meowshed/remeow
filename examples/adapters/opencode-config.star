@@ -5,7 +5,7 @@ helper = "remeow-opencode"
 models = ["default"]
 environment = [
     "HOME", "PATH", "TMPDIR", "OPENCODE_PASSWORD", "OPENCODE_USERNAME",
-    "REMEOW_OPENCODE_BINARY", "REMEOW_BINARY",
+    "REMEOW_OPENCODE_PASSWORD_FILE", "REMEOW_OPENCODE_BINARY", "REMEOW_BINARY",
     "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
 ]
 common = [helper, "--server", server, "--workspace", "{target.path}"]
@@ -14,7 +14,7 @@ terminal = [
     "rex", "--autostart=false", "-S", "/path/to/rex.sock",
     "run", "-s", "FULL_REX_SESSION_ID", "-c", "{target.path}",
     "--focus=false", "--shell=none", "--label", "OpenCode",
-    "--env", "OPENCODE_PASSWORD", "--env", "OPENCODE_USERNAME",
+    "--env", "REMEOW_OPENCODE_PASSWORD_FILE", "--env", "OPENCODE_USERNAME",
     "--env", "REMEOW_OPENCODE_BINARY", "--env", "REMEOW_BINARY",
     "--env", "XDG_STATE_HOME", "--env", "XDG_CONFIG_HOME",
     "--",

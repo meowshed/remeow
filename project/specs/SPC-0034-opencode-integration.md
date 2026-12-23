@@ -2,7 +2,7 @@
 id: SPC-0034
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states: [REQ-0039]
 ---
 
@@ -20,8 +20,9 @@ OpenCode 2.5 CLI and was checked with 2.5.1.
 ## Boundary
 
 Configure an explicit authenticated HTTP loopback endpoint for
-`opencode serve`. The client uses `OPENCODE_PASSWORD` through the process
-environment. The preset uses OpenCode's CLI to verify the server endpoint
+`opencode serve`. The client obtains its password from the process
+environment or an absolute path in `REMEOW_OPENCODE_PASSWORD_FILE`.
+The preset uses OpenCode's CLI to verify the server endpoint
 and version, compare the exact session ID and canonical directory, and
 scope discovery to the selected checkout. Saved target observations
 include the endpoint and OpenCode project ID. The ReMeow store validates
@@ -43,9 +44,11 @@ Start an authenticated server on loopback. Keep the receiver helper and
 configure the helper's absolute path. Set the same endpoint in the
 Starlark preset and the OpenCode plugin. Set the Rex socket and session
 in the terminal command or replace it with a launcher that accepts an
-executable and its argument vector. The terminal environment must have
-the same `OPENCODE_PASSWORD` as the ReMeow launch process. The default
-Rex preset passes it by environment variable name. Install the plugin by
+executable and its argument vector. For the default Rex preset, set
+`REMEOW_OPENCODE_PASSWORD_FILE` to the absolute path of a user-owned
+file with mode 0600 containing the server password on one line. The Rex
+config stores the reference. The helper loads the password into the
+environment of the native OpenCode process. Install the plugin by
 adding its local directory to the trusted OpenCode configuration. The optional
 `receiver` selects the helper executable, and `reviewSession` defaults to
 `default`.
