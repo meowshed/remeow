@@ -48,6 +48,9 @@ if [[ ${PACKAGE_TARGET:-$target} != "$target" ]]; then
     printf 'Expected native compiler for %s, got %s\n' "$PACKAGE_TARGET" "$target" >&2
     exit 1
 fi
+if [[ "$target" == *-windows-msvc ]]; then
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-feature=+crt-static"
+fi
 
 cargo build --locked --release --bin remeow --target "$target" --target-dir "$build_dir" \
     --message-format json-render-diagnostics > "$stage/build.jsonl"
@@ -80,6 +83,17 @@ case "$target" in
         esac
         ;;
     *-windows-msvc)
+        sysroot=$(cygpath -u "$(rustc --print sysroot)")
+        inspector="$sysroot/lib/rustlib/$target/bin/llvm-objdump.exe"
+        if [[ ! -f "$inspector" ]]; then
+            printf 'Install llvm-tools-preview to verify Windows runtime imports\n' >&2
+            exit 1
+        fi
+        imports=$("$inspector" -p "$binary")
+        if grep -Eiq 'DLL Name:[[:space:]]+(vcruntime|msvcp|api-ms-win-crt-|ucrtbase)' <<< "$imports"; then
+            printf 'The executable imports a dynamic Visual C++ runtime\n' >&2
+            exit 1
+        fi
         "$python" - "$binary" "$target" <<'PYTHON'
 from pathlib import Path
 from struct import unpack

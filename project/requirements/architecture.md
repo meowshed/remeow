@@ -52,14 +52,16 @@ Each archive MUST include the target-specific dependency inventory and
 notice evidence available from the locked build.
 The glibc Linux CI archives MUST pass executable startup and packet schema
 checks on Ubuntu 22.04 on x86_64 and ARM64. Linux musl candidates MUST use
-static linking. Each native candidate MUST pass a linked-worktree checkpoint
+static linking. Windows candidates MUST link the Visual C++ runtime
+statically. Each native candidate MUST pass a linked-worktree checkpoint
 smoke test on its native architecture.
 
 Verification and scope are specified in [#126](https://github.com/meowshed/remeow/issues/126)
 [#136](https://github.com/meowshed/remeow/issues/136),
 [#149](https://github.com/meowshed/remeow/issues/149),
-[#151](https://github.com/meowshed/remeow/issues/151) and
-[#156](https://github.com/meowshed/remeow/issues/156).
+[#151](https://github.com/meowshed/remeow/issues/151),
+[#156](https://github.com/meowshed/remeow/issues/156) and
+[#167](https://github.com/meowshed/remeow/issues/167).
 The project license decision and dependency notice review are tracked in
 [#129](https://github.com/meowshed/remeow/issues/129).
 
