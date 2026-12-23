@@ -12,6 +12,7 @@ on:
       - 'tools/candidate-notices.py'
       - 'tools/release-sbom.py'
       - 'tools/notice-sources/**'
+      - 'third-party/starlark/**'
       - 'src/vcs/**'
       - 'Cargo.toml'
       - 'Cargo.lock'

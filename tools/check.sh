@@ -30,7 +30,7 @@ if [[ -f Cargo.toml ]]; then
     echo "The Rust workspace requires rust-toolchain.toml and Cargo.lock." >&2
     exit 1
   }
-  cargo fmt --all -- --check
+  cargo fmt --package remeow -- --check
   cargo clippy --locked --workspace --all-targets -- -D warnings
   cargo test --locked --workspace --all-targets
   cargo test --locked --workspace --doc

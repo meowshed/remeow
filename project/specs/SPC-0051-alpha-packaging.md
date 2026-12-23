@@ -40,6 +40,11 @@ crate sources. Notice discovery skips source files with license-like names.
 A crate can name its notice explicitly with Cargo's `license-file`.
 For selected crates without a packaged notice, the archive includes
 documents copied from pinned upstream revisions with their provenance.
+ReMeow builds the vendored Apache-2.0 Starlark interpreter without DAP.
+The candidate includes its upstream license and the local provenance notice,
+and checks that `debugserver-types` is absent from the compiled inventory.
+Cargo registry publication is disabled while distribution uses this local
+interpreter source. Candidate archives are built from the Git checkout.
 The inventory includes the bundled SQLite source notice and identifies
 crates with an outstanding notice review. The inventory records the
 Apache-2.0 alternative for `fxhash` using its published source notice
