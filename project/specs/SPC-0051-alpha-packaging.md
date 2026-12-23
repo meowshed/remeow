@@ -28,9 +28,10 @@ Local Linux builds use the host's compiler and C library.
 
 Run `bash tools/package-candidate.sh OUTPUT_DIRECTORY` to build a
 candidate from HEAD. The archive contains `bin/remeow`, the maintained
-examples and agent assets, and the documentation. It also contains root
-license and notice files present in the selected source. The
-`third-party` directory records dependencies reported by the Cargo build,
+examples and agent assets, and the documentation. It also contains the
+project's Apache License 2.0 text in `LICENSE` and any other root license
+and notice files present in the selected source. Cargo metadata declares
+`Apache-2.0`. The `third-party` directory records dependencies reported by the Cargo build,
 including build tools, with the original notice files present in their
 crate sources. Notice discovery skips source files with license-like names.
 A crate can name its notice explicitly with Cargo's `license-file`.
@@ -46,14 +47,16 @@ The command provides a SHA-256 checksum beside the archive.
 
 The packaging command verifies the checksum and unpacks the archive
 in a temporary directory. It checks the binary version, packet schema,
-helper modes and plugin files. It also verifies that a checkpoint diff
-shows a committed edit in a clean fixture worktree. The GitHub workflow
+helper modes, plugin files and the unchanged project license. It also
+verifies that a checkpoint diff shows a committed edit in a clean fixture
+worktree. The GitHub workflow
 runs the same command for both platform targets. The Linux compatibility
 check requires the extracted binary to report its version and return its
 packet schema with empty standard error on Ubuntu 22.04.
 
 ## Failure paths
 
-An unsupported host, an unexpected version, a failed build or a failed
-smoke check stops packaging. Release promotion uses a separate maintainer
-decision after CI and compatibility review.
+An unsupported host, an unexpected version, missing or mismatched project
+licensing, a failed build or a failed smoke check stops packaging. Release
+promotion uses a separate maintainer decision after CI and compatibility
+review.

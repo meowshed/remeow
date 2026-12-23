@@ -10,6 +10,7 @@ on:
       - 'tools/notice-sources/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
