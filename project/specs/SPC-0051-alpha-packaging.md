@@ -29,7 +29,9 @@ examples and agent assets, and the documentation. It also contains root
 license and notice files present in the selected source. The
 `third-party` directory records dependencies reported by the Cargo build,
 including build tools, with the original notice files present in their
-crate sources. For selected crates without a packaged notice, it includes
+crate sources. Notice discovery skips source files with license-like names.
+A crate can name its notice explicitly with Cargo's `license-file`.
+For selected crates without a packaged notice, the archive includes
 documents copied from pinned upstream revisions with their provenance.
 The inventory includes the bundled SQLite source notice and identifies
 crates with an outstanding notice review. Its `source_evidence` entries
