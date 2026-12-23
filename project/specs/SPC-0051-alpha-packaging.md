@@ -40,6 +40,8 @@ crate sources. Notice discovery skips source files with license-like names.
 A crate can name its notice explicitly with Cargo's `license-file`.
 For selected crates without a packaged notice, the archive includes
 documents copied from pinned upstream revisions with their provenance.
+Windows candidates include the BSL-1.0 license from the upstream revision
+that published `clipboard-win` 5.5.0.
 ReMeow builds the vendored Apache-2.0 Starlark interpreter without DAP.
 The candidate includes its upstream license and the local provenance notice,
 and checks that `debugserver-types` is absent from the compiled inventory.

@@ -184,6 +184,11 @@ assert "debugserver-types" not in packages, "the Starlark DAP dependency must st
 starlark = packages["starlark"]
 starlark_notices = set(starlark["notice_files"])
 assert {f"starlark/{starlark['version']}/{name}" for name in ("LICENSE", "NOTICE")} <= starlark_notices
+clipboard = packages.get("clipboard-win")
+if clipboard and clipboard["version"] == "5.5.0":
+    notice = "clipboard-win/5.5.0/clipboard-win-boost.txt"
+    assert notice in clipboard["notice_files"]
+    assert any(entry["path"] == notice for entry in clipboard["upstream_notices"])
 fxhash = packages.get("fxhash")
 if fxhash and fxhash["version"] == "0.2.1":
     assert fxhash["source_evidence"], "fxhash"
