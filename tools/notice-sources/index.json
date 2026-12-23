@@ -29,6 +29,12 @@
       "source": "https://github.com/facebook/buck2/blob/becbbf440f3d3c16523b5af62b350cb7a4626469/NOTICE"
     }
   ],
+  "clipboard-win@5.5.0": [
+    {
+      "document": "clipboard-win-boost.txt",
+      "source": "https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE"
+    }
+  ],
   "debugserver-types@0.5.0": [
     {
       "document": "microsoft-dap-spec-license.txt",
