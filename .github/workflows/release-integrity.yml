@@ -265,6 +265,8 @@ jobs:
   verify:
     name: Verify the candidate distribution
     needs: attest
+    # Signing jobs are deliberately skipped in dry-run mode.
+    if: ${{ !cancelled() && needs.attest.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
