@@ -263,6 +263,20 @@ pub fn publish(
     storage: Storage,
     cancel: &CancellationToken,
 ) -> Result<QueueReceipt> {
+    publish_retained(
+        workspace, session_id, draft, approval, storage, cancel, None,
+    )
+}
+
+pub(crate) fn publish_retained(
+    workspace: &Workspace,
+    session_id: &str,
+    draft: &Draft,
+    approval: &str,
+    storage: Storage,
+    cancel: &CancellationToken,
+    retained: Option<(&str, &str)>,
+) -> Result<QueueReceipt> {
     ensure!(
         approval.len() == 64 && approval.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "provide the approval token from handoff preview"
@@ -270,6 +284,9 @@ pub fn publish(
     let mut store = Store::open_with_retention(workspace, storage.retention)?;
     let packet_id = format!("handoff-{approval}");
     if let Some(receipt) = store.queued_handoff(session_id, &packet_id)? {
+        if let Some((key, expected)) = retained {
+            store.discard_draft(key, expected)?;
+        }
         return Ok(receipt);
     }
     let plan = prepare(&store, workspace, session_id, draft, &storage, cancel)?;
@@ -307,9 +324,9 @@ pub fn publish(
     let staged = store.stage_queued_handoff(
         session_id,
         &plan.binding,
-        plan.session_version,
         manifest,
-        &metadata,
+        (plan.session_version, &metadata),
+        retained,
         |snapshot_id| {
             let mut content = content.clone();
             content.comparison.snapshot_id = Some(snapshot_id.to_string());

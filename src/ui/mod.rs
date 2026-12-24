@@ -4,6 +4,7 @@
 mod activity;
 mod artifacts;
 mod auxiliary;
+mod composer;
 mod conversations;
 mod dashboard;
 mod explore;
@@ -560,12 +561,14 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::DiscardDraft(_) => {
             modal_actions.push((1, Invocation::plain(Command::Cancel)));
             modal_actions.push((2, Invocation::plain(Command::Choose)));
+            modal_actions.push((3, Invocation::plain(Command::KeepDraft)));
             (
                 "Discard draft?",
                 vec![
                     Line::raw("The draft has unsaved changes."),
                     Line::raw("[Esc keep editing]"),
                     Line::raw("[Enter discard draft]"),
+                    Line::raw("[Ctrl-s keep draft locally]"),
                 ],
             )
         }
@@ -724,10 +727,17 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
         Modal::Handoff(Dialog::Draft(draft)) => {
             let mut lines = vec![Line::raw("Goal · Alt-Enter newline")];
-            let count = usize::from(area.height.saturating_sub(7)).max(1);
-            let mut body: Vec<_> = draft.instruction.split('\n').rev().take(count).collect();
-            body.reverse();
-            lines.extend(body.into_iter().map(|line| Line::raw(display_text(line))));
+            let count = usize::from(
+                area.height
+                    .saturating_sub(8 + u16::from(app.composer_notice.is_some())),
+            )
+            .max(1);
+            lines.extend(composer::lines(
+                &draft.editor,
+                &draft.instruction,
+                area.width.saturating_sub(2),
+                count,
+            ));
             modal_actions.push((lines.len(), Invocation::plain(Command::SendPins)));
             lines.push(Line::raw(format!(
                 "[{}] Context pins · Alt-p",
@@ -744,7 +754,11 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 if draft.references { "x" } else { " " }
             )));
             modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-            lines.push(Line::raw("Enter preview · Esc cancel"));
+            lines.push(Line::raw("Enter/Ctrl-s preview · Esc cancel"));
+            lines.push(Line::raw("Ctrl-e editor · Ctrl-r import"));
+            if let Some(notice) = &app.composer_notice {
+                lines.push(Line::raw(display_text(notice)));
+            }
             ("Send to agent", lines)
         }
         Modal::Handoff(Dialog::Waiting) => ("Handoff", vec![Line::raw("Preparing handoff…")]),
@@ -937,13 +951,24 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     lines.push(Line::raw(display_text(excerpt)));
                 }
             }
-            let count = usize::from(area.height.saturating_sub(3))
-                .saturating_sub(lines.len())
-                .max(1);
-            let mut body: Vec<_> = draft.instruction.split('\n').rev().take(count).collect();
-            body.reverse();
-            lines.extend(body.into_iter().map(|line| Line::raw(display_text(line))));
-            lines.push(Line::raw("Enter save · Alt-Enter newline · Esc cancel"));
+            let count = usize::from(
+                area.height
+                    .saturating_sub(4 + u16::from(app.composer_notice.is_some())),
+            )
+            .saturating_sub(lines.len())
+            .max(1);
+            lines.extend(composer::lines(
+                &draft.editor,
+                &draft.instruction,
+                area.width.saturating_sub(2),
+                count,
+            ));
+            lines.push(Line::raw(
+                "Enter/Ctrl-s save · Alt-Enter newline · Esc cancel",
+            ));
+            if let Some(notice) = &app.composer_notice {
+                lines.push(Line::raw(display_text(notice)));
+            }
             ("Directive", lines)
         }
         Modal::Directives { selected, matching } => {
@@ -1157,7 +1182,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                         .map_or_else(|| "Worktree from target document".into(), display_path),
                 ),
                 Line::raw(format!("Target JSON › {}", display_text(path))),
-                Line::raw("Enter preview · Esc cancel"),
+                Line::raw("Enter/Ctrl-s preview · Esc cancel"),
             ];
             if selected.is_none() && app.command_available(Command::Worktrees) {
                 modal_actions.push((lines.len(), Invocation::plain(Command::Worktrees)));
@@ -1213,14 +1238,27 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                             },
                         ));
                         let marker = if index == form.selected { ">" } else { " " };
-                        lines.push(Line::raw(format!(
-                            "{marker} {label} · {}",
-                            display_text(&form.fields[index])
-                        )));
+                        if index == 3 && form.selected == 3 {
+                            lines.push(Line::raw(format!("{marker} {label}")));
+                            let count = usize::from(area.height.saturating_sub(3))
+                                .saturating_sub(lines.len())
+                                .max(1);
+                            lines.extend(composer::lines(
+                                &form.goal_editor,
+                                &form.fields[3],
+                                area.width.saturating_sub(2),
+                                count,
+                            ));
+                        } else {
+                            lines.push(Line::raw(format!(
+                                "{marker} {label} · {}",
+                                display_text(&form.fields[index])
+                            )));
+                        }
                     }
                     modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
                     lines.push(Line::raw(
-                        "[Preview] · Tab field · Ctrl-u clear · Esc cancel",
+                        "[Preview] · Tab field · Ctrl-u clear · Ctrl-e editor · Esc cancel",
                     ));
                     if form.with_task {
                         "Create worktree and send task"

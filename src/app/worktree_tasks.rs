@@ -32,6 +32,7 @@ use crate::{
 pub struct Form {
     pub fields: [String; 4],
     pub selected: usize,
+    pub(crate) goal_editor: super::composer::Composer,
     pub with_task: bool,
     pub(crate) dirty: bool,
     pub(crate) issue: Option<Box<LinkedTask>>,
@@ -65,6 +66,7 @@ impl Form {
         Self {
             fields: [branch, path.to_string_lossy().into(), base, String::new()],
             selected: usize::from(with_task) * 3,
+            goal_editor: Default::default(),
             with_task,
             dirty: false,
             issue: None,
@@ -76,6 +78,11 @@ impl Form {
     }
 
     fn append(&mut self, text: &str) {
+        if self.selected == 3 {
+            self.goal_editor.paste(&mut self.fields[3], text);
+            self.dirty = true;
+            return;
+        }
         let field = &mut self.fields[self.selected];
         for ch in text.chars().filter(|ch| !ch.is_control()) {
             if field.len() + ch.len_utf8() > 4096 {
@@ -115,6 +122,7 @@ pub(crate) enum Response {
         Option<HandoffDraft>,
         bool,
         Option<(Box<LinkedTask>, String)>,
+        Option<String>,
     ),
     Existing(Workspace),
 }
@@ -188,7 +196,29 @@ impl Request {
                     draft.carried_pins = pins;
                     draft
                 });
-                Ok(Response::Created(workspace, draft, linked_issue, retry))
+                let recovery_error = draft.as_ref().and_then(|draft| {
+                    match super::composer::retain_created_task(&workspace, draft) {
+                        Ok(()) => {
+                            if let Some(retained) = &form.goal_editor.retained {
+                                let _ = retained.remove(plan.source());
+                            }
+                            None
+                        }
+                        Err(error) => Some(format!("Task draft is still in memory: {error:#}")),
+                    }
+                });
+                if draft.is_none()
+                    && let Some(retained) = &form.goal_editor.retained
+                {
+                    let _ = retained.remove(plan.source());
+                }
+                Ok(Response::Created(
+                    workspace,
+                    draft,
+                    linked_issue,
+                    retry,
+                    recovery_error,
+                ))
             }
         }
     }
@@ -347,7 +377,7 @@ impl App {
             Ok(Response::Existing(workspace)) => {
                 self.modal = Some(Modal::WorktreeTask(Dialog::Existing(workspace)));
             }
-            Ok(Response::Created(workspace, task, linked_issue, retry)) => {
+            Ok(Response::Created(workspace, task, linked_issue, retry, recovery_error)) => {
                 if let Some(task) = task {
                     self.set_pending_task(workspace.root.clone(), task);
                     if let Some(task) = &mut self.pending_task {
@@ -363,6 +393,14 @@ impl App {
                 } else {
                     "Worktree created".into()
                 });
+                if let Some(error) = recovery_error {
+                    self.worktree_task_notice = Some(format!(
+                        "{} · {error}",
+                        self.worktree_task_notice
+                            .as_deref()
+                            .unwrap_or("Worktree created")
+                    ));
+                }
                 return Some(RepositoryRequest::CreatedWorktree(Box::new(workspace)));
             }
             Err(error) => {
@@ -429,7 +467,10 @@ impl App {
         if bound && task.auto_send {
             task.auto_launch = false;
             task.auto_send = false;
-            self.modal = Some(Modal::Handoff(handoff::Dialog::Draft(task.draft.clone())));
+            self.modal = Some(Modal::Handoff(handoff::Dialog::Draft(Box::new(
+                task.draft.clone().into(),
+            ))));
+            self.recover_draft();
         } else if !bound && task.auto_launch {
             task.auto_launch = false;
             self.open_task_launcher();
@@ -448,6 +489,15 @@ impl App {
         let Some(Modal::WorktreeTask(Dialog::Draft(form))) = &mut self.modal else {
             return None;
         };
+        if form.selected == 3 && !matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+            if key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::CONTROL {
+                return Some(self.invoke(Invocation::plain(Command::Choose)));
+            }
+            if form.goal_editor.edit(&mut form.fields[3], key) {
+                form.dirty = true;
+                return Some(Update::Redraw);
+            }
+        }
         match key.code {
             KeyCode::BackTab => form.selected = (form.selected + form.count() - 1) % form.count(),
             KeyCode::Tab => form.selected = (form.selected + 1) % form.count(),

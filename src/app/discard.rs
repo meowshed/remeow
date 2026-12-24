@@ -5,7 +5,10 @@ use super::{App, Modal, Update, conversations, handoff, worktree_tasks};
 use crate::config::Command;
 
 impl App {
-    fn dirty_draft(&self) -> bool {
+    pub(super) fn dirty_draft(&self) -> bool {
+        if self.external_draft_pending() {
+            return true;
+        }
         match &self.modal {
             Some(Modal::DirectiveDraft(draft)) => {
                 if let Some(id) = draft.id() {
@@ -38,13 +41,22 @@ impl App {
             let Some(Modal::DiscardDraft(previous)) = self.modal.take() else {
                 unreachable!()
             };
-            if command == Command::Choose {
-                if matches!(*previous, Modal::Conversation(_)) {
-                    self.modal = Some(*previous);
-                    self.cancel_conversation_draft();
+            self.modal = Some(*previous);
+            if matches!(command, Command::Choose | Command::KeepDraft) {
+                let result = if command == Command::KeepDraft {
+                    self.retain_current_draft()
+                } else {
+                    self.discard_retained_draft()
+                };
+                if let Err(error) = result {
+                    self.composer_notice = Some(format!("Draft: {error:#}"));
+                    return Some(Update::Redraw);
                 }
-            } else {
-                self.modal = Some(*previous);
+                if matches!(self.modal, Some(Modal::Conversation(_))) {
+                    self.cancel_conversation_draft();
+                } else {
+                    self.modal = None;
+                }
             }
             return Some(Update::Redraw);
         }

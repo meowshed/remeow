@@ -86,7 +86,7 @@ enum ReadResult {
 
 struct HandoffCompletion {
     outcome: io::Result<app::handoff::Response>,
-    draft: Option<handoff::Draft>,
+    draft: Option<Box<app::handoff::DraftForm>>,
 }
 
 struct DirectiveCompletion {
@@ -442,7 +442,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             edit_in_foreground(&mut app, &mut terminal, input, &request, || {
                                 request.run()
                             });
-                        request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        if request.draft {
+                            runtime.invalidate();
+                        } else {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
                     }
                 }
 
@@ -772,27 +776,36 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                                         &editor.request,
                                         || editor.run(),
                                     );
-                                    request_repository(
-                                        &mut app,
-                                        &mut runtime,
-                                        RepositoryRequest::Refresh,
-                                    );
-                                }
-                                Ok(ReadResult::Editor(adapter::editor::Opened::Detached {
-                                    destination,
-                                    completed,
-                                })) => {
-                                    app.edit_finished(Ok(()));
-                                    if completed {
+                                    if editor.request.draft {
+                                        runtime.invalidate();
+                                    } else {
                                         request_repository(
                                             &mut app,
                                             &mut runtime,
                                             RepositoryRequest::Refresh,
                                         );
-                                    } else {
+                                    }
+                                }
+                                Ok(ReadResult::Editor(adapter::editor::Opened::Detached {
+                                    destination,
+                                    completed,
+                                    draft,
+                                })) => {
+                                    app.edit_finished(Ok(()));
+                                    if completed && draft {
+                                        app.import_external_draft();
+                                    }
+                                    if completed && !draft {
+                                        request_repository(
+                                            &mut app,
+                                            &mut runtime,
+                                            RepositoryRequest::Refresh,
+                                        );
+                                    } else if !completed {
                                         app.explore.notice =
                                             Some(format!("{destination} · editor launch accepted"));
                                     }
+                                    runtime.invalidate();
                                 }
                                 Err(error) => app.edit_finished(Err(error)),
                                 _ => app.edit_finished(Err(io::Error::other(
@@ -949,8 +962,7 @@ fn edit_in_foreground(
 ) -> EventStream {
     drop(input);
     let storage = app.settings.storage.clone();
-    let before = storage
-        .observe_editor
+    let before = (storage.observe_editor && !request.draft)
         .then(|| request.observe(storage.capture.file_bytes));
     let edited = terminal.suspend(run);
     if let Some(before) = before
@@ -976,7 +988,11 @@ fn edit_in_foreground(
     if let Ok(size) = terminal.size() {
         app.handle(crossterm::event::Event::Resize(size.width, size.height));
     }
+    let import = request.draft && edited.is_ok();
     app.edit_finished(edited);
+    if import {
+        app.import_external_draft();
+    }
     input
 }
 

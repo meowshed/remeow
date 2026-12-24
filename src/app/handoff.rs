@@ -11,16 +11,44 @@ use crate::{
     adapter::notify_queued,
     config::{Command, Settings, invocation::Invocation},
     handoff::{self, Draft, Preview},
-    packet::{Intent, MAX_INSTRUCTION_BYTES},
+    packet::Intent,
     store::{AgentBinding, DEFAULT_SESSION, QueueReceipt, Store},
     vcs::Workspace,
 };
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DraftForm {
+    pub(crate) draft: Draft,
+    pub(crate) editor: super::composer::Composer,
+}
+
+impl From<Draft> for DraftForm {
+    fn from(draft: Draft) -> Self {
+        Self {
+            draft,
+            editor: Default::default(),
+        }
+    }
+}
+
+impl std::ops::Deref for DraftForm {
+    type Target = Draft;
+    fn deref(&self) -> &Draft {
+        &self.draft
+    }
+}
+
+impl std::ops::DerefMut for DraftForm {
+    fn deref_mut(&mut self) -> &mut Draft {
+        &mut self.draft
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Dialog {
-    Draft(Draft),
+    Draft(Box<DraftForm>),
     Preview {
-        draft: Draft,
+        draft: Box<DraftForm>,
         plan: Box<Preview>,
         offset: u16,
     },
@@ -35,11 +63,11 @@ pub enum Dialog {
 pub enum Request {
     Preview {
         workspace: Workspace,
-        draft: Draft,
+        draft: Box<DraftForm>,
     },
     Publish {
         workspace: Workspace,
-        draft: Draft,
+        draft: Box<DraftForm>,
         approval: String,
         binding: Box<AgentBinding>,
     },
@@ -47,13 +75,13 @@ pub enum Request {
 }
 
 pub(crate) enum Response {
-    Preview(Draft, Box<Preview>),
+    Preview(Box<DraftForm>, Box<Preview>),
     Published(QueueReceipt, Option<String>),
     Queue(Vec<QueueReceipt>),
 }
 
 impl Request {
-    pub(crate) fn draft(&self) -> Option<Draft> {
+    pub(crate) fn draft(&self) -> Option<Box<DraftForm>> {
         match self {
             Self::Preview { draft, .. } | Self::Publish { draft, .. } => Some(draft.clone()),
             Self::Queue(_) => None,
@@ -84,13 +112,18 @@ impl Request {
                 let publish_workspace = workspace.clone();
                 let publish_cancel = cancel.clone();
                 let receipt = tokio::task::spawn_blocking(move || {
-                    handoff::publish(
+                    handoff::publish_retained(
                         &publish_workspace,
                         DEFAULT_SESSION,
                         &draft,
                         &approval,
                         storage,
                         &publish_cancel,
+                        draft
+                            .editor
+                            .retained
+                            .as_ref()
+                            .map(|draft| (draft.key.as_str(), draft.payload.as_str())),
                     )
                 })
                 .await??;
@@ -189,7 +222,9 @@ impl App {
                 } else {
                     Intent::Revision
                 };
-                self.modal = Some(Modal::Handoff(Dialog::Draft(Draft::new(intent))));
+                self.modal = Some(Modal::Handoff(Dialog::Draft(Box::new(
+                    Draft::new(intent).into(),
+                ))));
                 return Some(Update::Redraw);
             }
             Command::Handoffs => Request::Queue(workspace.clone()),
@@ -267,28 +302,16 @@ impl App {
         let Some(Modal::Handoff(Dialog::Draft(draft))) = &mut self.modal else {
             return None;
         };
-        match key.code {
-            KeyCode::Enter if key.modifiers == KeyModifiers::ALT => paste(draft, "\n"),
-            KeyCode::Backspace => {
-                draft.instruction.pop();
-            }
-            KeyCode::Char(ch)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                    && !ch.is_control() =>
-            {
-                paste(draft, ch.encode_utf8(&mut [0; 4]))
-            }
-            _ => return None,
-        }
-        Some(Update::Redraw)
+        draft
+            .editor
+            .edit(&mut draft.draft.instruction, key)
+            .then_some(Update::Redraw)
     }
 
     pub(crate) fn finish_handoff(
         &mut self,
         result: io::Result<Response>,
-        draft: Option<Draft>,
+        draft: Option<Box<DraftForm>>,
     ) -> bool {
         self.handoff_ticket = None;
         let waiting = matches!(self.modal, Some(Modal::Handoff(Dialog::Waiting)));
@@ -340,14 +363,6 @@ impl App {
     }
 }
 
-pub(super) fn paste(draft: &mut Draft, value: &str) {
-    for ch in value
-        .chars()
-        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
-    {
-        if draft.instruction.len() + ch.len_utf8() > MAX_INSTRUCTION_BYTES {
-            break;
-        }
-        draft.instruction.push(ch);
-    }
+pub(super) fn paste(draft: &mut DraftForm, value: &str) {
+    draft.editor.paste(&mut draft.draft.instruction, value);
 }

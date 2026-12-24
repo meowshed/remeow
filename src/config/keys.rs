@@ -128,6 +128,7 @@ pub enum Command {
     Unprotect,
     Quit,
     Cancel,
+    KeepDraft,
     Choose,
     Worktrees,
     WorkspaceTree,
@@ -571,6 +572,11 @@ impl Command {
         ),
         (Self::Quit, "quit", "Quit"),
         (Self::Cancel, "cancel", "Cancel innermost interaction"),
+        (
+            Self::KeepDraft,
+            "keep_draft",
+            "Keep the current draft locally",
+        ),
         (Self::Choose, "choose", "Open selected worktree"),
         (Self::Worktrees, "worktrees", "Find a worktree"),
         (
@@ -1173,6 +1179,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("Alt-t", Command::DirectiveReattach),
     ("Alt-h", Command::DirectiveThread),
     ("Alt-o", Command::Artifacts),
+    ("Ctrl-s", Command::KeepDraft),
     ("Alt-k", Command::DirectiveKindNext),
     ("Alt-a", Command::ReviewReopen),
     ("p", Command::Pin),

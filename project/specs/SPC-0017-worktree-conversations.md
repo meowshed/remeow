@@ -44,6 +44,8 @@ The named commands `:thread_source ID`, `:thread_anchor ID`,
 `:thread_resolve ID` and `:thread_reattach ID` also accept the stable ID.
 Original evidence and message history remain available after reattachment.
 
+The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.
+
 ## Boundary
 
 The existing versioned [comments CLI](SPC-0014-comments-cli.md) publishes

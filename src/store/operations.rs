@@ -95,7 +95,7 @@ impl Store {
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<PendingPacket> {
         Ok(self
-            .stage_handoff_for(session, manifest, None, None, make_packet)?
+            .stage_handoff_for(session, manifest, None, None, None, make_packet)?
             .0)
     }
 
@@ -107,7 +107,7 @@ impl Store {
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<PendingPacket> {
         Ok(self
-            .stage_handoff_for(session, manifest, Some(binding), None, make_packet)?
+            .stage_handoff_for(session, manifest, Some(binding), None, None, make_packet)?
             .0)
     }
 
@@ -115,16 +115,17 @@ impl Store {
         &mut self,
         session: &str,
         binding: &AgentBinding,
-        session_version: i64,
         manifest: &Manifest,
-        metadata: &CheckpointMetadata,
+        confirmed: (i64, &CheckpointMetadata),
+        retained: Option<(&str, &str)>,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<QueueReceipt> {
         self.stage_handoff_for(
             session,
             manifest,
             Some(binding),
-            Some((session_version, metadata)),
+            Some(confirmed),
+            retained,
             make_packet,
         )?
         .1
@@ -137,6 +138,7 @@ impl Store {
         manifest: &Manifest,
         expected: Option<&AgentBinding>,
         confirmed_checkpoint: Option<(i64, &CheckpointMetadata)>,
+        retained: Option<(&str, &str)>,
         make_packet: impl FnOnce(i64) -> Result<ReviewPacket>,
     ) -> Result<(PendingPacket, Option<QueueReceipt>)> {
         let scope = self.packet_workspace();
@@ -192,6 +194,9 @@ impl Store {
                 )
             })
             .transpose()?;
+        if let Some((key, expected)) = retained {
+            super::drafts::discard(&tx, key, expected)?;
+        }
         tx.commit()?;
         Ok((
             PendingPacket {

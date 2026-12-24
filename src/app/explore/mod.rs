@@ -441,6 +441,9 @@ impl App {
     pub(crate) fn edit_finished(&mut self, result: io::Result<()>) {
         self.explore.editor_error = result.err().map(|error| error.to_string());
         self.explore.notice.clone_from(&self.explore.editor_error);
+        if self.external_draft.is_some() && self.explore.editor_error.is_some() {
+            self.composer_notice.clone_from(&self.explore.editor_error);
+        }
     }
 
     pub(crate) fn refresh_source(&mut self) -> Option<Request> {
@@ -985,6 +988,7 @@ impl App {
         };
         Some((
             EditorRequest {
+                draft: false,
                 workspace: view.comparison.workspace.clone(),
                 path: path.to_owned(),
                 line,

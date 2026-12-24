@@ -519,6 +519,7 @@ fn markdown_key(key: &str) -> bool {
 pub struct Draft {
     pub kind: DirectiveKind,
     pub instruction: String,
+    pub(crate) editor: crate::app::composer::Composer,
     capture: Option<Capture>,
     existing: Option<(String, u64)>,
     reference: Option<Location>,
@@ -529,6 +530,7 @@ impl Draft {
         Self {
             kind: DirectiveKind::Fix,
             instruction: String::new(),
+            editor: Default::default(),
             capture: Some(capture),
             existing: None,
             reference: None,
@@ -540,6 +542,7 @@ impl Draft {
         Self {
             kind: directive.kind,
             instruction: directive.instruction.clone(),
+            editor: Default::default(),
             capture: None,
             existing: Some((directive.id.clone(), entry.saved.delivery_version)),
             reference: Some(entry.location().clone()),
@@ -551,6 +554,12 @@ impl Draft {
             .as_ref()
             .map(|capture| &capture.location)
             .or(self.reference.as_ref())
+    }
+
+    pub(crate) fn recovery_key(&self) -> Option<String> {
+        self.existing
+            .as_ref()
+            .map(|(id, version)| format!("{id}:{version}"))
     }
 
     pub(crate) fn id(&self) -> Option<&str> {
@@ -713,11 +722,20 @@ impl Request {
                 }
                 request => request,
             };
-            let (session, retired) = store.edit_default(&comparison.base, |session| {
-                let count = session.state.marks.len();
-                request.apply(session)?;
-                Ok(session.state.marks.len() < count)
-            })?;
+            let retained = match &request {
+                Self::Save(draft) => draft
+                    .editor
+                    .retained
+                    .as_ref()
+                    .map(|retained| (retained.key.as_str(), retained.payload.as_str())),
+                _ => None,
+            };
+            let (session, retired) =
+                store.edit_default_retained(&comparison.base, retained, |session| {
+                    let count = session.state.marks.len();
+                    request.apply(session)?;
+                    Ok(session.state.marks.len() < count)
+                })?;
             let mut state = State::from_session(comparison, session, cancel);
             state.notice = match request {
                 Self::Save(_) => Some("Directive saved"),

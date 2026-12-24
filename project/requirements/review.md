@@ -277,3 +277,24 @@ and reject conflicting concurrent changes.
 
 Verification and scope are specified in
 [#211](https://github.com/meowshed/remeow/issues/211).
+
+## REQ-0070
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#212](https://github.com/meowshed/remeow/issues/212)
+- tests: [src/app/composer.rs, src/ui/composer.rs, src/store/drafts.rs, tests/pty.rs]
+
+ReMeow MUST provide a shared multiline composer for human directives,
+conversation replies, task goals and review goals. The composer MUST preserve
+grapheme boundaries, selection, cursor and suffix text during editing, paste,
+undo and scrolling. It MUST distinguish local retention, local directive
+save, handoff preview and publication. Kept drafts MUST survive restart and
+concurrent draft changes MUST preserve the competing body. The configured
+external editor MUST operate on a private draft document and import saved
+UTF-8 text without changing the source workspace.
+
+Verification and scope are specified in
+[#212](https://github.com/meowshed/remeow/issues/212).
