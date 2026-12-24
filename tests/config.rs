@@ -47,6 +47,7 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
     assert_eq!(defaults["keymap"]["leader"], "Space");
     assert_eq!(defaults["keymap"]["context_hints"], true);
     assert_eq!(defaults["theme"]["nerd_fonts"], false);
+    assert_eq!(defaults["theme"]["border_style"], "rounded");
     assert_eq!(
         defaults["provenance"]["theme.active_border"]["layer"],
         "built-in"
@@ -55,7 +56,7 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
         &config_file,
         r##"
 settings = config(
-    theme = theme(active_border = ["#AABBCC", "blue"], nerd_fonts = True),
+    theme = theme(active_border = ["#AABBCC", "blue"], nerd_fonts = True, border_style = "double"),
     keymap = keymap(leader = ";", context_hints = False, bindings = {"<Leader> h": "help"}),
     mouse_capture = True,
     language_servers = [language_server(
@@ -76,7 +77,7 @@ settings = config(
         workspace.join(".remeow/config.star"),
         r#"
 settings = config(
-    theme = theme(active_border = "magenta", status = "yellow", nerd_fonts = False),
+    theme = theme(active_border = "magenta", status = "yellow", nerd_fonts = False, border_style = "ascii"),
     keymap = keymap(leader = ","),
     language_servers = [language_server(id = "sample", enabled = False)],
 )
@@ -93,6 +94,7 @@ settings = config(
     );
     assert_eq!(regular["theme"]["active_border"]["color"], "#AABBCC");
     assert_eq!(regular["theme"]["nerd_fonts"], true);
+    assert_eq!(regular["theme"]["border_style"], "double");
     assert_eq!(regular["language_servers"]["sample"]["layer"], "user");
     assert_eq!(regular["backends"]["other"]["layer"], "user");
     let printed = String::from_utf8(output.stdout).unwrap();
@@ -115,6 +117,11 @@ settings = config(
     assert_eq!(trusted["mouse"]["capture"], false);
     assert_eq!(trusted["theme"]["active_border"]["color"], "Magenta");
     assert_eq!(trusted["theme"]["nerd_fonts"], false);
+    assert_eq!(trusted["theme"]["border_style"], "ascii");
+    assert_eq!(
+        trusted["provenance"]["theme.border_style"]["layer"],
+        "worktree"
+    );
     assert!(trusted["language_servers"].get("sample").is_none());
     assert_eq!(
         trusted["provenance"]["theme.active_border"]["layer"],
@@ -397,6 +404,85 @@ fn theme_uses_ansi_fallback_and_truecolor_when_requested() {
         terminal.backend().buffer()[(0, 0)].fg,
         Color::Rgb(170, 187, 204)
     );
+}
+
+#[test]
+fn border_presets_and_custom_glyphs_apply_only_to_dialogs() {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("theme.star");
+    let custom = r#"{"top_left": "[", "top_right": "]", "bottom_left": "(", "bottom_right": ")", "horizontal_top": "-", "horizontal_bottom": "_", "vertical_left": "|", "vertical_right": "!"}"#;
+    let mut workbench = std::collections::BTreeMap::new();
+    for (expression, corner, edge) in [
+        (r#""rounded""#, "╭", "│"),
+        (r#""single""#, "┌", "│"),
+        (r#""double""#, "╔", "║"),
+        (r#""bold""#, "┏", "┃"),
+        (r#""ascii""#, "+", "|"),
+        (r#""hidden""#, " ", " "),
+        (custom, "[", "|"),
+    ] {
+        fs::write(
+            &path,
+            format!("settings = config(theme = theme(border_style = {expression}))"),
+        )
+        .unwrap();
+        let settings = Sources::new(
+            Options {
+                user_config: Some(path.clone()),
+                ..Options::default()
+            },
+            temp.path(),
+        )
+        .unwrap()
+        .load(temp.path(), &CancellationToken::new())
+        .unwrap();
+        for (width, height) in [(100, 25), (30, 10)] {
+            let mut app = App::new("workspace", width, height);
+            app.configure(settings.clone(), false);
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(buffer[(0, 0)].symbol(), "M");
+            assert_eq!(buffer[(0, 0)].fg, Color::Cyan);
+            let expected = workbench
+                .entry((width, height))
+                .or_insert_with(|| buffer.clone());
+            assert_eq!(
+                buffer, expected,
+                "popup preset must not change the workspace"
+            );
+            app.handle(Event::Key(KeyEvent::new(
+                KeyCode::Char('?'),
+                KeyModifiers::NONE,
+            )));
+            terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let x = (width - width.min(90)) / 2;
+            let y = (height - height.min(23)) / 2;
+            assert_eq!(buffer[(x, y)].symbol(), corner, "{expression}");
+            assert_eq!(buffer[(x, y + 1)].symbol(), edge, "{expression}");
+        }
+    }
+    for invalid in ["\"wide\"", "\"界\"", "\"\\n\"", "\"\""] {
+        let expression = custom.replace("\"[\"", invalid);
+        fs::write(
+            &path,
+            format!("settings = config(theme = theme(border_style = {expression}))"),
+        )
+        .unwrap();
+        let result = Sources::new(
+            Options {
+                user_config: Some(path.clone()),
+                ..Options::default()
+            },
+            temp.path(),
+        )
+        .unwrap()
+        .load(temp.path(), &CancellationToken::new());
+        assert!(format!("{:#}", result.unwrap_err()).contains("single terminal-cell grapheme"));
+    }
 }
 
 #[test]

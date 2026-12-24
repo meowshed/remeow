@@ -36,6 +36,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let theme = &app.settings.theme;
     let style = Style::new().fg(theme.text.resolve(app.truecolor));
     let block = Block::default()
+        .border_set(app.settings.theme.border_style.symbols())
         .borders(Borders::ALL)
         .title(picker.scope.label())
         .style(style);
@@ -145,7 +146,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
             preview_width,
             content_height,
         );
-        let block = Block::default().borders(Borders::LEFT);
+        let block = Block::default()
+            .border_set(app.settings.theme.border_style.symbols())
+            .borders(Borders::LEFT);
         let preview_inner = block.inner(preview_area);
         frame.render_widget(block, preview_area);
         let mut lines = Vec::new();

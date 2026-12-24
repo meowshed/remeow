@@ -3,7 +3,7 @@ id: SPC-0003
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0003, REQ-0030, REQ-0062]
+states: [REQ-0003, REQ-0030, REQ-0062, REQ-0066]
 ---
 
 # Starlark configuration
@@ -65,6 +65,16 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   appears and when to offer the structural summary. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
   and an ID removes that value.
+- `theme(border_style = "rounded")` sets popup frame glyphs for dialogs
+  and pickers. Main workbench separators are independent of this setting. The default is rounded, matching lazygit. Named alternatives
+  are `single`, `double`, `bold`, `ascii` and `hidden`. A custom dictionary
+  provides `top_left`, `top_right`, `bottom_left`, `bottom_right`,
+  `horizontal_top`, `horizontal_bottom`, `vertical_left` and `vertical_right`.
+  Every glyph must occupy one terminal cell and have no control characters.
+  The existing border color roles continue to indicate focus; hidden borders
+  reserve the same space so titles and pointer geometry remain stable. The
+  setting replaces the earlier layer as a whole and is reported by
+  `remeow config show` with its origin.
 - The shell uses the configured colors and key bindings. Nerd Fonts
   expand the icon vocabulary when enabled; the default UI uses ordinary
   terminal glyphs and text. A Nerd Font Mono terminal font is needed for

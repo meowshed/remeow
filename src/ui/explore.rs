@@ -35,7 +35,7 @@ pub(super) fn lines(
             .enumerate()
         {
             hits.insert(
-                ratatui::layout::Rect::new(area.x + 1, area.y + 4 + offset as u16, width, 1),
+                ratatui::layout::Rect::new(area.x, area.y + 3 + offset as u16, width, 1),
                 Hit::Action(action),
             );
             lines.push(Line::raw(label));
@@ -75,9 +75,9 @@ pub(super) fn lines(
         .explore
         .left(document.line(source.line), code_width);
     for (row_index, index) in source.visible_lines(rows).enumerate() {
-        let code_start = area.x + 1 + number_width as u16 + 4;
+        let code_start = area.x + number_width as u16 + 4;
         hits.insert(
-            ratatui::layout::Rect::new(code_start, area.y + 3 + row_index as u16, code_width, 1),
+            ratatui::layout::Rect::new(code_start, area.y + 2 + row_index as u16, code_width, 1),
             Hit::Source {
                 row: crate::app::caret::SourceRow::Explore(index),
                 side: None,

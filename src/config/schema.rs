@@ -7,9 +7,11 @@ use std::{
 };
 
 use anyhow::{Result, bail, ensure};
-use ratatui::style::Color;
+use ratatui::{style::Color, symbols::border};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use super::keys::KeymapPatch;
 use crate::{store::Retention, vcs::snapshot::CaptureLimits};
@@ -120,6 +122,7 @@ impl StoragePatch {
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ThemePatch {
     pub nerd_fonts: Option<bool>,
+    pub border_style: Option<BorderStyle>,
     pub text: Option<ColorChoice>,
     pub muted: Option<ColorChoice>,
     pub border: Option<ColorChoice>,
@@ -190,9 +193,105 @@ fn parse_color(name: &str) -> Result<Color> {
         .map_err(|_| anyhow::anyhow!("unknown terminal color {name:?}"))
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BorderPreset {
+    #[default]
+    Rounded,
+    Single,
+    Double,
+    Bold,
+    Ascii,
+    Hidden,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorderGlyphs {
+    top_left: String,
+    top_right: String,
+    bottom_left: String,
+    bottom_right: String,
+    horizontal_top: String,
+    horizontal_bottom: String,
+    vertical_left: String,
+    vertical_right: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum BorderStyle {
+    Preset(BorderPreset),
+    Custom(BorderGlyphs),
+}
+
+impl Default for BorderStyle {
+    fn default() -> Self {
+        Self::Preset(BorderPreset::Rounded)
+    }
+}
+
+impl BorderStyle {
+    pub(super) fn validate(&self) -> Result<()> {
+        if let Self::Custom(glyphs) = self {
+            for (name, value) in [
+                ("top_left", &glyphs.top_left),
+                ("top_right", &glyphs.top_right),
+                ("bottom_left", &glyphs.bottom_left),
+                ("bottom_right", &glyphs.bottom_right),
+                ("horizontal_top", &glyphs.horizontal_top),
+                ("horizontal_bottom", &glyphs.horizontal_bottom),
+                ("vertical_left", &glyphs.vertical_left),
+                ("vertical_right", &glyphs.vertical_right),
+            ] {
+                ensure!(
+                    value.graphemes(true).count() == 1
+                        && value.width() == 1
+                        && !value.chars().any(char::is_control),
+                    "theme border_style {name} must be a single terminal-cell grapheme"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn symbols(&self) -> border::Set<'_> {
+        match self {
+            Self::Preset(preset) => match preset {
+                BorderPreset::Rounded => border::ROUNDED,
+                BorderPreset::Single => border::PLAIN,
+                BorderPreset::Double => border::DOUBLE,
+                BorderPreset::Bold => border::THICK,
+                BorderPreset::Hidden => border::EMPTY,
+                BorderPreset::Ascii => border::Set {
+                    top_left: "+",
+                    top_right: "+",
+                    bottom_left: "+",
+                    bottom_right: "+",
+                    vertical_left: "|",
+                    vertical_right: "|",
+                    horizontal_top: "-",
+                    horizontal_bottom: "-",
+                },
+            },
+            Self::Custom(glyphs) => border::Set {
+                top_left: &glyphs.top_left,
+                top_right: &glyphs.top_right,
+                bottom_left: &glyphs.bottom_left,
+                bottom_right: &glyphs.bottom_right,
+                vertical_left: &glyphs.vertical_left,
+                vertical_right: &glyphs.vertical_right,
+                horizontal_top: &glyphs.horizontal_top,
+                horizontal_bottom: &glyphs.horizontal_bottom,
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Theme {
     pub nerd_fonts: bool,
+    pub border_style: BorderStyle,
     pub text: ThemeColor,
     pub muted: ThemeColor,
     pub border: ThemeColor,
@@ -207,6 +306,7 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             nerd_fonts: false,
+            border_style: BorderStyle::default(),
             text: ThemeColor::plain(Color::Reset),
             muted: ThemeColor::plain(Color::DarkGray),
             border: ThemeColor::plain(Color::Reset),
@@ -238,6 +338,10 @@ impl ThemePatch {
     pub(super) fn apply(&self, theme: &mut Theme) -> Result<()> {
         if let Some(enabled) = self.nerd_fonts {
             theme.nerd_fonts = enabled;
+        }
+        if let Some(border_style) = &self.border_style {
+            border_style.validate()?;
+            theme.border_style = border_style.clone();
         }
         for (target, value) in [
             (&mut theme.text, &self.text),

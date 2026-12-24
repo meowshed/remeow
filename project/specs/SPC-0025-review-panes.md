@@ -22,6 +22,17 @@ columns. Each cell keeps its original source side and line number.
 The left column represents the comparison baseline. The right column
 represents current disk content.
 
+## Workbench presentation
+
+The main screen uses flat panes with a title row and a single shared divider
+on each visible split. The sidebar draws its right edge, Context its left
+edge, and the Drawer its top edge. A full-width or zoomed pane has no outer
+frame. The focused title is emphasized, and the status bar identifies focus.
+The content rectangle excludes only the title and any shared vertical edge;
+rendering, pointer targets, caret viewport sizing and splitter resizing use
+that geometry. Popup frame glyphs are configured independently in
+[Starlark configuration](SPC-0003-starlark-configuration.md).
+
 ## Behaviour
 
 In the split projection, move up and down by visual row. Use `gh` and

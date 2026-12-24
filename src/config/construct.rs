@@ -161,6 +161,9 @@ fn tag<'v>(heap: Heap<'v>, kind: &str, fields: SmallMap<String, Value<'v>>) -> V
 
 fn theme_patch(value: Json) -> Result<ThemePatch> {
     let patch: ThemePatch = serde_json::from_value(value)?;
+    if let Some(style) = &patch.border_style {
+        style.validate()?;
+    }
     for (role, color) in patch.values() {
         color.map_err(|error| anyhow::anyhow!("theme role {role}: {error}"))?;
     }

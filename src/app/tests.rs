@@ -344,7 +344,7 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
     let mut app = review_app();
     assert_eq!(named(&mut app, "mouse_toggle"), Update::MouseCapture(true));
     render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 2, 4);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 1, 4);
     assert!(app.review.folded(app.review.cursor()));
     named(&mut app, "review_toggle_fold");
     assert!(!app.review.folded(app.review.cursor()));

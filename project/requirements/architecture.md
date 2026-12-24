@@ -182,3 +182,21 @@ service, with worktree-scoped observations, shared approved language servers,
 client-specific request cancellation and independently restorable named views.
 
 Verification and scope are specified in [#200](https://github.com/meowshed/remeow/issues/200).
+
+## REQ-0066
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#227](https://github.com/meowshed/remeow/issues/227)
+- tests: [tests/config.rs, src/ui/review.rs, tests/shell.rs]
+
+ReMeow MUST present the main workbench without enclosing pane frames and use
+single internal dividers for visible splits. It MUST use rounded popup
+borders by default and support layered theme configuration of popup glyphs.
+Source geometry, caret movement, focus and pointer actions MUST use the same
+layout. Invalid custom popup glyphs MUST be rejected.
+
+Verification and scope are specified in
+[#227](https://github.com/meowshed/remeow/issues/227).

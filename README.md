@@ -15,6 +15,10 @@ confirm the preview. The checked-in configuration also enables Nerd Fonts
 icons. With a Nerd Font Mono selected in your terminal, set
 `theme = theme(nerd_fonts = True)` in a Starlark `config()` to enable icons
 in other projects. The built-in setting is `False`.
+The main workbench uses shared pane separators. Popup frames use rounded
+corners by default. Change popup glyphs through
+`theme(border_style = "ascii")`, or select `single`, `double`, `bold`,
+`hidden` or a custom set of characters in the Starlark theme.
 Press `?` or F1 for the searchable action palette and `q` to exit from
 the main pane. Type `/` in the palette to search; Enter runs an action or
 opens its argument prompt. Optional extra hints can be disabled with
