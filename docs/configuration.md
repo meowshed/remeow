@@ -1,0 +1,166 @@
+# Configure ReMeow
+
+## Choose where settings live
+
+The load order is built-in defaults, user file, trusted workspace file,
+private user project overlay, and CLI overrides.
+
+| Layer           | Location                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------- |
+| User            | `$XDG_CONFIG_HOME/remeow/config.star` or `~/.config/remeow/config.star`; override with `--config PATH`. |
+| Workspace       | `.remeow/config.star` at the selected workspace root. Enable with `--trust-workspace-config`.           |
+| Private project | Run `remeow config project-path` from the project. Linked Git worktrees share its ID.                   |
+| CLI             | `--leader KEY`, `--no-mouse`, and other invocation flags.                                               |
+
+Create a file using the following small configuration. Use `:reload` from
+the TUI or run `remeow config check` and `remeow config show` in the shell.
+The latter displays effective settings with sensitive process arguments and
+environment values redacted.
+
+```python
+settings = config(
+    theme = theme(preset = "dark", nerd_fonts = True, border_style = "rounded"),
+    reading = {"wrap": True},
+    keymap = keymap(context_hints = True),
+)
+```
+
+Set `nerd_fonts = False` unless your terminal font contains the required
+icons. Use `preset = "high_contrast"`, `"monochrome"`, or `ascii_glyphs = True`
+for limited terminal capabilities. `color_mode` accepts `auto`, `always`,
+or `never`; `color_depth` accepts `auto`, `ansi16`, `ansi256`, or `truecolor`.
+The popup `border_style` accepts `rounded`, `single`, `double`, `bold`, `ascii`,
+`hidden` or a custom eight-glyph declaration. The workbench uses shared
+internal separators using the Unicode or ASCII marker preference. See the
+[theme schema](../project/specs/SPC-0003-starlark-configuration.md).
+
+## Add a language server and editor
+
+Copy the relevant sections from [the complete example](../examples/config.star).
+Configure the executable argv, filetypes and absolute workspace opt-in.
+A trusted workspace config can use `workspace_opt_in = ["."]`. For Rust,
+use the installed `rust-analyzer` and `filetypes = ["rust"]` as in the
+example. Open a Rust file, run `:lsp_start`, inspect and approve the launch.
+The daemon shares approved server connections for the same workspace and
+configuration. `gd`, `gD`, `gr`, `gi`, `K`, workspace symbols and diagnostics
+become available according to server capabilities. See
+[language-server configuration](../project/specs/SPC-0029-language-server.md).
+
+Use `VISUAL` or `EDITOR` for the default editor. For an external Rex tab,
+copy [the editor preset](../examples/editors/rex-config.star) and its module,
+configure your host/session and use `Space E`. Foreground and detached
+editor profiles expose the exact caret position and observed editor result.
+
+## Connect native agents
+
+Install and authenticate your preferred CLI independently. Keep the agent
+and ReMeow helper files on PATH, and copy the linked config and adapter
+module together into the user configuration directory. Set the helper,
+worktree, allowed models and terminal host values to your installation.
+For Rex use its local socket and full session IDs. The presets below refer
+to the supported/reference client versions for this alpha; use the native
+terminal for login and tool permissions.
+
+| Agent              | Reference client | Configuration and prerequisites                                                                                                                                                                                                                                                                                |
+| ------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenCode           | 2.5.1            | [Config](../examples/adapters/opencode-config.star), [walkthrough](../GETTING_STARTED.md). Install the plugin with `remeow agents install opencode --scope user --server URL` after previewing `--dry-run`; start loopback server and attach the native TUI.                                                   |
+| Codex              | 0.174.0          | [Config](../examples/adapters/codex-config.star), [native integration](../project/specs/SPC-0035-codex-integration.md). Preview and install with `remeow agents install codex --scope user --dry-run`; install again without `--dry-run`. Use the usual interactive Codex session and configured native hooks. |
+| Pi                 | 1.8 series       | [Config](../examples/adapters/pi-config.star), [native integration](../project/specs/SPC-0047-pi-integration.md). Keep the helper, extension and receiver together. Use `/remeow` in Pi or resume the exact session UUID.                                                                                      |
+| GitHub Copilot CLI | 1.0.129          | [Config](../examples/adapters/copilot-config.star), [native integration](../project/specs/SPC-0048-copilot-integration.md). Keep its bundled plugin beside the helper; use `/remeow` in the ordinary session.                                                                                                  |
+| Antigravity CLI    | 1.5.25 (1.5.22+) | [Config](../examples/adapters/agy-config.star), [native integration](../project/specs/SPC-0049-agy-integration.md). Install the bundled plugin and observe the root conversation.                                                                                                                              |
+
+Use `remeow agents doctor codex --scope user` or the corresponding OpenCode
+operation to inspect owned configuration pieces. On Windows the binary and
+headless reading commands are available; bundled Unix scripts and host
+presets require a compatible environment. Select `:new_agent` to launch a
+new interactive session or `:agent_connect` to discover and bind an existing
+one. See [the agent helper manual](../examples/agents/README.md) for receiver
+commands and the [host presets](../examples/adapters/README.md) for Rex,
+tmux (3.8a reference), Zellij (0.46.1 reference), clipboard and file export.
+
+All external process launches and deliveries present their actual command
+profile and target for approval. Supply argument vectors and scoped
+recipient identities through validated Starlark values. For a terminal
+without native integration, file and clipboard exporters remain usable.
+
+## Configuration reference
+
+The complete executable example [config.star](../examples/config.star),
+[adapter examples](../examples/adapters/README.md), and
+[editor example](../examples/editors/rex-config.star) define the available
+constructors and typical values. A `settings = config(...)` file is Starlark;
+fields are typed and invalid settings return source diagnostics. Use
+`remeow config show` to inspect the effective keymap, theme and registry.
+
+| API area                                                         | Details and signatures                                                                                                                                                                                                               |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config`, `theme`, `keymap`, `storage`, reading and mouse fields | [Schema, precedence, role values, key binding and storage options](../project/specs/SPC-0003-starlark-configuration.md)                                                                                                              |
+| `language_server`                                                | [LSP launch, configuration and source versions](../project/specs/SPC-0029-language-server.md)                                                                                                                                        |
+| `command_profile`, `adapter`                                     | [Delivery contract, typed parameters and process profiles](../project/specs/SPC-0007-delivery-adapters.md)                                                                                                                           |
+| Agent lifecycle, editor, host                                    | [Agent lifecycle](../project/specs/SPC-0018-agent-integration-lifecycle.md), [editor destinations](../project/specs/SPC-0020-editor-destinations.md), [multiplexer profiles](../project/specs/SPC-0032-local-multiplexer-presets.md) |
+| Backend and trackers                                             | [Starlark VCS profiles](../project/specs/SPC-0044-starlark-vcs.md), [GitHub and worktree tracker](../project/specs/SPC-0033-worktree-issues.md)                                                                                      |
+| Dashboard                                                        | [Profiles and widgets](../project/specs/SPC-0038-workspace-dashboard.md)                                                                                                                                                             |
+| Risk and source rendering                                        | [Risk evidence](../project/specs/SPC-0030-risk-evidence.md), [review panes](../project/specs/SPC-0025-review-panes.md), [accessible themes](../project/specs/SPC-0057-accessible-review.md)                                          |
+
+Relative `load()` paths are resolved beneath their defining config source
+root. A workspace-provided script requires explicit opt-in; use private
+project overlays for personal host settings. Running `:reload` with invalid
+configuration preserves the current valid configuration. Refer to the
+[default keymap](keys.md) and [CLI reference](cli.md) for public commands.
+
+### Reading, appearance and storage fields
+
+The `reading` dictionary accepts `wrap` (false), `intraline` (true),
+`relative_numbers` (false), `position` (true), `scrolloff` (2) and
+`sidescrolloff` (4). Both scroll margins accept integers 0–100.
+`mouse_capture` and `mouse_scroll_lines` are fields of `config`.
+
+`theme` accepts the preset, color mode and depth, Nerd Font preference,
+ASCII glyph preference and popup border style described above. Color roles
+are `text`, `muted`, `border`, `active_border`, `modal_border`, `status`,
+`diff_added`, `diff_removed`, `background`, `caret_foreground`,
+`caret_background`, `flash_foreground`, `flash_background`, `risk`,
+`unread`, `diagnostic`, and `disabled`. Supply a terminal color name, an
+RGB hex string, or `["#RRGGBB", "fallback-name"]` for an explicit palette
+fallback. A custom popup border dictionary provides `top_left`,
+`top_right`, `bottom_left`, `bottom_right`, `horizontal_top`,
+`horizontal_bottom`, `vertical_left` and `vertical_right` as single-cell
+graphemes. Check exact values with `config show`.
+
+The `keymap` constructor accepts `leader`, `hint_delay_ms`,
+`context_hints`, `chord_timeout_ms`, and `bindings`, a dictionary from key
+sequences to command invocations. Set a binding to `None` to remove it.
+The `storage` constructor accepts `include`, `exclude`, `observe_editor`,
+`file_bytes`, `capture_bytes`, `capture_paths`, `retained_snapshots`,
+`manifest_rows`, and `blob_bytes`. Limits apply to observations and retained
+state; increase them explicitly when reviewing a larger repository. The
+`risk` dictionary accepts `disabled` rule names, `summary_hunks`, and
+`assertion_drop_min` (1–100).
+
+### Extension declarations
+
+Declarations with `id` can be replaced by a higher-precedence layer or
+removed with `enabled = False`. Use `config(...)` to hold these lists.
+The declaration schema and validated example modules describe each worker's
+return value and approval preview.
+
+| Constructor or field                 | Accepted fields                                                                                                                   |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `language_server(id, ...)`           | `argv`, `filetypes`, `globs`, `root_markers`, `priority`, `initialization_options`, `settings`, `env_allow`, `workspace_opt_in`   |
+| `command_profile(id, ...)`           | `argv`, `purpose`, `env_allow`, `env_set`, `allow_no_match` (VCS read only), `target_kind`, `parameters` (`token`, `text`, `u16`) |
+| `adapter(id, ...)`                   | `module`, `entry` (defaults to `prepare`), `profiles`, `review_delivery`, `agents`, `lifecycle`, `tracker`, `checks`              |
+| `agents` within an adapter           | Agent-name keys; each value contains `provider`, `models`, `default_model`                                                        |
+| `lifecycle` within an adapter        | `discover`, `launch`, `profiles`, `focus_profile`, `chat_wake_profile`, `review_wake_profile`                                     |
+| `tracker`/`checks` within an adapter | `prepare`, `decode`, `profiles`                                                                                                   |
+| `agent_defaults`                     | `adapter`, `agent`, `model`, `worktree_base`, `worktree_prefix`, `worktree_directory`                                             |
+| `editor`                             | `module`, `entry` (defaults to `open_editor`), `profiles`                                                                         |
+| `backend(id, ...)`                   | `module`, `marker`, `auto_discover`, `absent_metadata`, `profiles`                                                                |
+| `dashboard`                          | `startup`, `profile`, `profiles`; each slot has `widget`, `rows`, `visible`, `hide_empty`, `default_action`                       |
+| `dashboard_widget(id, ...)`          | `title`, `module`, `inputs`                                                                                                       |
+
+Command-profile `purpose` accepts `delivery`, `discover`, `launch`,
+`editor`, `focus`, `wake`, `vcs_read`, `tracker_read`, `check_read` and
+`artifact_open`. Only approved profiles run. The ordinary agent's own
+configuration and tool permissions apply inside its native session.
+Use `config show` to inspect the effective registry without disclosing
+process arguments or literal environment values.

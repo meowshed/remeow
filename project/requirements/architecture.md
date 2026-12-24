@@ -218,3 +218,19 @@ human usability observations.
 
 Verification and scope are specified in [#222](https://github.com/meowshed/remeow/issues/222)
 and [SPC-0058](../specs/SPC-0058-user-journey-validation.md).
+
+## REQ-0079
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up and UX research
+- tests: [tools/user-reference.py, tools/package-candidate.sh, tests/pty.rs, .github/workflows/ci.yml, .github/workflows/candidate.yml]
+
+ReMeow MUST distribute a versioned offline user manual and man pages that
+cover the primary review and agent workflows. CLI options and default key
+references MUST match the built executable; candidate archives MUST include
+and verify the documentation.
+
+Verification and scope are specified in [#223](https://github.com/meowshed/remeow/issues/223).

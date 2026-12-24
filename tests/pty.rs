@@ -284,6 +284,24 @@ impl Pty {
             session_flags(actual.local_flags),
             session_flags(self.baseline.local_flags)
         );
+        // Linux's kernel termios ABI defines fewer control-character slots
+        // than musl's libc representation. The unused tail is not restored
+        // terminal state; compare every named Linux control character.
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        {
+            use nix::sys::termios::SpecialCharacterIndices::*;
+            for character in [
+                VINTR, VQUIT, VERASE, VKILL, VEOF, VTIME, VMIN, VSWTC, VSTART, VSTOP, VSUSP, VEOL,
+                VREPRINT, VDISCARD, VWERASE, VLNEXT, VEOL2,
+            ] {
+                let index = character as usize;
+                assert_eq!(
+                    actual.control_chars[index], self.baseline.control_chars[index],
+                    "control character {index}"
+                );
+            }
+        }
+        #[cfg(not(all(target_os = "linux", target_env = "musl")))]
         assert_eq!(actual.control_chars, self.baseline.control_chars);
         assert_eq!(cfgetispeed(&actual), cfgetispeed(&self.baseline));
         assert_eq!(cfgetospeed(&actual), cfgetospeed(&self.baseline));
@@ -5795,5 +5813,103 @@ fn representative_terminal_widths_keep_help_and_source_reachable() -> io::Result
         terminal.restored()?;
     }
     assert_eq!(fs::read_to_string(root.join("source.txt"))?, "NEW_SOURCE\n");
+    Ok(())
+}
+
+#[test]
+fn user_manual_first_review_walkthrough() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let source = root.join("total.rs");
+    fs::write(
+        &source,
+        "fn total(values: &[i32]) -> i32 {\n    values.iter().sum()\n}\n",
+    )?;
+    fs::write(
+        root.join("plan.md"),
+        "# Task\nPreserve empty-list behavior.\n",
+    )?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "Initial fixture"])?;
+    let packaged = std::env::var_os("REMEOW_MANUAL_BINARY");
+    let binary = packaged
+        .as_deref()
+        .unwrap_or_else(|| std::ffi::OsStr::new(env!("CARGO_BIN_EXE_remeow")));
+    let open = || {
+        let mut command = Command::new(binary);
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .args(["--view", "manual"]);
+        Pty::spawn(&mut command, false)
+    };
+    let mut first = open()?;
+    first.expect_workspace_ready("No changed files")?;
+    first.send(b" ftotal.rs")?;
+    first.expect_visible("1 matches")?;
+    first.send(b"\r")?;
+    first.expect_visible("Explore · read-only")?;
+    first.expect_visible("values.iter().sum()")?;
+    first.send(b"p")?;
+    first.expect_visible("Pinned to Context Basket")?;
+    first.send(b" fplan.md")?;
+    first.expect_visible("1 matches")?;
+    first.send(b"\r")?;
+    first.expect_visible("Preserve empty-list behavior.")?;
+    first.send(b"jcPreserve the empty-list contract.\r")?;
+    first.expect_visible("Directive saved")?;
+    first.send(b"R")?;
+    first.expect_visible("No changed files")?;
+    first.send(b"\x03")?;
+    first.finish(true)?;
+    first.restored()?;
+
+    fs::write(
+        &source,
+        "fn total(values: &[i32]) -> i32 {\n    values.iter().copied().sum()\n}\n",
+    )?;
+    let mut second = open()?;
+    second.expect_workspace_ready("copied().sum()")?;
+    second.send(b"]c dv")?;
+    second.expect_visible("Base")?;
+    second.send(b" dv")?;
+    second.expect_visible("copied().sum()")?;
+    second.send(b"a")?;
+    second.send(b":checkpoint first-round\r")?;
+    second.expect_visible("Captured checkpoint")?;
+    second.send(b"\x03")?;
+    second.finish(true)?;
+    second.restored()?;
+
+    fs::write(
+        &source,
+        "fn total(values: &[i32]) -> i32 {\n    values.iter().copied().sum::<i32>()\n}\n",
+    )?;
+    fixture_git(&root, &["add", "total.rs"])?;
+    fixture_git(&root, &["commit", "-m", "Second iteration"])?;
+    assert!(fixture_git(&root, &["status", "--porcelain"])?.is_empty());
+    let mut third = open()?;
+    third.expect_workspace_ready("No changed files")?;
+    third.send(b"\t")?;
+    third.expect_visible("sum::<i32>()")?;
+    third.expect_visible("first-round")?;
+    third.send(b"\x03")?;
+    third.finish(true)?;
+    third.restored()?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let saved = store.session("default").map_err(io::Error::other)?.unwrap();
+    assert_eq!(saved.state.pins.len(), 1);
+    assert!(
+        saved
+            .state
+            .directives
+            .iter()
+            .any(|entry| entry.directive.instruction == "Preserve the empty-list contract.")
+    );
     Ok(())
 }

@@ -334,6 +334,15 @@ class ReleaseIntegrity(unittest.TestCase):
                     RELEASE["verify_attestations"](archive, sbom, repo, ref, revision)
 
 
+class UserReference(unittest.TestCase):
+    def test_windows_invocation_uses_portable_synopsis(self):
+        reference = runpy.run_path(TOOLS / "user-reference.py")
+        normalize = reference["normalize_help"]
+        self.assertEqual(normalize("Usage: remeow.exe comments post [OPTIONS]\r\n\r\nOptions:  \r\n"),
+                         "Usage: remeow comments post [OPTIONS]\n\nOptions:")
+        self.assertEqual(normalize("Usage: remeow [OPTIONS]"), "Usage: remeow [OPTIONS]")
+
+
 class Contribution(unittest.TestCase):
     def test_squash_metadata_links_closed_issues(self):
         title = "fix(review): preserve the cursor"
