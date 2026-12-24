@@ -31,6 +31,7 @@ pub(crate) enum Source {
     Launch,
     Checks,
     References,
+    Round,
 }
 
 impl Source {
@@ -50,6 +51,7 @@ impl Source {
             Self::Launch => "Launch",
             Self::Checks => "Checks",
             Self::References => "References",
+            Self::Round => "Review round",
         }
     }
 
@@ -65,6 +67,7 @@ impl Source {
             Self::Config => Command::ReloadConfig,
             Self::Checks => Command::Checks,
             Self::References => Command::References,
+            Self::Round => Command::ReviewRound,
             Self::Language => return None,
         })
     }
@@ -183,6 +186,7 @@ impl App {
             (Source::Handoff, self.handoff_notice.as_deref()),
             (Source::Worktree, self.worktree_task_notice.as_deref()),
             (Source::Session, self.sessions.notice.as_deref()),
+            (Source::Round, self.round_notice.as_deref()),
             (Source::Checkpoint, self.checkpoint_notice.as_deref()),
             (Source::Binding, self.binding_notice.as_deref()),
             (Source::Conversation, self.chat.notice.as_deref()),

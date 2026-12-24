@@ -2,7 +2,7 @@
 id: SPC-0019
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states: [REQ-0032]
 ---
 
@@ -46,3 +46,13 @@ preview. A failed launcher returns to the selected option and preserves the
 existing binding. Before binding, ReMeow again verifies the previous active
 binding. If it changed while the provider started, the newer binding is
 preserved.
+
+## Interrupted launch recovery
+
+Before invoking the selected external agent launcher, ReMeow retains a unique
+pending attempt in the worktree store. An observed native target is retained
+before displaying the binding confirmation. After restart, `:new_agent`
+resumes the confirmation for that exact observed agent. An uncertain attempt
+requires inspection of the terminal or binding an existing agent. The explicit
+`:forget_launch confirm` command permits another launch after inspection; it
+only removes the recovery record. Confirming a binding clears the attempt.

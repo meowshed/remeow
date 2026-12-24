@@ -179,6 +179,9 @@ impl App {
         if let Some(available) = self.handoff_available(command) {
             return available;
         }
+        if let Some(available) = self.round_available(command) {
+            return available;
+        }
         if let Some(available) = self.checkpoint_available(command) {
             return available;
         }
@@ -380,6 +383,9 @@ impl App {
             return update;
         }
         self.capture_activity();
+        if !matches!(self.modal, Some(Modal::Round(_))) && action.command != Command::ReviewRound {
+            self.round_notice = None;
+        }
         let repeatable = self.caret_context()
             && matches!(
                 action.command,
@@ -639,6 +645,9 @@ impl App {
         }
         if let Some(update) = self.history_action(&action) {
             self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.round_action(&action) {
             return update;
         }
         if let Some(update) = self.checkpoint_action(&action) {

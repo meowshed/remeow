@@ -54,6 +54,9 @@ pub(crate) struct RepositoryView {
     pub checkpoint: Option<CheckpointView>,
     pub checkpoints: Vec<CheckpointChoice>,
     pub previous_handoff: Option<i64>,
+    pub latest_delivery: Option<crate::store::QueueReceipt>,
+    pub latest_round: Option<(i64, crate::store::RoundOutcome)>,
+    pub pending_launch: Option<crate::store::PendingLaunch>,
     pub notice: Option<String>,
 }
 
@@ -363,7 +366,18 @@ impl RepositoryScan {
         };
         let mut checkpoints = Vec::new();
         let mut previous_handoff = None;
+        let mut latest_delivery = None;
+        let mut latest_round = None;
+        let mut pending_launch = None;
         if let Some(store) = &store {
+            latest_delivery = store
+                .queued_handoffs(DEFAULT_SESSION)
+                .map_err(io::Error::other)?
+                .pop();
+            pending_launch = store.pending_launch().map_err(io::Error::other)?;
+            latest_round = store
+                .latest_round(DEFAULT_SESSION)
+                .map_err(io::Error::other)?;
             previous_handoff = store
                 .previous_iteration(DEFAULT_SESSION)
                 .map_err(io::Error::other)?;
@@ -473,6 +487,9 @@ impl RepositoryScan {
             checkpoint,
             checkpoints,
             previous_handoff,
+            latest_delivery,
+            latest_round,
+            pending_launch,
             notice,
         }))
     }

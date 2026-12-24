@@ -11,7 +11,7 @@ use super::{
     schema::{identifier, validate_module},
 };
 
-pub(crate) const BUILT_INS: &[&str] = &["worktrees", "sessions", "review", "attention"];
+pub(crate) const BUILT_INS: &[&str] = &["worktrees", "sessions", "review", "workflow", "attention"];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct DashboardSettings {
@@ -32,6 +32,7 @@ impl Default for DashboardSettings {
                     .map(|id| Slot {
                         widget: (*id).into(),
                         hide_empty: *id == "attention",
+                        rows: if *id == "workflow" { 16 } else { 8 },
                         ..Slot::default()
                     })
                     .collect(),

@@ -1056,6 +1056,94 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
 }
 
 #[test]
+fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let file = root.join("round.rs");
+    fs::write(&file, "ORIGINAL_ROUND\n")?;
+    fixture_git(&root, &["add", "round.rs"])?;
+    fixture_git(&root, &["commit", "-m", "original"])?;
+    let base = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(&file, "FIRST_ROUND\n")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("FIRST_ROUND")?;
+    terminal.send(b":review_round\r")?;
+    terminal.expect_visible("Outcome: Request changes")?;
+    terminal.send(b"\t\r")?;
+    terminal.expect_visible("Review remaining")?;
+    terminal.send(b"\tNEEDS_ANOTHER_PASS\r")?;
+    terminal.expect_visible("Recorded review outcome")?;
+    let (first, record) = store
+        .latest_round("default")
+        .map_err(io::Error::other)?
+        .unwrap();
+    assert_eq!(record.verdict, remeow::store::Verdict::RequestChanges);
+    assert_eq!(record.summary, "NEEDS_ANOTHER_PASS");
+    assert_eq!(record.baseline.revision.unwrap().id, base);
+    assert_eq!(record.reviewed_hunks, 0);
+    terminal.expect_visible("FIRST_ROUND")?;
+    terminal.send(b":checkpoint review-round\r")?;
+    terminal.expect_visible("Captured checkpoint")?;
+    let checkpoint = store
+        .snapshots("default")
+        .map_err(io::Error::other)?
+        .last()
+        .unwrap()
+        .id;
+    fs::write(&file, "SECOND_ROUND\n")?;
+    fixture_git(&root, &["commit", "-am", "agent second round"])?;
+    terminal.send(format!(":use_checkpoint {checkpoint}\r").as_bytes())?;
+    terminal.expect_visible("SECOND_ROUND")?;
+    terminal.send(b":review_round\r")?;
+    terminal.expect_visible("Outcome: Request changes")?;
+    fs::write(&file, "THIRD_ROUND\n")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Reviewed comparison changed")?;
+    assert_eq!(
+        store
+            .latest_round("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .0,
+        first
+    );
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Review round")?;
+    terminal.send(b"r")?;
+    terminal.expect_visible("THIRD_ROUND")?;
+    terminal.send(b"]ca")?;
+    terminal.expect_visible("Review state saved")?;
+    terminal.send(b":review_round\r")?;
+    terminal.expect_visible("Outcome: Reviewed")?;
+    terminal.send(b"VERIFIED_ROUND\r")?;
+    terminal.expect_visible("Recorded review outcome")?;
+    let (second, record) = store
+        .latest_round("default")
+        .map_err(io::Error::other)?
+        .unwrap();
+    assert!(second > first);
+    assert_eq!(record.verdict, remeow::store::Verdict::Reviewed);
+    assert_eq!(record.checkpoint, Some(checkpoint));
+    assert_eq!(record.reviewed_hunks, 1);
+    assert_eq!(record.accepted.len(), 1);
+    assert_eq!(
+        fixture_git(&root, &["status", "--porcelain=v1"])?,
+        "M round.rs"
+    );
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn historical_review_keeps_live_position_index_and_revision_anchors() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?.join("repo");
@@ -2101,6 +2189,16 @@ settings = config(
             .map_err(io::Error::other)?
             .is_none()
     );
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("LAUNCH_WORKTREE_SOURCE")?;
+    terminal.send(b":new_agent\r")?;
+    terminal.expect_visible("BRAVO")?;
+    assert_eq!(
+        fs::read_to_string(&log)?,
+        format!("{} chosen\n", root.display())
+    );
     let before_binding = terminal.output.len();
     terminal.send(b"\r")?;
 
@@ -2164,6 +2262,17 @@ settings = config(
     terminal.expect(b"[Launch]", after)?;
     terminal.send(b"\r")?;
     terminal.expect(b"FIXTURE_PROVIDER_UNAVAILABLE", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("ZULU")?;
+    terminal.send(b":new_agent\r")?;
+    terminal.expect_visible("New agent session")?;
+    terminal.expect_visible("Launch outcome unknown")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("New agent session")?;
+    terminal.send(b":forget_launch confirm\r")?;
+    terminal.expect_visible("Previous launch recovery cleared")?;
     assert_eq!(
         store
             .active_agent("default")

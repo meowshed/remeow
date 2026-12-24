@@ -61,6 +61,7 @@ impl Store {
         if let Some(binding) = current
             && binding.observation.same_instance(&observation)
         {
+            tx.execute("DELETE FROM pending_launch WHERE singleton = 1", [])?;
             tx.commit()?;
             return Ok(binding);
         }
@@ -89,6 +90,7 @@ impl Store {
              ON CONFLICT(session_id) DO UPDATE SET binding_id = excluded.binding_id",
             params![session, id],
         )?;
+        tx.execute("DELETE FROM pending_launch WHERE singleton = 1", [])?;
         tx.commit()?;
         Ok(AgentBinding {
             id,

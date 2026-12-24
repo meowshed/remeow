@@ -73,7 +73,8 @@ impl Command {
             | Self::Checks
             | Self::SaveWorkspace
             | Self::ResumeWorkspace
-            | Self::AgentConnect => ArgumentKind::OptionalText,
+            | Self::AgentConnect
+            | Self::ForgetLaunch => ArgumentKind::OptionalText,
             Self::HistoryRow
             | Self::HistoryField
             | Self::PickerRow
@@ -125,6 +126,7 @@ impl Command {
             {
                 " [BASE TARGET]"
             }
+            ArgumentKind::OptionalText if self == Self::ForgetLaunch => " confirm",
             ArgumentKind::OptionalText if self == Self::Help => " [QUERY]",
             ArgumentKind::OptionalText if self == Self::OpenFolder => " [PATH]",
             ArgumentKind::OptionalText
