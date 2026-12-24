@@ -15,7 +15,8 @@ closes a popup and returns to the preceding source pane.
    configured language server provides them. Use Enter to open a result or
    Ctrl-v to inspect it in Context.
 2. Move using Vim motions, including `w/b/e`, `f/F/t/T`, `gg/G`, `0/^/$`,
-   and counts. Use `Space Space` for labelled visible-source jumps, or
+   and counts. In Review, `]f` and `[f` jump between pending files, while
+   `]u` and `[u` jump between unreviewed hunks. Use `Space Space` for labelled visible-source jumps, or
    `Space j a` to jump across panes. Use `v`, `V`, and Ctrl-v for character,
    line, and rectangular selection. Press `y` to copy through the terminal.
 3. Use `gd` for the symbol under the caret, `gD` for Context, `gr` for

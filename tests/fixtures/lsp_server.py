@@ -71,6 +71,7 @@ while message := receive():
             "positionEncoding": encoding,
             "textDocumentSync": {"openClose": True, "change": 2},
             "definitionProvider": True,
+            "implementationProvider": True,
             "referencesProvider": references,
             "hoverProvider": True,
             "workspaceSymbolProvider": True,
@@ -105,6 +106,10 @@ while message := receive():
             {"uri": "file:///outside-remeow.txt", "range": range_at_start},
             {"targetUri": uri, "targetSelectionRange": range_at_start},
         ])
+    elif method == "textDocument/implementation":
+        record({"implementation": message["params"]["position"]})
+        location = message["params"]["textDocument"]["uri"]
+        reply(message, [{"uri": location, "range": range_at_start}, {"targetUri": location.rsplit("/", 1)[0] + "/extra.c", "targetSelectionRange": range_at_start}])
     elif method == "textDocument/hover":
         reply(message, {"contents": {"kind": "plaintext", "value": "MOCK_HOVER"}})
     elif method == "textDocument/references" and references:

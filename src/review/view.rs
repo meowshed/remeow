@@ -666,6 +666,38 @@ impl ReviewView {
         count
     }
 
+    pub(crate) fn unreviewed_file(&self, backwards: bool) -> Option<usize> {
+        let order = self
+            .risk_filter
+            .as_ref()
+            .and_then(|filter| filter.order.as_deref());
+        let candidates: Vec<usize> =
+            order.map_or_else(|| (0..self.marks.len()).collect(), |order| order.to_vec());
+        let current = candidates
+            .iter()
+            .position(|index| *index == self.cursor.file)?;
+        let pending = |&index: &usize| {
+            let marks = &self.marks[index];
+            match &self.risk_filter {
+                Some(filter) => filter.rows.get(&index).is_some_and(|hunks| {
+                    if marks.hunks.is_empty() {
+                        !marks.file.accepted
+                    } else {
+                        hunks
+                            .iter()
+                            .any(|&hunk| marks.hunks.get(hunk).is_some_and(|mark| !mark.accepted))
+                    }
+                }),
+                None => !marks.accepted(),
+            }
+        };
+        if backwards {
+            candidates[..current].iter().rev().copied().find(pending)
+        } else {
+            candidates[current + 1..].iter().copied().find(pending)
+        }
+    }
+
     pub(crate) fn cursor(&self) -> Cursor {
         self.cursor
     }
