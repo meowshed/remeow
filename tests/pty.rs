@@ -332,22 +332,21 @@ fn fixture(mode: &str) -> io::Result<Pty> {
 #[test]
 fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
     let mut terminal = Pty::spawn(&mut Command::new(env!("CARGO_BIN_EXE_remeow")), false)?;
-    terminal.expect(b"\x1b[25;9HMain", 0)?;
+    terminal.expect_workspace_ready("No Git or Jujutsu worktree found")?;
     assert!(
         !tcgetattr(&terminal.slave)?
             .local_flags
             .contains(LocalFlags::ICANON)
     );
     terminal.send(b" e")?;
-    terminal.expect(b"Sidebar", 0)?;
-    let after = terminal.output.len();
+    terminal.expect_visible("Sidebar")?;
     terminal.resize(42, 10)?;
     terminal.expect_visible("Esc back")?;
     terminal.expect_visible("Sidebar")?;
     terminal.send(b"\x17k")?;
     terminal.expect_visible("NORMAL  Main")?;
     terminal.send(b"?")?;
-    terminal.expect(b"Keys", after)?;
+    terminal.expect_visible("Keys")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
