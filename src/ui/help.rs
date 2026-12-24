@@ -38,6 +38,7 @@ pub(super) fn draw(
     let theme = &app.settings.theme;
     let text_style = Style::new().fg(theme.text.resolve(app.truecolor));
     let block = Block::default()
+        .border_set(app.settings.theme.border_style.symbols())
         .title("Keys · actions")
         .borders(Borders::ALL)
         .border_style(Style::new().fg(theme.modal_border.resolve(app.truecolor)));

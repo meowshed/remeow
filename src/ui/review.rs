@@ -979,7 +979,7 @@ mod tests {
         assert!(render(&app, 70, 10).contains("file-1999.rs"));
         assert_eq!(app.review.cursor().file, 1999);
         key(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
-        assert_eq!(app.review.cursor().row, Row::Hunk(0));
+        assert_eq!(app.review.cursor().row, Row::File);
         named(&mut app, "review_first");
         assert_eq!(app.review.cursor(), Cursor::default());
     }

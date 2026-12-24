@@ -27,8 +27,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     let color = |choice: crate::config::ThemeColor| choice.resolve(app.truecolor);
     let border = Block::default()
         .title(format!("Dashboard · {}", display_text(&dashboard.profile)))
-        .borders(Borders::ALL)
-        .border_style(Style::new().fg(color(theme.modal_border)));
+        .borders(Borders::NONE)
+        .title_style(Style::new().fg(color(theme.active_border)));
     let inside = border.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(border, area);

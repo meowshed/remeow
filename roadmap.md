@@ -20,7 +20,7 @@ in the release candidate section.
 | 1     | [#209](https://github.com/meowshed/remeow/issues/209) Responsive panes and dialogs              | #208                  |
 | 2     | [#210](https://github.com/meowshed/remeow/issues/210) Review progress and activity feedback     | #209                  |
 | 3     | [#217](https://github.com/meowshed/remeow/issues/217) Contextual actions and discovery          | #209, #210            |
-| 3a    | [#227](https://github.com/meowshed/remeow/issues/227) Configurable border glyphs                | #217                  |
+| 3a    | [#227](https://github.com/meowshed/remeow/issues/227) Flat workbench and popup borders          | #217                  |
 | 4     | [#214](https://github.com/meowshed/remeow/issues/214) Stable source viewport                    | #209                  |
 | 5     | [#213](https://github.com/meowshed/remeow/issues/213) Expand hidden diff context                | #214                  |
 | 6     | [#211](https://github.com/meowshed/remeow/issues/211) Source-local thread UX                    | #209, #210            |

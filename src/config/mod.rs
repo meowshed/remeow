@@ -26,9 +26,9 @@ use tokio_util::sync::CancellationToken;
 pub use crate::review::risk::{Preferences as RiskPreferences, Rule as RiskRule};
 pub use keys::{Command, Keymap};
 pub use schema::{
-    Adapter, AgentDefaults, AgentDefinition, Backend, CommandProfile, EditorAdapter,
-    LanguageServer, Lifecycle, Mouse, Parameter, Purpose, SCHEMA_VERSION, Storage, Theme,
-    ThemeColor,
+    Adapter, AgentDefaults, AgentDefinition, Backend, BorderGlyphs, BorderPreset, BorderStyle,
+    CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse, Parameter, Purpose,
+    SCHEMA_VERSION, Storage, Theme, ThemeColor,
 };
 
 use schema::{Declaration, Layer};
@@ -388,6 +388,7 @@ impl Default for Builder {
         let mut settings = Settings::default();
         for field in [
             "theme.nerd_fonts",
+            "theme.border_style",
             "theme.text",
             "theme.muted",
             "theme.border",
@@ -448,6 +449,9 @@ impl Builder {
             theme.apply(&mut self.settings.theme)?;
             if theme.nerd_fonts.is_some() {
                 self.origin("theme.nerd_fonts", &origin);
+            }
+            if theme.border_style.is_some() {
+                self.origin("theme.border_style", &origin);
             }
             for (field, _) in theme.values() {
                 self.origin(&format!("theme.{field}"), &origin);
@@ -762,6 +766,7 @@ impl Settings {
             "schema_version": SCHEMA_VERSION,
             "theme": {
                 "nerd_fonts": self.theme.nerd_fonts,
+                "border_style": self.theme.border_style,
                 "text": colors(self.theme.text), "muted": colors(self.theme.muted),
                 "border": colors(self.theme.border), "active_border": colors(self.theme.active_border),
                 "modal_border": colors(self.theme.modal_border), "status": colors(self.theme.status),

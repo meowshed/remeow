@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use ratatui::layout::Rect;
+use ratatui::{layout::Rect, widgets::Borders};
 
 use super::{App, Pane};
 
@@ -31,6 +31,45 @@ impl PaneLayout {
             Pane::Context => self.context,
             Pane::Drawer => self.drawer,
         }
+    }
+
+    /// Only shared internal edges are drawn. A pane title always reserves one row.
+    pub(crate) fn borders(&self, pane: Pane) -> Borders {
+        if self.main.is_empty() || self.pane(pane).is_empty() {
+            return Borders::NONE;
+        }
+        match pane {
+            Pane::Main => Borders::NONE,
+            Pane::Sidebar => Borders::RIGHT,
+            Pane::Context => Borders::LEFT,
+            Pane::Drawer => Borders::TOP,
+        }
+    }
+
+    pub(crate) fn content(&self, pane: Pane) -> Rect {
+        let area = self.pane(pane);
+        if area.is_empty() {
+            return area;
+        }
+        let borders = self.borders(pane);
+        let left = u16::from(borders.contains(Borders::LEFT));
+        let right = u16::from(borders.contains(Borders::RIGHT));
+        Rect::new(
+            area.x + left,
+            area.y + 1,
+            area.width.saturating_sub(left + right),
+            area.height.saturating_sub(1),
+        )
+    }
+
+    pub(crate) fn divider(&self, pane: Pane) -> Option<Rect> {
+        let area = self.pane(pane);
+        Some(match self.borders(pane) {
+            Borders::RIGHT => Rect::new(area.right() - 1, area.y, 1, area.height),
+            Borders::LEFT => Rect::new(area.x, area.y, 1, area.height),
+            Borders::TOP => Rect::new(area.x, area.y, area.width, 1),
+            _ => return None,
+        })
     }
 
     pub(crate) fn visible(&self, pane: Pane) -> bool {
@@ -204,6 +243,33 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn content_and_shared_dividers_cover_only_the_visible_internal_edges() {
+        let mut app = App::new("workspace", 120, 30);
+        let full = app.layout();
+        assert_eq!(full.content(Pane::Main), Rect::new(0, 1, 120, 28));
+        assert!(full.divider(Pane::Main).is_none());
+        app.sidebar = true;
+        app.context = true;
+        app.drawer = true;
+        let split = app.layout();
+        let left = split.divider(Pane::Sidebar).unwrap();
+        let right = split.divider(Pane::Context).unwrap();
+        let bottom = split.divider(Pane::Drawer).unwrap();
+        assert_eq!(left.right(), split.content(Pane::Main).x);
+        assert_eq!(right.x, split.content(Pane::Main).right());
+        assert_eq!(bottom.y, split.content(Pane::Main).bottom());
+        assert_eq!(left.width, 1);
+        assert_eq!(right.width, 1);
+        assert_eq!(bottom.height, 1);
+        assert_eq!(split.content(Pane::Context).x, right.right());
+        app.focus = Pane::Context;
+        app.zoom = true;
+        let zoom = app.layout();
+        assert_eq!(zoom.content(Pane::Context), full.content(Pane::Main));
+        assert!(zoom.divider(Pane::Context).is_none());
+    }
 
     #[test]
     fn requested_panes_fit_or_take_the_focused_view_at_every_size() {

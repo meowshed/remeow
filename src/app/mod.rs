@@ -537,19 +537,19 @@ impl App {
     fn review_height(&self) -> usize {
         let layout = self.layout();
         let height = if layout.main.is_empty() {
-            layout.body.height
+            layout.body.height.saturating_sub(1)
         } else {
-            layout.main.height
+            layout.content(Pane::Main).height
         };
-        usize::from(height.saturating_sub(4))
+        usize::from(height.saturating_sub(2))
     }
 
     fn fit_review(&mut self) {
-        let main = self.layout().main;
+        let main = self.layout().content(Pane::Main);
         if !main.is_empty()
             && let Some(view) = &self.repository
         {
-            let paired = self.paired_requested && main.width.saturating_sub(2) >= MIN_PAIRED_WIDTH;
+            let paired = self.paired_requested && main.width >= MIN_PAIRED_WIDTH;
             self.review
                 .set_paired(&view.review, paired, self.review_height());
         }

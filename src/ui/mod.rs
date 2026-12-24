@@ -19,7 +19,7 @@ mod tracker;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::Style,
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
@@ -274,31 +274,25 @@ fn draw_panes(
     for pane in [Pane::Sidebar, Pane::Main, Pane::Context, Pane::Drawer] {
         let rect = layout.pane(pane);
         if !rect.is_empty() {
-            draw_pane(frame, app, pane, rect, hits);
+            draw_pane(frame, app, layout, pane, hits);
         }
     }
-    if layout.compact || app.zoom {
-        return;
-    }
-    for (pane, rect) in [
-        (Pane::Sidebar, layout.sidebar),
-        (Pane::Context, layout.context),
-        (Pane::Drawer, layout.drawer),
-    ] {
-        if rect.is_empty() {
-            continue;
+    for pane in [Pane::Sidebar, Pane::Context, Pane::Drawer] {
+        if let Some(divider) = layout.divider(pane) {
+            hits.insert(divider, Hit::Divider(pane, layout.body));
         }
-        let divider = match pane {
-            Pane::Sidebar => Rect::new(rect.right() - 1, rect.y, 1, rect.height),
-            Pane::Context => Rect::new(rect.x, rect.y, 1, rect.height),
-            Pane::Drawer => Rect::new(rect.x, rect.y, rect.width, 1),
-            Pane::Main => unreachable!(),
-        };
-        hits.insert(divider, Hit::Divider(pane, layout.body));
     }
 }
 
-fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mut HitMap) {
+fn draw_pane(
+    frame: &mut Frame<'_>,
+    app: &App,
+    layout: &crate::app::layout::PaneLayout,
+    pane: Pane,
+    hits: &mut HitMap,
+) {
+    let area = layout.pane(pane);
+    let content = layout.content(pane);
     hits.insert(area, Hit::Pane(pane));
     let theme = &app.settings.theme;
     let border = if pane == app.focus {
@@ -308,12 +302,19 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
     };
     let mut block = Block::default()
         .title(icons::Icons::new(app).pane(pane))
-        .borders(Borders::ALL)
+        .borders(layout.borders(pane))
+        .title_style(Style::new().fg(border.resolve(app.truecolor)).add_modifier(
+            if pane == app.focus {
+                Modifier::BOLD
+            } else {
+                Modifier::empty()
+            },
+        ))
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
-    if app.layout_for(frame.area()).compact && pane == app.focus && area.width >= 24 {
+    if layout.compact && pane == app.focus && area.width >= 24 {
         block = block.title(Line::raw("[Esc back]").right_aligned());
         hits.insert(
-            Rect::new(area.right() - 11, area.y, 10, 1),
+            Rect::new(content.right() - 10, area.y, 10, 1),
             Hit::Action(Invocation::plain(Command::Cancel)),
         );
     }
@@ -324,7 +325,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
     {
         block = block.title(Line::raw("[Edit]").right_aligned());
         hits.insert(
-            Rect::new(area.right() - 7, area.y, 6, 1),
+            Rect::new(content.right() - 6, area.y, 6, 1),
             Hit::Action(Invocation::plain(Command::OpenEditor)),
         );
     } else if pane == Pane::Main
@@ -336,13 +337,13 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
     {
         block = block.title(Line::raw("[Open folder]").right_aligned());
         hits.insert(
-            Rect::new(area.right() - 14, area.y, 13, 1),
+            Rect::new(content.right() - 13, area.y, 13, 1),
             Hit::Action(Invocation::plain(Command::OpenFolder)),
         );
     }
-    if pane == Pane::Main && app.command_available(Command::Worktrees) && area.height > 2 {
+    if pane == Pane::Main && app.command_available(Command::Worktrees) && content.height > 0 {
         hits.insert(
-            Rect::new(area.x + 1, area.y + 1, area.width.saturating_sub(2), 1),
+            Rect::new(content.x, content.y, content.width, 1),
             Hit::Action(Invocation::plain(Command::Worktrees)),
         );
     }
@@ -354,55 +355,45 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
             for (offset, (action, _)) in app
                 .starter_actions()
                 .into_iter()
-                .take(usize::from(area.height.saturating_sub(5)))
+                .take(usize::from(content.height.saturating_sub(3)))
                 .enumerate()
             {
                 hits.insert(
-                    Rect::new(
-                        area.x + 1,
-                        area.y + 4 + offset as u16,
-                        area.width.saturating_sub(2),
-                        1,
-                    ),
+                    Rect::new(content.x, content.y + 3 + offset as u16, content.width, 1),
                     Hit::Action(action),
                 );
             }
         }
-        if app.repository.is_some() && area.width >= 34 && area.height > 2 {
+        if app.repository.is_some() && content.width >= 34 && content.height > 0 {
             let progress = app.review_progress_label();
             let count_width =
                 u16::try_from(Line::raw(progress.as_str()).width()).unwrap_or(u16::MAX);
-            if count_width + 3 < area.width.saturating_sub(2) {
-                let lines = review::lines(app, area.width.saturating_sub(2), 2);
+            if count_width + 3 < content.width {
+                let lines = review::lines(app, content.width, 2);
                 if let Some(first) = lines.first() {
-                    let right = area.x + 1 + u16::try_from(first.width()).unwrap_or(u16::MAX);
+                    let right = content.x + u16::try_from(first.width()).unwrap_or(u16::MAX);
                     hits.insert(
-                        Rect::new(
-                            right.saturating_sub(count_width),
-                            area.y + 1,
-                            count_width,
-                            1,
-                        ),
+                        Rect::new(right.saturating_sub(count_width), content.y, count_width, 1),
                         Hit::Action(Invocation::plain(Command::Activity)),
                     );
                 }
             }
         }
-        if app.repository.is_some() && area.height > 3 {
+        if app.repository.is_some() && content.height > 1 {
             hits.insert(
-                Rect::new(area.x + 1, area.y + 2, area.width.saturating_sub(2), 1),
+                Rect::new(content.x, content.y + 1, content.width, 1),
                 Hit::Action(Invocation::plain(Command::ReviewInfo)),
             );
         }
-        let rows = usize::from(area.height.saturating_sub(4));
+        let rows = usize::from(content.height.saturating_sub(2));
         for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {
             if let Some(number) = app.review.row_number(cursor) {
-                let y = area
+                let y = content
                     .y
-                    .saturating_add(3)
+                    .saturating_add(2)
                     .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
-                let x = area.x.saturating_add(1);
-                let width = area.width.saturating_sub(2);
+                let x = content.x;
+                let width = content.width;
                 if let Some(columns) = app.review.paired_cursors(cursor) {
                     use crate::review::Side;
                     let left = width.saturating_sub(1) / 2;
@@ -473,7 +464,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
                         },
                     );
                 }
-                if area.width >= 4 && matches!(cursor.row, Row::File | Row::Hunk(_)) {
+                if content.width >= 2 && matches!(cursor.row, Row::File | Row::Hunk(_)) {
                     hits.insert(
                         Rect::new(x + 1, y, 1, 1),
                         Hit::Review {
@@ -490,23 +481,19 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
     let lines = match pane {
         Pane::Main if app.explore.mode == MajorMode::Explore => explore::lines(
             app,
-            area.width.saturating_sub(2),
-            usize::from(area.height.saturating_sub(2)),
-            area,
+            content.width,
+            usize::from(content.height),
+            content,
             hits,
         ),
-        Pane::Main => review::lines(
-            app,
-            area.width.saturating_sub(2),
-            usize::from(area.height.saturating_sub(2)),
-        ),
-        Pane::Sidebar | Pane::Context | Pane::Drawer => auxiliary::lines(app, pane, area, hits),
+        Pane::Main => review::lines(app, content.width, usize::from(content.height)),
+        Pane::Sidebar | Pane::Context | Pane::Drawer => auxiliary::lines(app, pane, content, hits),
     };
+    debug_assert_eq!(block.inner(area), content);
+    frame.render_widget(block, area);
     frame.render_widget(
-        Paragraph::new(lines)
-            .style(Style::new().fg(theme.text.resolve(app.truecolor)))
-            .block(block),
-        area,
+        Paragraph::new(lines).style(Style::new().fg(theme.text.resolve(app.truecolor))),
+        content,
     );
 }
 
@@ -1793,6 +1780,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
         .block(
             Block::default()
+                .border_set(app.settings.theme.border_style.symbols())
                 .title(workspace_title.as_deref().unwrap_or(title))
                 .borders(Borders::ALL)
                 .border_style(
@@ -1827,6 +1815,7 @@ fn draw_language_preview(frame: &mut Frame<'_>, app: &App, area: Rect, offset: u
     let theme = &app.settings.theme;
     let style = Style::new().fg(theme.text.resolve(app.truecolor));
     let border = Block::default()
+        .border_set(app.settings.theme.border_style.symbols())
         .title("Start language server")
         .borders(Borders::ALL)
         .border_style(Style::new().fg(theme.modal_border.resolve(app.truecolor)));
@@ -1888,6 +1877,7 @@ fn draw_handoff_preview(
     );
     frame.render_widget(Clear, rect);
     let block = Block::default()
+        .border_set(app.settings.theme.border_style.symbols())
         .title("Review handoff")
         .borders(Borders::ALL)
         .border_style(Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)));
@@ -2039,6 +2029,7 @@ fn popup(frame: &mut Frame<'_>, app: &App, title: &str, rect: Rect, lines: Vec<L
             .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
             .block(
                 Block::default()
+                    .border_set(app.settings.theme.border_style.symbols())
                     .title(title)
                     .borders(Borders::ALL)
                     .border_style(

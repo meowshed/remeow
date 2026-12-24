@@ -30,7 +30,7 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     let Some(view) = &app.repository else {
         return Vec::new();
     };
-    let height = usize::from(area.height.saturating_sub(2));
+    let height = usize::from(area.height);
     let visible = height.saturating_sub(1);
     let selected = app
         .auxiliary
@@ -105,8 +105,8 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         )),
         Line::raw(source.label()),
     ];
-    let height = usize::from(area.height.saturating_sub(4));
-    let code_width = area.width.saturating_sub(8);
+    let height = usize::from(area.height.saturating_sub(2));
+    let code_width = area.width.saturating_sub(6);
     let left = app
         .carets
         .context
@@ -116,11 +116,11 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         .min(source.len().saturating_sub(height));
     for index in first..source.len().min(first + height) {
         if let Some(text) = source.line(index) {
-            let code_start = area.x + 1 + 6;
+            let code_start = area.x + 6;
             hits.insert(
                 Rect::new(
                     code_start,
-                    area.y + 3 + (index - first) as u16,
+                    area.y + 2 + (index - first) as u16,
                     code_width,
                     1,
                 ),
@@ -170,7 +170,7 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
 }
 
 fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
-    let visible = usize::from(area.height.saturating_sub(2));
+    let visible = usize::from(area.height);
     if let Some(rows) = &app.search.quickfix {
         let visible = visible.saturating_sub(1);
         let selected = app.auxiliary.drawer.min(rows.len().saturating_sub(1));
@@ -258,10 +258,10 @@ fn selected_style(app: &App, pane: Pane, selected: bool) -> Style {
 fn row_hit(hits: &mut HitMap, area: Rect, row: usize, command: Command, argument: Argument) {
     let y = area
         .y
-        .saturating_add(1 + u16::try_from(row).unwrap_or(u16::MAX - 1));
-    if y < area.bottom().saturating_sub(1) {
+        .saturating_add(u16::try_from(row).unwrap_or(u16::MAX));
+    if y < area.bottom() {
         hits.insert(
-            Rect::new(area.x.saturating_add(1), y, area.width.saturating_sub(2), 1),
+            Rect::new(area.x, y, area.width, 1),
             Hit::Action(Invocation { command, argument }),
         );
     }

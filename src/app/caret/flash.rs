@@ -60,7 +60,12 @@ impl App {
             && (all || self.focus == Pane::Context)
             && let Some(source) = &self.auxiliary.context
         {
-            let height = usize::from(self.layout().context.height.saturating_sub(4));
+            let height = usize::from(
+                self.layout()
+                    .content(Pane::Context)
+                    .height
+                    .saturating_sub(2),
+            );
             let start = self
                 .auxiliary
                 .context_line

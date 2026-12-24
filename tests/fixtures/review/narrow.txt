@@ -1,10 +1,10 @@
-┌Main──────────────┐
-│alpha.rs · /demo  │
-│0123456789ab →    │
-│ ▾ alpha.rs · modi│
-│ ▾ @@ -1,4 +1,3 @@│
-│   1 same         │
-│›- 2 old λ        │
-│ - 3 remove me    │
-└──────────────────┘
+Main
+alpha.rs · /demo
+0123456789ab → disk
+ ▾ alpha.rs · modifi
+ ▾ @@ -1,4 +1,3 @@
+   1 same
+›- 2 old λ
+ - 3 remove me
+ + 2 новая 東 京
 NORMAL  Main  ? help

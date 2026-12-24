@@ -615,10 +615,9 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
     assert!(position(&terminal.output[after..], b"RELOADED").is_none());
     terminal.send(b"r")?;
     terminal.expect(b"RELOADED", after)?;
-    let after = terminal.output.len();
     fs::remove_file(root.join("live.txt"))?;
     terminal.send(b"r")?;
-    terminal.expect(b"\x1b[4;2HNo", after)?;
+    terminal.expect_visible("No changed files")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -2410,16 +2409,15 @@ fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io:
     let new_source = format!("EXTERNAL_VERSION\r\n{spacer}changed tail");
     fs::write(&source, &new_source)?;
     let refused = area.path().join("stale.patch");
-    let before = terminal.output.len();
     terminal.send(format!(":reject_patch {}\r", refused.display()).as_bytes())?;
-    terminal.expect(b"Reverse patch unavailable", before)?;
+    terminal.expect_visible("source changed since the preview")?;
     assert!(!refused.exists());
     assert_eq!(fs::read_to_string(&source)?, new_source);
 
     terminal.send(b"\x1b")?;
-    thread::sleep(Duration::from_millis(60));
+    terminal.expect_hidden("source changed since the preview")?;
     terminal.send(b":undo_reject\r")?;
-    terminal.expect(b"Undo evidence", 0)?;
+    terminal.expect_visible("Undo evidence")?;
     assert_eq!(fs::read(root.join(".git/index"))?, index);
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
