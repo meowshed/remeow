@@ -1734,6 +1734,43 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     terminal.expect_visible("Thread resolved")?;
     terminal.send(b"\x1b")?;
     terminal.expect_visible("✓")?;
+    let original = store
+        .conversation("default", thread)
+        .map_err(io::Error::other)?
+        .thread
+        .original_anchor;
+    fs::write(root.join("design.md"), "# REATTACHED_SOURCE\n")?;
+    terminal.send(b":open design.md\r")?;
+    terminal.expect_visible("REATTACHED_SOURCE")?;
+    terminal.send(format!(":thread_anchor {thread}\r").as_bytes())?;
+    terminal.expect_visible("Original: design.md:1")?;
+    terminal.expect_visible("CONVERSATION_SOURCE")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
+    terminal.send(b"q")?;
+    terminal.expect_visible("REATTACHED_SOURCE")?;
+    terminal.send(format!(":thread_reattach {thread}\r").as_bytes())?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let room = store
+            .conversation("default", thread)
+            .map_err(io::Error::other)?;
+        assert_eq!(room.thread.original_anchor, original);
+        if room
+            .thread
+            .confirmed_anchor
+            .as_ref()
+            .and_then(|anchor| anchor.location.excerpt.as_deref())
+            == Some("# REATTACHED_SOURCE\n")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "manual reattachment was not committed"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
     terminal.send(format!(":thread {thread}\r").as_bytes())?;
     terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
     let timestamp = std::time::SystemTime::now()
