@@ -35,8 +35,8 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
 - `R` switches between Review and Explore. Leader `f` opens the [fuzzy file
   picker](SPC-0028-search-and-quickfix.md). `:open PATH` takes a repository
   path and completes textual paths. Quote a path with spaces. Use `j/k`,
-  `gg/G`, or `Ctrl-d/u` to move through a file. `/` searches for a literal
-  string, with `n/N` to repeat the search forwards or backwards.
+  `gg/G`, or `Ctrl-d/u` to move through a file. `/` and `g /` open
+  [source search](SPC-0028-search-and-quickfix.md), with `n/N` to repeat.
 - `Ctrl-o` and `Ctrl-i` traverse jump history across Review and Explore.
   `Alt-i` and `g I` are alternatives for forward jumps. A new jump from
   an older entry starts a new branch of history. A worktree switch resets

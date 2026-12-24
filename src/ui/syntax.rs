@@ -132,6 +132,7 @@ pub(super) fn caret_spans(
         style
     };
     let paint = app.visual_paint(&key, text);
+    let search_matches = app.source_search_matches(key.pane, text);
     let semantic = if key.side == crate::review::Side::Current {
         let tokens = app.semantic_tokens(&key.path, identity);
         let first = tokens.partition_point(|token| token.bytes.end <= offset);
@@ -151,6 +152,7 @@ pub(super) fn caret_spans(
             })
             .is_some();
     if markdown.is_none()
+        && search_matches.is_empty()
         && semantic.is_empty()
         && intraline.is_empty()
         && left == 0
@@ -176,6 +178,7 @@ pub(super) fn caret_spans(
     });
     let mut highlight_index = 0;
     let mut semantic_index = 0;
+    let mut search_index = 0;
     let mut current = if app.settings.reading.wrap { left } else { 0 };
     let mut painted = begin;
     let mut result = Vec::new();
@@ -242,6 +245,20 @@ pub(super) fn caret_spans(
             if token.deprecated {
                 cell_style = cell_style.add_modifier(Modifier::CROSSED_OUT);
             }
+        }
+        while search_matches
+            .get(search_index)
+            .is_some_and(|range| range.end <= byte)
+        {
+            search_index += 1;
+        }
+        if search_matches
+            .get(search_index)
+            .is_some_and(|range| range.start < byte + cluster.len() && byte < range.end)
+        {
+            cell_style = cell_style
+                .fg(app.settings.theme.risk.resolve(app.truecolor))
+                .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
         }
         if intraline
             .iter()

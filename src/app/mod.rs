@@ -35,6 +35,7 @@ pub(crate) mod risk;
 pub(crate) mod rounds;
 pub mod runtime;
 pub(crate) mod search;
+pub(crate) mod source_search;
 pub(crate) mod theme_picker;
 pub(crate) mod tracker;
 pub(crate) mod viewport;
@@ -148,9 +149,7 @@ pub enum Modal {
         text: String,
         offset: usize,
     },
-    SourceSearch {
-        query: String,
-    },
+    SourceSearch(Box<source_search::Dialog>),
     Basket {
         selected: usize,
         rows: Vec<explore::BasketRow>,
@@ -723,18 +722,8 @@ impl App {
                     }
                     return Update::Redraw;
                 }
-                let destination = match &mut self.modal {
-                    Some(Modal::SourceSearch { query }) => Some(query),
-                    _ => None,
-                };
-                if let Some(text) = destination {
-                    for ch in value.chars().filter(|ch| !ch.is_control()) {
-                        if text.len() + ch.len_utf8() > 256 {
-                            break;
-                        }
-                        text.push(ch);
-                    }
-                    return Update::Redraw;
+                if let Some(update) = self.source_search_paste(&value) {
+                    return update;
                 }
                 Update::Unchanged
             }

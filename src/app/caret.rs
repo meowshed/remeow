@@ -419,7 +419,14 @@ impl App {
                     if let Some(range) = keyword_range(text, byte) {
                         self.explore.query = text[range].to_owned();
                         self.explore.query_backwards = command == Command::CaretSearchWordBack;
-                        self.search_viewport(self.explore.query_backwards);
+                        self.explore.query_pattern =
+                            super::source_search::compile(&self.explore.query, true, true, true)
+                                .ok()
+                                .flatten();
+                        self.explore.highlight_search = true;
+                        for _ in 0..times {
+                            self.search_viewport(self.explore.query_backwards);
+                        }
                     }
                 }
                 return Some(Update::Redraw);
@@ -653,8 +660,6 @@ impl App {
             return false;
         };
         self.go_address(&target.address);
-        self.explore.query = ch.to_string();
-        self.explore.query_backwards = find.backwards;
         true
     }
 }
@@ -747,11 +752,11 @@ pub(crate) fn search_lines<'a>(
     len: usize,
     start: usize,
     byte: usize,
-    query: &str,
+    query: &regex::Regex,
     backwards: bool,
     line: impl Fn(usize) -> Option<&'a str>,
 ) -> Option<(usize, usize)> {
-    if len == 0 || query.is_empty() {
+    if len == 0 {
         return None;
     }
     for step in 0..=len {
@@ -763,7 +768,7 @@ pub(crate) fn search_lines<'a>(
         let Some(text) = line(index) else {
             continue;
         };
-        let mut positions = text.match_indices(query).map(|(byte, _)| byte);
+        let mut positions = crate::review::search_positions(query, text);
         let eligible = |position: &usize| {
             step != 0
                 || if backwards {
@@ -1131,12 +1136,30 @@ mod tests {
     }
 
     #[test]
+    fn combining_matches_advance_by_grapheme_and_end_anchors_clamp() {
+        let text = "e\u{301} x e\u{301}";
+        let accents = regex::Regex::new("\u{301}").unwrap();
+        let positions = crate::review::search_positions(&accents, text).collect::<Vec<_>>();
+        assert_eq!(positions, vec![0, 6]);
+        let end = regex::Regex::new("$").unwrap();
+        assert_eq!(
+            crate::review::search_positions(&end, text).collect::<Vec<_>>(),
+            vec![6]
+        );
+    }
+
+    #[test]
     fn literal_search_visits_same_line_before_wrapping() {
         let lines = ["one two one", "one"];
         let search = |line, byte, backwards| {
-            search_lines(lines.len(), line, byte, "one", backwards, |index| {
-                Some(lines[index])
-            })
+            search_lines(
+                lines.len(),
+                line,
+                byte,
+                &regex::Regex::new("one").unwrap(),
+                backwards,
+                |index| Some(lines[index]),
+            )
         };
         assert_eq!(search(0, 0, false), Some((0, 8)));
         assert_eq!(search(0, 8, false), Some((1, 0)));

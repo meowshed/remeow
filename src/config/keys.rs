@@ -266,6 +266,8 @@ pub enum Command {
     Basket,
     Unpin,
     SourceSearch,
+    SourceSearchBackward,
+    ClearSearchHighlight,
     SearchNext,
     SearchPrevious,
 }
@@ -1119,6 +1121,16 @@ impl Command {
             "source_search",
             "Search the current source file",
         ),
+        (
+            Self::SourceSearchBackward,
+            "source_search_backward",
+            "Find backwards in source",
+        ),
+        (
+            Self::ClearSearchHighlight,
+            "nohlsearch",
+            "Clear source search highlighting",
+        ),
         (Self::SearchNext, "search_next", "Next source match"),
         (
             Self::SearchPrevious,
@@ -1351,6 +1363,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("Ctrl-r", Command::RestoreRegion),
     ("Ctrl-x", Command::Unprotect),
     ("/", Command::SourceSearch),
+    ("g /", Command::SourceSearchBackward),
     ("n", Command::SearchNext),
     ("N", Command::SearchPrevious),
 ];

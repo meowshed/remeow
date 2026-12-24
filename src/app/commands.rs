@@ -405,6 +405,8 @@ impl App {
                     | Command::ReviewDown
                     | Command::ReviewHalfUp
                     | Command::ReviewHalfDown
+                    | Command::SearchNext
+                    | Command::SearchPrevious
             );
         let had_modal = self.modal.is_some();
         let previous_draft = self.draft_scope();

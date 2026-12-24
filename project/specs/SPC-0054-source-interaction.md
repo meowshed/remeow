@@ -3,7 +3,7 @@ id: SPC-0054
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0058, REQ-0059, REQ-0060]
+states: [REQ-0058, REQ-0059, REQ-0060, REQ-0082]
 ---
 
 # Source interaction
@@ -43,7 +43,7 @@ Tree-sitter nodes, cycles them with `;` and `,`, and selects the labelled
 node or the current preview with Enter. Character motion
 selects the nearest requested match before exposing farther labels. Escape
 or Enter dismisses the overlay. Character-motion repeat retains the searched
-character and direction.
+character and direction independently of source-local search.
 
 Visual selections extend from their anchor through the same source document.
 The selection highlight follows characters or display columns. Linewise

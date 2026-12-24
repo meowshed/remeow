@@ -5985,3 +5985,38 @@ fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Resu
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn local_search_is_editable_and_works_in_explore_and_context() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.rs"), "alpha BETA alpha\nbeta ALPHA\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("No changed files")?;
+    terminal.send(b":open source.rs\r")?;
+    terminal.expect_visible("alpha BETA alpha")?;
+    terminal.send(b"/bta\x1b[D\x1b[D")?;
+    terminal.send(b"e")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\x1bc")?;
+    terminal.expect_visible("2 matches")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("1:7")?;
+    terminal.send(b":context_file source.rs\r")?;
+    terminal.expect_visible("Context")?;
+    terminal.send(b"/ALPHA")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("2:6")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

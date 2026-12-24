@@ -28,6 +28,10 @@ closes a popup and returns to the preceding source pane.
    to Quickfix. `]q` and `[q` visit results. Ctrl-p pins current source when
    its identity still matches. Ctrl-s cycles grep scopes; Alt-c changes case
    matching and Alt-r toggles literal/regex matching. Tab toggles preview.
+   Use `/` or `g /` for forward or backward search in the focused source.
+   Type to highlight matches, Enter to jump, Escape to restore the previous
+   query. Repeat with `n`/`N`, search a whole word with `*`/`#`, and clear
+   highlighting with `:nohlsearch`.
 5. Press `Space E` to open the focused live source in your configured editor.
    The external editor gets the exact line and byte column. ReMeow refreshes
    when a foreground editor returns, or observes subsequent disk changes.

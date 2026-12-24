@@ -50,6 +50,31 @@ impl Row {
     }
 }
 
+/// Regex matches resolve to the grapheme positions a source caret can occupy.
+pub(crate) fn search_positions<'a>(
+    pattern: &'a regex::Regex,
+    text: &'a str,
+) -> impl Iterator<Item = usize> + 'a {
+    use unicode_segmentation::UnicodeSegmentation;
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let mut graphemes = text.grapheme_indices(true).peekable();
+    let mut current = 0;
+    let mut previous = None;
+    pattern.find_iter(text).filter_map(move |found| {
+        while graphemes
+            .peek()
+            .is_some_and(|(start, _)| *start <= found.start())
+        {
+            current = graphemes.next().expect("peeked grapheme").0;
+        }
+        if previous == Some(current) {
+            return None;
+        }
+        previous = Some(current);
+        Some(current)
+    })
+}
+
 impl File {
     pub(crate) fn row_line(&self, row: Row) -> Option<ReviewLine> {
         match row {
@@ -545,7 +570,7 @@ impl ReviewView {
     pub(crate) fn find(
         &mut self,
         review: &Review,
-        text: &str,
+        pattern: &regex::Regex,
         byte: usize,
         backwards: bool,
         height: usize,
@@ -587,7 +612,7 @@ impl ReviewView {
                             *position > byte
                         }
                 };
-                let mut positions = source.match_indices(text).map(|(byte, _)| byte);
+                let mut positions = search_positions(pattern, source);
                 let found = if backwards {
                     positions.filter(eligible).last()
                 } else {
@@ -602,6 +627,43 @@ impl ReviewView {
             }
         }
         None
+    }
+
+    pub(crate) fn search_count(
+        &self,
+        review: &Review,
+        pattern: &regex::Regex,
+        limit: usize,
+    ) -> usize {
+        let mut count = 0;
+        for position in 0..self.projection.len {
+            let first = self.projection.at(position, Side::Current);
+            let second = self.projection.at(position, Side::Base);
+            for cursor in [Some(first), (first != second).then_some(second)]
+                .into_iter()
+                .flatten()
+            {
+                let file = &review.files[cursor.file];
+                let Some(line) = file.row_line(cursor.row) else {
+                    continue;
+                };
+                let side = self.line_side(line);
+                let number = match side {
+                    Side::Current => line.current,
+                    Side::Base => line.base,
+                };
+                if let Some(text) = number.and_then(|number| file.source_line(side, number)) {
+                    count += pattern
+                        .find_iter(text)
+                        .take(limit.saturating_sub(count))
+                        .count();
+                    if count >= limit {
+                        return count;
+                    }
+                }
+            }
+        }
+        count
     }
 
     pub(crate) fn cursor(&self) -> Cursor {
