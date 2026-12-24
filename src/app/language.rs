@@ -520,7 +520,12 @@ impl App {
             .language_site()
             .is_ok_and(|source| self.language_client(source.path).is_some())
         {
-            return self.language_query(Action::Highlights, site.byte, String::new(), None, None);
+            let action = if self.language.occurrence_motion.is_some() {
+                Action::OccurrenceNavigation
+            } else {
+                Action::Highlights
+            };
+            return self.language_query(action, site.byte, String::new(), None, None);
         }
         let items = self.local_occurrences(&site);
         self.finish_occurrences(site, items)
@@ -541,7 +546,7 @@ impl App {
         self.language.occurrence_candidate = Some((site.clone(), std::time::Instant::now()));
         self.language.occurrence_motion = Some((site.clone(), backwards));
         if self.language.pending.as_ref().is_some_and(|pending| {
-            pending.action == Action::Highlights && self.valid_language_reply(pending)
+            pending.action == Action::OccurrenceNavigation && self.valid_language_reply(pending)
         }) {
             return Update::Unchanged;
         }
@@ -1267,12 +1272,18 @@ impl App {
                     }
                     return Update::Unchanged;
                 }
-                if pending.action == Action::Highlights {
+                if matches!(
+                    pending.action,
+                    Action::Highlights | Action::OccurrenceNavigation
+                ) {
                     let Some(site) = self.occurrence_site() else {
                         return Update::Unchanged;
                     };
                     let items = match result {
                         Ok(lsp::Answer::Highlights(items)) => items,
+                        Err(error) if error.to_string() == lsp::HIGHLIGHT_DEFERRED => {
+                            return Update::Unchanged;
+                        }
                         Err(_) => self.local_occurrences(&site),
                         _ => Vec::new(),
                     };

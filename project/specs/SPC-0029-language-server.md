@@ -95,7 +95,9 @@ On a settled source caret, an idle language client requests
 `textDocument/documentHighlight`. Current text, read and write locations
 receive distinct underline styles. Exact source fingerprints and negotiated
 offsets guard the report; stale replies are discarded. Interactive requests
-supersede highlight work. When the provider is unavailable, the focused
+supersede highlight work, including requests from other readers of the same
+daemon connection. Explicit occurrence navigation has interactive priority.
+When the provider is unavailable, the focused
 source uses whole-word occurrences. `[w` and `]w` navigate the same
 occurrences with wraparound and preserve the source-search query and jump
 history.

@@ -5257,7 +5257,7 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     fs::write(
         &config,
         format!(
-            "settings = config(language_servers = [language_server(id = \"shared\", argv = [\"python3\", {:?}, {:?}, \"utf-16\"], filetypes = [\"c\"], workspace_opt_in = [{:?}, {:?}])])",
+            "settings = config(language_servers = [language_server(id = \"shared\", argv = [\"python3\", {:?}, {:?}, \"utf-16\"], filetypes = [\"c\"], workspace_opt_in = [{:?}, {:?}], initialization_options = {{\"testNavigation\": True, \"testHoldHighlights\": True}})])",
             fixture.to_str().unwrap(),
             log.to_str().unwrap(),
             root.to_str().unwrap(),
@@ -5335,6 +5335,21 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     );
     first.expect_visible("one_source")?;
     second.expect_visible("two_source")?;
+
+    // Background requests from either reader must yield to interactive
+    // navigation in the other, even when the server does not reply to them.
+    let deadline = Instant::now() + WAIT;
+    while !fs::read_to_string(&log)?.contains("heldHighlight") {
+        assert!(
+            Instant::now() < deadline,
+            "Shared server did not receive a background highlight"
+        );
+        first.receive(Duration::from_millis(20))?;
+    }
+    second.send(b"K")?;
+    second.expect_visible("MOCK_HOVER")?;
+    second.send(b"\x1b")?;
+    second.expect_hidden("MOCK_HOVER")?;
 
     // Hold a request in the first reader. Its cancellation must release the
     // broker for the second reader without stopping that reader's server.

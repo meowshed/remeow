@@ -92,6 +92,7 @@ while message := receive():
             "workspaceSymbolProvider": True,
         }
         navigation = (message["params"].get("initializationOptions") or {}).get("testNavigation", False)
+        hold_highlights = (message["params"].get("initializationOptions") or {}).get("testHoldHighlights", False)
         if navigation:
             capabilities.update({"declarationProvider": True, "typeDefinitionProvider": True, "documentSymbolProvider": True, "documentHighlightProvider": True})
             assert message["params"]["capabilities"]["textDocument"]["documentSymbol"]["hierarchicalDocumentSymbolSupport"]
@@ -171,6 +172,9 @@ while message := receive():
         ])
     elif method == "textDocument/documentHighlight":
         record({"documentHighlight": message["params"]["position"]})
+        if hold_highlights:
+            record({"heldHighlight": True})
+            continue
         reply(message, [{"range": call_range(0, 0, 5), "kind": 2}, {"range": call_range(1, 0, 5), "kind": 3}])
     elif method == "textDocument/implementation":
         record({"implementation": message["params"]["position"]})

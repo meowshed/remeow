@@ -34,6 +34,8 @@ use source::{Encoding, file_uri, relative_uri};
 use transport::Transport;
 
 pub(crate) const MAX_SERVERS: usize = 64;
+pub(crate) const HIGHLIGHT_DEFERRED: &str =
+    "Background document highlights deferred for interactive navigation";
 const MAX_DOCUMENTS: usize = 8;
 const MAX_RESULTS: usize = 200;
 const MAX_OCCURRENCES: usize = 10_000;
@@ -220,6 +222,7 @@ pub enum Action {
     TypeDefinition,
     DocumentSymbols,
     Highlights,
+    OccurrenceNavigation,
     References,
     Blast,
     Implementations,
@@ -238,7 +241,7 @@ impl Action {
             Self::Declaration => ("textDocument/declaration", "declarationProvider"),
             Self::TypeDefinition => ("textDocument/typeDefinition", "typeDefinitionProvider"),
             Self::DocumentSymbols => ("textDocument/documentSymbol", "documentSymbolProvider"),
-            Self::Highlights => (
+            Self::Highlights | Self::OccurrenceNavigation => (
                 "textDocument/documentHighlight",
                 "documentHighlightProvider",
             ),
@@ -990,7 +993,7 @@ impl<'a> Server<'a> {
         if action == Action::Hover {
             return Ok(Answer::Hover(hover_text(&result["contents"])));
         }
-        if action == Action::Highlights {
+        if matches!(action, Action::Highlights | Action::OccurrenceNavigation) {
             let items = parse_highlights(&pending.source, self.encoding, result);
             if !self.source_is_current(&pending.source).await? {
                 return Err(io::Error::other(
