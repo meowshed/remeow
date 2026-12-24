@@ -2155,6 +2155,114 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Worktrees", lines)
         }
     };
+    modal_actions.retain(|(row, action)| {
+        if app.action_available(action) {
+            true
+        } else {
+            if let Some(line) = lines.get_mut(*row) {
+                line.style = line.style.add_modifier(Modifier::DIM);
+            }
+            false
+        }
+    });
+    // Build the keyboard menu from the same typed actions used by the mouse.
+    // Do this before clipping so footer actions remain reachable in small terminals.
+    let available_actions: Vec<_> = modal_actions
+        .iter()
+        .filter(|(_, action)| {
+            (!matches!(modal, Modal::Worktrees(_)) || action.command != Command::Worktree)
+                && !matches!(
+                    modal,
+                    Modal::Conversation(crate::app::conversations::Dialog::Thread {
+                        draft: None,
+                        ..
+                    })
+                )
+        })
+        .filter_map(|(row, action)| {
+            lines
+                .get(*row)
+                .map(|line| (*row, action.clone(), line.clone()))
+        })
+        .collect();
+    hits.popup_actions = available_actions
+        .iter()
+        .map(|(_, action, _)| action.clone())
+        .collect();
+    let mut popup_title = None;
+    if let Some(selected) = app
+        .popup_selection(&hits.popup_actions)
+        .filter(|_| !available_actions.is_empty())
+    {
+        let selected = selected.min(available_actions.len() - 1);
+        let mut menu_lines = Vec::new();
+        if let Modal::Worktrees(picker) = modal
+            && let Some(view) = &app.repository
+            && let Some(workspace) = picker.number().and_then(|number| {
+                number
+                    .checked_sub(1)
+                    .and_then(|index| view.worktrees.get(index))
+            })
+        {
+            menu_lines.push(Line::raw(format!(
+                "Worktree {}",
+                display_path(&workspace.root)
+            )));
+        }
+        if app.popup_default_actions() {
+            menu_lines.extend(
+                lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| !modal_actions.iter().any(|(row, _)| row == index))
+                    .map(|(_, line)| line.clone())
+                    .take(usize::from(area.height.saturating_sub(5))),
+            );
+        }
+        let capacity = usize::from(area.height.saturating_sub(3)).saturating_sub(menu_lines.len());
+        let first = selected.saturating_sub(capacity.saturating_sub(1));
+        modal_actions.clear();
+        for (index, (_, action, line)) in available_actions
+            .into_iter()
+            .enumerate()
+            .skip(first)
+            .take(capacity)
+        {
+            let marker = if index == selected { ">" } else { " " };
+            let label = line.to_string();
+            modal_actions.push((menu_lines.len(), action));
+            menu_lines.push(Line::raw(format!(
+                "{marker} {}",
+                label.trim_start_matches([' ', '>'])
+            )));
+        }
+        menu_lines.push(Line::raw(if app.popup_default_actions() {
+            "Enter select · j/k move · Esc return"
+        } else {
+            if area.width < 50 {
+                "Enter · j/k · Esc back"
+            } else {
+                "Enter select · j/k move · Esc back to popup"
+            }
+        }));
+        lines = menu_lines;
+        if !app.popup_default_actions() {
+            popup_title = Some(format!(
+                "{} · actions",
+                workspace_title.as_deref().unwrap_or(title)
+            ));
+        }
+    } else if available_actions.first().is_some_and(|(_, first, _)| {
+        available_actions
+            .iter()
+            .any(|(_, action, _)| action.command != first.command)
+    }) {
+        popup_title = Some(format!(
+            "{} · {} actions",
+            workspace_title.as_deref().unwrap_or(title),
+            app.key_hint(Command::PopupActions)
+        ));
+    }
     let diagnostic = matches!(modal, Modal::ConfigError { .. });
     let binding = matches!(
         modal,
@@ -2242,7 +2350,12 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         .block(
             Block::default()
                 .border_set(app.settings.theme.border_style.symbols())
-                .title(workspace_title.as_deref().unwrap_or(title))
+                .title(
+                    popup_title
+                        .as_deref()
+                        .or(workspace_title.as_deref())
+                        .unwrap_or(title),
+                )
                 .borders(Borders::ALL)
                 .border_style(
                     Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)),

@@ -32,6 +32,12 @@ impl App {
         if self.width < super::layout::MIN_WIDTH || self.height < super::layout::MIN_HEIGHT {
             return Update::Unchanged;
         }
+        if let Some(update) = self.popup_key(key, stroke) {
+            return update;
+        }
+        if self.popup_action_mode() {
+            return self.keymap_key(key, stroke, now);
+        }
         if let Some(update) = self.help_key(key) {
             return update;
         }
@@ -104,6 +110,10 @@ impl App {
         if let Some(update) = self.explore_text(key) {
             return update;
         }
+        self.keymap_key(key, stroke, now)
+    }
+
+    fn keymap_key(&mut self, key: KeyEvent, stroke: Stroke, now: Instant) -> Update {
         if key.kind == KeyEventKind::Repeat && self.chord.is_some() {
             return Update::Unchanged;
         }

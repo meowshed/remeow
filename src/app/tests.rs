@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::{
-    config::{Options, Sources},
+    config::{Command, Options, Sources},
     review::Review,
     vcs::{
         BackendId, Baseline, Change, ChangeKind, Comparison, Content, FileMode, FileVersion,
@@ -478,6 +478,39 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
         Some(Modal::Launch(super::launch::Dialog::DiscoverSelect { worktree: Some(ref root), .. }))
             if root == Path::new("/demo/other tree")
     ));
+}
+
+#[test]
+fn popup_actions_dispatch_the_visible_keyboard_selection() {
+    let mut app = review_app();
+    named(&mut app, "agent_status");
+    assert!(render(&mut app).contains("> [New agent session]"));
+    press(&mut app, 'j');
+    assert!(render(&mut app).contains("> Change agent"));
+    input(&mut app, KeyCode::Up, KeyModifiers::NONE, Instant::now());
+    assert!(render(&mut app).contains("> [New agent session]"));
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(matches!(app.modal, Some(Modal::Launch(_))));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    named(&mut app, "worktrees");
+    press(&mut app, 'j');
+    render(&mut app);
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now());
+    assert!(render(&mut app).contains("Worktree /demo/other tree"));
+    assert!(render(&mut app).contains("> Connect agent to selected worktree"));
+    let chosen = app
+        .popup_actions()
+        .iter()
+        .position(|action| action.command == Command::NewIssueWorktree)
+        .expect("new issue worktree action");
+    for _ in 0..chosen {
+        press(&mut app, 'j');
+        render(&mut app);
+    }
+    app.handle(Event::Resize(40, 12));
+    assert!(render(&mut app).contains("> New worktree from issue"));
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(matches!(app.modal, Some(Modal::Tracker(_))));
 }
 
 #[test]

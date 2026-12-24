@@ -3,8 +3,11 @@
 Open a specific checkout with `remeow --workspace PATH`; choose a named view
 with `--view NAME`. The default Leader key is Space. `?` or F1 shows actions
 that are available in your current context, including overridden bindings.
-The command prompt starts with `:` and completes named operations. Escape
-closes a popup and returns to the preceding source pane.
+The command prompt starts with `:` and completes named operations. In a popup
+with an action list, F2 focuses its available actions. Use `j/k` or arrows to
+move the `>` selection and Enter to activate it. The worktree picker also uses
+Tab to switch between checkouts and actions for the selected checkout. Escape
+returns from the action list to the popup, then to the preceding source pane.
 
 ## Semantic navigation and search
 

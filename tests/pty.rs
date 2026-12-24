@@ -2137,6 +2137,51 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
 }
 
 #[test]
+fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "before\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("source"), "POPUP_MENU_SOURCE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("POPUP_MENU_SOURCE")?;
+    terminal.send(b":agent_status\r")?;
+    terminal.expect_visible("> [New agent session]")?;
+    terminal.send(b"j")?;
+    terminal.expect_visible("> Change agent")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Enter target file (advanced)")?;
+    terminal.send(b":worktrees\r")?;
+    terminal.expect_visible("Worktrees · F2 actions")?;
+    terminal.send(b"\x1bOQ")?;
+    terminal.expect_visible("Worktrees · actions")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Worktrees · F2 actions")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("> Connect agent to selected worktree")?;
+    terminal.resize(40, 12)?;
+    terminal.expect_visible("Enter · j/k · Esc back")?;
+    terminal.expect_visible("> Connect agent to selected worktree")?;
+    terminal.send(b"\x1b[B")?;
+    terminal.expect_hidden("> Connect agent to selected worktree")?;
+    terminal.send(b"\x1b[A")?;
+    terminal.expect_visible("> Connect agent to selected worktree")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn conversation_keyboard_discovers_and_confirms_existing_agent() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let base = area.path().canonicalize()?;
