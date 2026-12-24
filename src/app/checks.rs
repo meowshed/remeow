@@ -298,6 +298,7 @@ impl App {
                 let source = SourceRequest {
                     path,
                     line: location.line.saturating_sub(1) as usize,
+                    byte: 0,
                     navigation: Navigation::New,
                     expected: None,
                     selection_end: None,

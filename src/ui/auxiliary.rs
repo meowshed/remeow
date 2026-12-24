@@ -20,7 +20,7 @@ use crate::{
 pub(super) fn lines(app: &App, pane: Pane, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     match pane {
         Pane::Sidebar => sidebar(app, area, hits),
-        Pane::Context => context(app, area),
+        Pane::Context => context(app, area, hits),
         Pane::Drawer => drawer(app, area, hits),
         Pane::Main => Vec::new(),
     }
@@ -82,7 +82,7 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     lines
 }
 
-fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
+fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     let Some(source) = &app.auxiliary.context else {
         return vec![Line::raw("Open source with :context_file PATH")];
     };
@@ -102,11 +102,31 @@ fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
         Line::raw(source.label()),
     ];
     let height = usize::from(area.height.saturating_sub(4));
+    let code_width = area.width.saturating_sub(8);
+    let left = app
+        .carets
+        .context
+        .left(source.line(selected).unwrap_or_default(), code_width);
     let first = selected
         .saturating_sub(height / 2)
         .min(source.len().saturating_sub(height));
     for index in first..source.len().min(first + height) {
         if let Some(text) = source.line(index) {
+            let code_start = area.x + 1 + 6;
+            hits.insert(
+                Rect::new(
+                    code_start,
+                    area.y + 3 + (index - first) as u16,
+                    code_width,
+                    1,
+                ),
+                Hit::Source {
+                    row: crate::app::caret::SourceRow::Context(index),
+                    side: None,
+                    left,
+                    code_start,
+                },
+            );
             let marker = if source
                 .current_identity()
                 .is_some_and(|identity| app.diagnostic_at(source.path(), identity, index).is_some())
@@ -118,15 +138,26 @@ fn context(app: &App, area: Rect) -> Vec<Line<'static>> {
             let line = format!(" {:>4}{marker}", index + 1);
             let text = text.strip_suffix('\n').unwrap_or(text);
             let (syntax, start) = source.syntax_site(index);
-            let style = selected_style(app, Pane::Context, index == selected);
+            let style = Style::new();
             let mut spans = vec![Span::styled(line, style)];
-            spans.extend(super::syntax::source_spans(
+            spans.extend(super::syntax::caret_spans(
                 app,
                 text,
                 start,
                 syntax,
                 style,
-                area.width.saturating_sub(2),
+                super::syntax::SourceViewport {
+                    width: code_width,
+                    left,
+                    caret: (index == selected && app.focus == Pane::Context && app.modal.is_none())
+                        .then(|| app.caret_byte(Pane::Context)),
+                    key: crate::app::caret::LineKey {
+                        pane: Pane::Context,
+                        path: source.path().to_owned(),
+                        side: source.side(),
+                        line: index,
+                    },
+                },
             ));
             lines.push(Line::from(spans));
         }

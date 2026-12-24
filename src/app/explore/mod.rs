@@ -48,10 +48,12 @@ pub(super) enum Place {
     Review {
         cursor: Cursor,
         generation: WorkspaceVersion,
+        byte: usize,
     },
     Source {
         path: PathBuf,
         line: usize,
+        byte: usize,
     },
     Explore,
 }
@@ -69,7 +71,8 @@ pub(crate) struct Explore {
     pub basket_read: Option<Ticket>,
     pub selection: Option<usize>,
     folds: Vec<Range<usize>>,
-    query: String,
+    pub(super) query: String,
+    pub(super) query_backwards: bool,
     back: Vec<Place>,
     forward: Vec<Place>,
 }
@@ -80,7 +83,7 @@ impl Explore {
             .map(|anchor| (anchor.min(self.line), anchor.max(self.line)))
     }
 
-    fn set_line(&mut self, line: usize, height: usize) {
+    pub(super) fn set_line(&mut self, line: usize, height: usize) {
         if let Some(doc) = &self.document {
             self.line = line.min(doc.len() - 1);
             self.folds
@@ -155,7 +158,7 @@ impl Explore {
         })
     }
 
-    fn fold_source(&mut self, command: Command, height: usize) -> Option<()> {
+    fn fold_source(&mut self, command: Command, byte: usize, height: usize) -> Option<()> {
         let document = self.document.as_ref()?;
         // A visible fold owns its full range. Opening a nested scope never
         // leaves overlapping intervals in the line projection.
@@ -185,7 +188,10 @@ impl Explore {
                 if let Some(index) = self.folds.iter().position(|fold| fold.contains(&self.line)) {
                     self.folds.remove(index);
                 } else {
-                    let scope = document.scope(self.line, false)?;
+                    let scope = document
+                        .syntax
+                        .as_deref()?
+                        .scope(document.line_start(self.line) + byte, false)?;
                     let range = document.lines_for_bytes(scope.outer.clone());
                     if range.len() > 1 {
                         self.folds
@@ -200,31 +206,6 @@ impl Explore {
         self.selection = None;
         self.set_line(self.visible_index(self.line), height);
         Some(())
-    }
-
-    fn search(&mut self, backwards: bool, height: usize) {
-        let Some(doc) = &self.document else {
-            return;
-        };
-        let len = doc.len();
-        if self.query.is_empty() {
-            return;
-        }
-        let found = (1..=len)
-            .map(|offset| {
-                if backwards {
-                    (self.line + len - offset) % len
-                } else {
-                    (self.line + offset) % len
-                }
-            })
-            .find(|line| doc.line(*line).contains(&self.query));
-        if let Some(line) = found {
-            self.notice = None;
-            self.set_line(line, height);
-        } else {
-            self.notice = Some("Text not found".into());
-        }
     }
 }
 
@@ -242,7 +223,14 @@ impl App {
         let document = self.explore.document.as_ref()?;
         let line = self.explore.line;
         let range = document
-            .scope(line, true)
+            .syntax
+            .as_deref()
+            .and_then(|syntax| {
+                syntax.scope(
+                    document.line_start(line) + self.caret_byte(Pane::Main),
+                    true,
+                )
+            })
             .and_then(|scope| {
                 let bytes = if around {
                     scope.outer.clone()
@@ -315,6 +303,7 @@ impl App {
                 if request.navigation == Navigation::Context =>
             {
                 self.open_context_document(*document, request.line);
+                self.set_pane_caret_byte(Pane::Context, request.byte);
                 self.explore.notice = request
                     .selection_end
                     .map(|end| format!("Reference lines {}–{}", request.line + 1, end + 1));
@@ -324,6 +313,7 @@ impl App {
                 let destination = Place::Source {
                     path: document.path.clone(),
                     line: request.line,
+                    byte: request.byte,
                 };
                 self.record_navigation(request.navigation, previous, &destination);
                 let refresh = request.navigation == Navigation::Refresh;
@@ -371,6 +361,7 @@ impl App {
                     request.line
                 };
                 self.explore.set_line(line, height);
+                self.set_pane_caret_byte(Pane::Main, request.byte);
                 if let Some(end) = request.selection_end {
                     self.explore.selection = Some(end);
                     self.mode = Mode::Visual;
@@ -428,6 +419,7 @@ impl App {
             return Some(Request::Open(SourceRequest {
                 path,
                 line: self.explore.line,
+                byte: self.caret_byte(Pane::Main),
                 navigation: Navigation::Refresh,
                 expected: None,
                 selection_end: None,
@@ -465,7 +457,14 @@ impl App {
             }
             Command::JumpBack => !self.explore.back.is_empty(),
             Command::JumpForward => !self.explore.forward.is_empty(),
-            Command::Pin => source,
+            Command::Pin => {
+                source
+                    || (self.focus == Pane::Context
+                        && matches!(
+                            self.auxiliary.context,
+                            Some(super::auxiliary::ContextSource::Explore(_))
+                        ))
+            }
             Command::SourceSearch => source || self.searchable_review_or_context(),
             Command::SearchNext | Command::SearchPrevious => {
                 (source || self.searchable_review_or_context()) && !self.explore.query.is_empty()
@@ -543,6 +542,7 @@ impl App {
             match &self.modal {
                 Some(Modal::SourceSearch { query }) => {
                     self.explore.query.clone_from(query);
+                    self.explore.query_backwards = false;
                     self.modal = None;
                     self.search_viewport(false);
                     return Some(Update::Redraw);
@@ -559,7 +559,11 @@ impl App {
             Command::ReviewToggleFold | Command::ReviewFoldAll | Command::ReviewUnfoldAll
                 if self.explore.mode == MajorMode::Explore && self.focus == Pane::Main =>
             {
-                if self.explore.fold_source(action.command, height).is_some() {
+                if self
+                    .explore
+                    .fold_source(action.command, self.caret_byte(Pane::Main), height)
+                    .is_some()
+                {
                     self.mode = Mode::Normal;
                 } else {
                     self.explore.notice =
@@ -611,11 +615,21 @@ impl App {
             }
             Command::Basket => Update::Explore(Request::Basket),
             Command::Pin => {
-                let document = self.explore.document.as_ref()?;
                 let workspace = &self.repository.as_ref()?.comparison.workspace.id;
-                Update::Explore(Request::Toggle(
-                    document.location(workspace, self.explore.selection_range()),
-                ))
+                let location = if self.focus == Pane::Context {
+                    let super::auxiliary::ContextSource::Explore(document) =
+                        self.auxiliary.context.as_ref()?
+                    else {
+                        return None;
+                    };
+                    document.location(workspace, self.exact_line_selection())
+                } else {
+                    self.explore
+                        .document
+                        .as_ref()?
+                        .location(workspace, self.explore.selection_range())
+                };
+                Update::Explore(Request::Toggle(location))
             }
             Command::OpenEditor => {
                 let (request, historical) = self.editor_target()?;
@@ -636,13 +650,18 @@ impl App {
                 Update::Redraw
             }
             Command::SearchNext | Command::SearchPrevious => {
-                self.search_viewport(action.command == Command::SearchPrevious);
+                self.search_viewport(
+                    self.explore.query_backwards ^ (action.command == Command::SearchPrevious),
+                );
                 Update::Redraw
             }
             Command::Visual
                 if self.explore.mode == MajorMode::Explore && self.focus == Pane::Main =>
             {
-                if self.explore.selection.take().is_some() {
+                if self.exact_visual() {
+                    self.carets.selection = None;
+                    self.explore.selection = Some(self.explore.line);
+                } else if self.explore.selection.take().is_some() {
                     self.mode = Mode::Normal;
                 } else if self.explore.document.is_some() {
                     self.explore.selection = Some(self.explore.line);
@@ -691,11 +710,12 @@ impl App {
         Some(Update::Redraw)
     }
 
-    pub(super) fn remember_search_jump(&mut self, cursor: Cursor) {
+    pub(super) fn remember_search_jump(&mut self, cursor: Cursor, byte: usize) {
         let previous = self.current_place();
         let target = Place::Review {
             cursor,
             generation: self.repository_version,
+            byte,
         };
         self.record_navigation(Navigation::New, previous, &target);
     }
@@ -708,40 +728,57 @@ impl App {
         }
     }
 
-    fn search_viewport(&mut self, backwards: bool) {
+    pub(super) fn search_viewport(&mut self, backwards: bool) {
         let query = &self.explore.query;
         if query.is_empty() {
             return;
         }
-        if self.focus == Pane::Context {
-            let Some(context) = &self.auxiliary.context else {
-                return;
-            };
-            let count = context.len();
-            let start = self.auxiliary.context_line;
-            let result = (1..=count)
-                .map(|offset| {
-                    if backwards {
-                        (start + count - offset) % count
-                    } else {
-                        (start + offset) % count
-                    }
+        let byte = self.caret_byte(self.focus);
+        let hit = match self.focus {
+            Pane::Context => self.auxiliary.context.as_ref().and_then(|context| {
+                super::caret::search_lines(
+                    context.len(),
+                    self.auxiliary.context_line,
+                    byte,
+                    query,
+                    backwards,
+                    |line| context.line(line),
+                )
+            }),
+            Pane::Main if self.explore.mode == MajorMode::Explore => {
+                self.explore.document.as_ref().and_then(|doc| {
+                    super::caret::search_lines(
+                        doc.len(),
+                        self.explore.line,
+                        byte,
+                        query,
+                        backwards,
+                        |line| Some(doc.line(line)),
+                    )
                 })
-                .find(|&line| context.line(line).is_some_and(|text| text.contains(query)));
-            self.explore.notice = if let Some(line) = result {
-                self.auxiliary.context_line = line;
-                None
-            } else {
-                Some("Text not found".into())
-            };
-        } else if self.explore.mode == MajorMode::Review {
-            let height = self.review_height();
-            if let Some(view) = &self.repository {
-                self.explore.notice = (!self.review.find(&view.review, query, backwards, height))
-                    .then(|| "Text not found".into());
             }
-        } else {
-            self.explore.search(backwards, self.explore_height());
+            Pane::Main => {
+                let height = self.review_height();
+                let result = self.repository.as_ref().and_then(|view| {
+                    self.review
+                        .find(&view.review, query, byte, backwards, height)
+                });
+                self.explore.notice = result.is_none().then(|| "Text not found".into());
+                if let Some(byte) = result {
+                    self.set_caret_byte(byte);
+                }
+                return;
+            }
+            _ => None,
+        };
+        self.explore.notice = hit.is_none().then(|| "Text not found".into());
+        if let Some((line, byte)) = hit {
+            if self.focus == Pane::Context {
+                self.auxiliary.context_line = line;
+            } else {
+                self.explore.set_line(line, self.explore_height());
+            }
+            self.set_caret_byte(byte);
         }
     }
 
@@ -749,6 +786,7 @@ impl App {
         Place::Review {
             cursor: self.review.cursor(),
             generation: self.repository_version,
+            byte: self.caret_byte(Pane::Main),
         }
     }
 
@@ -759,17 +797,18 @@ impl App {
             .map_or(Place::Explore, |document| Place::Source {
                 path: document.path.clone(),
                 line: self.explore.line,
+                byte: self.caret_byte(Pane::Main),
             })
     }
 
-    fn current_place(&self) -> Place {
+    pub(super) fn current_place(&self) -> Place {
         match self.explore.mode {
             MajorMode::Explore => self.source_place(),
             MajorMode::Review => self.review_place(),
         }
     }
 
-    fn record_navigation(&mut self, motion: Navigation, place: Place, target: &Place) {
+    pub(super) fn record_navigation(&mut self, motion: Navigation, place: Place, target: &Place) {
         match motion {
             Navigation::New if &place != target => {
                 remember(&mut self.explore.back, place);
@@ -788,14 +827,14 @@ impl App {
     }
 
     pub(super) fn navigate(&mut self, target: Place, motion: Navigation) -> Update {
-        if let Place::Source { path, line } = &target
+        if let Place::Source { path, line, byte } = &target
             && self
                 .explore
                 .document
                 .as_ref()
                 .is_none_or(|document| document.path != *path)
         {
-            return self.open_source(path.clone(), *line, motion);
+            return self.open_source_at(path.clone(), *line, *byte, motion);
         }
         let previous = self.current_place();
         self.record_navigation(motion, previous, &target);
@@ -808,14 +847,27 @@ impl App {
         self.review.clear_selection();
         self.explore.selection = None;
         self.explore.mode = match target {
-            Place::Review { cursor, generation } => {
+            Place::Review {
+                cursor,
+                generation,
+                byte,
+            } => {
                 if generation == self.repository_version {
                     self.review.restore_cursor(cursor, self.review_height());
                 }
+                self.explore.mode = MajorMode::Review;
+                self.set_pane_caret_byte(Pane::Main, byte);
                 MajorMode::Review
             }
-            Place::Source { line, .. } => {
+            Place::Source { line, byte, .. } => {
                 self.explore.set_line(line, self.explore_height());
+                let text = self
+                    .explore
+                    .document
+                    .as_ref()
+                    .map(|doc| doc.line(self.explore.line))
+                    .unwrap_or_default();
+                self.carets.explore.set_byte(text, byte);
                 MajorMode::Explore
             }
             Place::Explore => {
@@ -839,10 +891,21 @@ impl App {
         line: usize,
         navigation: Navigation,
     ) -> Update {
+        self.open_source_at(path, line, 0, navigation)
+    }
+
+    pub(super) fn open_source_at(
+        &mut self,
+        path: PathBuf,
+        line: usize,
+        byte: usize,
+        navigation: Navigation,
+    ) -> Update {
         self.explore.notice = Some("Reading source…".into());
         Update::Explore(Request::Open(SourceRequest {
             path,
             line,
+            byte,
             navigation,
             expected: None,
             selection_end: None,
@@ -850,41 +913,51 @@ impl App {
     }
 
     fn editor_target(&self) -> Option<(EditorRequest, bool)> {
-        if self.focus != Pane::Main {
-            return None;
-        }
         let view = self.repository.as_ref()?;
-        let (path, line, historical) = match self.explore.mode {
-            MajorMode::Explore => (
-                &self.explore.document.as_ref()?.path,
-                self.explore.line,
-                false,
-            ),
-            MajorMode::Review => {
-                let cursor = self.review.cursor();
-                let file = view.review.files.get(cursor.file)?;
-                let (line, historical) = match cursor.row {
-                    Row::Line(hunk, line) => {
-                        let entry = file.hunks.get(hunk)?.lines.get(line)?;
-                        let historical = self.review.line_side(*entry) == crate::review::Side::Base;
-                        let line = if historical {
-                            entry.base
-                        } else {
-                            entry.current
-                        };
-                        (line.unwrap_or_default() as usize, historical)
-                    }
-                    Row::Hunk(index) => (file.hunks.get(index)?.current.start as usize, false),
-                    _ => (0, false),
-                };
-                (&file.path, line, historical)
+        let (path, line, historical) = if self.focus == Pane::Context {
+            let source = self.auxiliary.context.as_ref()?;
+            (
+                source.path(),
+                self.auxiliary.context_line,
+                source.side() == crate::review::Side::Base,
+            )
+        } else if self.focus == Pane::Main {
+            match self.explore.mode {
+                MajorMode::Explore => (
+                    self.explore.document.as_ref()?.path.as_path(),
+                    self.explore.line,
+                    false,
+                ),
+                MajorMode::Review => {
+                    let cursor = self.review.cursor();
+                    let file = view.review.files.get(cursor.file)?;
+                    let (line, historical) = match cursor.row {
+                        Row::Line(hunk, line) => {
+                            let entry = file.hunks.get(hunk)?.lines.get(line)?;
+                            let historical =
+                                self.review.line_side(*entry) == crate::review::Side::Base;
+                            let line = if historical {
+                                entry.base
+                            } else {
+                                entry.current
+                            };
+                            (line.unwrap_or_default() as usize, historical)
+                        }
+                        Row::Hunk(index) => (file.hunks.get(index)?.current.start as usize, false),
+                        _ => (0, false),
+                    };
+                    (file.path.as_path(), line, historical)
+                }
             }
+        } else {
+            return None;
         };
         Some((
             EditorRequest {
                 workspace: view.comparison.workspace.clone(),
-                path: path.clone(),
+                path: path.to_owned(),
                 line,
+                byte: self.caret_byte(self.focus),
             },
             historical,
         ))

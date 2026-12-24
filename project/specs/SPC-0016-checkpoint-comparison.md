@@ -52,7 +52,7 @@ endpoint. Git's index and branch history have no role in the inventory.
   unavailable content. It preserves current-side positions when available
   across both comparisons. A unique byte-identical delete and addition can
   appear as a rename. Refresh reads disk again using the same scope.
-- Enable `observe_editor` for a foreground editor. Opening `E` can retain
+- Enable `observe_editor` for a foreground editor. Opening `Leader E` can retain
   the target file's before and after images. `state editor-windows` shows
   the two snapshot IDs for each recorded window. The images preserve all
   changes observed in that window. Editor images stay outside workspace

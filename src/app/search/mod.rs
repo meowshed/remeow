@@ -86,6 +86,7 @@ impl PreviewRequest {
                 path,
                 line,
                 identity,
+                ..
             } => {
                 let raw = workspace.source_text(&path)?;
                 if identity.is_some_and(|expected| blake3::hash(&raw) != expected) {
@@ -428,6 +429,7 @@ impl App {
             Location::Live {
                 path,
                 line,
+                byte,
                 identity,
             } => {
                 if context && self.width < super::MIN_SIDE_WIDTH {
@@ -438,6 +440,7 @@ impl App {
                 Update::Explore(Request::Open(SourceRequest {
                     path,
                     line: line.unwrap_or(0),
+                    byte,
                     expected: identity,
                     selection_end: None,
                     navigation: if context {
@@ -451,6 +454,7 @@ impl App {
                 file,
                 side,
                 line,
+                byte,
                 cursor,
                 version,
             } => {
@@ -465,11 +469,12 @@ impl App {
                 };
                 if context && self.width >= super::MIN_SIDE_WIDTH {
                     self.install_context(ContextSource::Review { file, side }, line);
+                    self.set_caret_byte(byte);
                 } else if context {
                     self.explore.notice =
                         Some("Widen the terminal to open the Context Split".into());
                 } else {
-                    self.remember_search_jump(cursor);
+                    self.remember_search_jump(cursor, byte);
                     self.focus = Pane::Main;
                     self.zoom = false;
                     self.mode = super::Mode::Normal;
@@ -477,6 +482,7 @@ impl App {
                     self.explore.selection = None;
                     self.review
                         .reveal(&review, cursor, side, self.review_height());
+                    self.set_caret_byte(byte);
                     self.fit_review();
                 }
                 Update::Redraw

@@ -46,7 +46,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     }
     let mode = match app.mode {
         Mode::Normal => "NORMAL",
-        Mode::Visual => "VISUAL",
+        Mode::Visual => app.visual_mode_label(),
     };
     let hint = if let Some(prefix) = app.chord_label() {
         format!("{prefix} … · Esc cancel")
@@ -76,7 +76,10 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let selected_diagnostic = app
         .focused_diagnostic()
         .and_then(|item| item.text.lines().next());
-    let selected_notice = notice
+    let caret_hint = app.caret_hint();
+    let selected_notice = caret_hint
+        .as_deref()
+        .or(notice)
         .or(selected_diagnostic)
         .or(protection.as_deref())
         .filter(|_| app.chord_label().is_none());
@@ -299,7 +302,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
                             Side::Current,
                         ),
                     ] {
-                        if columns[side.index()].is_some() {
+                        if let Some(source) = columns[side.index()] {
                             hits.insert(
                                 rect,
                                 Hit::Review {
@@ -307,6 +310,20 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
                                     is_code: true,
                                     fold: false,
                                     side: Some(side),
+                                },
+                            );
+                            let code_start = rect.x + 8;
+                            let left = app.carets.review.left(
+                                app.source_line_in(Pane::Main).unwrap_or_default(),
+                                rect.width.saturating_sub(8),
+                            );
+                            hits.insert(
+                                rect,
+                                Hit::Source {
+                                    row: crate::app::caret::SourceRow::Review(source),
+                                    side: Some(side),
+                                    left,
+                                    code_start,
                                 },
                             );
                         }
@@ -322,6 +339,29 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
                         side: None,
                     },
                 );
+                if let Row::Line(hunk, line) = cursor.row
+                    && let Some(file) = app
+                        .repository
+                        .as_ref()
+                        .and_then(|view| view.review.files.get(cursor.file))
+                {
+                    let entry = file.hunks[hunk].lines[line];
+                    let prefix = review::code_prefix(" ", ' ', entry, width).chars().count() as u16;
+                    let code_start = x.saturating_add(prefix);
+                    let left = app.carets.review.left(
+                        app.source_line_in(Pane::Main).unwrap_or_default(),
+                        width.saturating_sub(prefix),
+                    );
+                    hits.insert(
+                        Rect::new(x, y, width, 1),
+                        Hit::Source {
+                            row: crate::app::caret::SourceRow::Review(cursor),
+                            side: Some(app.review.line_side(entry)),
+                            left,
+                            code_start,
+                        },
+                    );
+                }
                 if area.width >= 4 && matches!(cursor.row, Row::File | Row::Hunk(_)) {
                     hits.insert(
                         Rect::new(x + 1, y, 1, 1),
@@ -341,6 +381,8 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
             app,
             area.width.saturating_sub(2),
             usize::from(area.height.saturating_sub(2)),
+            area,
+            hits,
         ),
         Pane::Main => review::lines(
             app,
@@ -693,25 +735,6 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             vec![Line::raw("Preparing the configured language server…")],
         ),
         Modal::LanguagePreview { .. } => unreachable!("language preview uses its own layout"),
-        Modal::LanguageTokens { selected, rows, .. } => {
-            let visible = usize::from(area.height.saturating_sub(3));
-            let start = selected.saturating_sub(visible.saturating_sub(1));
-            let mut lines = rows
-                .iter()
-                .enumerate()
-                .skip(start)
-                .take(visible)
-                .map(|(index, token)| {
-                    Line::raw(format!(
-                        "{} {}",
-                        if index == *selected { '›' } else { ' ' },
-                        display_text(&token.name)
-                    ))
-                })
-                .collect::<Vec<_>>();
-            lines.push(Line::raw("↑/↓ select · Enter ask server"));
-            ("Choose symbol", lines)
-        }
         Modal::LanguageHover { text, offset } => {
             let visible = usize::from(area.height.saturating_sub(3));
             let mut lines: Vec<_> = text

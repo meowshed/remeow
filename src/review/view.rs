@@ -461,14 +461,13 @@ impl ReviewView {
         &mut self,
         review: &Review,
         text: &str,
+        byte: usize,
         backwards: bool,
         height: usize,
-    ) -> bool {
-        let Some(start) = self.position() else {
-            return false;
-        };
+    ) -> Option<usize> {
+        let start = self.position()?;
         let len = self.projection.len;
-        for offset in 1..=len {
+        for offset in 0..=len {
             let position = if backwards {
                 (start + len - offset) % len
             } else {
@@ -487,15 +486,38 @@ impl ReviewView {
                 };
                 let file = &review.files[cursor.file];
                 let line = file.hunks[hunk].lines[line];
-                if file.text(line).contains(text) {
+                let side = self.line_side(line);
+                let number = match side {
+                    Side::Base => line.base,
+                    Side::Current => line.current,
+                };
+                let Some(source) = number.and_then(|number| file.source_line(side, number)) else {
+                    continue;
+                };
+                let eligible = |position: &usize| {
+                    offset != 0
+                        || cursor != self.cursor
+                        || if backwards {
+                            *position < byte
+                        } else {
+                            *position > byte
+                        }
+                };
+                let mut positions = source.match_indices(text).map(|(byte, _)| byte);
+                let found = if backwards {
+                    positions.filter(eligible).last()
+                } else {
+                    positions.find(eligible)
+                };
+                if let Some(byte) = found {
                     self.cursor = cursor;
-                    self.column = self.line_side(line);
+                    self.column = side;
                     self.fit(height);
-                    return true;
+                    return Some(byte);
                 }
             }
         }
-        false
+        None
     }
 
     pub(crate) fn cursor(&self) -> Cursor {
@@ -691,14 +713,13 @@ impl ReviewView {
         review: &Review,
         function: bool,
         around: bool,
+        byte: usize,
     ) -> Option<()> {
         let (file, side, selection) = self.source_range(review)?;
         let cursor = self.cursor;
         if function {
             let line = selection.start.saturating_sub(1);
-            let text_line = file.source_line(side, line)?;
-            let indentation = text_line.len() - text_line.trim_start_matches([' ', '\t']).len();
-            let start = file.source_offsets(side, &(line..line + 1))?.start + indentation;
+            let start = file.source_offsets(side, &(line..line + 1))?.start + byte;
             if let Some(scope) = file
                 .syntax(side)
                 .and_then(|syntax| syntax.scope(start, true))

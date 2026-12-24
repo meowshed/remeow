@@ -10,7 +10,7 @@ states: [REQ-0033]
 
 ## Scope
 
-Press `E` or run `:open_editor` from Explore or Review. When an editor
+Press `Leader E` or run `:open_editor` from Explore or Review. When an editor
 adapter is configured, the source pane also exposes **Edit**. From
 a historical position, the usual current-counterpart confirmation applies.
 Without an adapter, ReMeow uses `VISUAL`, `EDITOR` or vi.
@@ -21,7 +21,7 @@ Configure an `editor` with a Starlark module, an optional entry point and
 a list of allowed editor command profiles. The module exports
 `api_version = 1` and defaults to `open_editor(location, context)`.
 The verified `location` supplies the absolute worktree and file paths,
-the repository-relative path, a one-based line and a nullable column.
+the repository-relative path, a one-based line and a one-based byte column.
 
 The recipe returns `mode`, `profile`, `destination`, optional typed
 `args`, an optional `timeout_ms` and an optional `wait_for_editor`.

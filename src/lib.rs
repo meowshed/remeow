@@ -461,6 +461,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     runtime.invalidate();
                 }
+                Update::Yank(text) => {
+                    if let Err(error) = crossterm::execute!(
+                        std::io::stdout(),
+                        crossterm::clipboard::CopyToClipboard::to_clipboard_from(text)
+                    ) {
+                        app.explore.notice = Some(format!("Clipboard unavailable · {error}"));
+                    }
+                    runtime.invalidate();
+                }
                 Update::OpenLink(url) => {
                     let result = runtime.workers.effect(move |cancel| async move {
                         Ok(ReadResult::OpenLink(

@@ -4,6 +4,7 @@
 pub(crate) mod artifacts;
 mod auxiliary;
 pub(crate) mod binding;
+pub(crate) mod caret;
 pub(crate) mod checkpoints;
 pub(crate) mod checks;
 mod chord;
@@ -130,11 +131,6 @@ pub enum Modal {
     LanguagePreview {
         offset: u16,
     },
-    LanguageTokens {
-        action: crate::lsp::Action,
-        selected: usize,
-        rows: Vec<language::Token>,
-    },
     LanguageHover {
         text: String,
         offset: usize,
@@ -195,6 +191,7 @@ pub enum Update {
     DashboardRefresh,
     Checks,
     OpenLink(String),
+    Yank(String),
     InspectArtifact(i64),
     OpenArtifact(crate::vcs::Workspace, i64),
     References,
@@ -205,6 +202,7 @@ pub enum Update {
 }
 
 pub struct App {
+    pub(crate) carets: caret::State,
     pub(crate) workspace: PathBuf,
     pub(crate) backend_choice: crate::vcs::BackendChoice,
     pub(crate) repository: Option<RepositoryView>,
@@ -274,6 +272,7 @@ impl App {
             paired_requested: false,
             auxiliary: auxiliary::Auxiliary::default(),
             explore: Explore::default(),
+            carets: caret::State::default(),
             search: search::State::default(),
             language: language::State::default(),
             markdown_raw: false,
@@ -422,6 +421,7 @@ impl App {
                         self.remember_worktree();
                     }
                     self.explore = Explore::default();
+                    self.carets = caret::State::default();
                     self.zoom = false;
                     self.auxiliary = auxiliary::Auxiliary::default();
                     self.search.quickfix = None;
@@ -439,6 +439,11 @@ impl App {
                     && let Some(error) = self.explore.editor_error.take()
                 {
                     self.explore.notice = Some(error);
+                }
+                self.carets.flash = None;
+                self.carets.remote = None;
+                if self.exact_visual() {
+                    self.clear_exact_selection();
                 }
                 let old = self
                     .repository

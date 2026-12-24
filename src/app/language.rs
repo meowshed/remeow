@@ -31,12 +31,6 @@ pub enum Work {
     Stop,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Token {
-    pub name: String,
-    byte: usize,
-}
-
 pub(crate) struct Preparation {
     pub workspace: Workspace,
     pub id: String,
@@ -58,10 +52,12 @@ struct Coverage {
 
 #[derive(Clone)]
 struct Origin {
+    pane: Pane,
     version: WorkspaceVersion,
     path: PathBuf,
     identity: blake3::Hash,
     line: usize,
+    byte: usize,
 }
 
 struct Pending {
@@ -85,7 +81,6 @@ pub(crate) struct State {
     failed: BTreeMap<lsp::Key, std::time::Instant>,
     diagnostics: BTreeMap<PathBuf, Coverage>,
     pending: Option<Pending>,
-    original_selection: Option<Origin>,
     sequence: u64,
 }
 
@@ -94,6 +89,7 @@ struct Site<'a> {
     text: &'a str,
     identity: blake3::Hash,
     line: usize,
+    byte: usize,
 }
 
 impl Site<'_> {
@@ -108,30 +104,34 @@ impl Site<'_> {
         }
     }
 
-    fn origin(&self, version: WorkspaceVersion) -> Origin {
+    fn origin(&self, version: WorkspaceVersion, pane: Pane) -> Origin {
         Origin {
+            pane,
             version,
             path: self.path.to_owned(),
             identity: self.identity,
             line: self.line,
+            byte: self.byte,
         }
     }
 }
 
 impl App {
     fn language_site(&self) -> Result<Site<'_>, &'static str> {
-        fn from_document(doc: &explore::Document, line: usize) -> Site<'_> {
+        fn from_document(doc: &explore::Document, line: usize, byte: usize) -> Site<'_> {
             Site {
                 path: &doc.path,
                 text: doc.text(),
                 identity: doc.identity(),
                 line,
+                byte,
             }
         }
         fn from_diff(
             file: &crate::review::File,
             side: Side,
             line: usize,
+            byte: usize,
         ) -> Result<Site<'_>, &'static str> {
             if side == Side::Base {
                 return Err("Historical source supports syntax navigation");
@@ -145,19 +145,28 @@ impl App {
                     .source_identity(side)
                     .ok_or("Current source is unavailable")?,
                 line,
+                byte,
             })
         }
         let error = "Open a current source file first";
         match self.focus {
             Pane::Context => match self.auxiliary.context.as_ref().ok_or(error)? {
-                ContextSource::Review { file, side } => {
-                    from_diff(file, *side, self.auxiliary.context_line)
-                }
-                ContextSource::Explore(doc) => Ok(from_document(doc, self.auxiliary.context_line)),
+                ContextSource::Review { file, side } => from_diff(
+                    file,
+                    *side,
+                    self.auxiliary.context_line,
+                    self.caret_byte(Pane::Context),
+                ),
+                ContextSource::Explore(doc) => Ok(from_document(
+                    doc,
+                    self.auxiliary.context_line,
+                    self.caret_byte(Pane::Context),
+                )),
             },
             Pane::Main if self.explore.mode == MajorMode::Explore => Ok(from_document(
                 self.explore.document.as_deref().ok_or(error)?,
                 self.explore.line,
+                self.caret_byte(Pane::Main),
             )),
             Pane::Main => {
                 let view = self.repository.as_ref().ok_or(error)?;
@@ -167,12 +176,20 @@ impl App {
                     Row::Line(hunk, line) => {
                         let row = file.hunks[hunk].lines[line];
                         let side = self.review.line_side(row);
-                        from_diff(file, side, row.current.unwrap_or_default() as usize)
+                        from_diff(
+                            file,
+                            side,
+                            row.current.unwrap_or_default() as usize,
+                            self.caret_byte(Pane::Main),
+                        )
                     }
-                    Row::Hunk(hunk) => {
-                        from_diff(file, Side::Current, file.hunks[hunk].current.start as usize)
-                    }
-                    _ => from_diff(file, Side::Current, 0),
+                    Row::Hunk(hunk) => from_diff(
+                        file,
+                        Side::Current,
+                        file.hunks[hunk].current.start as usize,
+                        0,
+                    ),
+                    _ => from_diff(file, Side::Current, 0, 0),
                 }
             }
             _ => Err(error),
@@ -185,23 +202,17 @@ impl App {
             Some(
                 Modal::LanguagePreview { .. }
                     | Modal::LanguageLoading
-                    | Modal::LanguageTokens { .. }
                     | Modal::LanguageHover { .. }
             )
         ) {
             return Some(matches!(
                 (&self.modal, command),
-                (
-                    Some(Modal::LanguagePreview { .. } | Modal::LanguageTokens { .. }),
-                    Command::Choose
-                ) | (
-                    Some(
-                        Modal::LanguagePreview { .. }
-                            | Modal::LanguageTokens { .. }
-                            | Modal::LanguageHover { .. }
-                    ),
-                    Command::ReviewUp | Command::ReviewDown
-                ) | (_, Command::Close | Command::Help)
+                (Some(Modal::LanguagePreview { .. }), Command::Choose)
+                    | (
+                        Some(Modal::LanguagePreview { .. } | Modal::LanguageHover { .. }),
+                        Command::ReviewUp | Command::ReviewDown
+                    )
+                    | (_, Command::Close | Command::Help)
             ));
         }
         if self.modal.is_some() && !matches!(self.modal, Some(Modal::Prompt(_))) {
@@ -225,36 +236,6 @@ impl App {
 
     pub(super) fn language_action(&mut self, invocation: &Invocation) -> Option<Update> {
         let command = invocation.command;
-        if let Some(Modal::LanguageTokens {
-            action,
-            selected,
-            rows,
-        }) = &mut self.modal
-        {
-            let step = match command {
-                Command::ReviewUp => -1,
-                Command::ReviewDown => 1,
-                _ => 0,
-            };
-            if step != 0 {
-                *selected = selected
-                    .saturating_add_signed(step)
-                    .min(rows.len().saturating_sub(1));
-                return Some(Update::Redraw);
-            }
-            if command == Command::Choose {
-                let byte = rows.get(*selected)?.byte;
-                let action = *action;
-                self.modal = None;
-                let origin = self.language.original_selection.take()?;
-                if !self.valid_origin(&origin) {
-                    return Some(
-                        self.language_notice("Source position changed; choose a symbol again"),
-                    );
-                }
-                return Some(self.language_query(action, byte, String::new(), None, None));
-            }
-        }
         if let Some(Modal::LanguagePreview { offset }) = &mut self.modal {
             match command {
                 Command::ReviewUp => {
@@ -309,21 +290,11 @@ impl App {
                 self.language_notice("Language server unavailable for this source · :lsp_start"),
             );
         }
-        let rows = tokens(site.text.lines().nth(site.line).unwrap_or_default());
-        let update = match rows.as_slice() {
-            [] => self.language_notice("This source line has no symbol"),
-            [row] => self.language_query(action, row.byte, String::new(), None, None),
-            _ => {
-                self.language.original_selection = Some(site.origin(self.repository_version));
-                self.modal = Some(Modal::LanguageTokens {
-                    action,
-                    selected: 0,
-                    rows,
-                });
-                Update::Redraw
-            }
-        };
-        Some(update)
+        if self.source_line_in(self.focus).is_none() {
+            return Some(self.language_notice("Move the caret to a source line"));
+        }
+        let byte = site.byte;
+        Some(self.language_query(action, byte, String::new(), None, None))
     }
 
     fn language_notice(&mut self, message: impl Into<String>) -> Update {
@@ -558,7 +529,7 @@ impl App {
                 .language_notice("Language server unavailable for this source · :lsp_start");
         };
         let document = site.document(language);
-        let origin = site.origin(self.repository_version);
+        let origin = site.origin(self.repository_version, self.focus);
         let line = blast.as_ref().map_or(origin.line, |(key, _)| key.line);
         self.take_obsolete_language_query();
         self.language.sequence += 1;
@@ -625,6 +596,8 @@ impl App {
                 site.path == origin.path
                     && site.identity == origin.identity
                     && site.line == origin.line
+                    && site.byte == origin.byte
+                    && self.focus == origin.pane
             })
     }
 
@@ -856,6 +829,7 @@ impl App {
                     file: Arc::clone(file),
                     side: Side::Current,
                     line,
+                    byte: 0,
                     cursor,
                     version: view.review.generation,
                 })
@@ -864,6 +838,7 @@ impl App {
             location: diff.unwrap_or_else(|| Location::Live {
                 path: site.path.to_owned(),
                 line: Some(line),
+                byte: 0,
                 identity: Some(site.identity),
             }),
             snippet: String::new(),
@@ -885,34 +860,10 @@ fn location_hits(locations: Vec<lsp::Location>) -> Vec<Hit> {
             location: Location::Live {
                 path: location.path,
                 line: Some(location.range.start.line as usize),
+                byte: location.byte,
                 identity: location.identity,
             },
             snippet: location.label,
         })
         .collect()
-}
-
-fn tokens(line: &str) -> Vec<Token> {
-    let mut rows = Vec::new();
-    let mut start = None;
-    for (offset, ch) in line
-        .char_indices()
-        .chain(std::iter::once((line.len(), ' ')))
-    {
-        if ch.is_alphanumeric() || ch == '_' {
-            start.get_or_insert(offset);
-        } else if let Some(byte) = start.take() {
-            let word = &line[byte..offset];
-            if word.starts_with(|first: char| first.is_alphabetic() || first == '_') {
-                rows.push(Token {
-                    name: word.to_owned(),
-                    byte,
-                });
-                if rows.len() == 64 {
-                    break;
-                }
-            }
-        }
-    }
-    rows
 }

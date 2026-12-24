@@ -33,7 +33,7 @@ Press `R` to alternate between Explore and Review. In Explore,
 `Space f` finds a file and `Space /` searches its text. Press `p`
 to pin useful context and `c` to start a directive. In Review,
 `]c` and `[c` move between hunks, `a` marks the displayed hunk
-reviewed, and `v` changes the diff layout.
+reviewed, and `Leader d v` changes the diff layout.
 
 ## Set up one native OpenCode session
 

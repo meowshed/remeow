@@ -317,7 +317,7 @@ impl App {
                     return Update::Unchanged;
                 };
                 let review = Arc::clone(&view.review);
-                self.remember_search_jump(cursor);
+                self.remember_search_jump(cursor, 0);
                 self.focus = Pane::Main;
                 self.mode = Mode::Normal;
                 self.zoom = false;
@@ -814,6 +814,7 @@ mod tests {
             path: path.into(),
             range: Range::new(Position::new(line, 0), Position::new(line, 3)),
             label: String::new(),
+            byte: 0,
             identity: None,
         };
         app.finish_blast(

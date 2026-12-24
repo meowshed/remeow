@@ -264,25 +264,17 @@ impl App {
                 }
             }
             Command::LanguageDefinition | Command::LanguageContext => {
-                let rows = metadata
+                let byte = source.byte() + self.caret_byte(self.focus);
+                let choice = metadata
                     .links(source.line())
+                    .find(|link| link.bytes.contains(&byte))
                     .cloned()
-                    .map(Choice::Link)
-                    .collect::<Vec<_>>();
+                    .map(Choice::Link);
                 let context = command == Command::LanguageContext;
-                match rows.as_slice() {
-                    [] => self.markdown_notice("No supported repository reference on this line"),
-                    [choice] => self.markdown_choose(&origin, choice.clone(), context),
-                    _ => {
-                        self.modal = Some(Modal::Markdown(Picker {
-                            origin,
-                            rows,
-                            selected: 0,
-                            outline: false,
-                            context,
-                        }));
-                        Update::Redraw
-                    }
+                if let Some(choice) = choice {
+                    self.markdown_choose(&origin, choice, context)
+                } else {
+                    self.markdown_notice("Move the caret onto a repository reference")
                 }
             }
             Command::MarkdownPin => {
@@ -333,6 +325,7 @@ impl App {
                     Place::Source {
                         path: origin.path.clone(),
                         line: heading.line,
+                        byte: 0,
                     },
                     Navigation::New,
                 );
@@ -386,7 +379,7 @@ impl App {
                         })
                 }) {
                     let review = Arc::clone(&view.review);
-                    self.remember_search_jump(cursor);
+                    self.remember_search_jump(cursor, 0);
                     self.review
                         .reveal(&review, cursor, side, self.review_height());
                     return Update::Redraw;

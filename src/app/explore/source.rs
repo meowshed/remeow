@@ -161,6 +161,7 @@ impl Document {
 pub struct SourceRequest {
     pub path: PathBuf,
     pub line: usize,
+    pub byte: usize,
     pub(in crate::app) navigation: super::Navigation,
     pub(in crate::app) expected: Option<blake3::Hash>,
     pub(in crate::app) selection_end: Option<usize>,
@@ -287,6 +288,7 @@ impl Request {
                     SourceRequest {
                         path,
                         line,
+                        byte: 0,
                         navigation,
                         expected: None,
                         selection_end,
@@ -491,6 +493,7 @@ fn mutate(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EditorRequest {
+    pub byte: usize,
     pub(crate) workspace: Workspace,
     pub path: PathBuf,
     pub line: usize,
@@ -533,9 +536,18 @@ impl EditorRequest {
         let (program, flags) = words
             .split_first()
             .ok_or_else(|| io::Error::other("editor command is empty"))?;
+        let position = if Path::new(&program.value)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| matches!(name, "vi" | "vim" | "nvim" | "gvim"))
+        {
+            format!("+call cursor({},{})", self.line + 1, self.byte + 1)
+        } else {
+            format!("+{}", self.line + 1)
+        };
         let status = std::process::Command::new(&program.value)
             .args(flags.iter().map(|word| &word.value))
-            .arg(format!("+{}", self.line + 1))
+            .arg(position)
             .arg(self.workspace.root.join(Path::new(&self.path)))
             .current_dir(&self.workspace.root)
             .status()?;

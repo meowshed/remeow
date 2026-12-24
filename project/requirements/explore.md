@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: explore
-revised: 2026-12-22
+revised: 2026-12-24
 ---
 
 # Explore requirements
@@ -57,3 +57,46 @@ Verification and scope are specified in [#18](https://github.com/meowshed/remeow
 Remeow MUST apply configured language-server navigation and diagnostics to the document version and revision side they represent.
 
 Verification and scope are specified in [#19](https://github.com/meowshed/remeow/issues/19), [#193](https://github.com/meowshed/remeow/issues/193) and [#196](https://github.com/meowshed/remeow/issues/196).
+
+## REQ-0058
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/app/caret.rs, src/ui/review.rs, tests/pty.rs]
+
+ReMeow MUST expose a visible source caret with grapheme-safe Vim navigation,
+precise language-server requests and source destinations in its reading panes.
+
+Verification and scope are specified in [#199](https://github.com/meowshed/remeow/issues/199).
+
+## REQ-0059
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/app/caret.rs, src/ui/review.rs]
+
+ReMeow MUST support character, line and rectangular source selections with
+visible feedback, contextual review actions and exact text copying.
+
+Verification and scope are specified in [#201](https://github.com/meowshed/remeow/issues/201).
+
+## REQ-0060
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/app/caret.rs, src/ui/review.rs]
+
+ReMeow MUST provide labelled visible-source jumps, including character
+motions, with temporary match highlighting and an unobstructed reading view
+after the jump completes.
+
+Verification and scope are specified in [#202](https://github.com/meowshed/remeow/issues/202).

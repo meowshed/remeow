@@ -368,6 +368,7 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
     named(&mut app, "mouse_toggle");
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
 
+    press(&mut app, ' ');
     press(&mut app, 'e');
     assert_eq!(app.focus, Pane::Sidebar);
     render(&mut app);

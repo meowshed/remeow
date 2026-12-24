@@ -85,7 +85,9 @@ pub(super) fn list(
     if lines.is_empty() {
         lines.push(Line::raw("No protected regions"));
     } else {
-        lines.push(Line::raw("Enter evidence · o source · Ctrl-x unprotect"));
+        lines.push(Line::raw(
+            "Enter evidence · Leader d o source · Ctrl-x unprotect",
+        ));
     }
     lines
 }

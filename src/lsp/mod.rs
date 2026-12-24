@@ -237,6 +237,7 @@ pub(crate) enum Intent {
 pub(crate) struct Location {
     pub path: PathBuf,
     pub range: Range,
+    pub byte: usize,
     pub label: String,
     pub identity: Option<blake3::Hash>,
 }
@@ -754,6 +755,7 @@ impl<'a> Server<'a> {
                 locations.push(Location {
                     path,
                     range,
+                    byte: 0,
                     label,
                     identity: None,
                 });
@@ -856,6 +858,7 @@ fn verified_locations(
             if !source.valid_range(location.range, encoding) {
                 return None;
             }
+            location.byte = source.line_byte(location.range.start, encoding)?;
             location.identity = Some(source.identity);
             Some(location)
         })
