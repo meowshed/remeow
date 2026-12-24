@@ -333,3 +333,19 @@ retain the review history, and leave open threads and Git state intact.
 Interrupted agent launches MUST preserve a recovery record before the external
 operation, resume the observed binding when available, and require explicit
 reconciliation before repeating an uncertain launch.
+
+## REQ-0074
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#224](https://github.com/meowshed/remeow/issues/224)
+- tests: [src/markdown.rs, src/ui/syntax.rs, tests/pty.rs]
+
+ReMeow MUST retain exact source cell coordinates when decorating Markdown
+markup and switching between raw and formatted views. Caret, mouse, Flash,
+Visual selection and wrapping MUST refer to those coordinates consistently.
+Link navigation MUST use the parsed source range under the caret, preserving
+explicit selection for ambiguous overlaps and exact revision identity for
+historical references.

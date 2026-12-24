@@ -264,16 +264,26 @@ impl App {
             }
             Command::LanguageDefinition | Command::LanguageContext => {
                 let byte = source.byte() + self.caret_byte(self.focus);
-                let choice = metadata
+                let choices: Vec<_> = metadata
                     .links(source.line())
-                    .find(|link| link.bytes.contains(&byte))
+                    .filter(|link| link.bytes.contains(&byte))
                     .cloned()
-                    .map(Choice::Link);
+                    .map(Choice::Link)
+                    .collect();
                 let context = command == Command::LanguageContext;
-                if let Some(choice) = choice {
-                    self.markdown_choose(&origin, choice, context)
-                } else {
-                    self.markdown_notice("Move the caret onto a repository reference")
+                match choices.as_slice() {
+                    [choice] => self.markdown_choose(&origin, choice.clone(), context),
+                    [] => self.markdown_notice("Move the caret onto a repository reference"),
+                    _ => {
+                        self.modal = Some(Modal::Markdown(Picker {
+                            origin,
+                            rows: choices,
+                            selected: 0,
+                            outline: false,
+                            context,
+                        }));
+                        Update::Redraw
+                    }
                 }
             }
             Command::MarkdownPin => {
@@ -341,7 +351,7 @@ impl App {
             Ok(value) => value,
             Err(error) => return self.markdown_notice(error),
         };
-        if origin.side == Side::Base {
+        if origin.side == Side::Base || self.historical() {
             if destination.path != origin.path {
                 return self
                     .markdown_notice("Open the current document to follow a cross-file reference");
@@ -370,7 +380,7 @@ impl App {
                 let file_index = self.review.cursor().file;
                 if let Some(row) = u32::try_from(line)
                     .ok()
-                    .and_then(|line| file.row_for_source(Side::Base, line))
+                    .and_then(|line| file.row_for_source(side, line))
                 {
                     let cursor = Cursor {
                         file: file_index,
@@ -380,6 +390,7 @@ impl App {
                     self.remember_search_jump(cursor, 0);
                     self.review
                         .reveal(&review, cursor, side, self.review_height());
+                    self.set_caret_byte(0);
                     return Update::Redraw;
                 }
             }

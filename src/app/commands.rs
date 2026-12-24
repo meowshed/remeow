@@ -43,8 +43,6 @@ impl App {
                     | Command::OpenSource
                     | Command::OpenContext
                     | Command::LanguageStart
-                    | Command::LanguageDefinition
-                    | Command::LanguageContext
                     | Command::LanguageReferences
                     | Command::LanguageImplementations
                     | Command::LanguageHover
@@ -55,6 +53,14 @@ impl App {
             )
         {
             return false;
+        }
+        if self.historical()
+            && matches!(
+                command,
+                Command::LanguageDefinition | Command::LanguageContext
+            )
+        {
+            return self.markdown_available(command).unwrap_or(false);
         }
         if let Some(available) = self.history_available(command) {
             return available;

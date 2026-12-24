@@ -2,8 +2,8 @@
 id: SPC-0031
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0037]
+revised: 2026-12-24
+states: [REQ-0037, REQ-0074]
 ---
 
 # Markdown review
@@ -20,7 +20,13 @@ checkpoints use the original source.
 The outline follows ATX and Setext headings at document level. A section
 extends to the next heading at the same or a higher level. Display edits
 cover heading markers, task boxes, table separators and code fences.
-Raw and formatted views preserve line breaks and source numbering.
+Raw and formatted views preserve line breaks, source numbering and cell
+columns. Supported ASCII markup tokens have width-preserving decorations: a
+heading marker becomes a vertical rule, a task box becomes a glyph with the
+remaining source cells retained, and table delimiters and fences use rules.
+The same projection is used with a caret, selection, Flash labels, wrapping,
+scrolling and either comparison side. Unsupported tokens remain readable raw
+source.
 
 ## Behaviour
 
@@ -51,8 +57,9 @@ path, a heading fragment, a line such as `#L7`, a range such as `#L7-L9`
 or a unique parsed Rust symbol such as `src/lib.rs#symbol=run`.
 An inline code span such as `src/lib.rs:7` also supplies a line reference.
 The main pane selects the range and records the jump. Context shows its
-starting line, preserving the main pane. When a line has several links,
-the picker lets the reviewer choose one. Heading fragments support
+starting line, preserving the main pane. When several links occupy a line, `gd` and `gD` follow the parsed source
+range under the caret. An ambiguous overlapping range opens a picker. A
+caret outside every link displays a navigation hint. Heading fragments support
 lowercase names such as `#error-handling` and duplicate suffixes such as
 `#error-handling-1`, a subset of
 [GitHub section links](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links).

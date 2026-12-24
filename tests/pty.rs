@@ -3086,6 +3086,82 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
 }
 
 #[test]
+fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let document = "# SPEC_TITLE\n\n- [x] 界 [first](./a.rs) [second](./b.rs)\n\n[LOCAL_REFERENCE](#target-heading)\n\n## Target heading\n";
+    fs::write(root.join("spec.md"), document)?;
+    fs::write(root.join("a.rs"), "FIRST_DESTINATION\n")?;
+    fs::write(root.join("b.rs"), "SECOND_DESTINATION\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "spec"])?;
+    let config = area.path().join("config.star");
+    fs::write(&config, "settings = config(mouse_capture = True)\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("No changed files")?;
+    terminal.send(b":open spec.md\r")?;
+    terminal.expect_visible("✓  ")?;
+    terminal.expect_visible("[second](./b.rs)")?;
+    let click_second = |terminal: &mut Pty| -> io::Result<()> {
+        let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
+        parser.process(&terminal.output);
+        let contents = parser.screen().contents();
+        let (row, column) = contents
+            .lines()
+            .enumerate()
+            .find_map(|(row, text)| {
+                let byte = text.find("[second]")? + 1;
+                Some((
+                    row + 1,
+                    unicode_width::UnicodeWidthStr::width(&text[..byte]) + 1,
+                ))
+            })
+            .expect("rendered second link");
+        terminal.send(format!("\x1b[<0;{column};{row}M\x1b[<0;{column};{row}mgd").as_bytes())
+    };
+    click_second(&mut terminal)?;
+    terminal.expect_visible("SECOND_DESTINATION")?;
+    terminal.send(b"\x0f")?;
+    terminal.expect_visible("[second](./b.rs)")?;
+    terminal.expect_visible("✓  ")?;
+    terminal.send(b" M")?;
+    terminal.expect_visible("- [x] 界")?;
+    click_second(&mut terminal)?;
+    terminal.expect_visible("SECOND_DESTINATION")?;
+    terminal.send(b"R:compare_commit HEAD\r")?;
+    terminal.expect_visible("Historical")?;
+    terminal.expect_visible("LOCAL_REFERENCE")?;
+    terminal.send(b"/LOCAL_REFERENCE\rgdcHISTORICAL_HEADING\r")?;
+    terminal.expect_visible("Directive saved")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
+    let store = Store::open_in(
+        &area.path().join("state/remeow"),
+        &workspace,
+        Retention::default(),
+    )
+    .map_err(io::Error::other)?;
+    let session = store.session("default").map_err(io::Error::other)?.unwrap();
+    let directive = &session.state.directives[0].directive;
+    assert_eq!(directive.location.side, remeow::packet::Side::Revision);
+    assert_eq!(
+        directive.location.excerpt.as_deref(),
+        Some("## Target heading\n")
+    );
+
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");
