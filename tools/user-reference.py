@@ -5,6 +5,7 @@
 """Generate and verify offline reference material using the built CLI."""
 
 import argparse
+import difflib
 import json
 import os
 import re
@@ -26,9 +27,18 @@ def run(binary, env, cwd, *args):
     ).stdout.rstrip()
 
 
+def normalize_help(text):
+    # Clap uses the actual invocation filename in the synopsis. The
+    # portable reference describes the same command on Unix and Windows.
+    return "\n".join(
+        re.sub(r"^Usage: remeow\.exe(?=\s|$)", "Usage: remeow", line.rstrip())
+        for line in text.splitlines()
+    )
+
+
 def help_tree(binary, env, cwd, path=()):
     """Follow visible Clap commands recursively; hidden commands stay hidden."""
-    help_text = "\n".join(line.rstrip() for line in run(binary, env, cwd, *path, "--help").splitlines())
+    help_text = normalize_help(run(binary, env, cwd, *path, "--help"))
     pages = [(path, help_text)]
     lines = help_text.splitlines()
     if "Commands:" in lines:
@@ -157,8 +167,12 @@ def main():
     for relative, content in generated.items():
         path = options.output / relative
         if options.check:
-            if not path.is_file() or path.read_text(encoding="utf-8") != content:
+            actual = path.read_text(encoding="utf-8") if path.is_file() else ""
+            if actual != content:
                 stale.append(relative)
+                if len(stale) == 1:
+                    difference = list(difflib.unified_diff(actual.splitlines(), content.splitlines(), fromfile=relative, tofile="generated", n=1))
+                    print("\n".join(difference[:30]))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8", newline="\n")

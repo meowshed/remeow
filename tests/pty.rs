@@ -284,6 +284,24 @@ impl Pty {
             session_flags(actual.local_flags),
             session_flags(self.baseline.local_flags)
         );
+        // Linux's kernel termios ABI defines fewer control-character slots
+        // than musl's libc representation. The unused tail is not restored
+        // terminal state; compare every named Linux control character.
+        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        {
+            use nix::sys::termios::SpecialCharacterIndices::*;
+            for character in [
+                VINTR, VQUIT, VERASE, VKILL, VEOF, VTIME, VMIN, VSWTC, VSTART, VSTOP, VSUSP, VEOL,
+                VREPRINT, VDISCARD, VWERASE, VLNEXT, VEOL2,
+            ] {
+                let index = character as usize;
+                assert_eq!(
+                    actual.control_chars[index], self.baseline.control_chars[index],
+                    "control character {index}"
+                );
+            }
+        }
+        #[cfg(not(all(target_os = "linux", target_env = "musl")))]
         assert_eq!(actual.control_chars, self.baseline.control_chars);
         assert_eq!(cfgetispeed(&actual), cfgetispeed(&self.baseline));
         assert_eq!(cfgetospeed(&actual), cfgetospeed(&self.baseline));
