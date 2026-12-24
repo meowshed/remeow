@@ -231,3 +231,61 @@ existing workspace opt-in. The reviewer MUST be able to override a saved
 decision explicitly. Distinct worktree roots and language profiles MUST
 retain independent choices. Each TUI and the shared daemon MUST support up
 to 64 active servers.
+
+## REQ-0087
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#255](https://github.com/meowshed/remeow/issues/255)
+- tests: [src/lsp/tests.rs, tests/pty.rs]
+
+ReMeow MUST request declarations and type definitions from the active
+language server at the current source caret, negotiate support, verify
+returned locations, open one destination directly and expose multiple
+destinations through Quickfix.
+
+## REQ-0088
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#256](https://github.com/meowshed/remeow/issues/256)
+- tests: [src/lsp/tests.rs, tests/pty.rs]
+
+ReMeow MUST provide a focused-document symbol picker supporting hierarchical
+and flat results, qualified names and kinds, with syntax-derived fallback
+for supported grammars when the LSP provider is unavailable. Historical
+source MUST use the inspected bytes. Workspace symbol search MUST offer
+local text search when the provider is unavailable.
+
+## REQ-0089
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#257](https://github.com/meowshed/remeow/issues/257)
+- tests: [src/lsp/tests.rs, tests/pty.rs]
+
+ReMeow MUST debounce document-highlight queries, display exact source
+occurrences of the symbol under the caret, distinguish text/read/write
+evidence and navigate in either direction. A missing provider MUST use
+whole-word matches in the focused source. Occurrence navigation MUST
+preserve the separate source-search query.
+
+## REQ-0090
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#259](https://github.com/meowshed/remeow/issues/259)
+- tests: [src/app/search/provider.rs, tests/pty.rs]
+
+ReMeow MUST support search over Git-tracked working source, the displayed
+Main and Context sources and configurable TODO-style markers, using verified
+locations and the shared picker actions. In a non-Git workspace the
+tracked-source scope MUST expose its repository-search fallback.

@@ -3,7 +3,7 @@ id: SPC-0029
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0017, REQ-0081, REQ-0086]
+states: [REQ-0017, REQ-0081, REQ-0086, REQ-0087, REQ-0088, REQ-0089]
 ---
 
 # Language servers
@@ -11,7 +11,7 @@ states: [REQ-0017, REQ-0081, REQ-0086]
 ## Scope
 
 Explore, Review and Context can request definitions, references,
-implementations and hover information for current source. Active language
+implementations, declarations, type definitions, document symbols, occurrences and hover information for current source. Active language
 servers also populate workspace-symbol search and report diagnostics for
 known document versions.
 
@@ -74,6 +74,33 @@ fingerprints. Diagnostics appear as `!` in the current source gutter. A
 focused diagnostic is available in the status line. Reports require the
 server's document version to match an open observation. The rendered source
 must match that observation's contents before the gutter displays a report.
+
+### Additional navigation
+
+Leader `N D` requests the declaration and Leader `N t` the type definition
+under the caret. Single decoded destinations jump directly; multiple
+locations appear in Quickfix. The server capability and negotiated positions
+apply to both location and location-link results. Historical source keeps
+syntax navigation.
+
+Leader `N s` opens document symbols. Hierarchical symbols retain qualified
+parent names; flat symbol information retains its container. The picker
+shows symbol kinds and exact selection coordinates. If the provider is
+unavailable, the same picker searches the Rust or Markdown syntax scopes
+for the focused source. Historical snapshots use their inspected syntax.
+Leader `s` and Leader `N S` search workspace symbols. An unavailable
+provider switches to local literal text search while retaining the query.
+
+On a settled source caret, an idle language client requests
+`textDocument/documentHighlight`. Current text, read and write locations
+receive distinct underline styles. Exact source fingerprints and negotiated
+offsets guard the report; stale replies are discarded. Interactive requests
+supersede highlight work, including requests from other readers of the same
+daemon connection. Explicit occurrence navigation has interactive priority.
+When the provider is unavailable, the focused
+source uses whole-word occurrences. `[w` and `]w` navigate the same
+occurrences with wraparound and preserve the source-search query and jump
+history.
 
 ## Failure paths
 

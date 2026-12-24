@@ -87,6 +87,36 @@ struct Pending {
     hierarchy: Option<super::hierarchy::RequestId>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct OccurrenceSite {
+    key: super::caret::LineKey,
+    identity: blake3::Hash,
+    version: WorkspaceVersion,
+    byte: usize,
+    offset: usize,
+    word: String,
+}
+
+struct OccurrenceReport {
+    site: OccurrenceSite,
+    items: Vec<lsp::Occurrence>,
+}
+
+impl OccurrenceReport {
+    fn applies(&self, site: &OccurrenceSite) -> bool {
+        self.site.version == site.version
+            && self.site.identity == site.identity
+            && self.site.key.path == site.key.path
+            && self.site.key.pane == site.key.pane
+            && self.site.key.side == site.key.side
+            && (self.site == *site
+                || self
+                    .items
+                    .iter()
+                    .any(|item| item.bytes.contains(&site.offset)))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub ticket: Option<Ticket>,
@@ -106,6 +136,9 @@ pub(crate) struct State {
     semantic: BTreeMap<PathBuf, SemanticCoverage>,
     pending: Option<Pending>,
     sequence: u64,
+    occurrence_candidate: Option<(OccurrenceSite, std::time::Instant)>,
+    occurrence_report: Option<OccurrenceReport>,
+    occurrence_motion: Option<(OccurrenceSite, bool)>,
 }
 
 struct Site<'a> {
@@ -261,12 +294,17 @@ impl App {
             return None;
         }
         match command {
+            Command::OccurrenceNext | Command::OccurrencePrevious => {
+                Some(self.source_line_in(self.focus).is_some())
+            }
             Command::LanguageStart => Some(self.repository.is_some()),
             Command::LanguageStop => Some(!self.language.active.is_empty()),
             Command::LanguageDefinition
             | Command::LanguageContext
             | Command::LanguageReferences
             | Command::LanguageImplementations
+            | Command::LanguageDeclaration
+            | Command::LanguageTypeDefinition
             | Command::LanguageHover
             | Command::DiagnosticNext
             | Command::DiagnosticPrevious => {
@@ -302,6 +340,9 @@ impl App {
             return Some(Update::Redraw);
         }
         let action = match command {
+            Command::OccurrenceNext | Command::OccurrencePrevious => {
+                return Some(self.occurrence_motion(command == Command::OccurrencePrevious));
+            }
             Command::LanguageStart => return Some(self.prepare_language()),
             Command::LanguageStop => {
                 self.language.stopped_workspace = self
@@ -324,6 +365,8 @@ impl App {
             Command::LanguageContext => Action::ContextDefinition,
             Command::LanguageReferences => Action::References,
             Command::LanguageImplementations => Action::Implementations,
+            Command::LanguageDeclaration => Action::Declaration,
+            Command::LanguageTypeDefinition => Action::TypeDefinition,
             Command::LanguageHover => Action::Hover,
             Command::DiagnosticNext | Command::DiagnosticPrevious => {
                 return Some(self.jump_diagnostic(command == Command::DiagnosticPrevious));
@@ -349,6 +392,230 @@ impl App {
     fn language_notice(&mut self, message: impl Into<String>) -> Update {
         self.language.notice = Some(message.into());
         Update::Redraw
+    }
+
+    fn occurrence_source(&self) -> Option<ContextSource> {
+        if self.focus == Pane::Context {
+            return self.auxiliary.context.clone();
+        }
+        if self.focus != Pane::Main {
+            return None;
+        }
+        if self.explore.mode == MajorMode::Explore {
+            return self
+                .explore
+                .document
+                .as_deref()
+                .cloned()
+                .map(ContextSource::Explore);
+        }
+        let (key, _, _) = self.thread_site()?;
+        let file = self
+            .repository
+            .as_ref()?
+            .review
+            .files
+            .get(self.review.cursor().file)?
+            .clone();
+        Some(ContextSource::Review {
+            file,
+            side: key.side,
+        })
+    }
+
+    fn occurrence_site(&self) -> Option<OccurrenceSite> {
+        let (key, identity, _) = self.thread_site()?;
+        let source = self.occurrence_source()?;
+        let text = source.line(key.line)?;
+        let byte = self.caret_byte(self.focus);
+        let word = text
+            .get(super::caret::keyword_range(text, byte)?)?
+            .to_owned();
+        let (_, start) = source.syntax_site(key.line);
+        Some(OccurrenceSite {
+            key,
+            identity,
+            version: self.repository_version,
+            byte,
+            offset: start + byte,
+            word,
+        })
+    }
+
+    fn local_occurrences(&self, site: &OccurrenceSite) -> Vec<lsp::Occurrence> {
+        let Some(source) = self.occurrence_source() else {
+            return Vec::new();
+        };
+        let Ok(Some(pattern)) = super::source_search::compile(&site.word, true, true, true) else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        for line in 0..source.len() {
+            let Some(text) = source.line(line) else {
+                continue;
+            };
+            let (_, offset) = source.syntax_site(line);
+            for found in pattern.find_iter(text) {
+                items.push(lsp::Occurrence {
+                    bytes: offset + found.start()..offset + found.end(),
+                    line,
+                    byte: found.start(),
+                    kind: 1,
+                });
+                if items.len() >= super::source_search::MAX_MATCHES {
+                    return items;
+                }
+            }
+        }
+        items
+    }
+
+    pub(crate) fn occurrence_tick(&mut self) -> Update {
+        if self.modal.is_some()
+            || self.mode != super::Mode::Normal
+            || self.language.ticket.is_some()
+        {
+            return Update::Unchanged;
+        }
+        let Some(site) = self.occurrence_site() else {
+            self.language.occurrence_candidate = None;
+            self.language.occurrence_report = None;
+            self.language.occurrence_motion = None;
+            return Update::Unchanged;
+        };
+        if self
+            .language
+            .occurrence_report
+            .as_ref()
+            .is_some_and(|report| report.applies(&site))
+        {
+            return Update::Unchanged;
+        }
+        self.language.occurrence_report = None;
+        let now = std::time::Instant::now();
+        if self
+            .language
+            .occurrence_candidate
+            .as_ref()
+            .is_none_or(|(last, _)| last != &site)
+        {
+            self.language.occurrence_candidate = Some((site, now));
+            self.language.occurrence_motion = None;
+            return Update::Unchanged;
+        }
+        if self
+            .language
+            .occurrence_candidate
+            .as_ref()
+            .is_some_and(|(_, since)| now.duration_since(*since) < Duration::from_millis(150))
+            || self.language.pending.is_some()
+        {
+            return Update::Unchanged;
+        }
+        self.request_occurrences(site)
+    }
+
+    fn request_occurrences(&mut self, site: OccurrenceSite) -> Update {
+        if self
+            .language_site()
+            .is_ok_and(|source| self.language_client(source.path).is_some())
+        {
+            let action = if self.language.occurrence_motion.is_some() {
+                Action::OccurrenceNavigation
+            } else {
+                Action::Highlights
+            };
+            return self.language_query(action, site.byte, String::new(), None, None);
+        }
+        let items = self.local_occurrences(&site);
+        self.finish_occurrences(site, items)
+    }
+
+    fn occurrence_motion(&mut self, backwards: bool) -> Update {
+        let Some(site) = self.occurrence_site() else {
+            return Update::Unchanged;
+        };
+        if self
+            .language
+            .occurrence_report
+            .as_ref()
+            .is_some_and(|report| report.applies(&site))
+        {
+            return self.navigate_occurrences(&site, backwards);
+        }
+        self.language.occurrence_candidate = Some((site.clone(), std::time::Instant::now()));
+        self.language.occurrence_motion = Some((site.clone(), backwards));
+        if self.language.pending.as_ref().is_some_and(|pending| {
+            pending.action == Action::OccurrenceNavigation && self.valid_language_reply(pending)
+        }) {
+            return Update::Unchanged;
+        }
+        self.request_occurrences(site)
+    }
+
+    fn finish_occurrences(&mut self, site: OccurrenceSite, items: Vec<lsp::Occurrence>) -> Update {
+        self.language.occurrence_report = Some(OccurrenceReport {
+            site: site.clone(),
+            items,
+        });
+        if let Some((origin, backwards)) = self.language.occurrence_motion.take()
+            && origin == site
+        {
+            return self.navigate_occurrences(&site, backwards);
+        }
+        Update::Redraw
+    }
+
+    fn navigate_occurrences(&mut self, site: &OccurrenceSite, backwards: bool) -> Update {
+        let Some(report) = self.language.occurrence_report.as_ref() else {
+            return Update::Unchanged;
+        };
+        let items = &report.items;
+        let target = if backwards {
+            items
+                .iter()
+                .rev()
+                .find(|item| item.bytes.end <= site.offset)
+                .or_else(|| items.last())
+        } else {
+            items
+                .iter()
+                .find(|item| item.bytes.start > site.offset)
+                .or_else(|| items.first())
+        };
+        let Some(item) = target else {
+            return self.language_notice("No symbol occurrences");
+        };
+        self.jump_occurrence(item.line, item.byte)
+    }
+
+    pub(crate) fn occurrence_ranges(
+        &self,
+        key: &super::caret::LineKey,
+        identity: Option<blake3::Hash>,
+        offset: usize,
+        len: usize,
+    ) -> &[lsp::Occurrence] {
+        let Some(report) = self.language.occurrence_report.as_ref() else {
+            return &[];
+        };
+        if Some(report.site.identity) != identity
+            || report.site.key.path != key.path
+            || report.site.key.side != key.side
+            || report.site.key.pane != key.pane
+            || report.site.version != self.repository_version
+        {
+            return &[];
+        }
+        let first = report
+            .items
+            .iter()
+            .position(|item| item.bytes.end > offset)
+            .unwrap_or(report.items.len());
+        let last = report
+            .items
+            .partition_point(|item| item.bytes.start < offset + len);
+        &report.items[first..last.max(first)]
     }
 
     fn language_preparation(&self) -> Result<Preparation, &'static str> {
@@ -751,7 +1018,9 @@ impl App {
             blast,
             hierarchy: None,
         });
-        self.language.notice = None;
+        if action != Action::Highlights {
+            self.language.notice = None;
+        }
         Update::Language(Work::Send)
     }
 
@@ -825,18 +1094,22 @@ impl App {
         let Some(picker) = &self.search.picker else {
             return Update::Unchanged;
         };
-        let (id, query) = (picker.id, picker.query.clone());
-        let error = match self.language_site() {
-            Err(message) => Some(message),
-            Ok(site) if self.language_client(site.path).is_none() => {
-                Some("Workspace symbols require an active language server · :lsp_start")
-            }
-            Ok(_) => None,
-        };
-        if let Some(error) = error {
-            return self.picker_batch(search::Batch::Done(id, search::Status::Error(error.into())));
+        let (id, query, action) = (
+            picker.id,
+            picker.query.clone(),
+            if picker.scope == search::Scope::DocumentSymbols {
+                Action::DocumentSymbols
+            } else {
+                Action::Symbols
+            },
+        );
+        let eligible = self
+            .language_site()
+            .is_ok_and(|site| self.language_client(site.path).is_some());
+        if !eligible {
+            return self.fallback_symbols(id);
         }
-        self.language_query(Action::Symbols, 0, query, Some(id), None)
+        self.language_query(action, 0, query, Some(id), None)
     }
 
     pub(crate) fn language_send_failed(&mut self, error: io::Error) -> Update {
@@ -892,6 +1165,8 @@ impl App {
                     return Update::Unchanged;
                 };
                 active.ready = true;
+                self.language.occurrence_report = None;
+                self.language.occurrence_candidate = None;
                 let label = active.plan.key.id.clone();
                 self.language_notice(format!("LSP ready · {label}"))
             }
@@ -997,6 +1272,23 @@ impl App {
                     }
                     return Update::Unchanged;
                 }
+                if matches!(
+                    pending.action,
+                    Action::Highlights | Action::OccurrenceNavigation
+                ) {
+                    let Some(site) = self.occurrence_site() else {
+                        return Update::Unchanged;
+                    };
+                    let items = match result {
+                        Ok(lsp::Answer::Highlights(items)) => items,
+                        Err(error) if error.to_string() == lsp::HIGHLIGHT_DEFERRED => {
+                            return Update::Unchanged;
+                        }
+                        Err(_) => self.local_occurrences(&site),
+                        _ => Vec::new(),
+                    };
+                    return self.finish_occurrences(site, items);
+                }
                 if let Some(id) = pending.hierarchy {
                     return self.hierarchy_reply(id, result);
                 }
@@ -1007,19 +1299,24 @@ impl App {
                 if let Some(picker) = pending.picker {
                     match result {
                         Ok(lsp::Answer::Locations(locations)) => {
+                            let partial = locations.partial;
+                            let capped = locations.items.len() >= 200;
                             let rows = location_hits(locations.items);
                             let first = self.picker_batch(search::Batch::Hits(picker, rows));
                             self.picker_batch(search::Batch::Done(
                                 picker,
                                 search::Status::Ready {
-                                    result_limit: false,
-                                    scan_limit: false,
+                                    result_limit: capped,
+                                    scan_limit: partial,
                                     skipped: 0,
                                 },
                             ));
                             return first;
                         }
                         Ok(_) => return Update::Unchanged,
+                        Err(error) if error.to_string().contains("does not support") => {
+                            return self.fallback_symbols(picker);
+                        }
                         Err(error) => {
                             return self.picker_batch(search::Batch::Done(
                                 picker,
@@ -1046,7 +1343,10 @@ impl App {
                         if rows.len() == 1
                             && matches!(
                                 pending.action,
-                                Action::Definition | Action::ContextDefinition
+                                Action::Definition
+                                    | Action::ContextDefinition
+                                    | Action::Declaration
+                                    | Action::TypeDefinition
                             )
                         {
                             return self.open_search_hit(
@@ -1056,7 +1356,7 @@ impl App {
                         }
                         self.install_quickfix(rows, 0)
                     }
-                    Ok(lsp::Answer::Hierarchy(_)) => Update::Unchanged,
+                    Ok(lsp::Answer::Hierarchy(_) | lsp::Answer::Highlights(_)) => Update::Unchanged,
                     Err(error) => self.language_notice(error.to_string()),
                 }
             }

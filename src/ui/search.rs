@@ -43,7 +43,18 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     let block = Block::default()
         .border_set(app.settings.theme.border_style.symbols())
         .borders(Borders::ALL)
-        .title(picker.scope.label())
+        .title(
+            if picker.scope == Scope::Tracked
+                && app
+                    .repository
+                    .as_ref()
+                    .is_some_and(|view| !view.comparison.workspace.is_git())
+            {
+                "Live grep · Repo (tracked scope unavailable)"
+            } else {
+                picker.scope.label()
+            },
+        )
         .style(style);
     let inner = block.inner(panel);
     frame.render_widget(block, panel);
@@ -56,8 +67,12 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         } => {
             let mut status = if !matches!(picker.scope, Scope::Files | Scope::Jumps)
                 && picker.query.is_empty()
+                && picker.rows.is_empty()
+                && picker.scope != Scope::Todos
+                && picker.scope != Scope::DocumentSymbols
+                && picker.scope != Scope::SyntaxSymbols
             {
-                if picker.scope == Scope::Symbols || picker.options.literal {
+                if picker.scope.is_symbols() || picker.options.literal {
                     "Type search text".into()
                 } else {
                     "Type a regular expression".into()
@@ -97,6 +112,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         )
     } else if matches!(picker.scope, Scope::Files | Scope::Jumps) {
         "Fuzzy · ignore case".to_owned()
+    } else if picker.scope == Scope::SyntaxSymbols {
+        "Syntax symbols".to_owned()
     } else {
         "LSP symbols".to_owned()
     };
@@ -184,15 +201,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             let marker = if index == picker.selected { '›' } else { ' ' };
             let icons = super::icons::Icons::new(app);
             let mark = icons.review(app.picker_file_mark(hit));
-            let detail = if preview_width == 0
-                && !hit.snippet.is_empty()
-                && picker.scope != Scope::Symbols
-            {
-                format!("  {}", display_text(&hit.snippet))
-            } else {
-                String::new()
-            };
-            let label = if picker.scope == Scope::Symbols {
+            let detail =
+                if preview_width == 0 && !hit.snippet.is_empty() && !picker.scope.is_symbols() {
+                    format!("  {}", display_text(&hit.snippet))
+                } else {
+                    String::new()
+                };
+            let label = if picker.scope.is_symbols() {
                 format!("{} · {}", display_text(&hit.snippet), hit.location.label())
             } else {
                 hit.location.label()

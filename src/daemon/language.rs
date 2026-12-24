@@ -195,12 +195,14 @@ enum Answer {
     Locations { items: Vec<Location>, partial: bool },
     Hover(String),
     Hierarchy(lsp::hierarchy::ResultSet),
+    Highlights(Vec<lsp::Occurrence>),
 }
 
 impl From<lsp::Answer> for Answer {
     fn from(answer: lsp::Answer) -> Self {
         match answer {
             lsp::Answer::Hover(text) => Self::Hover(text),
+            lsp::Answer::Highlights(items) => Self::Highlights(items),
             lsp::Answer::Hierarchy(items) => Self::Hierarchy(items),
             lsp::Answer::Locations(locations) => Self::Locations {
                 partial: locations.partial,
@@ -224,6 +226,7 @@ impl Answer {
     fn into_native(self) -> Result<lsp::Answer> {
         Ok(match self {
             Self::Hover(text) => lsp::Answer::Hover(text),
+            Self::Highlights(items) => lsp::Answer::Highlights(items),
             Self::Hierarchy(items) => lsp::Answer::Hierarchy(items),
             Self::Locations { items, partial } => lsp::Answer::Locations(lsp::Locations {
                 partial,
@@ -454,9 +457,17 @@ impl Drop for Broker {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ActiveQuery {
+    client: u64,
+    original: u64,
+    global: u64,
+    action: lsp::Action,
+}
+
 #[derive(Default)]
 struct Queue {
-    active: Option<(u64, u64, u64)>,
+    active: Option<ActiveQuery>,
     pending: VecDeque<(u64, lsp::Query)>,
     next: u64,
     sync: BTreeMap<PathBuf, lsp::Document>,
@@ -465,10 +476,44 @@ struct Queue {
 impl Queue {
     async fn cancel(&mut self, client: u64, server: &lsp::Client) {
         self.pending.retain(|(owner, _)| *owner != client);
-        if self.active.is_some_and(|(owner, _, _)| owner == client) {
+        if self.active.is_some_and(|active| active.client == client) {
             let _ = server.enqueue(lsp::Intent::Cancel).await;
             self.active = None;
         }
+    }
+
+    async fn submit(
+        &mut self,
+        client: u64,
+        query: lsp::Query,
+        server: &lsp::Client,
+        clients: &mut HashMap<u64, mpsc::Sender<Event>>,
+    ) {
+        if query.action == lsp::Action::Highlights {
+            self.pending.push_back((client, query));
+            return;
+        }
+        if let Some(active) = self
+            .active
+            .filter(|active| active.action == lsp::Action::Highlights)
+        {
+            let _ = server.enqueue(lsp::Intent::Cancel).await;
+            self.active = None;
+            send(
+                clients,
+                active.client,
+                Event::Reply {
+                    query: active.original,
+                    result: Err(lsp::HIGHLIGHT_DEFERRED.into()),
+                },
+            );
+        }
+        let position = self
+            .pending
+            .iter()
+            .position(|(_, query)| query.action == lsp::Action::Highlights)
+            .unwrap_or(self.pending.len());
+        self.pending.insert(position, (client, query));
     }
 
     async fn dispatch(
@@ -486,9 +531,15 @@ impl Queue {
             let original = query.id;
             self.next += 1;
             query.id = self.next;
+            let action = query.action;
             match server.enqueue(lsp::Intent::Query(Box::new(query))).await {
                 Ok(()) => {
-                    self.active = Some((client, original, self.next));
+                    self.active = Some(ActiveQuery {
+                        client,
+                        original,
+                        global: self.next,
+                        action,
+                    });
                     return;
                 }
                 Err(error) => send(
@@ -555,7 +606,7 @@ async fn run(
                         Intent::Query { id, action, document, line, byte, text, hierarchy_item } => {
                             queue.cancel(client, &server).await;
                             match document.into_native() {
-                                Ok(document) => queue.pending.push_back((client, lsp::Query { id, action, document, line, byte, text, hierarchy_item })),
+                                Ok(document) => queue.submit(client, lsp::Query { id, action, document, line, byte, text, hierarchy_item }, &server, &mut clients).await,
                                 Err(error) => send(&mut clients, client, Event::Reply { query: id, result: Err(error.to_string()) }),
                             }
                         }
@@ -583,9 +634,9 @@ async fn run(
                     break;
                 }
                 Some(lsp::Event::Reply { query, result, .. }) => {
-                    if let Some((client, original, global)) = queue.active && global == query {
+                    if let Some(active) = queue.active && active.global == query {
                         queue.active = None;
-                        send(&mut clients, client, Event::Reply { query: original, result: result.map(Answer::from).map_err(|error| error.to_string()) });
+                        send(&mut clients, active.client, Event::Reply { query: active.original, result: result.map(Answer::from).map_err(|error| error.to_string()) });
                     }
                 }
                 Some(lsp::Event::SemanticTokens { path, identity, items, .. }) => {

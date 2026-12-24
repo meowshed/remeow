@@ -34,8 +34,11 @@ use source::{Encoding, file_uri, relative_uri};
 use transport::Transport;
 
 pub(crate) const MAX_SERVERS: usize = 64;
+pub(crate) const HIGHLIGHT_DEFERRED: &str =
+    "Background document highlights deferred for interactive navigation";
 const MAX_DOCUMENTS: usize = 8;
 const MAX_RESULTS: usize = 200;
+const MAX_OCCURRENCES: usize = 10_000;
 const INIT_TIMEOUT: Duration = Duration::from_secs(8);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(7);
 
@@ -215,6 +218,11 @@ pub(crate) fn matching_server<'a>(
 pub enum Action {
     Definition,
     ContextDefinition,
+    Declaration,
+    TypeDefinition,
+    DocumentSymbols,
+    Highlights,
+    OccurrenceNavigation,
     References,
     Blast,
     Implementations,
@@ -230,6 +238,13 @@ impl Action {
             Self::Definition | Self::ContextDefinition => {
                 ("textDocument/definition", "definitionProvider")
             }
+            Self::Declaration => ("textDocument/declaration", "declarationProvider"),
+            Self::TypeDefinition => ("textDocument/typeDefinition", "typeDefinitionProvider"),
+            Self::DocumentSymbols => ("textDocument/documentSymbol", "documentSymbolProvider"),
+            Self::Highlights | Self::OccurrenceNavigation => (
+                "textDocument/documentHighlight",
+                "documentHighlightProvider",
+            ),
             Self::References | Self::Blast => ("textDocument/references", "referencesProvider"),
             Self::Implementations => ("textDocument/implementation", "implementationProvider"),
             Self::Hover => ("textDocument/hover", "hoverProvider"),
@@ -284,6 +299,15 @@ pub(crate) enum Answer {
     Locations(Locations),
     Hover(String),
     Hierarchy(hierarchy::ResultSet),
+    Highlights(Vec<Occurrence>),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Occurrence {
+    pub bytes: std::ops::Range<usize>,
+    pub line: usize,
+    pub byte: usize,
+    pub kind: u64,
 }
 
 pub(crate) struct Locations {
@@ -393,6 +417,8 @@ struct Pending {
     id: u64,
     action: Action,
     hierarchy_item: Option<Box<hierarchy::Item>>,
+    source: Source,
+    text: String,
     expires: Instant,
 }
 
@@ -516,7 +542,7 @@ impl<'a> Server<'a> {
             "capabilities": {
                 "general":{"positionEncodings":["utf-8","utf-16","utf-32"]},
                 "workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":false,"semanticTokens":{"refreshSupport":true}},
-                "textDocument":{"callHierarchy":{"dynamicRegistration":false},"typeHierarchy":{"dynamicRegistration":false},"semanticTokens":semantic::capability(),"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
+                "textDocument":{"callHierarchy":{"dynamicRegistration":false},"typeHierarchy":{"dynamicRegistration":false},"semanticTokens":semantic::capability(),"definition":{"linkSupport":true},"declaration":{"linkSupport":true},"typeDefinition":{"linkSupport":true},"documentSymbol":{"hierarchicalDocumentSymbolSupport":true},"documentHighlight":{"dynamicRegistration":false},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
             }
         }});
         self.send(request).await?;
@@ -710,6 +736,8 @@ impl<'a> Server<'a> {
             json!({"item":item.raw})
         } else if query.action == Action::Symbols {
             json!({"query":query.text})
+        } else if query.action == Action::DocumentSymbols {
+            json!({"textDocument":{"uri":file_uri(&self.plan.workspace.root.join(&query.document.source.path))}})
         } else {
             let Some(position) =
                 query
@@ -732,6 +760,7 @@ impl<'a> Server<'a> {
             }
             params
         };
+        let source = query.document.source.clone();
         self.sync(query.document).await?;
         self.send(json!({"jsonrpc":"2.0","id":query.id,"method":method,"params":params}))
             .await?;
@@ -739,6 +768,8 @@ impl<'a> Server<'a> {
             id: query.id,
             action: query.action,
             hierarchy_item: query.hierarchy_item,
+            source,
+            text: query.text,
             expires: Instant::now() + REQUEST_TIMEOUT,
         });
         Ok(())
@@ -856,10 +887,7 @@ impl<'a> Server<'a> {
                         .unwrap_or("Language server rejected the request"),
                     1024,
                 ))),
-                None => {
-                    self.answer(pending.action, pending.hierarchy_item, &message["result"])
-                        .await
-                }
+                None => self.answer(&pending, &message["result"]).await,
             };
             self.reply(pending.id, answer).await;
         }
@@ -934,12 +962,8 @@ impl<'a> Server<'a> {
         })
     }
 
-    async fn answer(
-        &self,
-        action: Action,
-        item: Option<Box<hierarchy::Item>>,
-        result: &Value,
-    ) -> io::Result<Answer> {
+    async fn answer(&self, pending: &Pending, result: &Value) -> io::Result<Answer> {
+        let action = pending.action;
         if let Action::HierarchyPrepare(direction) | Action::HierarchyChildren(direction) = action {
             let workspace = self.plan.workspace.clone();
             let encoding = self.encoding;
@@ -950,6 +974,7 @@ impl<'a> Server<'a> {
                 .collect();
             let result = result.clone();
             let prepare = matches!(action, Action::HierarchyPrepare(_));
+            let pending_item = pending.hierarchy_item.clone();
             return tokio::task::spawn_blocking(move || {
                 hierarchy::decode(
                     workspace,
@@ -957,7 +982,7 @@ impl<'a> Server<'a> {
                     docs,
                     direction,
                     prepare,
-                    item.map(|item| *item),
+                    pending_item.map(|item| *item),
                     result,
                 )
             })
@@ -968,6 +993,15 @@ impl<'a> Server<'a> {
         if action == Action::Hover {
             return Ok(Answer::Hover(hover_text(&result["contents"])));
         }
+        if matches!(action, Action::Highlights | Action::OccurrenceNavigation) {
+            let items = parse_highlights(&pending.source, self.encoding, result);
+            if !self.source_is_current(&pending.source).await? {
+                return Err(io::Error::other(
+                    "Source changed on disk; refresh before asking the language server",
+                ));
+            }
+            return Ok(Answer::Highlights(items));
+        }
         let values = match result {
             Value::Array(values) => values.as_slice(),
             Value::Null => &[],
@@ -975,7 +1009,25 @@ impl<'a> Server<'a> {
         };
         let mut locations = Vec::new();
         let mut partial = values.len() > MAX_RESULTS;
-        for value in values.iter().take(MAX_RESULTS) {
+        if action == Action::DocumentSymbols {
+            if !self.source_is_current(&pending.source).await? {
+                return Err(io::Error::other(
+                    "Source changed on disk; refresh before asking the language server",
+                ));
+            }
+            (locations, partial) = document_symbols(
+                &pending.source,
+                self.encoding,
+                &self.plan.workspace.root,
+                values,
+                &pending.text,
+            );
+        }
+        for value in values
+            .iter()
+            .take(MAX_RESULTS)
+            .filter(|_| action != Action::DocumentSymbols)
+        {
             let point = value.get("location").unwrap_or(value);
             let uri = point
                 .get("uri")
@@ -1011,11 +1063,14 @@ impl<'a> Server<'a> {
         }
         let workspace = self.plan.workspace.clone();
         let encoding = self.encoding;
-        let docs: BTreeMap<_, _> = self
+        let mut docs: BTreeMap<_, _> = self
             .documents
             .iter()
             .map(|doc| (doc.source.path.clone(), doc.source.clone()))
             .collect();
+        if action == Action::DocumentSymbols {
+            docs.insert(pending.source.path.clone(), pending.source.clone());
+        }
         let expected = locations.len();
         let locations = tokio::task::spawn_blocking(move || {
             verified_locations(workspace, encoding, docs, locations)
@@ -1048,6 +1103,145 @@ impl<'a> Server<'a> {
 
     async fn send(&mut self, value: Value) -> io::Result<()> {
         self.transport.send(&value, self.cancel).await
+    }
+}
+
+fn parse_highlights(source: &Source, encoding: Encoding, result: &Value) -> Vec<Occurrence> {
+    let Some(values) = result.as_array() else {
+        return Vec::new();
+    };
+    let mut items: Vec<_> = values
+        .iter()
+        .take(MAX_OCCURRENCES)
+        .filter_map(|value| {
+            let range = decode_range(value.get("range")?)?;
+            let start = source.byte_offset(range.start, encoding)?;
+            let end = source.byte_offset(range.end, encoding)?;
+            let line = range.start.line as usize;
+            let byte = source.line_byte(range.start, encoding)?;
+            if start >= end
+                || source.position(line, byte, encoding)? != range.start
+                || source.position(
+                    range.end.line as usize,
+                    source.line_byte(range.end, encoding)?,
+                    encoding,
+                )? != range.end
+            {
+                return None;
+            }
+            Some(Occurrence {
+                bytes: start..end,
+                line,
+                byte,
+                kind: value["kind"].as_u64().unwrap_or(1).clamp(1, 3),
+            })
+        })
+        .collect();
+    items.sort_by_key(|item| (item.bytes.start, item.bytes.end, item.kind));
+    items.dedup();
+    items
+}
+
+fn document_symbols(
+    source: &Source,
+    encoding: Encoding,
+    root: &Path,
+    values: &[Value],
+    query: &str,
+) -> (Vec<Location>, bool) {
+    let query = query.to_lowercase();
+    const MAX_VISITED: usize = 4096;
+    let mut partial = values.len() > MAX_VISITED;
+    let mut stack: Vec<_> = values
+        .iter()
+        .take(MAX_VISITED)
+        .rev()
+        .map(|value| (value, String::new(), 0usize))
+        .collect();
+    let mut items = Vec::new();
+    let mut visited = 0;
+    while let Some((value, parent, depth)) = stack.pop() {
+        visited += 1;
+        if visited > MAX_VISITED || items.len() == MAX_RESULTS {
+            return (items, true);
+        }
+        let Some(name) = value.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let name = bounded_text(name, 128);
+        let container = value["containerName"]
+            .as_str()
+            .map(|name| bounded_text(name, 128))
+            .unwrap_or(parent);
+        let qualified = if container.is_empty() {
+            name
+        } else {
+            format!("{container}::{name}")
+        };
+        if let Some(children) = value["children"].as_array() {
+            let capacity = if depth < 16 {
+                MAX_VISITED.saturating_sub(visited + stack.len())
+            } else {
+                0
+            };
+            partial |= children.len() > capacity;
+            stack.extend(
+                children
+                    .iter()
+                    .take(capacity)
+                    .rev()
+                    .map(|child| (child, qualified.clone(), depth + 1)),
+            );
+        }
+        let range = if let Some(location) = value.get("location") {
+            if location["uri"]
+                .as_str()
+                .and_then(|uri| relative_uri(root, uri))
+                .as_ref()
+                != Some(&source.path)
+            {
+                continue;
+            }
+            decode_range(&location["range"])
+        } else {
+            decode_range(&value["selectionRange"])
+        };
+        let Some(range) = range.filter(|range| source.valid_range(*range, encoding)) else {
+            continue;
+        };
+        let kind = value["kind"].as_u64().unwrap_or(0);
+        let label = format!("{} · {}", qualified, symbol_kind(kind));
+        if label.to_lowercase().contains(&query) {
+            items.push(Location {
+                path: source.path.clone(),
+                range,
+                byte: 0,
+                label,
+                identity: None,
+            });
+        }
+    }
+    (items, partial)
+}
+
+fn symbol_kind(kind: u64) -> &'static str {
+    match kind {
+        2 => "module",
+        3 => "namespace",
+        5 => "class",
+        6 => "method",
+        7 => "property",
+        8 => "field",
+        9 => "constructor",
+        10 => "enum",
+        11 => "interface",
+        12 => "function",
+        13 => "variable",
+        14 => "constant",
+        15 => "string",
+        23 => "struct",
+        26 => "type parameter",
+        _ => "symbol",
     }
 }
 

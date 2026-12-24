@@ -26,11 +26,16 @@ pub(crate) enum Scope {
     #[default]
     Files,
     Repo,
+    Tracked,
+    Open,
+    Todos,
     Changed,
     Diff,
     Directives,
     Threads,
     Symbols,
+    DocumentSymbols,
+    SyntaxSymbols,
     Jumps,
 }
 
@@ -39,6 +44,11 @@ impl Scope {
         match self {
             Self::Files => "Repository files",
             Self::Repo => "Live grep · Repo",
+            Self::Tracked => "Live grep · Tracked source",
+            Self::Open => "Live grep · Open sources",
+            Self::Todos => "TODO markers",
+            Self::DocumentSymbols => "Document symbols",
+            Self::SyntaxSymbols => "Document symbols · syntax fallback",
             Self::Changed => "Live grep · Changed files",
             Self::Diff => "Live grep · Diff only",
             Self::Directives => "Live grep · Directives",
@@ -49,7 +59,14 @@ impl Scope {
     }
 
     pub(crate) fn is_text(self) -> bool {
-        !matches!(self, Self::Files | Self::Symbols | Self::Jumps)
+        !matches!(self, Self::Files | Self::Jumps) && !self.is_symbols()
+    }
+
+    pub(crate) fn is_symbols(self) -> bool {
+        matches!(
+            self,
+            Self::Symbols | Self::DocumentSymbols | Self::SyntaxSymbols
+        )
     }
 
     pub(super) fn next(self) -> Self {
@@ -58,7 +75,10 @@ impl Scope {
             Self::Changed => Self::Diff,
             Self::Diff => Self::Directives,
             Self::Directives => Self::Threads,
-            Self::Threads => Self::Repo,
+            Self::Threads => Self::Tracked,
+            Self::Tracked => Self::Open,
+            Self::Open => Self::Todos,
+            Self::Todos => Self::Repo,
             _ => self,
         }
     }
@@ -274,6 +294,8 @@ pub(crate) struct Query {
     pub review: Arc<Review>,
     pub file_scope: Option<usize>,
     pub notes: Vec<(Location, String)>,
+    pub sources: Vec<super::super::auxiliary::ContextSource>,
+    pub todo_markers: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -383,12 +405,13 @@ impl Query {
             Scope::Files => {
                 return self.fuzzy(cancel, output);
             }
-            Scope::Symbols => {
+            Scope::SyntaxSymbols => return self.syntax_symbols(cancel, output),
+            Scope::Symbols | Scope::DocumentSymbols => {
                 return Err(io::Error::other(
                     "Workspace symbols require an LSP provider",
                 ));
             }
-            _ if self.query.is_empty() => return Ok(()),
+            _ if self.query.is_empty() && self.scope != Scope::Todos => return Ok(()),
             _ => {}
         }
         let expression = if self.options.literal {
@@ -407,7 +430,10 @@ impl Query {
                 io::Error::other(format!("Invalid regex · {reason}"))
             })?;
         match self.scope {
-            Scope::Repo | Scope::Changed => self.grep(&pattern, cancel, output),
+            Scope::Repo | Scope::Tracked | Scope::Todos | Scope::Changed => {
+                self.grep(&pattern, cancel, output)
+            }
+            Scope::Open => self.grep_open(&pattern, cancel, output),
             Scope::Diff => {
                 self.diff(&pattern, cancel, output);
                 Ok(())
@@ -560,7 +586,26 @@ impl Query {
             return Err(io::Error::other("Search workspace identity changed"));
         }
         let reader = TextReader::open(&self.workspace)?;
-        let catalog = self.workspace.source_paths()?;
+        let catalog = if self.scope == Scope::Tracked && self.workspace.is_git() {
+            crate::vcs::git::GitBackend.tracked_source_paths(&self.workspace)?
+        } else {
+            self.workspace.source_paths()?
+        };
+        let todo_pattern = if self.scope == Scope::Todos {
+            Some(
+                Regex::new(&format!(
+                    r"\b(?:{})\b",
+                    self.todo_markers
+                        .iter()
+                        .map(|marker| regex::escape(marker))
+                        .collect::<Vec<_>>()
+                        .join("|")
+                ))
+                .map_err(io::Error::other)?,
+            )
+        } else {
+            None
+        };
         let paths: Vec<_> = if self.scope == Scope::Changed {
             let mut paths: Vec<_> = self
                 .review
@@ -599,7 +644,15 @@ impl Query {
                 if cancel.is_cancelled() {
                     return Ok(());
                 }
-                if let Some(found) = pattern.find(content) {
+                let found = if let Some(markers) = &todo_pattern {
+                    if !pattern.is_match(content) {
+                        continue;
+                    }
+                    markers.find(content)
+                } else {
+                    pattern.find(content)
+                };
+                if let Some(found) = found {
                     let identity = *identity.get_or_insert_with(|| blake3::hash(&raw));
                     if !output.push(
                         Location::Live {
@@ -613,6 +666,124 @@ impl Query {
                         return Ok(());
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    fn snapshot_location(
+        &self,
+        source: &super::super::auxiliary::ContextSource,
+        line: usize,
+        byte: usize,
+    ) -> Option<Location> {
+        use super::super::auxiliary::ContextSource;
+        match source {
+            ContextSource::Explore(document) => Some(Location::Live {
+                path: document.path.clone(),
+                line: Some(line),
+                byte,
+                identity: Some(document.identity()),
+            }),
+            ContextSource::Review { file, side } => {
+                let index = self
+                    .review
+                    .files
+                    .iter()
+                    .position(|candidate| Arc::ptr_eq(candidate, file))?;
+                let row = file.row_for_source(*side, line.try_into().ok()?)?;
+                Some(Location::Diff {
+                    file: file.clone(),
+                    side: *side,
+                    line,
+                    byte,
+                    cursor: Cursor { file: index, row },
+                    version: self.review.generation,
+                })
+            }
+        }
+    }
+
+    fn grep_open(
+        &self,
+        pattern: &Regex,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
+        for source in &self.sources {
+            for line in 0..source.len() {
+                if cancel.is_cancelled() {
+                    return Ok(());
+                }
+                let Some(text) = source.line(line) else {
+                    continue;
+                };
+                if let Some(found) = pattern.find(text)
+                    && let Some(location) = self.snapshot_location(source, line, found.start())
+                    && !output.push(location, text)
+                {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn syntax_symbols(
+        &self,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
+        use super::super::auxiliary::ContextSource;
+        let Some(source) = self.sources.first() else {
+            return Ok(());
+        };
+        let (syntax, _) = source.syntax_site(0);
+        let Some(syntax) = syntax else {
+            return Err(io::Error::other(
+                "No syntax symbol provider for this filetype",
+            ));
+        };
+        let text = match source {
+            ContextSource::Explore(document) => document.text(),
+            ContextSource::Review { file, side } => file.source_text(*side).unwrap_or_default(),
+        };
+        let starts: Vec<_> = std::iter::once(0)
+            .chain(
+                text.bytes()
+                    .enumerate()
+                    .filter_map(|(index, byte)| (byte == b'\n').then_some(index + 1)),
+            )
+            .collect();
+        let query = self.query.to_lowercase();
+        for scope in syntax.scopes() {
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
+            let label = if let Some((kind, rest)) = scope.key.split_once(':') {
+                if let Some((parent, name)) = rest.rsplit_once(':') {
+                    if parent.is_empty() {
+                        format!("{name} · {kind}")
+                    } else {
+                        format!("{parent}::{name} · {kind}")
+                    }
+                } else {
+                    format!("{} · {kind}", scope.label)
+                }
+            } else {
+                scope.label.clone()
+            };
+            if !label.to_lowercase().contains(&query) {
+                continue;
+            }
+            let line = starts
+                .partition_point(|start| *start <= scope.outer.start)
+                .saturating_sub(1);
+            let byte = scope.outer.start.saturating_sub(starts[line]);
+            if let Some(location) = self.snapshot_location(source, line, byte)
+                && !output.push(location, &label)
+            {
+                break;
             }
         }
         Ok(())
@@ -775,6 +946,8 @@ mod tests {
             review,
             file_scope: None,
             notes: Vec::new(),
+            sources: Vec::new(),
+            todo_markers: Vec::new(),
         };
         (temp, query, unusual)
     }
@@ -889,6 +1062,8 @@ mod tests {
                 review: Arc::clone(&query.review),
                 catalog: Arc::clone(&query.catalog),
                 notes: Vec::new(),
+                sources: Vec::new(),
+                todo_markers: Vec::new(),
                 query: query.query.clone(),
                 options: query.options,
                 scope: query.scope,

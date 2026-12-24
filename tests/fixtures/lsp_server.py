@@ -91,6 +91,12 @@ while message := receive():
             "hoverProvider": True,
             "workspaceSymbolProvider": True,
         }
+        navigation = (message["params"].get("initializationOptions") or {}).get("testNavigation", False)
+        hold_highlights = (message["params"].get("initializationOptions") or {}).get("testHoldHighlights", False)
+        if navigation:
+            capabilities.update({"declarationProvider": True, "typeDefinitionProvider": True, "documentSymbolProvider": True, "documentHighlightProvider": True})
+            assert message["params"]["capabilities"]["textDocument"]["documentSymbol"]["hierarchicalDocumentSymbolSupport"]
+            assert message["params"]["capabilities"]["textDocument"]["typeDefinition"]["linkSupport"]
         refresh_semantic = (message["params"].get("initializationOptions") or {}).get("testRefreshSemantic", False)
         if refresh_semantic:
             assert message["params"]["capabilities"]["workspace"]["semanticTokens"]["refreshSupport"]
@@ -149,6 +155,27 @@ while message := receive():
             {"uri": "file:///outside-remeow.txt", "range": range_at_start},
             {"targetUri": uri, "targetSelectionRange": range_at_start},
         ])
+    elif method in {"textDocument/declaration", "textDocument/typeDefinition"}:
+        uri = message["params"]["textDocument"]["uri"]
+        record({method: message["params"]["position"]})
+        if method.endswith("declaration"):
+            reply(message, {"targetUri": uri, "targetSelectionRange": call_range(1, 0, 1)})
+        else:
+            reply(message, [{"uri": uri, "range": call_range(0, 0, 1)}, {"targetUri": uri, "targetSelectionRange": call_range(1, 0, 1)}])
+    elif method == "textDocument/documentSymbol":
+        uri = message["params"]["textDocument"]["uri"]
+        record({"documentSymbol": uri})
+        reply(message, [
+            {"name": "Outer", "kind": 2, "range": call_range(0, 0, 5), "selectionRange": call_range(0, 0, 1),
+             "children": [{"name": "inner", "kind": 12, "range": call_range(1, 0, 5), "selectionRange": call_range(1, 0, 1)}]},
+            {"name": "flat", "kind": 13, "containerName": "Container", "location": {"uri": uri, "range": call_range(0, 0, 1)}}
+        ])
+    elif method == "textDocument/documentHighlight":
+        record({"documentHighlight": message["params"]["position"]})
+        if hold_highlights:
+            record({"heldHighlight": True})
+            continue
+        reply(message, [{"range": call_range(0, 0, 5), "kind": 2}, {"range": call_range(1, 0, 5), "kind": 3}])
     elif method == "textDocument/implementation":
         record({"implementation": message["params"]["position"]})
         location = message["params"]["textDocument"]["uri"]

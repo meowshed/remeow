@@ -410,3 +410,70 @@ async fn hierarchy_preserves_multiple_roots_opaque_items_and_call_site_sides() {
     assert_eq!(result(&mut receiver, 5).await.items[0].name, "BaseType");
     client.stop().await;
 }
+
+#[tokio::test]
+async fn declaration_type_definition_document_symbols_and_occurrences_use_negotiated_source() {
+    let (_area, _log, mut plan) = mock_plan("utf-16");
+    plan.declaration.value.initialization_options = json!({"testNavigation":true});
+    let text = "first();\nfirst();\n";
+    fs::write(plan.workspace.root.join("source.c"), text).unwrap();
+    let (sender, mut receiver) = mpsc::channel(16);
+    let client = Client::start(1, plan, sender);
+    assert!(matches!(event(&mut receiver).await, Event::Ready(1)));
+    for (id, action, query, expected) in [
+        (11, Action::Declaration, "", 1),
+        (12, Action::TypeDefinition, "", 2),
+        (13, Action::DocumentSymbols, "", 3),
+        (14, Action::DocumentSymbols, "outer::inner", 1),
+    ] {
+        client
+            .send(request(id, action, document(text), 0, query))
+            .unwrap();
+        loop {
+            if let Event::Reply { query, result, .. } = event(&mut receiver).await {
+                assert_eq!(query, id);
+                let Answer::Locations(locations) = result.unwrap() else {
+                    panic!("expected locations")
+                };
+                assert_eq!(locations.items.len(), expected);
+                assert!(
+                    locations
+                        .items
+                        .iter()
+                        .all(|item| item.identity == Some(blake3::hash(text.as_bytes())))
+                );
+                if id == 14 {
+                    assert!(locations.items[0].label.contains("Outer::inner"));
+                }
+                break;
+            }
+        }
+    }
+    client
+        .send(request(15, Action::Highlights, document(text), 0, ""))
+        .unwrap();
+    loop {
+        if let Event::Reply { result, .. } = event(&mut receiver).await {
+            let Answer::Highlights(items) = result.unwrap() else {
+                panic!("expected occurrences")
+            };
+            assert_eq!(items[0].bytes, 0..5);
+            assert_eq!(items[1].bytes, 9..14);
+            assert_eq!(items[0].kind, 2);
+            assert_eq!(items[1].kind, 3);
+            break;
+        }
+    }
+    client.stop().await;
+    let source = Source::new("source.c".into(), Arc::from("a💡b\n"));
+    let items = parse_highlights(
+        &source,
+        Encoding::Utf16,
+        &json!([
+            {"range":{"start":{"line":0,"character":1},"end":{"line":0,"character":3}},"kind":3},
+            {"range":{"start":{"line":0,"character":2},"end":{"line":0,"character":3}}}
+        ]),
+    );
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].bytes, 1..5);
+}

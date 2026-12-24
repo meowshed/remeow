@@ -30,7 +30,10 @@ for source you have actually inspected.
 
 Check server executable, workspace opt-in and filetype, then run `:lsp_start`
 from supported source. Review the launch preview and error output. Plain
-source reading and grep work without LSP. Use `remeow daemon status` to see
+source reading, grep and whole-word occurrence navigation work without LSP.
+Document symbol search uses Rust or Markdown syntax when available, and
+workspace symbol search falls back to literal repository search. Use
+`remeow daemon status` to see
 subscriptions and shared servers. `remeow daemon start` keeps a manually
 started daemon running. `remeow daemon stop` stops shared services for all
 clients on the same state directory; reopen or refresh to reconnect.

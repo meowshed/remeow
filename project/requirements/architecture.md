@@ -233,4 +233,5 @@ cover the primary review and agent workflows. CLI options and default key
 references MUST match the built executable; candidate archives MUST include
 and verify the documentation.
 
-Verification and scope are specified in [#223](https://github.com/meowshed/remeow/issues/223).
+Verification and scope are specified in [#223](https://github.com/meowshed/remeow/issues/223)
+and [#267](https://github.com/meowshed/remeow/issues/267) for the repository landing page.

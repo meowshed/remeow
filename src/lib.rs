@@ -208,6 +208,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     Update::Language(work) => language_clients.request(
                         &mut app, &mut runtime, work, &language_sender,
                     ),
+                    Update::Search(search::Work::Query) => request_picker_query(&mut app, &mut runtime, &picker_sender),
                     update => apply_search_result(&mut app, &mut runtime, update),
                 }
                 continue;
@@ -231,41 +232,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),
                 Update::Explore(request) => request_explore(&mut app, &mut runtime, request),
                 Update::Search(search::Work::Query) => {
-                    runtime.workers.cancel_read(ReadKind::PickerPreview);
-                    if let Some((query, lifetime)) = app.picker_query() {
-                        if query.scope == search::Scope::Symbols {
-                            runtime.workers.read(ReadKind::Picker, move |cancel| async move {
-                                tokio::select! {
-                                    () = tokio::time::sleep(Duration::from_millis(100)) => Ok(ReadResult::SymbolQuery(query.id)),
-                                    () = cancel.cancelled() => Err(io::ErrorKind::Interrupted.into()),
-                                }
-                            });
-                            runtime.invalidate();
-                            continue;
-                        }
-                        let sender = picker_sender.clone();
-                        // The modal cancels queries on close, and the worker lane
-                        // cancels them when the workspace changes.
-                        runtime
-                            .workers
-                            .read(ReadKind::Picker, move |cancel| async move {
-                                let task_cancel = lifetime.clone();
-                                let mut job = tokio::task::spawn_blocking(move || {
-                                    search::run(query, &task_cancel, |batch| {
-                                        let _ = sender.send(batch);
-                                    });
-                                });
-                                tokio::select! {
-                                    result = &mut job => result.map_err(io::Error::other)?,
-                                    () = cancel.cancelled() => {
-                                        lifetime.cancel();
-                                        job.await.map_err(io::Error::other)?;
-                                    }
-                                }
-                                Ok(ReadResult::Picker)
-                            });
-                    }
-                    runtime.invalidate();
+                    request_picker_query(&mut app, &mut runtime, &picker_sender)
                 }
                 Update::Search(search::Work::Preview) => {
                     request_picker_preview(&mut app, &mut runtime)
@@ -539,6 +506,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 if let Some(work) = app.offer_language() {
                     language_clients.request(&mut app, &mut runtime, work, &language_sender);
                 }
+                if let Update::Language(work) = app.occurrence_tick() {
+                    language_clients.request(&mut app, &mut runtime, work, &language_sender);
+                }
                 app.capture_activity();
                 if let Err(error) =
                     terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
@@ -553,6 +523,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             Ok(RuntimeEvent::InputClosed) => break Ok(()),
             Ok(RuntimeEvent::WorktreeChanged) => runtime.invalidate(),
             Ok(RuntimeEvent::PollConversation) => {
+                match app.occurrence_tick() {
+                    Update::Language(work) => {
+                        language_clients.request(&mut app, &mut runtime, work, &language_sender)
+                    }
+                    Update::Redraw => runtime.invalidate(),
+                    _ => {}
+                }
                 if app.chat.poll.is_none() {
                     request_conversation(&mut app, &mut runtime);
                 }
@@ -944,6 +921,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                                     work,
                                     &language_sender,
                                 ),
+                                Update::Search(search::Work::Query) => {
+                                    request_picker_query(&mut app, &mut runtime, &picker_sender)
+                                }
                                 update => apply_search_result(&mut app, &mut runtime, update),
                             }
                         }
@@ -1307,6 +1287,51 @@ impl LanguageClients {
         }
         while self.reaping.join_next().await.is_some() {}
     }
+}
+
+fn request_picker_query(
+    app: &mut App,
+    runtime: &mut Runtime<ReadResult>,
+    sender: &tokio::sync::mpsc::UnboundedSender<search::Batch>,
+) {
+    runtime.workers.cancel_read(ReadKind::PickerPreview);
+    if let Some((query, lifetime)) = app.picker_query() {
+        if matches!(
+            query.scope,
+            search::Scope::Symbols | search::Scope::DocumentSymbols
+        ) {
+            runtime.workers.read(ReadKind::Picker, move |cancel| async move {
+                                tokio::select! {
+                                    () = tokio::time::sleep(Duration::from_millis(100)) => Ok(ReadResult::SymbolQuery(query.id)),
+                                    () = cancel.cancelled() => Err(io::ErrorKind::Interrupted.into()),
+                                }
+                            });
+            runtime.invalidate();
+            return;
+        }
+        let sender = sender.clone();
+        // The modal cancels queries on close, and the worker lane
+        // cancels them when the workspace changes.
+        runtime
+            .workers
+            .read(ReadKind::Picker, move |cancel| async move {
+                let task_cancel = lifetime.clone();
+                let mut job = tokio::task::spawn_blocking(move || {
+                    search::run(query, &task_cancel, |batch| {
+                        let _ = sender.send(batch);
+                    });
+                });
+                tokio::select! {
+                    result = &mut job => result.map_err(io::Error::other)?,
+                    () = cancel.cancelled() => {
+                        lifetime.cancel();
+                        job.await.map_err(io::Error::other)?;
+                    }
+                }
+                Ok(ReadResult::Picker)
+            });
+    }
+    runtime.invalidate();
 }
 
 fn request_picker_preview(app: &mut App, runtime: &mut Runtime<ReadResult>) {

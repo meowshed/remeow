@@ -48,6 +48,7 @@ struct LayerFields {
     storage: Option<Json>,
     risk: Option<super::schema::RiskPatch>,
     reading: Option<super::schema::ReadingPatch>,
+    todo_markers: Option<Vec<String>>,
     keymap: Option<Json>,
     mouse_capture: Option<bool>,
     mouse_scroll_lines: Option<u8>,
@@ -395,12 +396,23 @@ fn decode_layer(value: Json) -> Result<Layer> {
             widget.id
         );
     }
+    if let Some(markers) = &raw.todo_markers {
+        ensure!(
+            !markers.is_empty()
+                && markers.len() <= 32
+                && markers.iter().all(|marker| !marker.is_empty()
+                    && marker.len() <= 64
+                    && marker.chars().all(|ch| ch.is_alphanumeric() || ch == '_')),
+            "todo_markers requires 1–32 nonempty word markers (max 64 bytes)"
+        );
+    }
     Ok(Layer {
         themes: declarations(raw.themes, "theme_variant", ThemeVariant::validate)?,
         dashboard: raw.dashboard,
         dashboard_widgets,
         risk: raw.risk,
         reading: raw.reading,
+        todo_markers: raw.todo_markers,
         storage: raw
             .storage
             .map(|value| storage_patch(tagged(value, "storage")?))

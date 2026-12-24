@@ -25,6 +25,7 @@ pub(crate) struct Auxiliary {
     pub context_line: usize,
 }
 
+#[derive(Clone)]
 pub(crate) enum ContextSource {
     Review { file: Arc<File>, side: Side },
     Explore(Document),
