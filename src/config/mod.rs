@@ -473,7 +473,22 @@ impl Builder {
                 entry.id
             );
         }
+        let replaced_scheme = self
+            .settings
+            .theme
+            .scheme
+            .as_ref()
+            .filter(|id| layer.themes.iter().any(|entry| &entry.id == *id))
+            .cloned();
         merge(&mut self.settings.themes, layer.themes, &origin);
+        if let Some(id) = replaced_scheme
+            && !layer
+                .theme
+                .as_ref()
+                .is_some_and(|theme| theme.scheme.is_some() || theme.preset.is_some())
+        {
+            self.settings.select_theme(&id)?;
+        }
         if let Some(theme) = layer.theme {
             if let Some(scheme) = &theme.scheme {
                 self.settings.select_theme(scheme)?;

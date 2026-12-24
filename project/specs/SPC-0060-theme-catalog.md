@@ -15,6 +15,8 @@ family, name, dark/light base and color-role dictionary. Theme variants use
 the existing registry precedence and validation. Built-in preset IDs are
 reserved. `theme(scheme = "catppuccin-mocha")` selects a scheme available in
 the same or an earlier layer, followed by any explicit color overrides.
+A higher layer replacing the selected palette reapplies that palette before
+its own color overrides. Removing the active scheme requires a new selection.
 `scheme` and `preset` are mutually exclusive. Palette declarations accept
 color roles, including independent syntax colors. Terminal capabilities,
 Nerd Font options and popup frame shape remain independent.

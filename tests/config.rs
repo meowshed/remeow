@@ -764,6 +764,26 @@ fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
     assert_eq!(settings.themes.len(), 30);
     assert_eq!(settings.theme.syntax_function.unwrap().color, Color::Blue);
     assert_eq!(settings.theme.scheme.as_deref(), Some("custom"));
+    let workspace = temp.path().canonicalize().unwrap();
+    let overlay = workspace.join(".remeow/config.star");
+    fs::create_dir(overlay.parent().unwrap()).unwrap();
+    fs::write(&overlay, r#"settings = config(themes = [theme_variant(id = "custom", family = "Project", name = "Custom", dark = True, palette = {"syntax_function": "red"})])"#).unwrap();
+    let trusted = Sources::new(
+        Options {
+            trust_workspace_config: true,
+            ..options
+        },
+        &workspace,
+    )
+    .unwrap();
+    let settings = trusted.load(&workspace, &CancellationToken::new()).unwrap();
+    assert_eq!(settings.theme.syntax_function.unwrap().color, Color::Red);
+    fs::write(
+        &overlay,
+        r#"settings = config(themes = [theme_variant(id = "custom", enabled = False)])"#,
+    )
+    .unwrap();
+    assert!(trusted.load(&workspace, &CancellationToken::new()).is_err());
     fs::write(
         &user,
         "settings = config(theme = theme(scheme = 'missing'))",
