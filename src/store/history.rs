@@ -29,6 +29,8 @@ pub struct SnapshotInfo {
     pub session_id: String,
     pub baseline: Option<Revision>,
     pub pinned: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub editor_image: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -72,7 +74,11 @@ impl Store {
 
     fn latest_paths(&self, session_id: &str) -> Result<(Option<i64>, BTreeSet<PathBuf>)> {
         let tx = self.connection.unchecked_transaction()?;
-        let latest = latest_id(&tx, session_id)?;
+        let latest = tx.query_row(
+            "SELECT max(id) FROM snapshot WHERE session_id = ?1 AND editor_image = 0",
+            [session_id],
+            |row| row.get(0),
+        )?;
         let mut paths = BTreeSet::new();
         if let Some(id) = latest {
             let mut query = tx.prepare(
@@ -151,15 +157,30 @@ impl Store {
     }
 
     pub fn snapshots(&self, session_id: &str) -> Result<Vec<SnapshotInfo>> {
+        self.list_snapshots(session_id, true)
+    }
+
+    /// Retained workspace comparisons, excluding single-file editor observations.
+    pub fn checkpoint_snapshots(&self, session_id: &str) -> Result<Vec<SnapshotInfo>> {
+        self.list_snapshots(session_id, false)
+    }
+
+    fn list_snapshots(
+        &self,
+        session_id: &str,
+        include_editor_images: bool,
+    ) -> Result<Vec<SnapshotInfo>> {
         let mut query = self.connection.prepare(
-            "SELECT id, baseline_revision, pinned FROM snapshot WHERE session_id = ?1 ORDER BY id",
+            "SELECT id, baseline_revision, pinned, editor_image FROM snapshot
+             WHERE session_id = ?1 AND (?2 OR editor_image = 0) ORDER BY id",
         )?;
-        let rows = query.query_map([session_id], |row| {
+        let rows = query.query_map(params![session_id, include_editor_images], |row| {
             Ok(SnapshotInfo {
                 id: row.get(0)?,
                 session_id: session_id.into(),
                 baseline: typed_revision(&self.workspace, row.get(1)?),
                 pinned: row.get(2)?,
+                editor_image: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -225,6 +246,7 @@ pub(super) fn insert_snapshot(
         session_id: session_id.into(),
         baseline,
         pinned,
+        editor_image: false,
     };
     Ok(CaptureOutcome { snapshot, pruned })
 }
@@ -237,7 +259,7 @@ pub(super) fn snapshot_info(
 ) -> Result<SnapshotInfo> {
     connection
         .query_row(
-            "SELECT baseline_revision, pinned FROM snapshot WHERE session_id = ?1 AND id = ?2",
+            "SELECT baseline_revision, pinned, editor_image FROM snapshot WHERE session_id = ?1 AND id = ?2",
             params![session_id, id],
             |row| {
                 Ok(SnapshotInfo {
@@ -245,6 +267,7 @@ pub(super) fn snapshot_info(
                     session_id: session_id.into(),
                     baseline: typed_revision(workspace, row.get(0)?),
                     pinned: row.get(1)?,
+                    editor_image: row.get(2)?,
                 })
             },
         )

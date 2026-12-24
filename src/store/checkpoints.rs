@@ -107,7 +107,7 @@ impl Store {
             params![before, after, session, location::encode(path.as_os_str())],
         )?;
         tx.execute(
-            "UPDATE snapshot SET pinned = 0 WHERE id IN (?1, ?2)",
+            "UPDATE snapshot SET pinned = 0, editor_image = 1 WHERE id IN (?1, ?2)",
             params![before, after],
         )?;
         tx.commit()?;
@@ -146,10 +146,38 @@ impl Store {
             Some(metadata) => {
                 checkpoint::current(&self.workspace, &metadata.policy, metadata.limits, cancel)?
             }
+            None if saved.info.editor_image => {
+                let mut manifest = crate::vcs::snapshot::Manifest::new();
+                for path in saved.manifest.keys() {
+                    ensure!(
+                        !cancel.is_cancelled(),
+                        "checkpoint comparison was cancelled"
+                    );
+                    manifest.insert(
+                        path.clone(),
+                        checkpoint::observe_file(&self.workspace, path, limits.file_bytes)?,
+                    );
+                }
+                Observation {
+                    coverage: Coverage {
+                        included: manifest.len(),
+                        ..Coverage::default()
+                    },
+                    manifest,
+                    policy: CheckpointPolicy::default(),
+                    unavailable: Vec::new(),
+                }
+            }
             None => checkpoint::capture(&self.workspace, fallback_scope, limits, cancel)?,
         };
         let label = metadata.as_ref().map_or_else(
-            || format!("Snapshot {id}"),
+            || {
+                if saved.info.editor_image {
+                    format!("Editor image {id}")
+                } else {
+                    format!("Snapshot {id}")
+                }
+            },
             |metadata| metadata.label.clone(),
         );
         let head = self

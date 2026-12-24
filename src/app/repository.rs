@@ -284,7 +284,7 @@ impl RepositoryScan {
         };
         let mut restored = if let (Some(store), Some(id)) = (&store, saved_checkpoint) {
             store
-                .snapshots(DEFAULT_SESSION)
+                .checkpoint_snapshots(DEFAULT_SESSION)
                 .ok()
                 .filter(|items| items.iter().any(|item| item.id == id))
                 .map(|_| id)
@@ -296,7 +296,7 @@ impl RepositoryScan {
             && let Some(store) = &store
         {
             for snapshot in store
-                .snapshots(DEFAULT_SESSION)
+                .checkpoint_snapshots(DEFAULT_SESSION)
                 .map_err(io::Error::other)?
                 .into_iter()
                 .rev()
@@ -337,7 +337,7 @@ impl RepositoryScan {
                 .previous_iteration(DEFAULT_SESSION)
                 .map_err(io::Error::other)?;
             for snapshot in store
-                .snapshots(DEFAULT_SESSION)
+                .checkpoint_snapshots(DEFAULT_SESSION)
                 .map_err(io::Error::other)?
                 .into_iter()
                 .rev()

@@ -180,7 +180,10 @@ track first publication.
    to verify the draft and [ship the alpha](https://github.com/meowshed/remeow/issues/183).
 
 The [macOS PTY test investigation](https://github.com/meowshed/remeow/issues/179)
-tracks the intermittent local test results separately.
+tracks the intermittent local test results separately. The follow-up
+[complete code audit](https://github.com/meowshed/remeow/issues/190) and
+[coverage improvements](https://github.com/meowshed/remeow/issues/191)
+are part of release hardening.
 
 | Work                                                                            | Issue                                                                                                        |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

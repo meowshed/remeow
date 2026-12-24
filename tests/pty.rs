@@ -79,6 +79,14 @@ impl Pty {
         }
         let baseline = tcgetattr(&opened.slave)?;
         let config_home = tempfile::tempdir()?;
+        // Pure terminal fixtures must not scan the contributor checkout or
+        // persist navigation to the contributor's real state directory.
+        if command.get_current_dir().is_none() {
+            command.current_dir(config_home.path());
+        }
+        if !command.get_envs().any(|(name, _)| name == "XDG_STATE_HOME") {
+            command.env("XDG_STATE_HOME", config_home.path().join("state"));
+        }
         let stderr = if capture_stderr {
             Stdio::piped()
         } else {
@@ -851,7 +859,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     fixture_git(&root, &["commit", "-m", "fixture"])?;
     let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
-    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+    let mut store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
         .map_err(io::Error::other)?;
     let config = temp.path().join("checkpoints.star");
     fs::write(
@@ -887,6 +895,18 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     );
 
     fs::write(&file, "# NEW_AGENT_REVISION\n")?;
+    let image = |text: &str| remeow::vcs::snapshot::SnapshotFile::Regular {
+        permissions: 0o644,
+        bytes: std::sync::Arc::from(text.as_bytes()),
+    };
+    store
+        .record_editor_window(
+            "default",
+            Path::new("design.md"),
+            image("# BEFORE_CHECKPOINT\n"),
+            image("# NEW_AGENT_REVISION\n"),
+        )
+        .map_err(io::Error::other)?;
     fixture_git(&root, &["add", "design.md"])?;
     fixture_git(&root, &["commit", "-m", "agent update"])?;
     let committed = fixture_git(&root, &["rev-parse", "HEAD"])?;
@@ -3891,7 +3911,9 @@ def render(data, context):
     terminal.send(b":worktree main\r")?;
     terminal.expect_workspace_ready("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":dashboard\r")?;
-    terminal.expect_visible("Status unknown")?;
+    // The initial dashboard observation requires polling and discovering
+    // both worktrees; wait for its actual readiness rather than a UI frame.
+    terminal.expect_screen_for("Status unknown", true, WORKSPACE_READY_WAIT)?;
     terminal.expect_visible("Files · 0")?;
 
     fs::write(linked.join("source"), "INACTIVE_WORKTREE_CHANGED\n")?;

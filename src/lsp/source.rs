@@ -128,7 +128,20 @@ impl Source {
 
 pub(super) fn file_uri(path: &Path) -> String {
     let mut uri = String::from("file://");
-    for &byte in path.as_os_str().as_encoded_bytes() {
+    #[cfg(windows)]
+    let normalized = {
+        let path = local_windows_path(path);
+        if path.starts_with("//") {
+            path.trim_start_matches('/').to_owned()
+        } else {
+            format!("/{path}")
+        }
+    };
+    #[cfg(windows)]
+    let bytes = normalized.as_bytes();
+    #[cfg(not(windows))]
+    let bytes = path.as_os_str().as_encoded_bytes();
+    for &byte in bytes {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/' | b':') {
             uri.push(char::from(byte));
         } else {
@@ -168,14 +181,57 @@ pub(super) fn relative_uri(root: &Path, uri: &str) -> Option<PathBuf> {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt};
         PathBuf::from(OsString::from_vec(output))
     };
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let (path, normalized_root) = {
+        let decoded = String::from_utf8(output).ok()?;
+        let drive = decoded.strip_prefix('/')?;
+        let bytes = drive.as_bytes();
+        if bytes.len() < 3
+            || !bytes[0].is_ascii_alphabetic()
+            || &bytes[1..3] != b":/"
+            || drive.contains('\\')
+        {
+            return None;
+        }
+        // Canonical Windows paths often use the verbatim drive prefix.
+        // Language servers normally return the ordinary drive form.
+        (
+            PathBuf::from(local_windows_path(Path::new(drive))),
+            PathBuf::from(local_windows_path(root)),
+        )
+    };
+    #[cfg(windows)]
+    let root = normalized_root.as_path();
+    #[cfg(not(any(unix, windows)))]
     let path = PathBuf::from(String::from_utf8(output).ok()?);
     let relative = path.strip_prefix(root).ok()?;
     (!relative.as_os_str().is_empty()
         && relative
             .components()
-            .all(|part| matches!(part, Component::Normal(name) if name != ".git")))
+            .all(|part| matches!(part, Component::Normal(name) if !control_directory(name))))
     .then(|| relative.to_owned())
+}
+
+fn control_directory(name: &std::ffi::OsStr) -> bool {
+    if cfg!(windows) {
+        name.eq_ignore_ascii_case(".git")
+    } else {
+        name == ".git"
+    }
+}
+
+#[cfg(windows)]
+fn local_windows_path(path: &Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut normalized = if let Some(unc) = path.strip_prefix("//?/UNC/") {
+        format!("//{unc}")
+    } else {
+        path.strip_prefix("//?/").unwrap_or(&path).to_owned()
+    };
+    if normalized.as_bytes().get(1) == Some(&b':') {
+        normalized[0..1].make_ascii_uppercase();
+    }
+    normalized
 }
 
 #[cfg(test)]
@@ -209,6 +265,7 @@ mod tests {
         assert_eq!(source.full_range(Encoding::Utf16).end, Position::new(2, 0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn local_uris_are_reversible_and_cannot_escape_the_workspace() {
         let root = Path::new("/repo one");
@@ -225,6 +282,30 @@ mod tests {
             "https://example.test/a",
         ] {
             assert_eq!(relative_uri(root, invalid), None, "{invalid}");
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_drive_uris_round_trip_canonical_roots() {
+        for root in [Path::new(r"C:\repo one"), Path::new(r"\\?\C:\repo one")] {
+            let relative = Path::new(r"sub\a# bé.rs");
+            let uri = file_uri(&root.join(relative));
+            assert_eq!(uri, "file:///C:/repo%20one/sub/a%23%20b%C3%A9.rs");
+            assert_eq!(relative_uri(root, &uri).as_deref(), Some(relative));
+            assert_eq!(
+                relative_uri(root, "file:///c:/repo%20one/sub/a%23%20b%C3%A9.rs").as_deref(),
+                Some(relative)
+            );
+            for invalid in [
+                "file://other/repo%20one/a",
+                "file:///D:/repo%20one/a",
+                "file:///C:/repo%20one/%2e%2e/a",
+                "file:///C:/repo%20one/.GIT/config",
+                "file:///C:/repo%20one/a%5cb",
+                "file:///C:/repo%20one/a%2fb",
+            ] {
+                assert_eq!(relative_uri(root, invalid), None, "{invalid}");
+            }
         }
     }
 }

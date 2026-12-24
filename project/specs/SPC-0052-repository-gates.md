@@ -2,7 +2,7 @@
 id: SPC-0052
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-0054, REQ-0055]
 ---
 
@@ -49,7 +49,10 @@ the workspace, state, checkpoints and VCS, delivery, adapters and config,
 review anchors, and terminal lifecycle. The stable toolchain does not
 produce branch counts. `target/coverage/llvm.json` holds the raw report.
 GitHub retains a copy for seven days and shows the same table as the local
-task in the job summary.
+task in the job summary. The workspace line floor is 84%, durable state is
+89%, checkpoints and VCS are 82%, and agent delivery is 78%. The other
+critical boundaries retain their previously measured floors. PTY fixtures
+without explicit workspace or state paths use temporary defaults.
 
 ## Failure paths
 
@@ -61,4 +64,5 @@ verification when enforcement is enabled.
 Missing profile data for critical boundaries and unexercised CLI or
 terminal entry points fail coverage verification, as does falling below
 any configured line floor. Floors and baseline evidence are tracked in
-[#154](https://github.com/meowshed/remeow/issues/154).
+[#154](https://github.com/meowshed/remeow/issues/154) and
+[#191](https://github.com/meowshed/remeow/issues/191).
