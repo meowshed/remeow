@@ -7,6 +7,7 @@ pub(crate) mod protection;
 pub(crate) mod reject;
 pub(crate) mod risk;
 pub(crate) mod stage;
+pub(crate) mod structural;
 mod view;
 
 pub(crate) use model::{File, Hunk, Review, ReviewLine, Side};

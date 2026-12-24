@@ -198,6 +198,7 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 syntax,
                 style,
                 super::syntax::SourceViewport {
+                    intraline: &[],
                     width: code_width,
                     left,
                     start_byte: segment.map(|segment| segment.byte),

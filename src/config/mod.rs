@@ -390,6 +390,7 @@ impl Default for Builder {
         let mut settings = Settings::default();
         for field in [
             "reading.wrap",
+            "reading.intraline",
             "reading.relative_numbers",
             "reading.position",
             "reading.scrolloff",
@@ -515,6 +516,10 @@ impl Builder {
             self.origin("storage", &origin);
         }
         if let Some(reading) = layer.reading {
+            if let Some(value) = reading.intraline {
+                self.settings.reading.intraline = value;
+                self.origin("reading.intraline", &origin);
+            }
             if let Some(value) = reading.wrap {
                 self.settings.reading.wrap = value;
                 self.origin("reading.wrap", &origin);

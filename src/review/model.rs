@@ -31,6 +31,7 @@ pub(crate) struct Review {
     pub generation: WorkspaceVersion,
     pub files: Vec<Arc<File>>,
     pub mark_scope: String,
+    pub evidence: super::structural::Evidence,
 }
 
 pub(crate) struct File {
@@ -314,10 +315,15 @@ impl Review {
             .as_ref()
             .map_or("", |revision| revision.id.as_str());
         let mark_scope = format!("review:{}:", blake3::hash(revision.as_bytes()));
+        let evidence = super::structural::Evidence::build(&files, cancel);
+        if cancel.is_cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         Ok(Self {
             generation,
             files,
             mark_scope,
+            evidence,
         })
     }
 

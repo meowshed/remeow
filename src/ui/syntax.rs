@@ -83,12 +83,13 @@ fn highlighted_spans(
     spans
 }
 
-pub(super) struct SourceViewport {
+pub(super) struct SourceViewport<'a> {
     pub width: u16,
     pub left: usize,
     pub start_byte: Option<usize>,
     pub caret: Option<usize>,
     pub key: crate::app::caret::LineKey,
+    pub intraline: &'a [std::ops::Range<usize>],
 }
 
 /// Render a horizontally scrolled source line. The selected source cell
@@ -99,7 +100,7 @@ pub(super) fn caret_spans(
     offset: usize,
     syntax: Option<&Syntax>,
     style: Style,
-    viewport: SourceViewport,
+    viewport: SourceViewport<'_>,
 ) -> Vec<Span<'static>> {
     let SourceViewport {
         width,
@@ -107,6 +108,7 @@ pub(super) fn caret_spans(
         start_byte,
         caret,
         key,
+        intraline,
     } = viewport;
     use crate::app::caret::{cell_column, cell_width, line_text};
     use unicode_segmentation::UnicodeSegmentation;
@@ -139,6 +141,7 @@ pub(super) fn caret_spans(
             })
             .is_some();
     if markdown.is_none()
+        && intraline.is_empty()
         && left == 0
         && fits
         && caret.is_none()
@@ -202,6 +205,12 @@ pub(super) fn caret_spans(
             .get(highlight_index)
             .filter(|highlight| highlight.bytes.start <= offset + byte)
             .map_or(style, |highlight| role_style(app, style, highlight.role));
+        if intraline
+            .iter()
+            .any(|range| range.start < byte + cluster.len() && byte < range.end)
+        {
+            cell_style = cell_style.add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
+        }
         if paint.backdrop {
             if app.settings.theme.preset == crate::config::ThemePreset::Adaptive
                 && app.colors_enabled
@@ -469,6 +478,7 @@ mod tests {
                     Some(&syntax),
                     Style::default(),
                     SourceViewport {
+                        intraline: &[],
                         width,
                         left,
                         start_byte,
