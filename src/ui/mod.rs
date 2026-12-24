@@ -514,7 +514,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         return;
     }
     if matches!(modal, Modal::Picker) {
-        search::draw(frame, app, area);
+        search::draw(frame, app, area, hits);
         return;
     }
     if let Modal::Help(dialog) = modal {
@@ -2024,7 +2024,7 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, prompt: &Prompt, area: Rect) {
     let [input, hints] =
         Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
     let position =
-        u16::try_from(Line::raw(&prompt.text[..prompt.cursor]).width() + 1).unwrap_or(u16::MAX);
+        u16::try_from(Line::raw(&prompt.text[..prompt.cursor()]).width() + 1).unwrap_or(u16::MAX);
     let offset = position.saturating_sub(input.width.saturating_sub(1));
     frame.render_widget(
         Paragraph::new(format!(":{}", prompt.text)).scroll((0, offset)),

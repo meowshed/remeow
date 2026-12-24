@@ -1781,7 +1781,10 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(format!(":thread {thread}\r").as_bytes())?;
+    terminal.send(b" /\x13\x13\x13\x13SOURCE_LOCAL_REPLY")?;
+    terminal.expect_visible("Live grep · Threads")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\r")?;
     terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -5061,4 +5064,92 @@ fn multiline_directive_keeps_restarts_and_imports_external_editor_text() -> io::
     restarted.send(b"\x03")?;
     restarted.finish(true)?;
     restarted.restored()
+}
+
+#[test]
+fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("engine.rs"), "PICKER_ENGINE_CONTENT\n[Needle]\n")?;
+    fs::write(root.join("first.txt"), "[Needle]\n")?;
+    fs::write(root.join("second.txt"), "[Needle]\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.send(b" fengin.rs")?;
+    terminal.expect_visible("> engin.rs")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\x1b[D\x1b[D\x1b[De")?;
+    terminal.expect_visible("> engine.rs")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_hidden("Repository files")?;
+    terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
+    terminal.send(b" f\x1b[1;3A")?; // Alt-Up recalls the completed query.
+    terminal.expect_visible("> engine.rs")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Repository files")?;
+    terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
+    terminal.send(b" /[")?;
+    terminal.expect_visible("Invalid regex")?;
+    terminal.send(b"\x1brneedle")?;
+    terminal.expect_visible("No matches")?;
+    terminal.send(b"\x1bc")?;
+    terminal.expect_visible("3 matches")?;
+    terminal.expect_visible("Ignore case")?;
+    terminal.send(b"\x18\x0a\x18")?; // Mark the first two results with Ctrl-x and Ctrl-j.
+    terminal.expect_visible("2 marked")?;
+    terminal.send(b"\x11")?;
+    terminal.expect_visible("Quickfix")?;
+    terminal.send(b"]q")?;
+    terminal.expect_visible("[Needle]")?;
+    terminal.send(b" f.txt")?;
+    terminal.expect_visible("2 matches")?;
+    terminal.send(b"\x1ba")?;
+    terminal.expect_visible("2 marked")?;
+    terminal.send(b"\x10")?;
+    let workspace = GitBackend
+        .discover(&root)?
+        .expect("picker fixture workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(session) = store.session("default").map_err(io::Error::other)?
+            && session.state.pins.len() == 2
+        {
+            let paths = session
+                .state
+                .pins
+                .iter()
+                .map(|pin| pin.location.path.display())
+                .collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(
+                paths,
+                ["first.txt".to_owned(), "second.txt".to_owned()]
+                    .into_iter()
+                    .collect()
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "selected files were not pinned");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.resize(50, 16)?;
+    terminal.send(b" fengine.rs")?;
+    terminal.expect_visible("engine.rs")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
 }

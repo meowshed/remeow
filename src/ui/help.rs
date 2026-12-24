@@ -47,7 +47,7 @@ pub(super) fn draw(
     let query_label = if dialog.editing { "? " } else { "/ " };
     let input = format!("{query_label}{}", dialog.query.text);
     let cursor =
-        u16::try_from(query_label.width() + dialog.query.text[..dialog.query.cursor].width())
+        u16::try_from(query_label.width() + dialog.query.text[..dialog.query.cursor()].width())
             .unwrap_or(u16::MAX);
     let left = cursor.saturating_sub(inner.width.saturating_sub(1));
     frame.render_widget(

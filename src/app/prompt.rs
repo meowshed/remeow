@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{App, Modal, Update};
 use crate::config::{
@@ -17,7 +17,7 @@ const MAX_SUGGESTIONS: usize = 64;
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct Prompt {
     pub(crate) text: String,
-    pub(crate) cursor: usize,
+    pub(crate) editor: super::composer::Composer,
     pub(crate) error: Option<String>,
     pub(crate) completion: Option<Completion>,
     pub(crate) return_to: Option<Box<Modal>>,
@@ -37,16 +37,12 @@ pub(crate) struct Suggestion {
 }
 
 impl Prompt {
+    pub(crate) fn cursor(&self) -> usize {
+        self.editor.cursor(&self.text)
+    }
+
     pub(crate) fn paste(&mut self, text: &str) {
-        let mut inserted = String::new();
-        for ch in text.chars().filter(|ch| !ch.is_control()) {
-            if self.text.len() + inserted.len() + ch.len_utf8() > LIMIT {
-                break;
-            }
-            inserted.push(ch);
-        }
-        self.text.insert_str(self.cursor, &inserted);
-        self.cursor += inserted.len();
+        self.editor.paste_single(&mut self.text, text, LIMIT);
         self.clear();
     }
 
@@ -56,46 +52,12 @@ impl Prompt {
     }
 
     pub(super) fn edit(&mut self, key: KeyEvent) -> bool {
-        let previous = || {
-            self.text[..self.cursor]
-                .char_indices()
-                .next_back()
-                .map(|(index, _)| index)
-        };
-        let next = || {
-            self.text[self.cursor..]
-                .chars()
-                .next()
-                .map(|ch| self.cursor + ch.len_utf8())
-        };
-        match key.code {
-            KeyCode::Left => self.cursor = previous().unwrap_or(0),
-            KeyCode::Right => self.cursor = next().unwrap_or(self.text.len()),
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = self.text.len(),
-            KeyCode::Backspace => {
-                if let Some(start) = previous() {
-                    self.text.drain(start..self.cursor);
-                    self.cursor = start;
-                }
-            }
-            KeyCode::Delete => {
-                if let Some(end) = next() {
-                    self.text.drain(self.cursor..end);
-                }
-            }
-            KeyCode::Char(ch)
-                if matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
-                    && !ch.is_control() =>
-            {
-                let mut bytes = [0; 4];
-                self.paste(ch.encode_utf8(&mut bytes));
-                return true;
-            }
-            _ => return false,
+        if self.editor.edit_single(&mut self.text, key, LIMIT) {
+            self.clear();
+            true
+        } else {
+            false
         }
-        self.clear();
-        true
     }
 
     fn apply_completion(&mut self) {
@@ -107,9 +69,9 @@ impl Prompt {
             self.completion = None;
             return;
         }
-        self.text.replace_range(menu.span.clone(), &value);
-        self.cursor = menu.span.start + value.len();
-        menu.span.end = self.cursor;
+        self.editor
+            .replace(&mut self.text, menu.span.clone(), &value);
+        menu.span.end = menu.span.start + value.len();
         self.error = None;
     }
 }
@@ -187,7 +149,7 @@ impl App {
 
     fn complete(&self, prompt: &Prompt) -> Option<Completion> {
         let tokens = words(&prompt.text, true).ok()?;
-        let cursor = prompt.cursor;
+        let cursor = prompt.cursor();
         let active = tokens
             .iter()
             .position(|word| word.span.start <= cursor && cursor <= word.span.end);

@@ -11,13 +11,17 @@ use ratatui::{
 
 use crate::{
     app::{
-        App,
+        App, Hit, HitMap,
         search::{Scope, Status},
+    },
+    config::{
+        Command,
+        invocation::{Argument, Invocation},
     },
     vcs::display_text,
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
+pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap) {
     let Some(picker) = &app.search.picker else {
         return;
     };
@@ -33,6 +37,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         height,
     );
     frame.render_widget(Clear, panel);
+    hits.insert(panel, Hit::Occluded);
     let theme = &app.settings.theme;
     let style = Style::new().fg(theme.text.resolve(app.truecolor));
     let block = Block::default()
@@ -50,7 +55,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
             skipped,
         } => {
             let mut status = if picker.scope != Scope::Files && picker.query.is_empty() {
-                "Type a regular expression".into()
+                if picker.scope == Scope::Symbols || picker.options.literal {
+                    "Type search text".into()
+                } else {
+                    "Type a regular expression".into()
+                }
             } else if picker.rows.is_empty() {
                 "No matches".into()
             } else {
@@ -70,32 +79,84 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         Status::Error(error) => display_text(error.lines().next().unwrap_or(error)),
     };
     let status = picker.notice.map_or(status, str::to_owned);
+    let mode = if picker.scope.is_text() {
+        format!(
+            "{} · {}",
+            if picker.options.literal {
+                "Literal"
+            } else {
+                "Regex"
+            },
+            if picker.options.case_sensitive {
+                "Case sensitive"
+            } else {
+                "Ignore case"
+            }
+        )
+    } else if picker.scope == Scope::Files {
+        "Fuzzy · ignore case".to_owned()
+    } else {
+        "LSP symbols".to_owned()
+    };
+    let marked = picker
+        .rows
+        .iter()
+        .filter(|row| picker.is_marked(row))
+        .count();
+    let status = format!("{status} · {mode} · {marked} marked");
+    let mut query = super::composer::lines(
+        &picker.editor,
+        &picker.query,
+        inner.width.saturating_sub(2),
+        1,
+    )
+    .pop()
+    .unwrap_or_default();
+    query.spans.insert(0, Span::raw("> "));
     frame.render_widget(
-        Paragraph::new(vec![
-            Line::raw(format!("> {}", display_text(&picker.query))),
-            Line::raw(status),
-        ])
-        .style(style),
+        Paragraph::new(vec![query, Line::raw(status)]).style(style),
         Rect::new(inner.x, inner.y, inner.width, 2),
     );
     let compact = inner.width < 65;
-    let footer = if compact {
-        if picker.scope == Scope::Directives {
-            vec!["Enter thread · Esc back", "^q quickfix · ^s scope"]
+    let threads = matches!(picker.scope, Scope::Directives | Scope::Threads);
+    let mut footer = if compact {
+        if threads {
+            vec![
+                "Enter thread · Tab preview · Esc back",
+                "^x mark · ^q quickfix · Alt-a all",
+            ]
         } else {
-            vec!["Enter open · Esc back", "^v context · ^p pin · ^q list"]
+            vec![
+                "Enter open · Tab preview · Esc back",
+                "^v context · ^p pin · ^q list · ^x mark",
+            ]
         }
-    } else if matches!(picker.scope, Scope::Files | Scope::Symbols) {
-        vec!["Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix"]
-    } else if picker.scope == Scope::Directives {
-        vec!["Enter thread · Ctrl-q quickfix · Ctrl-s scope"]
+    } else if threads {
+        vec![
+            "Enter thread · Ctrl-q quickfix",
+            "Ctrl-x mark · Alt-a all · Tab preview · Alt-Up/Down recent",
+        ]
     } else {
-        vec!["Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix · Ctrl-s scope"]
+        vec![
+            "Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix",
+            "Ctrl-x mark · Alt-a all · Tab preview · Alt-Up/Down recent",
+        ]
     };
+    if compact && inner.height >= 8 && !threads {
+        footer.push("Alt-a all · Alt-Up/Down recent");
+    }
+    if picker.scope.is_text() {
+        footer.push("Ctrl-s scope · Alt-c case · Alt-r literal/regex");
+    }
     let footer_height = footer.len() as u16;
     let content_height = inner.height.saturating_sub(2 + footer_height);
-    let preview_width = if inner.width >= 70 && !picker.rows.is_empty() {
+    let wide = inner.width >= 70;
+    let preview_width = if picker.rows.is_empty() {
+        0
+    } else if wide && !picker.preview_toggled {
         inner.width / 2
+    } else if !wide && picker.preview_toggled {
+        inner.width
     } else {
         0
     };
@@ -125,8 +186,24 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
             } else {
                 hit.location.label()
             };
+            let selected_mark = if picker.is_marked(hit) { '✓' } else { ' ' };
+            let y = inner.y + 2 + (index - first) as u16;
+            hits.insert(
+                Rect::new(inner.x, y, results_width.min(3), 1),
+                Hit::Action(Invocation {
+                    command: Command::PickerMarkRow,
+                    argument: Argument::Number(index + 1),
+                }),
+            );
+            hits.insert(
+                Rect::new(inner.x + 3, y, results_width.saturating_sub(3), 1),
+                Hit::Action(Invocation {
+                    command: Command::PickerRow,
+                    argument: Argument::Number(index + 1),
+                }),
+            );
             let mut line = Line::raw(format!(
-                "{marker}{mark} {}{label}{detail}",
+                "{marker}{selected_mark}{mark} {}{label}{detail}",
                 icons.file(hit.location.path())
             ));
             if index == picker.selected {
@@ -148,47 +225,101 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         );
         let block = Block::default()
             .border_set(app.settings.theme.border_style.symbols())
-            .borders(Borders::LEFT);
+            .borders(if results_width > 0 {
+                Borders::LEFT
+            } else {
+                Borders::NONE
+            });
         let preview_inner = block.inner(preview_area);
         frame.render_widget(block, preview_area);
         let mut lines = Vec::new();
-        match &picker.preview {
-            Some(Ok(preview)) => {
-                let source = &preview.source;
-                lines.push(Line::raw(super::icons::Icons::new(app).path(source.path())));
-                lines.push(Line::raw(source.label()));
-                let count = usize::from(preview_inner.height.saturating_sub(2));
-                let first = preview
-                    .line
-                    .saturating_sub(count / 2)
-                    .min(source.len().saturating_sub(count));
-                for index in first..source.len().min(first + count) {
-                    let Some(text) = source.line(index) else {
-                        continue;
-                    };
-                    let marker = if index == preview.line { '›' } else { ' ' };
-                    let (syntax, start) = source.syntax_site(index);
-                    let mut spans = vec![Span::raw(format!("{marker}{:>4} ", index + 1))];
-                    spans.extend(super::syntax::source_spans(
-                        app,
-                        text.trim_end_matches(['\r', '\n']),
-                        start,
-                        syntax,
-                        style,
-                        preview_inner.width,
-                    ));
-                    lines.push(Line::from(spans));
-                }
+        if threads {
+            if let Some(row) = picker.rows.get(picker.selected) {
+                lines.push(Line::raw(row.location.label()));
+                lines.extend(super::conversations::wrap(
+                    &row.snippet,
+                    preview_inner.width,
+                ));
+                lines.push(Line::raw("Enter opens the conversation"));
             }
-            Some(Err(error)) => {
-                if let Some(hit) = picker.rows.get(picker.selected) {
-                    lines.push(Line::raw(display_text(&hit.snippet)));
+        } else {
+            match &picker.preview {
+                Some(Ok(preview)) => {
+                    let source = &preview.source;
+                    lines.push(Line::raw(super::icons::Icons::new(app).path(source.path())));
+                    lines.push(Line::raw(source.label()));
+                    let count = usize::from(preview_inner.height.saturating_sub(2));
+                    let first = preview
+                        .line
+                        .saturating_sub(count / 2)
+                        .min(source.len().saturating_sub(count));
+                    for index in first..source.len().min(first + count) {
+                        let Some(text) = source.line(index) else {
+                            continue;
+                        };
+                        let marker = if index == preview.line { '›' } else { ' ' };
+                        let (syntax, start) = source.syntax_site(index);
+                        let mut spans = vec![Span::raw(format!("{marker}{:>4} ", index + 1))];
+                        spans.extend(super::syntax::source_spans(
+                            app,
+                            text.trim_end_matches(['\r', '\n']),
+                            start,
+                            syntax,
+                            style,
+                            preview_inner.width,
+                        ));
+                        lines.push(Line::from(spans));
+                    }
                 }
-                lines.push(Line::raw(display_text(&error.to_string())));
+                Some(Err(error)) => {
+                    if let Some(hit) = picker.rows.get(picker.selected) {
+                        lines.push(Line::raw(display_text(&hit.snippet)));
+                    }
+                    lines.push(Line::raw(display_text(&error.to_string())));
+                }
+                None => lines.push(Line::raw("Reading preview…")),
             }
-            None => lines.push(Line::raw("Reading preview…")),
         }
         frame.render_widget(Paragraph::new(lines).style(style), preview_inner);
+    }
+    for (row, text) in footer.iter().enumerate() {
+        for (label, command) in [
+            ("Enter open", Command::Choose),
+            ("Enter thread", Command::Choose),
+            ("Tab preview", Command::PickerPreview),
+            ("^x mark", Command::PickerMark),
+            ("Ctrl-x mark", Command::PickerMark),
+            ("Alt-a all", Command::PickerAll),
+            ("^q list", Command::PickerQuickfix),
+            ("^q quickfix", Command::PickerQuickfix),
+            ("Ctrl-q quickfix", Command::PickerQuickfix),
+            ("^p pin", Command::PickerPin),
+            ("Ctrl-p pin", Command::PickerPin),
+            ("^v context", Command::PickerSplit),
+            ("Ctrl-v split", Command::PickerSplit),
+            ("Ctrl-s scope", Command::PickerScope),
+            ("Alt-c case", Command::PickerCase),
+            ("Alt-r literal/regex", Command::PickerLiteral),
+            ("Esc back", Command::Cancel),
+        ] {
+            if let Some(start) = text.find(label) {
+                let left = u16::try_from(Line::raw(&text[..start]).width()).unwrap_or(u16::MAX);
+                let width = u16::try_from(Line::raw(label).width())
+                    .unwrap_or(u16::MAX)
+                    .min(inner.width.saturating_sub(left));
+                if width > 0 {
+                    hits.insert(
+                        Rect::new(
+                            inner.x + left,
+                            inner.bottom() - footer_height + row as u16,
+                            width,
+                            1,
+                        ),
+                        Hit::Action(Invocation::plain(command)),
+                    );
+                }
+            }
+        }
     }
     frame.render_widget(
         Paragraph::new(footer.into_iter().map(Line::raw).collect::<Vec<_>>()).style(style),

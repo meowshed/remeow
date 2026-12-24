@@ -21,7 +21,7 @@ use crate::{
 };
 
 use crate::packet::LineRange;
-pub use source::{BasketRow, EditorRequest, FollowRequest, Request, SourceRequest};
+pub use source::{BasketRow, EditorRequest, FollowRequest, Request, SearchPin, SourceRequest};
 pub(crate) use source::{ContextData, Document, Response};
 
 const HISTORY_LIMIT: usize = 128;

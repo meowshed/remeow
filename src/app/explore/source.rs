@@ -176,6 +176,13 @@ pub struct FollowRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SearchPin {
+    pub(crate) path: PathBuf,
+    pub(crate) line: Option<usize>,
+    pub(crate) identity: Option<blake3::Hash>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Request {
     Open(SourceRequest),
     OpenChecked(SourceRequest, crate::vcs::Revision),
@@ -184,6 +191,7 @@ pub enum Request {
     Basket,
     Toggle(SourceLocation),
     AddPin(SourceLocation),
+    AddSearchPins(Vec<SearchPin>),
     Unpin(String),
 }
 
@@ -324,35 +332,7 @@ impl Request {
                     document.identity == location.identity,
                     "source changed; refresh the file before pinning"
                 );
-                let path = RepoPath::from_relative(&location.path)?;
-                let key = serde_json::to_vec(&(&path, location.lines))?;
-                let id = blake3::hash(&key).to_hex().to_string();
-                let excerpt = location
-                    .range
-                    .clone()
-                    .and_then(|range| document.text.get(range))
-                    .filter(|text| text.len() <= MAX_EXCERPT_BYTES)
-                    .map(str::to_owned);
-                let generation = format!(
-                    "{}:{}",
-                    location
-                        .revision
-                        .as_ref()
-                        .map_or("empty", |revision| &revision.id),
-                    location.identity
-                );
-                let pin = Pin {
-                    id,
-                    location: Location {
-                        path,
-                        side: location.side,
-                        range: location.lines,
-                        symbol: location.symbol,
-                        source_generation: generation,
-                        excerpt,
-                        provenance: None,
-                    },
-                };
+                let pin = capture_pin(&document, location)?;
                 mutate(
                     &context,
                     |pins| {
@@ -370,6 +350,49 @@ impl Request {
                             pins.push(pin.clone());
                             Ok("Pinned to Context Basket")
                         }
+                    },
+                    false,
+                    cancel,
+                )
+            }
+            Self::AddSearchPins(results) => {
+                let catalog = context.workspace.source_paths()?;
+                let mut captured = Vec::new();
+                for result in results {
+                    ensure!(!cancel.is_cancelled(), "pin collection cancelled");
+                    ensure!(
+                        catalog.binary_search(&result.path).is_ok(),
+                        "Search pin is outside the tracked or nonignored catalog"
+                    );
+                    let document = Document::open(&context, result.path, cancel)?;
+                    ensure!(
+                        result
+                            .identity
+                            .is_none_or(|identity| identity == document.identity),
+                        "source changed; repeat the search before pinning"
+                    );
+                    ensure!(
+                        result.line.is_none_or(|line| line < document.len()),
+                        "search result line no longer exists"
+                    );
+                    let location = document
+                        .location(&context.workspace.id, result.line.map(|line| (line, line)));
+                    captured.push(capture_pin(&document, location)?);
+                }
+                mutate(
+                    &context,
+                    |pins| {
+                        for pin in &captured {
+                            if let Some(index) =
+                                pins.iter().position(|existing| existing.id == pin.id)
+                            {
+                                pins[index] = pin.clone();
+                            } else {
+                                ensure!(pins.len() < MAX_PINS, "context basket is full");
+                                pins.push(pin.clone());
+                            }
+                        }
+                        Ok("Pinned to Context Basket")
                     },
                     false,
                     cancel,
@@ -474,6 +497,38 @@ fn basket_rows(
             Ok(BasketRow { pin, active })
         })
         .collect()
+}
+
+fn capture_pin(document: &Document, location: SourceLocation) -> Result<Pin> {
+    let path = RepoPath::from_relative(&location.path)?;
+    let key = serde_json::to_vec(&(&path, location.lines))?;
+    let id = blake3::hash(&key).to_hex().to_string();
+    let excerpt = location
+        .range
+        .clone()
+        .and_then(|range| document.text.get(range))
+        .filter(|text| text.len() <= MAX_EXCERPT_BYTES)
+        .map(str::to_owned);
+    let generation = format!(
+        "{}:{}",
+        location
+            .revision
+            .as_ref()
+            .map_or("empty", |revision| &revision.id),
+        location.identity
+    );
+    Ok(Pin {
+        id,
+        location: Location {
+            path,
+            side: location.side,
+            range: location.lines,
+            symbol: location.symbol,
+            source_generation: generation,
+            excerpt,
+            provenance: None,
+        },
+    })
 }
 
 fn mutate(

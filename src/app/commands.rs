@@ -604,6 +604,9 @@ impl App {
             self.hits = HitMap::default();
             return update;
         }
+        if let Some(update) = self.picker_action(&action) {
+            return update;
+        }
         if let Some(update) = self.search_command(command) {
             return update;
         }
