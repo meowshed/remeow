@@ -329,7 +329,7 @@ impl App {
                     return Update::Unchanged;
                 };
                 let review = Arc::clone(&view.review);
-                self.remember_search_jump(cursor, 0);
+                self.remember_search_jump(cursor, side, 0);
                 self.focus = Pane::Main;
                 self.mode = Mode::Normal;
                 self.zoom = false;
@@ -337,6 +337,7 @@ impl App {
                 self.review
                     .reveal(&review, cursor, side, self.review_height());
                 self.fit_review();
+                self.remember_jump(Pane::Main);
             }
             Target::Directive(id) => {
                 return self.invoke(Invocation {

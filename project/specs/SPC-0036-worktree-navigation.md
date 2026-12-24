@@ -2,7 +2,7 @@
 id: SPC-0036
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states: [REQ-0041]
 ---
 
@@ -33,7 +33,8 @@ their existing worktree stores.
   original numeric targets. An unavailable worktree is marked in the list.
 - On a switch, the reviewer returns to the selected worktree's pinned
   Git base or retained filesystem checkpoint, projected view, source
-  position, pane focus and open thread where available. Agent bindings,
+  position, pane focus and open thread where available. Significant source
+  jump history and named marks belong to the same worktree and view bookmark. Agent bindings,
   linked issues and General threads load through the selected worktree's
   existing store.
 - The active row shows the known task, bound agent and unread count when

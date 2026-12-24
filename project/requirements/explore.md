@@ -134,3 +134,19 @@ Quickfix subsets. Narrow layouts MUST provide an accessible preview toggle.
 
 Verification and scope are specified in
 [#215](https://github.com/meowshed/remeow/issues/215).
+
+## REQ-0077
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up and UX research
+- tests: [src/app/jumps.rs, tests/pty.rs]
+
+ReMeow MUST let the reviewer search significant source jumps and named marks,
+retain exact source identities and caret coordinates, and restore the history
+within the named view's worktree. Unavailable or changed locations MUST be
+reported explicitly.
+
+Verification and scope are specified in [#220](https://github.com/meowshed/remeow/issues/220).

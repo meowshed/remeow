@@ -31,6 +31,7 @@ pub(crate) enum Scope {
     Directives,
     Threads,
     Symbols,
+    Jumps,
 }
 
 impl Scope {
@@ -43,11 +44,12 @@ impl Scope {
             Self::Directives => "Live grep · Directives",
             Self::Threads => "Live grep · Threads",
             Self::Symbols => "Workspace symbols",
+            Self::Jumps => "Jump history and marks",
         }
     }
 
     pub(crate) fn is_text(self) -> bool {
-        !matches!(self, Self::Files | Self::Symbols)
+        !matches!(self, Self::Files | Self::Symbols | Self::Jumps)
     }
 
     pub(super) fn next(self) -> Self {
@@ -83,6 +85,7 @@ pub(crate) enum Identity {
     Diff(PathBuf, Side, usize, usize, WorkspaceVersion),
     Directive(String),
     Thread(i64),
+    Jump(super::super::jumps::Record, Option<String>),
 }
 
 #[derive(Clone)]
@@ -117,6 +120,10 @@ pub(crate) enum Location {
         path: PathBuf,
         line: Option<usize>,
     },
+    Jump {
+        record: super::super::jumps::Record,
+        mark: Option<String>,
+    },
 }
 
 impl Location {
@@ -137,6 +144,7 @@ impl Location {
             } => Identity::Diff(self.path().to_owned(), *side, *line, *byte, *version),
             Self::Directive { id, .. } => Identity::Directive(id.clone()),
             Self::Thread { id, .. } => Identity::Thread(*id),
+            Self::Jump { record, mark } => Identity::Jump(record.clone(), mark.clone()),
         }
     }
 
@@ -151,6 +159,7 @@ impl Location {
                 ..
             } => file.renamed_from.as_deref().unwrap_or(&file.path),
             Self::Diff { file, .. } => &file.path,
+            Self::Jump { record, .. } => &record.path,
         }
     }
 
@@ -167,6 +176,10 @@ impl Location {
                 format!("{mark} {}", line_label(path, Some(*line)))
             }
             Self::Directive { id, path, line } => format!("{id} {}", line_label(path, *line)),
+            Self::Jump { record, mark } => mark.as_ref().map_or_else(
+                || record.label(),
+                |name| format!("[{name}] {}", record.label()),
+            ),
             Self::Thread { id, path, line } => {
                 if *id == crate::store::GENERAL_THREAD {
                     "General".into()
@@ -287,6 +300,21 @@ impl Query {
         output: &mut Output<impl FnMut(Batch)>,
     ) -> io::Result<()> {
         match self.scope {
+            Scope::Jumps => {
+                let query = self.query.to_lowercase();
+                for (location, text) in &self.notes {
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    let candidate = format!("{} {text}", location.label()).to_lowercase();
+                    if fuzzy_score(&candidate, &query).is_some()
+                        && !output.push(location.clone(), text)
+                    {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
             Scope::Files => {
                 self.fuzzy(cancel, output);
                 return Ok(());

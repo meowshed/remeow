@@ -17,7 +17,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     domain::{Ticket, WorkspaceVersion},
-    review::{Cursor, Motion, Row},
+    review::{Cursor, Motion, Row, Side},
 };
 
 use crate::packet::LineRange;
@@ -49,12 +49,16 @@ pub(super) enum Place {
         cursor: Cursor,
         generation: WorkspaceVersion,
         byte: usize,
+        side: Side,
+        record: Option<Box<super::jumps::Record>>,
     },
     Source {
         path: PathBuf,
         line: usize,
         byte: usize,
+        identity: Option<blake3::Hash>,
     },
+    Saved(Box<super::jumps::Record>),
     Explore,
 }
 
@@ -334,6 +338,7 @@ impl App {
             {
                 self.open_context_document(*document, request.line);
                 self.set_pane_caret_byte(Pane::Context, request.byte);
+                self.remember_jump(Pane::Context);
                 self.explore.notice = request
                     .selection_end
                     .map(|end| format!("Reference lines {}–{}", request.line + 1, end + 1));
@@ -344,6 +349,7 @@ impl App {
                     path: document.path.clone(),
                     line: request.line,
                     byte: request.byte,
+                    identity: Some(document.identity()),
                 };
                 self.record_navigation(request.navigation, previous, &destination);
                 let refresh = request.navigation == Navigation::Refresh;
@@ -392,6 +398,12 @@ impl App {
                 };
                 self.explore.set_line(line, height);
                 self.set_pane_caret_byte(Pane::Main, request.byte);
+                if !matches!(
+                    request.navigation,
+                    Navigation::Refresh | Navigation::Restore
+                ) {
+                    self.remember_jump(Pane::Main);
+                }
                 if let Some(end) = request.selection_end {
                     self.explore.selection = Some(end);
                     self.mode = Mode::Visual;
@@ -608,7 +620,17 @@ impl App {
                 let target = if self.explore.mode == MajorMode::Explore {
                     self.review_place()
                 } else {
-                    self.source_place()
+                    match self.source_place() {
+                        Place::Source {
+                            path, line, byte, ..
+                        } => Place::Source {
+                            path,
+                            line,
+                            byte,
+                            identity: None,
+                        },
+                        other => other,
+                    }
                 };
                 self.navigate(target, Navigation::New)
             }
@@ -744,13 +766,9 @@ impl App {
         Some(Update::Redraw)
     }
 
-    pub(super) fn remember_search_jump(&mut self, cursor: Cursor, byte: usize) {
+    pub(super) fn remember_search_jump(&mut self, cursor: Cursor, side: Side, byte: usize) {
         let previous = self.current_place();
-        let target = Place::Review {
-            cursor,
-            generation: self.repository_version,
-            byte,
-        };
+        let target = self.make_review_place(cursor, side, byte);
         self.record_navigation(Navigation::New, previous, &target);
     }
 
@@ -816,12 +834,67 @@ impl App {
         }
     }
 
-    fn review_place(&self) -> Place {
+    pub(super) fn saved_jump_history(&self) -> super::jumps::History {
+        let mut history = self.jumps.clone();
+        let record = |place: &Place| match place {
+            Place::Review { record, .. } => record.as_deref().cloned(),
+            Place::Saved(record) => Some((**record).clone()),
+            Place::Source {
+                path,
+                line,
+                byte,
+                identity,
+            } => history
+                .entries
+                .iter()
+                .chain(history.marks.values())
+                .find(|record| history.same_source(path, *line, *byte, *identity, record))
+                .cloned(),
+            Place::Explore => None,
+        };
+        let collect = |places: &[Place]| {
+            let mut records: Vec<_> = places.iter().rev().filter_map(record).take(16).collect();
+            records.reverse();
+            records
+        };
+        let back = collect(&self.explore.back);
+        let forward = collect(&self.explore.forward);
+        history.back = back;
+        history.forward = forward;
+        history.bounded()
+    }
+
+    pub(super) fn restore_jump_history(&mut self) {
+        let restore = |records: &[super::jumps::Record]| {
+            records
+                .iter()
+                .cloned()
+                .map(|record| Place::Saved(Box::new(record)))
+                .collect()
+        };
+        self.explore.back = restore(&self.jumps.back);
+        self.explore.forward = restore(&self.jumps.forward);
+    }
+
+    pub(super) fn make_review_place(&self, cursor: Cursor, side: Side, byte: usize) -> Place {
         Place::Review {
-            cursor: self.review.cursor(),
+            cursor,
             generation: self.repository_version,
-            byte: self.caret_byte(Pane::Main),
+            byte,
+            side,
+            record: self.review_jump_record(cursor, side, byte).map(Box::new),
         }
+    }
+
+    fn review_place(&self) -> Place {
+        let cursor = self.review.cursor();
+        let side = self
+            .repository
+            .as_ref()
+            .and_then(|view| view.review.files.get(cursor.file))
+            .and_then(|file| file.row_line(cursor.row))
+            .map_or(Side::Current, |line| self.review.line_side(line));
+        self.make_review_place(cursor, side, self.caret_byte(Pane::Main))
     }
 
     fn source_place(&self) -> Place {
@@ -832,6 +905,7 @@ impl App {
                 path: document.path.clone(),
                 line: self.explore.line,
                 byte: self.caret_byte(Pane::Main),
+                identity: Some(document.identity()),
             })
     }
 
@@ -845,6 +919,10 @@ impl App {
     pub(super) fn record_navigation(&mut self, motion: Navigation, place: Place, target: &Place) {
         match motion {
             Navigation::New if &place != target => {
+                self.remember_jump(Pane::Main);
+                if self.focus == Pane::Context {
+                    self.remember_jump(Pane::Context);
+                }
                 remember(&mut self.explore.back, place);
                 self.explore.forward.clear();
             }
@@ -860,15 +938,57 @@ impl App {
         }
     }
 
-    pub(super) fn navigate(&mut self, target: Place, motion: Navigation) -> Update {
-        if let Place::Source { path, line, byte } = &target
-            && self
-                .explore
-                .document
-                .as_ref()
-                .is_none_or(|document| document.path != *path)
+    pub(super) fn navigate(&mut self, mut target: Place, motion: Navigation) -> Update {
+        let stale_record = match &target {
+            Place::Saved(record) => Some(Some(record.as_ref())),
+            Place::Review {
+                generation, record, ..
+            } if *generation != self.repository_version => Some(record.as_deref()),
+            _ => None,
+        };
+        if let Some(record) = stale_record {
+            target = match record.and_then(|record| record.resolve(self)) {
+                Some(super::search::Location::Diff {
+                    cursor, side, byte, ..
+                }) => self.make_review_place(cursor, side, byte),
+                Some(super::search::Location::Live {
+                    path,
+                    line,
+                    byte,
+                    identity,
+                }) => Place::Source {
+                    path,
+                    line: line.unwrap_or(0),
+                    byte,
+                    identity,
+                },
+                _ => {
+                    self.explore.notice = Some("Jump source changed or belongs to another comparison; use :jumps to inspect it".into());
+                    return Update::Redraw;
+                }
+            };
+        }
+        if let Place::Source {
+            path,
+            line,
+            byte,
+            identity,
+        } = &target
+            && (identity.is_some()
+                || self
+                    .explore
+                    .document
+                    .as_ref()
+                    .is_none_or(|document| document.path != *path))
         {
-            return self.open_source_at(path.clone(), *line, *byte, motion);
+            return Update::Explore(Request::Open(SourceRequest {
+                path: path.clone(),
+                line: *line,
+                byte: *byte,
+                navigation: motion,
+                expected: *identity,
+                selection_end: None,
+            }));
         }
         let previous = self.current_place();
         self.record_navigation(motion, previous, &target);
@@ -885,9 +1005,15 @@ impl App {
                 cursor,
                 generation,
                 byte,
+                side,
+                ..
             } => {
-                if generation == self.repository_version {
-                    self.review.restore_cursor(cursor, self.review_height());
+                if generation == self.repository_version
+                    && let Some(view) = &self.repository
+                    && view.review.files.get(cursor.file).is_some()
+                {
+                    self.review
+                        .reveal(&view.review, cursor, side, self.review_height());
                 }
                 self.explore.mode = MajorMode::Review;
                 self.set_pane_caret_byte(Pane::Main, byte);
@@ -904,6 +1030,7 @@ impl App {
                 self.carets.explore.set_byte(text, byte);
                 MajorMode::Explore
             }
+            Place::Saved(_) => unreachable!("saved locations are resolved before navigating"),
             Place::Explore => {
                 // A history entry for the empty Explore viewport must not
                 // point at whichever document happens to be cached now.
@@ -916,6 +1043,7 @@ impl App {
             }
         };
         self.fit_review();
+        self.remember_jump(Pane::Main);
         Update::Redraw
     }
 

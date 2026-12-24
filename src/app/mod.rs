@@ -19,6 +19,7 @@ pub(crate) mod explore;
 pub(crate) mod handoff;
 pub(crate) mod help;
 pub(crate) mod historical;
+pub(crate) mod jumps;
 pub(crate) mod language;
 pub(crate) mod launch;
 pub(crate) mod layout;
@@ -223,6 +224,8 @@ pub struct App {
     pub(crate) auxiliary: auxiliary::Auxiliary,
     pub(crate) explore: Explore,
     pub(crate) search: search::State,
+    pub(crate) jumps: jumps::History,
+    pub(crate) pending_jump: Option<(jumps::Record, bool)>,
     pub(crate) language: language::State,
     pub(crate) markdown_raw: bool,
     pub(crate) risk: risk::State,
@@ -295,6 +298,8 @@ impl App {
             carets: caret::State::default(),
             reading_view: viewport::State::default(),
             search: search::State::default(),
+            jumps: jumps::History::default(),
+            pending_jump: None,
             language: language::State::default(),
             markdown_raw: false,
             risk: risk::State::default(),
@@ -485,6 +490,8 @@ impl App {
                     }
                     self.activity.clear_workspace();
                     self.explore = Explore::default();
+                    self.jumps = jumps::History::default();
+                    self.pending_jump = None;
                     self.carets = caret::State::default();
                     self.zoom = false;
                     self.auxiliary = auxiliary::Auxiliary::default();
@@ -561,6 +568,7 @@ impl App {
                 self.repository_notice = Some("No Git or Jujutsu worktree found".into());
             }
             Err(error) => {
+                self.pending_jump = None;
                 self.sessions.pending = None;
                 self.sessions.attaching = false;
                 self.repository_notice = Some(

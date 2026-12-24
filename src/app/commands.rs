@@ -197,6 +197,9 @@ impl App {
         if let Some(available) = self.reject_available(command) {
             return available;
         }
+        if let Some(available) = self.jump_available(command) {
+            return available;
+        }
         if let Some(available) = self.search_available(command) {
             return available;
         }
@@ -669,6 +672,9 @@ impl App {
             return update;
         }
         if let Some(update) = self.picker_action(&action) {
+            return update;
+        }
+        if let Some(update) = self.jump_action(&action) {
             return update;
         }
         if let Some(update) = self.search_command(command) {
