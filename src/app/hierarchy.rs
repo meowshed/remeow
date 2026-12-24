@@ -897,13 +897,11 @@ impl App {
                     };
                     if let Some(site) = sites.get(index)
                         && let Some(hit) = hit(site, &tree.nodes[*id].item.name)
-                    {
-                        if !hits
+                        && !hits
                             .iter()
                             .any(|prior: &Hit| prior.location.identity() == hit.location.identity())
-                        {
-                            hits.push(hit);
-                        }
+                    {
+                        hits.push(hit);
                     }
                 }
                 if hits.is_empty() {

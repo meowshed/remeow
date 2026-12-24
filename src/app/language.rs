@@ -453,13 +453,11 @@ impl App {
             .pending
             .as_ref()
             .is_some_and(|pending| pending.client == id)
+            && let Some(pending) = self.language.pending.take()
+            && let Some(ticket) = pending.hierarchy
         {
-            if let Some(pending) = self.language.pending.take()
-                && let Some(ticket) = pending.hierarchy
-            {
-                self.hierarchy
-                    .invalidate(ticket, "Hierarchy language server stopped");
-            }
+            self.hierarchy
+                .invalidate(ticket, "Hierarchy language server stopped");
         }
     }
 
