@@ -82,6 +82,11 @@ Space I                  integrations
 Space J                  workspace_sessions
 Space L                  protect
 Space M                  markdown_raw
+Space N C                hierarchy_callees
+Space N H                hierarchy_supertypes
+Space N c                hierarchy_callers
+Space N h                hierarchy_subtypes
+Space N l                hierarchy_last
 Space P                  protections
 Space R                  reload_config
 Space S                  send_agent_task
@@ -181,6 +186,7 @@ v                        visual_character
 w                        caret_word_next
 x                        reject
 y                        visual_yank
+z C                      hierarchy_collapse_all
 z O                      review_gap_all
 z R                      review_unfold_all
 z a                      review_toggle_fold
