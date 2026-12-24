@@ -113,54 +113,16 @@ pub(super) fn lines(
                     display_text(&binding.observation.label)
                 )));
             } else {
-                actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
-                lines.push(Line::raw("[Connect agent] · :agent_connect"));
+                lines.push(Line::raw("No agent connected"));
             }
             let mut footer = Vec::new();
-            if app.current_agent().is_some() && draft.is_none() && !compact {
-                footer.push((
-                    Line::raw("[Open agent terminal]"),
-                    Some(Invocation::plain(Command::OpenAgentTerminal)),
-                ));
-            }
-            if *id == GENERAL_THREAD && draft.is_none() {
-                if let Some(task) = app
+            if *id == GENERAL_THREAD
+                && let Some(task) = app
                     .repository
                     .as_ref()
                     .and_then(|view| view.linked_task.as_ref())
-                {
-                    actions.push((lines.len(), Invocation::plain(Command::WorktreeIssue)));
-                    lines.push(Line::raw(super::tracker::label(&task.task)));
-                } else {
-                    actions.push((lines.len(), Invocation::plain(Command::LinkIssue)));
-                    lines.push(Line::raw("[Link issue to worktree] · :link_issue"));
-                }
-                if !compact && app.command_available(Command::NewIssueWorktree) {
-                    footer.push((
-                        Line::raw("[New worktree from issue]"),
-                        Some(Invocation::plain(Command::NewIssueWorktree)),
-                    ));
-                }
-                if !compact {
-                    footer.push((
-                        Line::raw("[New agent session]"),
-                        Some(Invocation::plain(Command::NewAgent)),
-                    ));
-                    footer.push((
-                        Line::raw("[Send agent task]"),
-                        Some(Invocation::plain(Command::SendAgentTask)),
-                    ));
-                }
-            }
-            if *id != GENERAL_THREAD && draft.is_none() && !compact {
-                footer.push((
-                    Line::raw("[Show source]"),
-                    Some(Invocation::plain(Command::ThreadSource)),
-                ));
-                footer.push((
-                    Line::raw("[Anchor] · K · Alt-r resolve/reopen · Alt-t reattach"),
-                    Some(Invocation::plain(Command::ThreadAnchor)),
-                ));
+            {
+                lines.push(Line::raw(super::tracker::label(&task.task)));
             }
             if let Some(notice) = &app.chat.notice {
                 footer.push((Line::raw(display_text(notice)), None));
@@ -197,26 +159,53 @@ pub(super) fn lines(
                 };
                 footer.push((Line::raw(label), action));
             } else if let Some(room) = room {
-                if let Some(receipt) = room
-                    .lines
-                    .iter()
-                    .rev()
-                    .filter_map(|line| line.receipt.as_ref())
-                    .find(|receipt| !receipt.acknowledged)
-                {
+                if let Some(selected) = app.chat.action_index {
+                    let menu = app.conversation_actions();
+                    let selected = selected.min(menu.len().saturating_sub(1));
+                    let capacity = rows.saturating_sub(lines.len() + footer.len() + 1);
+                    let first = selected.saturating_sub(capacity.saturating_sub(1));
+                    for (index, (label, action)) in
+                        menu.into_iter().enumerate().skip(first).take(capacity)
+                    {
+                        let marker = if selected == index { ">" } else { " " };
+                        footer.push((
+                            Line::raw(format!(
+                                "{marker} [{label}] · {}",
+                                app.key_hint(action.command)
+                            )),
+                            Some(action),
+                        ));
+                    }
                     footer.push((
-                        Line::raw(format!("[Retry {}] · r", receipt.delivery_id)),
-                        Some(with_arg(Command::RetryMessage, receipt.delivery_id.clone())),
+                        Line::raw(if compact {
+                            "Enter · j/k · Tab history · Esc back"
+                        } else {
+                            "Enter select · j/k move · Tab history · Esc return"
+                        }),
+                        None,
+                    ));
+                } else {
+                    if let Some(receipt) = room
+                        .lines
+                        .iter()
+                        .rev()
+                        .filter_map(|line| line.receipt.as_ref())
+                        .find(|receipt| !receipt.acknowledged)
+                    {
+                        footer.push((
+                            Line::raw(format!("[Retry {}] · r", receipt.delivery_id)),
+                            Some(with_arg(Command::RetryMessage, receipt.delivery_id.clone())),
+                        ));
+                    }
+                    footer.push((
+                        Line::raw(if compact {
+                            "[Compose] · c · Tab actions · Esc back"
+                        } else {
+                            "[Compose] · c · Tab actions · j/k history · Esc return"
+                        }),
+                        Some(Invocation::plain(Command::Directive)),
                     ));
                 }
-                let hint = if compact {
-                    "c reply · j/k · Esc back"
-                } else if room.lines.iter().any(|line| !line.artifacts.is_empty()) {
-                    "[Compose] · c · Alt-o artifacts · j/k history · Esc return"
-                } else {
-                    "[Compose] · c · j/k history · Esc return"
-                };
-                footer.push((Line::raw(hint), Some(Invocation::plain(Command::Directive))));
             }
             if let Some(room) = room {
                 let mut history = Vec::new();

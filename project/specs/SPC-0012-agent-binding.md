@@ -2,7 +2,7 @@
 id: SPC-0012
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-24
 states: [REQ-0025]
 ---
 
@@ -47,13 +47,18 @@ availability.
 
 ## Behaviour
 
-- Leader `a` or `:agent_connect [TARGET_FILE]` opens a binding preview.
-  The target can supply the root of any available worktree in the
-  repository. Use Ctrl-`w` or click **Choose worktree** to open the
-  worktree picker. In `:worktrees`, select a row and use Leader `a` or click
-  **Connect agent to selected worktree** to constrain the target to that
-  worktree. The preview shows the worktree and agent instance. Enter or
-  click **confirm binding** to save.
+- Leader `a` or `:agent_connect` opens the configured discovery adapter
+  picker for the current worktree. Move with `j/k` or arrows and press Enter
+  to preview the discovery command. Confirm execution and select a returned
+  instance. The binding preview shows the exact worktree and instance.
+  Enter or click **confirm binding** to save. Empty results explain how to
+  return to the adapter picker. **Enter target file (advanced)** retains the
+  explicit observation document flow, also available via `:agent_connect
+TARGET_FILE`. The explicit document can identify any available worktree
+  in the repository. Use Ctrl-`w` to open the worktree picker. In
+  `:worktrees`, select a row and use Leader `a` or click **Connect agent to
+  selected worktree** to constrain discovery or the explicit document to
+  that worktree.
 - Leader `g`, `:agent_status`, or the agent status button shows the active
   worktree's binding. Change it with the connect action. Disconnect with
   `:agent_disconnect`, the status dialog action or Alt-`x` from that

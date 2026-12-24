@@ -75,14 +75,17 @@ Verification and scope are specified in [#17](https://github.com/meowshed/remeow
 
 - class: functional
 - status: approved
-- revised: 2026-12-21
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [tests/store.rs, tests/pty.rs]
 
 Remeow MUST persist an explicit agent instance binding for each worktree review session and preserve the original recipient of each staged delivery across replacement or disconnect.
 
-Verification and scope are specified in [#38](https://github.com/meowshed/remeow/issues/38).
+The TUI MUST offer keyboard and pointer selection of configured discovery
+adapters and observed agent instances before binding.
+
+Verification and scope are specified in [#38](https://github.com/meowshed/remeow/issues/38) and [#269](https://github.com/meowshed/remeow/issues/269).
 
 ## REQ-0026
 
@@ -116,7 +119,7 @@ Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [tests/store.rs, tests/pty.rs]
@@ -127,8 +130,11 @@ and delivery acknowledgement independently of iteration checkpoints. Agent
 activity MUST reflect fresh observations for the active binding. A failed
 notification MUST preserve the queued message and its original recipient.
 
+Conversation actions MUST be reachable from the keyboard with visible
+selection and access to message history.
+
 Verification and scope are specified in [#44](https://github.com/meowshed/remeow/issues/44).
-Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139).
+Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues/139) and [#270](https://github.com/meowshed/remeow/issues/270).
 
 ## REQ-0030
 

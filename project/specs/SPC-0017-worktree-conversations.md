@@ -70,6 +70,13 @@ Resolving a directive remains a human action.
 
 ## Behaviour
 
+Empty conversations open with the first available action selected. Move
+with `j/k` or arrows and press Enter to activate the selected action.
+Tab switches between selecting actions and scrolling the message history.
+The focused row has a `>` marker and the action list scrolls to keep it
+visible. Mouse activation and contextual shortcuts use the same commands.
+After sending a message, history receives focus so the new message is visible.
+
 Queue publication, a requested wake and acknowledgement are separate.
 A configured lifecycle `chat_wake_profile` requests a notification after
 publication. The request uses the active binding's saved observation.

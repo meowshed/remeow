@@ -148,6 +148,7 @@ impl App {
                     || (command == Command::SendAgentTask && available)
                     || (command == Command::AgentConnect
                         && self.binding_ticket.is_none()
+                        && self.launch_ticket.is_none()
                         && available)
                     || (command == Command::Choose && available);
             }
@@ -562,6 +563,21 @@ impl App {
         }
         if command == Command::Cancel && self.cancel_launch() {
             return Update::Redraw;
+        }
+        if matches!(command, Command::Close | Command::Cancel)
+            && matches!(
+                self.modal,
+                Some(
+                    Modal::AgentTarget { .. }
+                        | Modal::AgentPreview(_)
+                        | Modal::Launch(_)
+                        | Modal::Worktrees(_)
+                )
+            )
+            && self.return_to_conversation()
+        {
+            self.hits = HitMap::default();
+            return Update::ConversationRefresh;
         }
         if command == Command::Cancel && self.cancel_conversation_draft() {
             return Update::Redraw;

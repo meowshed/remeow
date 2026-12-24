@@ -1608,7 +1608,128 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Launch(dialog) => {
             use crate::app::launch::Dialog;
             let mut lines = Vec::new();
+            let discovery = matches!(
+                dialog,
+                Dialog::DiscoverSelect { .. }
+                    | Dialog::DiscoverPreparing(_)
+                    | Dialog::DiscoverPreview(_)
+                    | Dialog::DiscoverRunning(_)
+                    | Dialog::DiscoverResults { .. }
+            );
             match dialog {
+                Dialog::DiscoverSelect {
+                    worktree,
+                    adapters,
+                    selected,
+                } => {
+                    if let Some(notice) = &app.launch_notice {
+                        lines.push(Line::raw(display_text(notice)));
+                    }
+                    if let Some(root) = worktree.as_ref().or_else(|| {
+                        app.repository
+                            .as_ref()
+                            .map(|view| &view.comparison.workspace.root)
+                    }) {
+                        lines.push(Line::raw(format!("Worktree {}", display_path(root))));
+                    }
+                    if adapters.is_empty() {
+                        lines.push(Line::raw(
+                            "No discovery-capable adapters. See :integrations.",
+                        ));
+                    }
+                    let capacity =
+                        usize::from(area.height.saturating_sub(3)).saturating_sub(lines.len());
+                    let first = selected.saturating_sub(capacity.saturating_sub(1));
+                    for (index, label) in adapters
+                        .iter()
+                        .map(String::as_str)
+                        .chain(std::iter::once("Enter target file (advanced)"))
+                        .enumerate()
+                        .skip(first)
+                        .take(capacity)
+                    {
+                        let marker = if index == *selected { ">" } else { " " };
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::ChooseAgent,
+                                argument: Argument::Number(index + 1),
+                            },
+                        ));
+                        lines.push(Line::raw(format!("{marker} {label}")));
+                    }
+                    lines.push(Line::raw(if worktree.is_none() {
+                        "Enter select · j/k move · Ctrl-w worktree · Esc return"
+                    } else {
+                        "Enter select · j/k move · Esc return"
+                    }));
+                }
+                Dialog::DiscoverPreparing(choice) => lines.push(Line::raw(format!(
+                    "Preparing {} discovery…",
+                    choice.adapter
+                ))),
+                Dialog::DiscoverPreview(plan) => {
+                    lines.push(Line::raw(format!(
+                        "Worktree {}",
+                        display_path(&plan.preview.worktree)
+                    )));
+                    lines.push(Line::raw(format!(
+                        "Discover {} sessions",
+                        plan.selection.adapter
+                    )));
+                    if let crate::adapter::OperationPreview::RunProfile {
+                        profile,
+                        executable,
+                        ..
+                    } = &plan.preview.profile
+                    {
+                        lines.push(Line::raw(format!("{profile} · {executable}")));
+                    }
+                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
+                    lines.push(Line::raw("[Discover] · Enter confirm · Esc return"));
+                }
+                Dialog::DiscoverRunning(choice) => lines.push(Line::raw(format!(
+                    "Discovering {} sessions…",
+                    choice.adapter
+                ))),
+                Dialog::DiscoverResults {
+                    plan,
+                    observations,
+                    selected,
+                } => {
+                    lines.push(Line::raw(format!(
+                        "{} · {} sessions",
+                        plan.selection.adapter,
+                        observations.len()
+                    )));
+                    let capacity = usize::from(area.height.saturating_sub(4));
+                    let first = selected.saturating_sub(capacity.saturating_sub(1));
+                    for (index, observation) in
+                        observations.iter().enumerate().skip(first).take(capacity)
+                    {
+                        let marker = if index == *selected { ">" } else { " " };
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::ChooseAgent,
+                                argument: Argument::Number(index + 1),
+                            },
+                        ));
+                        lines.push(Line::raw(format!(
+                            "{marker} {} · {}",
+                            display_text(&observation.label),
+                            display_text(&observation.instance)
+                        )));
+                    }
+                    if observations.is_empty() {
+                        lines.push(Line::raw("No sessions found for this worktree."));
+                        lines.push(Line::raw(
+                            "Esc to choose another adapter or enter a target file.",
+                        ));
+                    } else {
+                        lines.push(Line::raw("Enter select · j/k move · Esc return"));
+                    }
+                }
                 Dialog::Select { choices, selected } => {
                     if let Some(notice) = &app.launch_notice {
                         lines.push(Line::raw(display_text(notice)));
@@ -1673,7 +1794,14 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 }
                 Dialog::Starting(_) => lines.push(Line::raw("Starting the selected agent…")),
             }
-            ("New agent session", lines)
+            (
+                if discovery {
+                    "Connect agent"
+                } else {
+                    "New agent session"
+                },
+                lines,
+            )
         }
         Modal::Integrations { offset } => {
             let catalogue = crate::adapter::lifecycle::Catalogue::from_settings(&app.settings);

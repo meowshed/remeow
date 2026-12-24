@@ -459,7 +459,10 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 18);
     assert!(matches!(
         app.modal,
-        Some(Modal::AgentTarget { selected: None, .. })
+        Some(Modal::Launch(super::launch::Dialog::DiscoverSelect {
+            worktree: None,
+            ..
+        }))
     ));
     input(
         &mut app,
@@ -472,7 +475,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     click_dialog_row(&mut app, "Connect agent to selected worktree");
     assert!(matches!(
         app.modal,
-        Some(Modal::AgentTarget { selected: Some(ref root), .. })
+        Some(Modal::Launch(super::launch::Dialog::DiscoverSelect { worktree: Some(ref root), .. }))
             if root == Path::new("/demo/other tree")
     ));
 }

@@ -98,6 +98,8 @@ pub struct State {
     pub(crate) filter: ThreadFilter,
     last_jump: Option<i64>,
     pub(crate) anchor_details: bool,
+    pub(crate) action_index: Option<usize>,
+    pub(crate) return_thread: Option<Box<Dialog>>,
     pub(crate) candidates: Vec<super::directives::Candidate>,
     pub(crate) candidate: usize,
 }
@@ -925,6 +927,9 @@ impl App {
                     && new.thread.id == *id
                     && room.as_deref() != Some(&new)
                 {
+                    if room.is_none() && new.lines.is_empty() {
+                        self.chat.action_index = Some(0);
+                    }
                     *room = Some(Box::new(new));
                     changed = true;
                 }
@@ -953,6 +958,7 @@ impl App {
                 {
                     *draft = None;
                     *offset_from_bottom = 0;
+                    self.chat.action_index = None;
                 }
                 self.conversation_notice(response.notice);
             }
@@ -968,6 +974,59 @@ impl App {
         }
         self.chat.notice = Some(notice);
         true
+    }
+
+    pub(crate) fn conversation_actions(&self) -> Vec<(&'static str, Invocation)> {
+        let Some(Modal::Conversation(Dialog::Thread {
+            id,
+            room,
+            draft: None,
+            ..
+        })) = &self.modal
+        else {
+            return Vec::new();
+        };
+        let mut actions = Vec::new();
+        let mut add = |label, command| {
+            if self.command_available(command) {
+                actions.push((label, Invocation::plain(command)));
+            }
+        };
+        if self.current_agent().is_none() {
+            add("Connect agent", Command::AgentConnect);
+        } else {
+            add("Open agent terminal", Command::OpenAgentTerminal);
+        }
+        if *id == GENERAL_THREAD {
+            if self
+                .repository
+                .as_ref()
+                .is_some_and(|view| view.linked_task.is_some())
+            {
+                add("Open linked issue", Command::WorktreeIssue);
+            } else {
+                add("Link issue to worktree", Command::LinkIssue);
+            }
+            add("New worktree from issue", Command::NewIssueWorktree);
+            add("New agent session", Command::NewAgent);
+            add("Send agent task", Command::SendAgentTask);
+        } else {
+            add("Show source", Command::ThreadSource);
+            add("Anchor", Command::ThreadAnchor);
+            add("Resolve/reopen thread", Command::ThreadResolve);
+            add("Reattach thread", Command::ThreadReattach);
+        }
+        if room.as_ref().is_some_and(|room| {
+            room.lines.iter().any(|line| {
+                line.receipt
+                    .as_ref()
+                    .is_some_and(|receipt| !receipt.acknowledged)
+            })
+        }) {
+            add("Retry pending message", Command::Refresh);
+        }
+        add("Compose", Command::Directive);
+        actions
     }
 
     pub(super) fn conversation_available(&self, command: Command) -> Option<bool> {
@@ -1047,6 +1106,8 @@ impl App {
                         && !pending)
                     || (command == Command::AgentConnect
                         && self.current_agent().is_none()
+                        && self.launch_ticket.is_none()
+                        && self.binding_ticket.is_none()
                         && !pending)
                     || (command == Command::Directive
                         && room.is_some()
@@ -1056,6 +1117,11 @@ impl App {
                         && room.is_some()
                         && !pending
                         && draft.is_none())
+                    || (draft.is_none()
+                        && !pending
+                        && !self.chat.anchor_details
+                        && (command == Command::Compare
+                            || (command == Command::Choose && self.chat.action_index.is_some())))
                     || (command == Command::Choose
                         && self.chat.anchor_details
                         && !self.chat.candidates.is_empty())
@@ -1117,6 +1183,41 @@ impl App {
                     return Some(Update::Redraw);
                 }
                 _ => {}
+            }
+        }
+        if !self.chat.anchor_details
+            && matches!(
+                self.modal,
+                Some(Modal::Conversation(Dialog::Thread { draft: None, .. }))
+            )
+        {
+            if command == Command::Compare {
+                self.chat.action_index = if self.chat.action_index.is_some() {
+                    None
+                } else {
+                    Some(0)
+                };
+                return Some(Update::Redraw);
+            }
+            if let Some(selected) = self.chat.action_index {
+                let actions = self.conversation_actions();
+                let selected = selected.min(actions.len().saturating_sub(1));
+                match command {
+                    Command::ReviewUp | Command::ReviewDown => {
+                        let delta = if command == Command::ReviewUp { -1 } else { 1 };
+                        self.chat.action_index = Some(
+                            selected
+                                .saturating_add_signed(delta)
+                                .min(actions.len().saturating_sub(1)),
+                        );
+                        return Some(Update::Redraw);
+                    }
+                    Command::Choose => {
+                        let (_, selected) = actions.get(selected)?.clone();
+                        return Some(self.invoke_once(selected));
+                    }
+                    _ => {}
+                }
             }
         }
         match command {
@@ -1333,8 +1434,27 @@ impl App {
         Some(Update::Conversation(Box::new(request)))
     }
 
+    pub(super) fn save_agent_dialog_origin(&mut self) {
+        if matches!(self.modal, Some(Modal::Conversation(Dialog::Thread { .. }))) {
+            let Some(Modal::Conversation(dialog)) = self.modal.take() else {
+                unreachable!()
+            };
+            self.chat.return_thread = Some(Box::new(dialog));
+        }
+    }
+
+    pub(super) fn return_to_conversation(&mut self) -> bool {
+        let Some(dialog) = self.chat.return_thread.take() else {
+            return false;
+        };
+        self.modal = Some(Modal::Conversation(*dialog));
+        true
+    }
+
     pub fn open_conversation(&mut self, id: i64) -> Update {
         self.chat.anchor_details = false;
+        self.chat.action_index = None;
+        self.chat.return_thread = None;
         self.chat.candidates.clear();
         self.chat.candidate = 0;
         self.chat.notice = None;
