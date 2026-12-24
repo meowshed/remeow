@@ -169,6 +169,7 @@ pub(super) fn lines(
             document.syntax.as_deref(),
             style,
             super::syntax::SourceViewport {
+                identity: Some(document.identity()),
                 intraline: &[],
                 width: code_width,
                 left,

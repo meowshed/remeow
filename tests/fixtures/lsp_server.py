@@ -66,14 +66,19 @@ while message := receive():
         references = (message["params"].get("initializationOptions") or {}).get(
             "testReferences", False
         )
-        reply(message, {"capabilities": {
+        semantic = (message["params"].get("initializationOptions") or {}).get("testSemantic", False)
+        capabilities = {
             "positionEncoding": encoding,
             "textDocumentSync": {"openClose": True, "change": 2},
             "definitionProvider": True,
             "referencesProvider": references,
             "hoverProvider": True,
             "workspaceSymbolProvider": True,
-        }})
+        }
+        if semantic:
+            assert message["params"]["capabilities"]["textDocument"]["semanticTokens"]["requests"]["full"]
+            capabilities["semanticTokensProvider"] = {"full": True, "legend": {"tokenTypes": ["parameter"], "tokenModifiers": ["declaration"]}}
+        reply(message, {"capabilities": capabilities})
     elif method == "initialized":
         send({"id": "edit-request", "method": "workspace/applyEdit", "params": {"edit": {}}})
     elif message.get("id") == "edit-request":
@@ -90,6 +95,9 @@ while message := receive():
         if "contentChanges" in params:
             record({"change": params["contentChanges"][0]["range"]})
         previous = version
+    elif method == "textDocument/semanticTokens/full":
+        record({"semantic": message["params"]["textDocument"]["uri"]})
+        reply(message, {"data": [0, 0, 5, 0, 1]})
     elif method == "textDocument/definition":
         uri = message["params"]["textDocument"]["uri"]
         record({"definition": message["params"]["position"]})

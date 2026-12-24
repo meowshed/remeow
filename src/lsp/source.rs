@@ -27,7 +27,7 @@ impl Encoding {
         }
     }
 
-    fn width(self, ch: char) -> usize {
+    pub(super) fn width(self, ch: char) -> usize {
         match self {
             Self::Utf8 => ch.len_utf8(),
             Self::Utf16 => ch.len_utf16(),
@@ -64,6 +64,10 @@ impl Source {
             identity,
             starts,
         }
+    }
+
+    pub(super) fn line_start(&self, index: usize) -> Option<usize> {
+        self.starts.get(index).copied()
     }
 
     pub(crate) fn line(&self, index: usize) -> Option<&str> {

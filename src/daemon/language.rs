@@ -112,6 +112,8 @@ struct Document {
     text: String,
     identity: [u8; 32],
     language: String,
+    #[serde(default)]
+    semantic_tokens: bool,
 }
 
 impl From<lsp::Document> for Document {
@@ -121,6 +123,7 @@ impl From<lsp::Document> for Document {
             text: document.source.text.to_string(),
             identity: *document.source.identity.as_bytes(),
             language: document.language,
+            semantic_tokens: document.semantic_tokens,
         }
     }
 }
@@ -138,6 +141,7 @@ impl Document {
                 blake3::Hash::from_bytes(self.identity),
             ),
             language: self.language,
+            semantic_tokens: self.semantic_tokens,
         })
     }
 }
@@ -242,6 +246,11 @@ enum Event {
         query: u64,
         result: std::result::Result<Answer, String>,
     },
+    SemanticTokens {
+        path: Vec<u8>,
+        identity: [u8; 32],
+        items: Vec<lsp::semantic::Token>,
+    },
     Diagnostics {
         path: Vec<u8>,
         identity: [u8; 32],
@@ -262,6 +271,16 @@ impl Event {
                     Ok(answer) => answer.into_native().map_err(io::Error::other),
                     Err(error) => Err(io::Error::other(error)),
                 },
+            },
+            Self::SemanticTokens {
+                path,
+                identity,
+                items,
+            } => lsp::Event::SemanticTokens {
+                client,
+                path: PathBuf::from(store::decode_path(path)?),
+                identity: blake3::Hash::from_bytes(identity),
+                items,
             },
             Self::Diagnostics {
                 path,
@@ -500,6 +519,7 @@ async fn run(
     let (events, mut receive) = mpsc::channel(24);
     let server = lsp::Client::start(1, plan, events);
     let mut clients = HashMap::new();
+    let mut semantic_clients = std::collections::HashSet::new();
     let mut queue = Queue::default();
     let mut ready = false;
     let mut last_ack = None;
@@ -515,6 +535,7 @@ async fn run(
                 }
                 Some(Command::Detach(client, ack)) => {
                     clients.remove(&client);
+                    semantic_clients.remove(&client);
                     queue.cancel(client, &server).await;
                     if clients.is_empty() { last_ack = Some(ack); break; }
                     let _ = ack.send(());
@@ -531,6 +552,9 @@ async fn run(
                         }
                         Intent::Sync(document) => if let Ok(document) = document.into_native()
                             && (queue.sync.len() < 32 || queue.sync.contains_key(&document.source.path)) {
+                            if document.semantic_tokens { semantic_clients.insert(client); } else { semantic_clients.remove(&client); }
+                            let mut document = document;
+                            if let Some(prior) = queue.sync.get(&document.source.path) && prior.source.identity == document.source.identity { document.semantic_tokens |= prior.semantic_tokens; }
                             queue.sync.insert(document.source.path.clone(), document);
                         },
                         Intent::Cancel => queue.cancel(client, &server).await,
@@ -552,6 +576,12 @@ async fn run(
                     if let Some((client, original, global)) = queue.active && global == query {
                         queue.active = None;
                         send(&mut clients, client, Event::Reply { query: original, result: result.map(Answer::from).map_err(|error| error.to_string()) });
+                    }
+                }
+                Some(lsp::Event::SemanticTokens { path, identity, items, .. }) => {
+                    for (client, sender) in &clients {
+                        if !semantic_clients.contains(client) { continue; }
+                        let _ = sender.try_send(Event::SemanticTokens { path: store::encode_path(path.as_os_str()), identity: *identity.as_bytes(), items: items.clone() });
                     }
                 }
                 Some(lsp::Event::Diagnostics { path, identity, items, .. }) => {
@@ -671,7 +701,7 @@ async fn client_loop(
                 },
                 event = incoming.recv() => match event {
                     Some(event) => if let Some(event) = event.into_native(id)? {
-                        if matches!(event, lsp::Event::Diagnostics { .. }) { let _ = events.try_send(event); }
+                        if matches!(event, lsp::Event::Diagnostics { .. } | lsp::Event::SemanticTokens { .. }) { let _ = events.try_send(event); }
                         else {
                             tokio::select! {
                                 _ = cancel.cancelled() => {},

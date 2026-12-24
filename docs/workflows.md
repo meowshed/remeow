@@ -18,6 +18,8 @@ closes a popup and returns to the preceding source pane.
    line, and rectangular selection. Press `y` to copy through the terminal.
 3. Use `gd` for the symbol under the caret, `gD` for Context, `gr` for
    references, `gi` for implementations when supported, `K` for hover.
+   An active language server also colors semantic tokens on the matching
+   current source, subject to server capability and `reading.semantic_tokens`.
    Use Ctrl-o and the configured forward alias (Alt-i on legacy terminals)
    to return. `:jumps` or `Space j h` opens recent locations and named marks.
    Set `:mark parser` and use `:jump_mark parser` to return to the exact

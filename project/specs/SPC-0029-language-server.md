@@ -3,7 +3,7 @@ id: SPC-0029
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0017]
+states: [REQ-0017, REQ-0081]
 ---
 
 # Language servers
@@ -76,3 +76,21 @@ file URIs and recognize canonical verbatim roots. On shutdown it attempts the pr
 handshake and reaps the direct child within a bounded sequence. A server
 that exits can be started again through the launch preview after a short
 backoff.
+
+## Semantic highlighting
+
+The client declares full-document relative semantic token support with the
+standard token types and modifiers. An active approved server advertising a
+full provider receives a background request for each synchronized focused
+current document. A change supersedes pending requests for that document.
+Navigation retains its independent in-flight request. The server legend and
+negotiated UTF-8/16/32 position encoding determine exact byte spans. Invalid,
+overlapping, oversized or multiline ranges are discarded as a response;
+unknown token types retain their existing Tree-sitter colors. Declaration and
+definition tokens are emphasized, deprecated tokens are crossed out, and
+readonly variables use the constant role. The shared daemon distributes
+results only to semantic-token subscribers. Each result carries the source
+identity and is rendered only on the matching current side. Semantic roles
+augment Tree-sitter and remain underneath selection, intraline and caret
+presentation. Configure `reading = {"semantic_tokens": False}` to retain
+Tree-sitter highlighting alone.

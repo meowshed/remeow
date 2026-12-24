@@ -41,7 +41,13 @@ pub(crate) struct Preparation {
 struct Active {
     plan: lsp::Plan,
     ready: bool,
-    sent: Option<(PathBuf, blake3::Hash)>,
+    sent: Option<(PathBuf, blake3::Hash, bool)>,
+}
+
+struct SemanticCoverage {
+    client: u64,
+    identity: blake3::Hash,
+    items: Vec<lsp::semantic::Token>,
 }
 
 struct Coverage {
@@ -80,6 +86,7 @@ pub(crate) struct State {
     active: BTreeMap<u64, Active>,
     failed: BTreeMap<lsp::Key, std::time::Instant>,
     diagnostics: BTreeMap<PathBuf, Coverage>,
+    semantic: BTreeMap<PathBuf, SemanticCoverage>,
     pending: Option<Pending>,
     sequence: u64,
 }
@@ -93,7 +100,7 @@ struct Site<'a> {
 }
 
 impl Site<'_> {
-    fn document(&self, language: String) -> lsp::Document {
+    fn document(&self, language: String, semantic_tokens: bool) -> lsp::Document {
         lsp::Document {
             source: lsp::Source::with_identity(
                 self.path.to_owned(),
@@ -101,6 +108,7 @@ impl Site<'_> {
                 self.identity,
             ),
             language,
+            semantic_tokens,
         }
     }
 
@@ -434,6 +442,9 @@ impl App {
     fn forget_language(&mut self, id: u64) {
         self.language.active.remove(&id);
         self.language
+            .semantic
+            .retain(|_, report| report.client != id);
+        self.language
             .diagnostics
             .retain(|_, report| report.client != id);
         if self
@@ -517,11 +528,15 @@ impl App {
     pub(crate) fn language_sync(&mut self) -> Option<(u64, lsp::Document)> {
         let site = self.language_site().ok()?;
         let (id, language) = self.language_client(site.path)?;
-        let observed = (site.path.to_owned(), site.identity);
+        let observed = (
+            site.path.to_owned(),
+            site.identity,
+            self.settings.reading.semantic_tokens,
+        );
         if self.language.active.get(&id)?.sent.as_ref() == Some(&observed) {
             return None;
         }
-        let document = site.document(language);
+        let document = site.document(language, self.settings.reading.semantic_tokens);
         self.language.active.get_mut(&id)?.sent = Some(observed);
         Some((id, document))
     }
@@ -548,7 +563,7 @@ impl App {
             return self
                 .language_notice("Language server unavailable for this source · :lsp_start");
         };
-        let document = site.document(language);
+        let document = site.document(language, self.settings.reading.semantic_tokens);
         let origin = site.origin(self.repository_version, self.focus);
         let line = blast.as_ref().map_or(origin.line, |(key, _)| key.line);
         self.take_obsolete_language_query();
@@ -662,6 +677,37 @@ impl App {
                 self.forget_language(id);
                 self.language_notice(format!("LSP stopped · {error}"))
             }
+            lsp::Event::SemanticTokens {
+                client,
+                path,
+                identity,
+                items,
+            } => {
+                if !self.settings.reading.semantic_tokens
+                    || self
+                        .language
+                        .active
+                        .get(&client)
+                        .is_none_or(|active| !active.ready)
+                {
+                    return Update::Unchanged;
+                }
+                if self.language.semantic.len() >= 16
+                    && !self.language.semantic.contains_key(&path)
+                    && let Some(key) = self.language.semantic.keys().next().cloned()
+                {
+                    self.language.semantic.remove(&key);
+                }
+                self.language.semantic.insert(
+                    path,
+                    SemanticCoverage {
+                        client,
+                        identity,
+                        items,
+                    },
+                );
+                Update::Redraw
+            }
             lsp::Event::Diagnostics {
                 client,
                 path,
@@ -774,6 +820,21 @@ impl App {
         }
     }
 
+    pub(crate) fn semantic_tokens(
+        &self,
+        path: &Path,
+        identity: Option<blake3::Hash>,
+    ) -> &[lsp::semantic::Token] {
+        if self.historical() || !self.settings.reading.semantic_tokens {
+            return &[];
+        }
+        self.language
+            .semantic
+            .get(path)
+            .filter(|report| Some(report.identity) == identity)
+            .map_or(&[], |report| report.items.as_slice())
+    }
+
     pub(crate) fn diagnostic_at(
         &self,
         path: &Path,
@@ -884,4 +945,38 @@ fn location_hits(locations: Vec<lsp::Location>) -> Vec<Hit> {
             snippet: location.label,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod semantic_tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_only_exposed_for_the_matching_content_and_enabled_reading() {
+        let mut app = App::new("workspace", 80, 24);
+        let path = PathBuf::from("source.rs");
+        let identity = blake3::hash(b"old");
+        app.language.semantic.insert(
+            path.clone(),
+            SemanticCoverage {
+                client: 1,
+                identity,
+                items: vec![lsp::semantic::Token {
+                    bytes: 0..3,
+                    role: crate::syntax::Role::Variable,
+                    deprecated: false,
+                    declaration: false,
+                    readonly: false,
+                }],
+            },
+        );
+        assert_eq!(app.semantic_tokens(&path, Some(identity)).len(), 1);
+        assert!(
+            app.semantic_tokens(&path, Some(blake3::hash(b"new")))
+                .is_empty()
+        );
+        assert!(app.semantic_tokens(&path, None).is_empty());
+        app.settings.reading.semantic_tokens = false;
+        assert!(app.semantic_tokens(&path, Some(identity)).is_empty());
+    }
 }

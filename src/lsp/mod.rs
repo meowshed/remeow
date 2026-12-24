@@ -4,6 +4,7 @@
 //! Read-only language-server sessions. Approved configuration owns process
 //! launch. Protocol messages can only produce in-workspace source evidence.
 
+pub(crate) mod semantic;
 mod source;
 mod transport;
 
@@ -215,6 +216,7 @@ impl Action {
 pub(crate) struct Document {
     pub source: Source,
     pub language: String,
+    pub semantic_tokens: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -266,6 +268,12 @@ pub(crate) enum Event {
         client: u64,
         query: u64,
         result: io::Result<Answer>,
+    },
+    SemanticTokens {
+        client: u64,
+        path: PathBuf,
+        identity: blake3::Hash,
+        items: Vec<semantic::Token>,
     },
     Diagnostics {
         client: u64,
@@ -374,6 +382,8 @@ struct Server<'a> {
     documents: VecDeque<OpenDocument>,
     version: i32,
     pending: Option<Pending>,
+    semantic_pending: BTreeMap<u64, (Source, Instant)>,
+    semantic_sequence: u64,
 }
 
 impl<'a> Server<'a> {
@@ -401,6 +411,8 @@ impl<'a> Server<'a> {
             documents: VecDeque::new(),
             version: 0,
             pending: None,
+            semantic_pending: BTreeMap::new(),
+            semantic_sequence: u64::MAX,
         }
     }
 
@@ -411,23 +423,39 @@ impl<'a> Server<'a> {
         }
         emit(self.events, self.cancel, Event::Ready(self.id)).await;
         loop {
-            let expires = self.pending.as_ref().map(|pending| pending.expires);
+            let expires = self
+                .pending
+                .as_ref()
+                .map(|pending| pending.expires)
+                .into_iter()
+                .chain(
+                    self.semantic_pending
+                        .values()
+                        .map(|(_, deadline)| *deadline),
+                )
+                .min();
             tokio::select! {
                 () = self.cancel.cancelled() => return Ok(()),
                 intent = self.receiver.recv() => match intent {
                     None => return Ok(()),
                     Some(Intent::Sync(document)) => {
-                        if self.document_is_current(&document).await? { self.sync(document).await?; }
+                        if self.document_is_current(&document).await? {
+                            let source = document.semantic_tokens.then(|| document.source.clone());
+                            self.sync(document).await?;
+                            if let Some(source) = source { self.request_semantic(source).await?; }
+                        }
                     }
                     Some(Intent::Cancel) => { self.cancel_query().await?; }
                     Some(Intent::Query(query)) => self.query(*query).await?,
                 },
                 value = self.transport.receive() => self.message(value?).await?,
                 () = request_deadline(expires) => {
-                    if let Some(id) = self.pending.as_ref().map(|pending| pending.id) {
+                    if let Some(id) = self.pending.as_ref().filter(|pending| pending.expires <= Instant::now()).map(|pending| pending.id) {
                         self.cancel_query().await?;
                         self.reply(id, Err(io::Error::new(io::ErrorKind::TimedOut, "Language-server request timed out"))).await;
                     }
+                    let expired = self.semantic_pending.iter().filter(|(_, (_, expires))| *expires <= Instant::now()).map(|(id, _)| *id).collect::<Vec<_>>();
+                    for id in expired { self.cancel_semantic(id).await?; }
                 }
             }
         }
@@ -448,7 +476,7 @@ impl<'a> Server<'a> {
             "capabilities": {
                 "general":{"positionEncodings":["utf-8","utf-16","utf-32"]},
                 "workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":false},
-                "textDocument":{"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
+                "textDocument":{"semanticTokens":semantic::capability(),"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
             }
         }});
         self.send(request).await?;
@@ -500,7 +528,9 @@ impl<'a> Server<'a> {
     }
 
     async fn sync(&mut self, document: Document) -> io::Result<()> {
-        let Document { source, language } = document;
+        let Document {
+            source, language, ..
+        } = document;
         let prior = self
             .documents
             .iter()
@@ -632,6 +662,81 @@ impl<'a> Server<'a> {
         Ok(())
     }
 
+    async fn request_semantic(&mut self, source: Source) -> io::Result<()> {
+        if !semantic::supported(&self.capabilities["semanticTokensProvider"]) {
+            return Ok(());
+        }
+        if self
+            .semantic_pending
+            .values()
+            .any(|(pending, _)| pending.path == source.path && pending.identity == source.identity)
+        {
+            return Ok(());
+        }
+        let obsolete = self
+            .semantic_pending
+            .iter()
+            .filter(|(_, (pending, _))| pending.path == source.path)
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        for id in obsolete {
+            self.cancel_semantic(id).await?;
+        }
+        if self.semantic_pending.len() >= MAX_DOCUMENTS
+            && let Some(id) = self.semantic_pending.keys().next_back().copied()
+        {
+            self.cancel_semantic(id).await?;
+        }
+        let id = self.semantic_sequence;
+        self.semantic_sequence = self
+            .semantic_sequence
+            .checked_sub(1)
+            .ok_or_else(|| io::Error::other("Semantic token request IDs exhausted"))?;
+        let uri = file_uri(&self.plan.workspace.root.join(&source.path));
+        self.send(json!({"jsonrpc":"2.0","id":format!("semantic-{id}"),"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":uri}}})).await?;
+        self.semantic_pending
+            .insert(id, (source, Instant::now() + REQUEST_TIMEOUT));
+        Ok(())
+    }
+
+    async fn cancel_semantic(&mut self, id: u64) -> io::Result<()> {
+        self.semantic_pending.remove(&id);
+        self.notify("$/cancelRequest", json!({"id":format!("semantic-{id}")}))
+            .await
+    }
+
+    fn semantic_reply(&mut self, message: &Value) -> bool {
+        let Some(id) = message
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.strip_prefix("semantic-"))
+            .and_then(|id| id.parse::<u64>().ok())
+        else {
+            return false;
+        };
+        if let Some((source, _)) = self.semantic_pending.remove(&id)
+            && self
+                .documents
+                .iter()
+                .any(|doc| doc.source.path == source.path && doc.source.identity == source.identity)
+        {
+            let items = semantic::decode(
+                &source,
+                self.encoding,
+                &self.capabilities["semanticTokensProvider"],
+                &message["result"],
+            )
+            .unwrap_or_default();
+            let _ = self.events.try_send(Event::SemanticTokens {
+                client: self.id,
+                path: source.path,
+                identity: source.identity,
+                items,
+            });
+        }
+        true
+    }
+
     async fn cancel_query(&mut self) -> io::Result<()> {
         if let Some(pending) = self.pending.take() {
             self.notify("$/cancelRequest", json!({"id":pending.id}))
@@ -650,6 +755,8 @@ impl<'a> Server<'a> {
             } else {
                 self.server_request(&message).await?;
             }
+        } else if self.semantic_reply(&message) {
+            return Ok(());
         } else if self
             .pending
             .as_ref()

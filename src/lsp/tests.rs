@@ -16,6 +16,7 @@ fn document(text: &str) -> Document {
     Document {
         source: Source::new("source.c".into(), Arc::from(text)),
         language: "c".into(),
+        semantic_tokens: false,
     }
 }
 
@@ -171,5 +172,43 @@ async fn stale_diagnostics_and_superseded_replies_do_not_reach_the_app() {
     assert!(
         matches!(event(&mut receiver).await, Event::Error(2, text) if text.contains("closed its output"))
     );
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn full_semantic_tokens_follow_synchronized_source_without_consuming_navigation() {
+    let (area, _, mut plan) = mock_plan("utf-16");
+    plan.declaration.value.initialization_options = json!({"testSemantic": true});
+    let text = "first();\n";
+    fs::write(area.path().join("source.c"), text).unwrap();
+    let (send, mut receive) = mpsc::channel(24);
+    let client = Client::start(4, plan, send);
+    assert!(matches!(event(&mut receive).await, Event::Ready(4)));
+    let mut source = document(text);
+    source.semantic_tokens = true;
+    client.send(Intent::Sync(source.clone())).unwrap();
+    loop {
+        if let Event::SemanticTokens {
+            identity, items, ..
+        } = event(&mut receive).await
+        {
+            assert_eq!(identity, source.source.identity);
+            assert_eq!(items[0].bytes, 0..5);
+            assert_eq!(items[0].role, crate::syntax::Role::Parameter);
+            assert!(items[0].declaration);
+            break;
+        }
+    }
+    client
+        .send(request(11, Action::Hover, source, 0, ""))
+        .unwrap();
+    assert!(matches!(
+        event(&mut receive).await,
+        Event::Reply {
+            query: 11,
+            result: Ok(Answer::Hover(_)),
+            ..
+        }
+    ));
     client.stop().await;
 }

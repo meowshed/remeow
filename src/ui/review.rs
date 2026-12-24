@@ -627,6 +627,7 @@ fn code_spans(
         file.syntax(side),
         style,
         super::syntax::SourceViewport {
+            identity: file.source_identity(side),
             intraline: if app.settings.reading.intraline {
                 app.repository
                     .as_ref()

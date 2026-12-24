@@ -89,6 +89,7 @@ pub(super) struct SourceViewport<'a> {
     pub start_byte: Option<usize>,
     pub caret: Option<usize>,
     pub key: crate::app::caret::LineKey,
+    pub identity: Option<blake3::Hash>,
     pub intraline: &'a [std::ops::Range<usize>],
 }
 
@@ -108,6 +109,7 @@ pub(super) fn caret_spans(
         start_byte,
         caret,
         key,
+        identity,
         intraline,
     } = viewport;
     use crate::app::caret::{cell_column, cell_width, line_text};
@@ -130,6 +132,14 @@ pub(super) fn caret_spans(
         style
     };
     let paint = app.visual_paint(&key, text);
+    let semantic = if key.side == crate::review::Side::Current {
+        let tokens = app.semantic_tokens(&key.path, identity);
+        let first = tokens.partition_point(|token| token.bytes.end <= offset);
+        let last = tokens.partition_point(|token| token.bytes.start < offset + text.len());
+        &tokens[first..last.max(first)]
+    } else {
+        &[]
+    };
     let width = usize::from(width);
     let limit = left.saturating_add(width);
     let fits = start_byte.is_some()
@@ -141,6 +151,7 @@ pub(super) fn caret_spans(
             })
             .is_some();
     if markdown.is_none()
+        && semantic.is_empty()
         && intraline.is_empty()
         && left == 0
         && fits
@@ -164,6 +175,7 @@ pub(super) fn caret_spans(
         tree.highlights(offset + start_byte..offset + text.len())
     });
     let mut highlight_index = 0;
+    let mut semantic_index = 0;
     let mut current = if app.settings.reading.wrap { left } else { 0 };
     let mut painted = begin;
     let mut result = Vec::new();
@@ -205,6 +217,32 @@ pub(super) fn caret_spans(
             .get(highlight_index)
             .filter(|highlight| highlight.bytes.start <= offset + byte)
             .map_or(style, |highlight| role_style(app, style, highlight.role));
+        while semantic
+            .get(semantic_index)
+            .is_some_and(|token| token.bytes.end <= offset + byte)
+        {
+            semantic_index += 1;
+        }
+        if let Some(token) = semantic
+            .get(semantic_index)
+            .filter(|token| token.bytes.start <= offset + byte)
+        {
+            cell_style = role_style(
+                app,
+                style,
+                if token.readonly && token.role == Role::Variable {
+                    Role::Constant
+                } else {
+                    token.role
+                },
+            );
+            if token.declaration {
+                cell_style = cell_style.add_modifier(Modifier::BOLD);
+            }
+            if token.deprecated {
+                cell_style = cell_style.add_modifier(Modifier::CROSSED_OUT);
+            }
+        }
         if intraline
             .iter()
             .any(|range| range.start < byte + cluster.len() && byte < range.end)
@@ -357,12 +395,12 @@ fn role_style(app: &App, style: Style, role: Role) -> Style {
         Role::Type => theme.syntax_type.or(Some(theme.active_border)),
         Role::Function => theme.syntax_function.or(None),
         Role::Heading => theme.syntax_heading.or(Some(theme.active_border)),
-        Role::Variable => theme.syntax_variable.or(None),
-        Role::Parameter => theme.syntax_parameter.or(None),
-        Role::Property => theme.syntax_property.or(None),
-        Role::Namespace => theme.syntax_namespace.or(None),
-        Role::Operator => theme.syntax_operator.or(None),
-        Role::Macro => theme.syntax_macro.or(None),
+        Role::Variable => theme.syntax_variable,
+        Role::Parameter => theme.syntax_parameter.or(Some(theme.risk)),
+        Role::Property => theme.syntax_property.or(Some(theme.active_border)),
+        Role::Namespace => theme.syntax_namespace.or(Some(theme.active_border)),
+        Role::Operator => theme.syntax_operator,
+        Role::Macro => theme.syntax_macro.or(Some(theme.active_border)),
     };
     let style = color.map_or(style, |color| style.fg(color.resolve(app.truecolor)));
     if matches!(role, Role::Keyword | Role::Function | Role::Heading) {
@@ -523,6 +561,7 @@ mod tests {
                     Some(&syntax),
                     Style::default(),
                     SourceViewport {
+                        identity: None,
                         intraline: &[],
                         width,
                         left,
