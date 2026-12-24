@@ -78,7 +78,8 @@ impl Command {
             | Self::ResumeWorkspace
             | Self::AgentConnect
             | Self::ForgetLaunch => ArgumentKind::OptionalText,
-            Self::ThemeRow
+            Self::HierarchyRow
+            | Self::ThemeRow
             | Self::HistoryRow
             | Self::HistoryField
             | Self::PickerRow

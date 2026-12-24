@@ -57,9 +57,9 @@ struct Coverage {
 }
 
 #[derive(Clone)]
-struct Origin {
+pub(super) struct Origin {
     pane: Pane,
-    version: WorkspaceVersion,
+    pub(super) version: WorkspaceVersion,
     path: PathBuf,
     identity: blake3::Hash,
     line: usize,
@@ -73,6 +73,7 @@ struct Pending {
     origin: Origin,
     picker: Option<u64>,
     blast: Option<(super::risk::BlastKey, crate::review::risk::Symbol)>,
+    hierarchy: Option<super::hierarchy::RequestId>,
 }
 
 #[derive(Default)]
@@ -452,8 +453,11 @@ impl App {
             .pending
             .as_ref()
             .is_some_and(|pending| pending.client == id)
+            && let Some(pending) = self.language.pending.take()
+            && let Some(ticket) = pending.hierarchy
         {
-            self.language.pending = None;
+            self.hierarchy
+                .invalidate(ticket, "Hierarchy language server stopped");
         }
     }
 
@@ -477,6 +481,10 @@ impl App {
 
     fn take_obsolete_language_query(&mut self) -> Option<u64> {
         let pending = self.language.pending.take()?;
+        if let Some(id) = pending.hierarchy {
+            self.hierarchy
+                .invalidate(id, "Hierarchy source changed; reopen the hierarchy");
+        }
         if let Some((key, _)) = pending.blast {
             self.forget_blast(&key);
         }
@@ -578,6 +586,7 @@ impl App {
                 line,
                 byte,
                 text,
+                hierarchy_item: None,
             })),
         ));
         self.language.pending = Some(Pending {
@@ -587,8 +596,75 @@ impl App {
             origin,
             picker,
             blast,
+            hierarchy: None,
         });
         self.language.notice = None;
+        Update::Language(Work::Send)
+    }
+
+    pub(super) fn begin_hierarchy(&mut self, direction: lsp::hierarchy::Direction) -> Update {
+        let site = match self.language_site() {
+            Ok(site) => site,
+            Err(message) => return self.language_notice(message),
+        };
+        let Some((client, language)) = self.language_client(site.path) else {
+            return self
+                .language_notice("Language server unavailable for this source · :lsp_start");
+        };
+        let document = site.document(language, self.settings.reading.semantic_tokens);
+        let origin = site.origin(self.repository_version, self.focus);
+        self.hierarchy.start(client, document, origin, direction);
+        self.modal = Some(Modal::Hierarchy);
+        self.hierarchy_update()
+    }
+
+    pub(super) fn queue_hierarchy(
+        &mut self,
+        ticket: super::hierarchy::RequestId,
+        action: Action,
+        item: Option<Box<lsp::hierarchy::Item>>,
+    ) -> Update {
+        let Some(session) = self.hierarchy.session.as_ref() else {
+            return Update::Unchanged;
+        };
+        let client = session.client;
+        let document = session.document.clone();
+        let origin = session.origin.clone();
+        self.take_obsolete_language_query();
+        if self
+            .language
+            .active
+            .get(&client)
+            .is_none_or(|active| !active.ready)
+        {
+            return self.hierarchy_reply(
+                ticket,
+                Err(io::Error::other("Hierarchy language server is unavailable")),
+            );
+        }
+        self.language.sequence += 1;
+        let id = self.language.sequence;
+        self.language.send = Some((
+            client,
+            lsp::Intent::Query(Box::new(lsp::Query {
+                id,
+                action,
+                document,
+                line: origin.line,
+                byte: origin.byte,
+                text: String::new(),
+                hierarchy_item: item,
+            })),
+        ));
+        self.language.pending = Some(Pending {
+            client,
+            id,
+            action,
+            origin,
+            picker: None,
+            blast: None,
+            hierarchy: Some(ticket),
+        });
         Update::Language(Work::Send)
     }
 
@@ -612,6 +688,9 @@ impl App {
 
     pub(crate) fn language_send_failed(&mut self, error: io::Error) -> Update {
         let pending = self.language.pending.take();
+        if let Some(id) = pending.as_ref().and_then(|pending| pending.hierarchy) {
+            return self.hierarchy_reply(id, Err(error));
+        }
         if let Some(picker) = pending.as_ref().and_then(|pending| pending.picker) {
             self.picker_batch(search::Batch::Done(
                 picker,
@@ -637,6 +716,9 @@ impl App {
     }
 
     fn valid_language_reply(&self, pending: &Pending) -> bool {
+        if let Some(id) = pending.hierarchy {
+            return self.hierarchy.valid(id, self.repository_version);
+        }
         if pending.blast.is_none() {
             return self.valid_origin(&pending.origin);
         }
@@ -753,10 +835,17 @@ impl App {
                 }
                 let pending = self.language.pending.take().expect("matching query");
                 if !self.valid_language_reply(&pending) {
+                    if let Some(ticket) = pending.hierarchy {
+                        self.hierarchy
+                            .invalidate(ticket, "Hierarchy source changed; reopen the hierarchy");
+                    }
                     if let Some((key, _)) = pending.blast {
                         self.forget_blast(&key);
                     }
                     return Update::Unchanged;
+                }
+                if let Some(id) = pending.hierarchy {
+                    return self.hierarchy_reply(id, result);
                 }
                 if let Some((key, symbol)) = pending.blast {
                     self.finish_blast(key, &symbol, result);
@@ -814,6 +903,7 @@ impl App {
                         }
                         self.install_quickfix(rows, 0)
                     }
+                    Ok(lsp::Answer::Hierarchy(_)) => Update::Unchanged,
                     Err(error) => self.language_notice(error.to_string()),
                 }
             }

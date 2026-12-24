@@ -60,6 +60,18 @@ def diagnose(version, text):
     })
 
 
+def hierarchy_item(name, source_uri, line=0, kind=12):
+    start = {"line": line, "character": 0}
+    selection = {"start": start, "end": {"line": line, "character": 5}}
+    return {"name": name, "kind": kind, "uri": source_uri,
+            "range": selection, "selectionRange": selection,
+            "detail": "fixture", "data": {"opaque": name}}
+
+
+def call_range(line, start, end):
+    return {"start": {"line": line, "character": start}, "end": {"line": line, "character": end}}
+
+
 while message := receive():
     method = message.get("method")
     if method == "initialize":
@@ -73,6 +85,8 @@ while message := receive():
             "textDocumentSync": {"openClose": True, "change": 2},
             "definitionProvider": True,
             "implementationProvider": True,
+            "callHierarchyProvider": True,
+            "typeHierarchyProvider": True,
             "referencesProvider": references,
             "hoverProvider": True,
             "workspaceSymbolProvider": True,
@@ -110,6 +124,24 @@ while message := receive():
             reply(message, {"data": [0, 0, 5, 0, 1]})
     elif message.get("id") == "refresh-test":
         record({"refresh_ack": "result" in message and message["result"] is None})
+    elif method in {"textDocument/prepareCallHierarchy", "textDocument/prepareTypeHierarchy"}:
+        location = message["params"]["textDocument"]["uri"]
+        kind = 12 if "Call" in method else 5
+        name = "first" if kind == 12 else "RootType"
+        reply(message, [hierarchy_item(name, location, kind=kind), hierarchy_item("alternative", location, kind=kind)])
+    elif method in {"callHierarchy/incomingCalls", "callHierarchy/outgoingCalls", "typeHierarchy/supertypes", "typeHierarchy/subtypes"}:
+        item = message["params"]["item"]
+        assert item["data"] == {"opaque": item["name"]}
+        record({"hierarchy_method": method, "item": item["name"]})
+        location = item["uri"]
+        if method == "callHierarchy/incomingCalls":
+            reply(message, [{"from": hierarchy_item("caller", location, 1), "fromRanges": [call_range(1, 1, 3), call_range(1, 3, 5)]},
+                            {"from": item, "fromRanges": [call_range(0, 0, 2)]},
+                            {"from": hierarchy_item("external", "file:///outside-remeow.c"), "fromRanges": [call_range(0, 0, 2)]}])
+        elif method == "callHierarchy/outgoingCalls":
+            reply(message, [{"to": hierarchy_item("callee", location, 1), "fromRanges": [call_range(0, 1, 3)]}])
+        else:
+            reply(message, [hierarchy_item("BaseType" if method.endswith("supertypes") else "ChildType", location, 1, 5)])
     elif method == "textDocument/definition":
         uri = message["params"]["textDocument"]["uri"]
         record({"definition": message["params"]["position"]})

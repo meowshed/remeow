@@ -198,3 +198,19 @@ picker and allow refreshing that catalog within the picker. Ranking MUST
 prefer exact and contiguous basename matches while retaining fuzzy relative
 path matching, ignore rules, and stable result identity. Deleted paths MUST
 be removed on refresh. Query cancellation MUST leave the interface usable.
+
+## REQ-0085
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#258](https://github.com/meowshed/remeow/issues/258)
+- tests: [src/lsp/tests.rs, src/app/hierarchy.rs, tests/pty.rs]
+
+ReMeow MUST expose LSP call and type hierarchies for the source symbol under
+its caret. The owner’s meow.yarn workflow MUST retain expandable trees,
+source preview, call sites, rerooting, breadcrumbs, selection, filtering,
+sorting, Quickfix and reopening. The interaction MUST preserve the reading
+view and support bounded asynchronous expansion, recursive edge detection,
+verified source navigation, and explicit unavailable or stale source state.

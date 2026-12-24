@@ -28,6 +28,7 @@ fn request(id: u64, action: Action, document: Document, byte: usize, query: &str
         line: 0,
         byte,
         text: query.into(),
+        hierarchy_item: None,
     }))
 }
 
@@ -336,4 +337,76 @@ async fn real_rust_analyzer_produces_semantic_parameter_tokens() {
     .await;
     client.stop().await;
     result.expect("rust-analyzer produces parameter tokens after indexing");
+}
+
+#[tokio::test]
+async fn hierarchy_preserves_multiple_roots_opaque_items_and_call_site_sides() {
+    use hierarchy::Direction;
+    let (area, _, plan) = mock_plan("utf-16");
+    let text = "first();\nsecond();\n";
+    fs::write(area.path().join("source.c"), text).unwrap();
+    let (sender, mut receiver) = mpsc::channel(24);
+    let client = Client::start(11, plan, sender);
+    assert!(matches!(event(&mut receiver).await, Event::Ready(11)));
+    async fn result(receiver: &mut mpsc::Receiver<Event>, id: u64) -> hierarchy::ResultSet {
+        loop {
+            if let Event::Reply { query, result, .. } = event(receiver).await {
+                assert_eq!(query, id);
+                let Answer::Hierarchy(result) = result.unwrap() else {
+                    panic!("expected hierarchy result")
+                };
+                return result;
+            }
+        }
+    }
+    let send = |id, action, item| {
+        client
+            .send(Intent::Query(Box::new(Query {
+                id,
+                action,
+                document: document(text),
+                line: 0,
+                byte: 0,
+                text: String::new(),
+                hierarchy_item: item,
+            })))
+            .unwrap()
+    };
+    send(1, Action::HierarchyPrepare(Direction::Callers), None);
+    let roots = result(&mut receiver, 1).await;
+    assert_eq!(roots.items.len(), 2);
+    let root = roots.items[0].clone();
+    assert_eq!(root.name, "first");
+    assert!(root.definition.is_some());
+    send(
+        2,
+        Action::HierarchyChildren(Direction::Callers),
+        Some(Box::new(root.clone())),
+    );
+    let children = result(&mut receiver, 2).await;
+    assert_eq!(children.items.len(), 3);
+    assert_eq!(children.items[0].name, "caller");
+    assert_eq!(children.items[0].call_sites.len(), 2);
+    assert_eq!(children.items[0].call_sites[0].line, 1);
+    assert_eq!(children.items[0].call_sites[0].byte, 1);
+    assert_eq!(children.items[1].key, root.key);
+    assert!(children.items[2].definition.is_none());
+    assert!(children.items[2].path_label.starts_with("external/"));
+    send(
+        3,
+        Action::HierarchyChildren(Direction::Callees),
+        Some(Box::new(root)),
+    );
+    let outgoing = result(&mut receiver, 3).await;
+    assert_eq!(outgoing.items[0].definition.as_ref().unwrap().line, 1);
+    assert_eq!(outgoing.items[0].call_sites[0].line, 0);
+    send(4, Action::HierarchyPrepare(Direction::Subtypes), None);
+    let types = result(&mut receiver, 4).await;
+    send(
+        5,
+        Action::HierarchyChildren(Direction::Supertypes),
+        Some(Box::new(types.items[0].clone())),
+    );
+    assert_eq!(result(&mut receiver, 5).await.items[0].name, "BaseType");
+    client.stop().await;
 }

@@ -18,6 +18,7 @@ mod discard;
 pub(crate) mod explore;
 pub(crate) mod handoff;
 pub(crate) mod help;
+pub(crate) mod hierarchy;
 pub(crate) mod historical;
 pub(crate) mod jumps;
 pub(crate) mod language;
@@ -95,6 +96,7 @@ pub enum Mode {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Modal {
+    Hierarchy,
     Themes(Box<theme_picker::Picker>),
     Help(help::Dialog),
     DiscardDraft(Box<Modal>),
@@ -228,6 +230,7 @@ pub struct App {
     pub(crate) jumps: jumps::History,
     pub(crate) pending_jump: Option<(jumps::Record, bool)>,
     pub(crate) language: language::State,
+    pub(crate) hierarchy: hierarchy::State,
     pub(crate) markdown_raw: bool,
     pub(crate) risk: risk::State,
     pub(crate) directives: directives::State,
@@ -304,6 +307,7 @@ impl App {
             jumps: jumps::History::default(),
             pending_jump: None,
             language: language::State::default(),
+            hierarchy: hierarchy::State::default(),
             markdown_raw: false,
             risk: risk::State::default(),
             directives: directives::State::default(),
@@ -721,6 +725,9 @@ impl App {
                         path.push(ch);
                     }
                     return Update::Redraw;
+                }
+                if let Some(update) = self.hierarchy_paste(&value) {
+                    return update;
                 }
                 if let Some(update) = self.source_search_paste(&value) {
                     return update;

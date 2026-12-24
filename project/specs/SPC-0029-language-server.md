@@ -77,6 +77,12 @@ handshake and reaps the direct child within a bounded sequence. A server
 that exits can be started again through the launch preview after a short
 backoff.
 
+## Hierarchies
+
+[Call and type hierarchy exploration](SPC-0061-lsp-hierarchies.md) uses the
+same approved server, document synchronization, bounded queue and verified
+source locations.
+
 ## Semantic highlighting
 
 The client declares full-document relative semantic token support with the

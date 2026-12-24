@@ -341,6 +341,9 @@ impl App {
             }
             Command::Cancel | Command::Close | Command::Help => {
                 self.modal = dialog.previous.take().map(|previous| *previous);
+                if matches!(self.modal, Some(Modal::Hierarchy)) {
+                    return Some(self.hierarchy_update());
+                }
             }
             Command::ReviewUp
             | Command::ReviewDown
@@ -516,6 +519,7 @@ impl App {
         match &self.modal {
             Some(Modal::Prompt(_)) => "COMMAND",
             Some(Modal::Help(_)) => "ACTIONS",
+            Some(Modal::Hierarchy) => "HIERARCHY",
             Some(Modal::DiscardDraft(_)) => "CONFIRM",
             Some(
                 Modal::DirectiveDraft(_)

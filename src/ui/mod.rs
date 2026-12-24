@@ -9,6 +9,7 @@ mod conversations;
 mod dashboard;
 mod explore;
 mod help;
+mod hierarchy;
 mod icons;
 mod protections;
 mod review;
@@ -575,6 +576,10 @@ fn draw_pane(
 }
 
 fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits: &mut HitMap) {
+    if matches!(modal, Modal::Hierarchy) {
+        hierarchy::draw(frame, app, area, hits);
+        return;
+    }
     if matches!(modal, Modal::Dashboard) {
         dashboard::draw(frame, app, area, hits);
         return;
@@ -644,6 +649,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("j/k scroll · Esc back"));
             ("Comparison details", lines)
         }
+        Modal::Hierarchy => unreachable!("hierarchy rendered above"),
         Modal::Help(_) => unreachable!("help rendered above"),
         Modal::DiscardDraft(_) => {
             modal_actions.push((1, Invocation::plain(Command::Cancel)));

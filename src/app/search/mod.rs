@@ -640,6 +640,19 @@ impl App {
 
     pub(crate) fn picker_preview(&self) -> Option<PreviewRequest> {
         let view = self.repository.as_ref()?;
+        if matches!(self.modal, Some(Modal::Hierarchy)) {
+            let site = self.hierarchy.session.as_ref()?.tree.site()?;
+            return Some(PreviewRequest {
+                workspace: view.comparison.workspace.clone(),
+                revision: view.comparison.head.clone(),
+                location: Location::Live {
+                    path: site.native_path()?,
+                    line: Some(site.line),
+                    byte: site.byte,
+                    identity: Some(blake3::Hash::from_bytes(site.identity)),
+                },
+            });
+        }
         let picker = self.search.picker.as_ref()?;
         Some(PreviewRequest {
             workspace: view.comparison.workspace.clone(),
@@ -653,7 +666,21 @@ impl App {
         })
     }
 
+    pub(crate) fn set_picker_preview_ticket(&mut self, ticket: Ticket) {
+        if matches!(self.modal, Some(Modal::Hierarchy)) {
+            self.hierarchy.preview_ticket = Some(ticket);
+        } else if let Some(picker) = &mut self.search.picker {
+            picker.preview_ticket = Some(ticket);
+        }
+    }
+
     pub(crate) fn finish_picker_preview(&mut self, ticket: Ticket, result: io::Result<Preview>) {
+        if self.hierarchy.preview_ticket == Some(ticket) {
+            self.hierarchy.preview = Some(result);
+            self.hierarchy.preview_ticket = None;
+            return;
+        }
+
         if let Some(picker) = &mut self.search.picker
             && picker.preview_ticket == Some(ticket)
         {
