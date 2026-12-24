@@ -14,6 +14,7 @@ on:
       - 'tools/notice-sources/**'
       - 'third-party/starlark/**'
       - 'src/vcs/**'
+      - 'src/lsp/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'mise.toml'
@@ -150,6 +151,9 @@ jobs:
       - name: Test native Windows worktree reads
         if: runner.os == 'Windows'
         run: cargo test --locked --lib vcs::git::worktree_windows::tests
+      - name: Test native Windows language-server paths
+        if: runner.os == 'Windows'
+        run: cargo test --locked --lib lsp::source::tests
       - name: Install pinned tools for PE inspection
         if: runner.os == 'Windows'
         run: rustup component add llvm-tools-preview

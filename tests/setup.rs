@@ -57,6 +57,10 @@ impl Fixture {
     }
 
     fn invoke(&self, args: &[&str]) -> Output {
+        self.invoke_format(args, true)
+    }
+
+    fn invoke_format(&self, args: &[&str], structured: bool) -> Output {
         let mut path = self.bin.as_os_str().as_bytes().to_vec();
         path.extend_from_slice(b":/usr/bin:/bin");
         Command::new(env!("CARGO_BIN_EXE_remeow"))
@@ -66,7 +70,8 @@ impl Fixture {
             .env("XDG_STATE_HOME", self.area.path().join("state"))
             .env_remove("CODEX_HOME")
             .env("PATH", std::ffi::OsStr::from_bytes(&path))
-            .args(["agents", "--json"])
+            .arg("agents")
+            .args(structured.then_some("--json"))
             .args(args)
             .output()
             .unwrap()
@@ -204,4 +209,50 @@ fn codex_setup_owns_only_its_declared_scope_and_reports_existing_hooks() {
         fs::read_to_string(user_hooks).unwrap(),
         "{\"hooks\": \"existing user file\"}"
     );
+}
+
+#[test]
+fn agent_setup_text_and_json_describe_ownership_and_failed_installation() {
+    let fixture = Fixture::new();
+    let text = |args: &[&str], success| {
+        let result = fixture.invoke_format(args, false);
+        assert_eq!(result.status.success(), success, "{result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let list = text(&["list"], true);
+    assert!(list.contains("codex · available"));
+    assert!(list.contains("opencode · available"));
+    let missing = text(&["doctor", "codex"], false);
+    assert!(missing.contains("missing"));
+    fixture.provider("codex", "codex-cli 0.174.0");
+    let install = ["install", "codex", "--scope", "project"];
+    assert!(text(&install, true).contains("hooks.json"));
+    assert!(text(&["list", "--scope", "project"], true).contains("codex · installed"));
+    let doctor = text(&["doctor", "codex", "--scope", "project"], true);
+    assert!(doctor.contains("ready"));
+    let manifest = fixture.root.join(".codex/.remeow-installation.json");
+    let mut pending: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    let after = std::mem::take(&mut pending["files"]);
+    pending["files"] = json!({});
+    pending["pending"] = json!({"operation":"install","after":after});
+    fs::write(&manifest, serde_json::to_vec(&pending).unwrap()).unwrap();
+    assert!(text(&["list", "--scope", "project"], true).contains("codex · interrupted"));
+    assert!(text(&install, true).contains("hooks.json"));
+    let preview = text(
+        &["uninstall", "codex", "--scope", "project", "--dry-run"],
+        true,
+    );
+    assert!(preview.contains("preview"));
+    assert!(fixture.root.join(".codex/hooks.json").exists());
+    text(&["uninstall", "codex", "--scope", "project"], true);
+    assert!(!fixture.root.join(".codex/hooks.json").exists());
+
+    let invalid = fixture.run(
+        &[
+            "install", "opencode", "--scope", "user", "--server", "invalid",
+        ],
+        false,
+    );
+    assert_eq!(invalid["result"], "error");
+    assert!(!fixture.config.join("opencode").exists());
 }

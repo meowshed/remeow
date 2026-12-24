@@ -117,10 +117,10 @@ Verification and scope are specified in [#153](https://github.com/meowshed/remeo
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Critical workflow coverage decision
-- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tests/store.rs, tests/git_backend.rs]
+- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tests/store.rs, tests/git_backend.rs, tests/setup.rs, src/app/tests.rs]
 
 The repository MUST measure first-party Rust coverage through a pinned
 entry point that includes unit, CLI integration and PTY tests. CI MUST
@@ -128,7 +128,7 @@ enforce line coverage for the workspace and critical product boundaries.
 The report MUST expose line and function counts and branch counts when
 available.
 
-Verification and scope are specified in [#154](https://github.com/meowshed/remeow/issues/154).
+Verification and scope are specified in [#154](https://github.com/meowshed/remeow/issues/154) and [#191](https://github.com/meowshed/remeow/issues/191).
 
 ## REQ-0056
 

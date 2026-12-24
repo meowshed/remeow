@@ -2,7 +2,7 @@
 id: SPC-0016
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-24
 states: [REQ-0028]
 ---
 
@@ -55,7 +55,11 @@ endpoint. Git's index and branch history have no role in the inventory.
 - Enable `observe_editor` for a foreground editor. Opening `E` can retain
   the target file's before and after images. `state editor-windows` shows
   the two snapshot IDs for each recorded window. The images preserve all
-  changes observed in that window. The handoff baseline keeps its identity.
+  changes observed in that window. Editor images stay outside workspace
+  checkpoint selection and capture history, including after retention removes
+  the paired image. State status identifies editor images, using
+  `editor_image: true` in JSON. Explicit comparison of an editor image
+  reads only its recorded file. The handoff baseline keeps its identity.
 
 ## Failure paths
 

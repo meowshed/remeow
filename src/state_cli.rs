@@ -140,6 +140,8 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                             metadata.coverage.included,
                             metadata.coverage.excluded
                         )?;
+                    } else if snapshot.editor_image {
+                        writeln!(output, "Snapshot {}{} · editor image", snapshot.id, pinned)?;
                     } else {
                         writeln!(output, "Snapshot {}{}", snapshot.id, pinned)?;
                     }
@@ -256,7 +258,11 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             }
         }
         StateAction::Scope { id } => {
-            store.snapshot_info(session_id, id)?;
+            let snapshot = store.snapshot_info(session_id, id)?;
+            ensure!(
+                !snapshot.editor_image,
+                "this snapshot is a single-file editor image; see state editor-windows"
+            );
             let metadata = store
                 .checkpoint_metadata(session_id, id)?
                 .context("this snapshot predates recorded checkpoint scope")?;

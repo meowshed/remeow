@@ -391,6 +391,7 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
          DROP TABLE provider_activity;
          DROP TABLE conversation_delivery;
          DROP TABLE editor_window;
+         ALTER TABLE snapshot DROP COLUMN editor_image;
          DROP TABLE checkpoint_metadata;
          DROP TABLE queued_handoff;
          DROP TABLE comment_consumer;
@@ -644,6 +645,109 @@ fn cli_lists_and_compares_a_snapshot_without_recorded_scope() {
     let scope = fixture.cli(&["state", "scope", &id]);
     assert!(!scope.status.success());
     assert!(String::from_utf8_lossy(&scope.stderr).contains("predates recorded checkpoint scope"));
+}
+
+#[test]
+fn editor_images_remain_file_scoped_after_migration_and_retention() {
+    let fixture = Fixture::new();
+    fixture.write("edited.rs", b"before\n");
+    fixture.write("other.rs", b"unchanged\n");
+    fixture.commit_all();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let checkpoint = store
+        .capture(
+            &GitBackend,
+            "review",
+            CaptureLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .snapshot;
+    fixture.write("edited.rs", b"after\n");
+    let window = store
+        .record_editor_window(
+            "review",
+            Path::new("edited.rs"),
+            bytes(b"before\n"),
+            bytes(b"after\n"),
+        )
+        .unwrap()
+        .unwrap();
+    let database = fixture
+        .area
+        .path()
+        .join("state")
+        .join(store.packet_workspace().workspace_id)
+        .join("state.sqlite3");
+    drop(store);
+    let old = rusqlite::Connection::open(database).unwrap();
+    old.execute_batch(
+        "ALTER TABLE snapshot DROP COLUMN editor_image;
+         PRAGMA user_version = 12;",
+    )
+    .unwrap();
+    drop(old);
+
+    let mut store = fixture.store(Retention::default());
+    assert_eq!(
+        store.checkpoint_snapshots("review").unwrap(),
+        vec![checkpoint.clone()]
+    );
+    fixture.write("other.rs", b"changed independently\n");
+    let compare = |store: &Store, id| {
+        store
+            .compare_checkpoint(
+                "review",
+                id,
+                &Default::default(),
+                CaptureLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap()
+    };
+    let before = compare(&store, window.before);
+    assert_eq!(before.coverage.included, 1);
+    assert_eq!(before.comparison.changes.len(), 1);
+    assert_eq!(before.comparison.changes[0].path, Path::new("edited.rs"));
+    assert!(compare(&store, window.after).comparison.changes.is_empty());
+    assert_eq!(compare(&store, checkpoint.id).comparison.changes.len(), 2);
+
+    // Keep an after-image while its before-image is pruned. Its role must
+    // survive the cascading deletion of the editor_window record.
+    store.set_pinned("review", checkpoint.id, true).unwrap();
+    store.set_pinned("review", window.after, true).unwrap();
+    drop(store);
+    let mut store = fixture.store(Retention {
+        snapshots: 2,
+        ..Retention::default()
+    });
+    assert!(store.prune().unwrap().contains(&window.before));
+    assert!(store.editor_windows("review").unwrap().is_empty());
+    assert_eq!(store.checkpoint_snapshots("review").unwrap().len(), 1);
+    assert!(compare(&store, window.after).comparison.changes.is_empty());
+
+    // A later complete capture still knows about paths in the last
+    // workspace image, even after an agent commits their deletion.
+    drop(store);
+    fs::remove_file(fixture.root.join("other.rs")).unwrap();
+    fixture.commit_all();
+    let mut store = fixture.store(Retention::default());
+    let captured = store
+        .capture(
+            &GitBackend,
+            "review",
+            CaptureLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .snapshot("review", captured.snapshot.id)
+            .unwrap()
+            .manifest[Path::new("other.rs")],
+        SnapshotFile::Absent
+    );
 }
 
 #[test]
@@ -1158,6 +1262,7 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
          DROP TABLE provider_activity;
          DROP TABLE conversation_delivery;
          DROP TABLE editor_window;
+         ALTER TABLE snapshot DROP COLUMN editor_image;
          DROP TABLE checkpoint_metadata;
          DROP TABLE queued_handoff;
          DROP TABLE comment_consumer;
@@ -1811,6 +1916,117 @@ fn cli_captures_reports_and_compares_in_separate_processes() {
     let prune = fixture.cli(&["state", "prune", "--snapshots", "0"]);
     assert!(prune.status.success());
     assert!(String::from_utf8_lossy(&prune.stdout).contains("Pruned snapshot 1"));
+}
+
+#[test]
+fn state_cli_retention_scope_and_editor_history_survive_independent_invocations() {
+    let fixture = Fixture::new();
+    fixture.write("review.md", b"before\n");
+    fixture.write("unchanged.md", b"stable\n");
+    fixture.commit_all();
+    let run = |args: &[&str]| json_response(fixture.cli(args))["data"].clone();
+    assert_eq!(
+        run(&["state", "--json", "diff"])["snapshot_id"],
+        serde_json::Value::Null
+    );
+    let first = run(&["state", "--json", "capture", "--name", "First review"]);
+    let id = first["snapshot"]["id"].as_i64().unwrap().to_string();
+    let scope = run(&["state", "--json", "scope", &id]);
+    assert_eq!(scope["metadata"]["label"], "First review");
+    assert_eq!(scope["metadata"]["coverage"]["included"], 2);
+    assert_eq!(run(&["state", "--json", "pin", &id])["pinned"], true);
+
+    fixture.write("review.md", b"after\n");
+    let data = fixture.area.path().join("cli-state/remeow");
+    let mut store = Store::open_in(&data, &fixture.workspace, Retention::default()).unwrap();
+    let window = store
+        .record_editor_window(
+            "default",
+            Path::new("review.md"),
+            bytes(b"before\n"),
+            bytes(b"after\n"),
+        )
+        .unwrap()
+        .unwrap();
+    drop(store);
+    assert_eq!(
+        run(&["state", "--json", "editor-windows"])[0]["after"],
+        window.after
+    );
+    let status = run(&["state", "--json", "status"]);
+    assert_eq!(status["snapshots"][1]["editor_image"], true);
+    assert_eq!(status["snapshots"][2]["editor_image"], true);
+    let status = fixture.cli(&["state", "status"]);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("editor image"));
+    let scope = fixture.cli(&["state", "scope", &window.after.to_string()]);
+    assert!(!scope.status.success());
+    assert!(String::from_utf8_lossy(&scope.stderr).contains("single-file editor image"));
+    let windows = fixture.cli(&["state", "editor-windows"]);
+    assert!(windows.status.success());
+    assert!(String::from_utf8_lossy(&windows.stdout).contains("Observed review.md"));
+    let changes = run(&["state", "--json", "diff", &window.before.to_string()]);
+    assert_eq!(changes["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(changes["changes"][0]["kind"], "modified");
+    assert_eq!(
+        run(&["state", "--json", "diff", &window.after.to_string()])["changes"],
+        serde_json::json!([])
+    );
+    let unchanged = fixture.cli(&["state", "diff", &window.after.to_string()]);
+    assert!(unchanged.status.success());
+    assert!(String::from_utf8_lossy(&unchanged.stdout).contains("No changes since snapshot"));
+
+    let pruned = run(&["state", "--json", "prune", "--snapshots", "1"]);
+    assert_eq!(
+        pruned["pruned"],
+        serde_json::json!([window.before, window.after])
+    );
+    let status = run(&["state", "--json", "status"]);
+    assert_eq!(status["snapshots"].as_array().unwrap().len(), 1);
+    assert_eq!(status["snapshots"][0]["pinned"], true);
+    assert_eq!(run(&["state", "--json", "unpin", &id])["pinned"], false);
+    assert_eq!(
+        run(&["state", "--json", "prune", "--snapshots", "0"])["pruned"],
+        serde_json::json!([id.parse::<i64>().unwrap()])
+    );
+    assert!(!fixture.cli(&["state", "scope", &id]).status.success());
+}
+
+#[test]
+fn reference_cli_reports_validated_updates_and_preserves_state_on_failure() {
+    let fixture = Fixture::new();
+    fixture.write("spec.md", b"# Spec\n");
+    fixture.commit_all();
+    assert!(fixture.cli(&["state", "capture"]).status.success());
+    let reference = fixture.area.path().join("reference.json");
+    fs::write(
+        &reference,
+        br#"{"kind":"specification","id":"SPC-1","label":"Original specification","path":[{"encoding":"utf8","value":"spec.md"}]}"#,
+    )
+    .unwrap();
+    let put = || fixture.cli(&["state", "references", "put", reference.to_str().unwrap()]);
+    let saved = put();
+    assert!(saved.status.success(), "{saved:?}");
+    assert!(String::from_utf8_lossy(&saved.stdout).contains("Specification SPC-1"));
+    fs::write(&reference, vec![b'x'; 32 * 1024 + 1]).unwrap();
+    let oversized = put();
+    assert!(!oversized.status.success());
+    assert!(String::from_utf8_lossy(&oversized.stderr).contains("exceeds 32 KiB"));
+    fs::write(&reference, b"invalid JSON").unwrap();
+    assert!(!put().status.success());
+    let invalid = fixture.cli(&["state", "references", "remove", "invalid", "SPC-1"]);
+    assert!(!invalid.status.success());
+    let listed = json_response(fixture.cli(&["state", "--json", "references", "list"]));
+    assert_eq!(listed["data"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["data"][0]["label"], "Original specification");
+    let removed = json_response(fixture.cli(&[
+        "state",
+        "--json",
+        "references",
+        "remove",
+        "specification",
+        "SPC-1",
+    ]));
+    assert_eq!(removed["data"], serde_json::json!([]));
 }
 
 #[test]

@@ -49,14 +49,14 @@ Verification and scope are specified in [#26](https://github.com/meowshed/remeow
 
 - class: functional
 - status: approved
-- revised: 2026-12-21
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [tests/store.rs, tests/pty.rs]
 
 Remeow MUST compare retained filesystem checkpoints with observed worktree contents independently of Git revisions or staging, and record the capture scope with each checkpoint.
 
-Verification and scope are specified in [#39](https://github.com/meowshed/remeow/issues/39).
+Verification and scope are specified in [#39](https://github.com/meowshed/remeow/issues/39) and [#192](https://github.com/meowshed/remeow/issues/192).
 
 ## REQ-0035
 

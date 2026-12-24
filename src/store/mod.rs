@@ -62,7 +62,7 @@ use crate::{
 
 pub(crate) use location::{decode as decode_path, encode as encode_path};
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -492,6 +492,14 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 12 {
         tx.execute_batch(include_str!("artifacts.sql"))?;
+    }
+    if version < 13 {
+        tx.execute_batch(
+            "ALTER TABLE snapshot ADD COLUMN editor_image INTEGER NOT NULL DEFAULT 0
+                CHECK (editor_image IN (0, 1));
+             UPDATE snapshot SET editor_image = 1 WHERE id IN
+                (SELECT before_id FROM editor_window UNION SELECT after_id FROM editor_window);",
+        )?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

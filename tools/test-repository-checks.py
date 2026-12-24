@@ -77,7 +77,7 @@ class Coverage(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(COVERAGE["summarize"](sources), [])
             sources["src/main.rs"] = {**report, "lines": {"count": 100, "covered": 0}}
-            self.assertEqual(COVERAGE["summarize"](sources), ["Workspace line coverage is below 83%"])
+            self.assertEqual(COVERAGE["summarize"](sources), ["Workspace line coverage is below 84%"])
             self.assertEqual(COVERAGE["summarize"](sources, report_only=True), [])
             sources.pop("src/comments_cli.rs")
             self.assertEqual(

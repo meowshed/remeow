@@ -663,3 +663,198 @@ def render(data, context):
         Update::Repository(RepositoryRequest::Worktree(2)),
     );
 }
+
+#[test]
+fn checkpoint_picker_selects_the_requested_comparison_and_bounds_manual_names() {
+    use crate::app::repository::{CheckpointChoice, CheckpointView};
+
+    let mut app = review_app();
+    assert_eq!(
+        app.comparison_options(),
+        vec![
+            ("Git base HEAD".into(), Some(RepositoryRequest::Git)),
+            ("Previous handoff · none".into(), None),
+        ]
+    );
+    let view = app.repository.as_mut().unwrap();
+    view.checkpoints = vec![
+        CheckpointChoice {
+            id: 8,
+            label: "Latest manual".into(),
+        },
+        CheckpointChoice {
+            id: 5,
+            label: "Published review".into(),
+        },
+    ];
+    view.previous_handoff = Some(5);
+    assert_eq!(
+        input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now()),
+        Update::Repository(RepositoryRequest::Checkpoint(5))
+    );
+    assert_eq!(named(&mut app, "use_checkpoint 99"), Update::Redraw);
+    assert!(
+        app.checkpoint_notice
+            .as_deref()
+            .unwrap()
+            .contains("retained snapshot")
+    );
+    assert_eq!(named(&mut app, "compare_against"), Update::Redraw);
+    assert_eq!(press(&mut app, 'j'), Update::Redraw);
+    assert_eq!(press(&mut app, 'j'), Update::Redraw);
+    assert_eq!(
+        input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now()),
+        Update::Repository(RepositoryRequest::Checkpoint(8))
+    );
+    app.repository.as_mut().unwrap().checkpoint = Some(CheckpointView {
+        id: 8,
+        metadata: None,
+        coverage: Default::default(),
+        unavailable: 0,
+    });
+    assert_eq!(
+        input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now()),
+        Update::Repository(RepositoryRequest::Git)
+    );
+
+    assert_eq!(named(&mut app, "checkpoint"), Update::Redraw);
+    app.handle(Event::Paste("x".repeat(126) + "\n💡"));
+    assert_eq!(press(&mut app, 'a'), Update::Redraw);
+    assert_eq!(press(&mut app, 'b'), Update::Redraw);
+    assert_eq!(press(&mut app, 'c'), Update::Redraw);
+    let Some(Modal::CheckpointName(name)) = &app.modal else {
+        panic!("checkpoint name editor expected");
+    };
+    assert_eq!(name, &("x".repeat(126) + "ab"));
+    input(
+        &mut app,
+        KeyCode::Backspace,
+        KeyModifiers::NONE,
+        Instant::now(),
+    );
+    assert!(matches!(
+        input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now()),
+        Update::Checkpoint(_)
+    ));
+    let ticket = crate::domain::Ticket {
+        workspace: app.repository_version,
+        request: 1,
+    };
+    app.checkpoint_ticket = Some(ticket);
+    assert!(!app.command_available(crate::config::Command::CreateCheckpoint));
+    assert!(!app.finish_checkpoint(ticket, Err(std::io::Error::other("capture failed"))));
+    assert_eq!(app.checkpoint_notice.as_deref(), Some("capture failed"));
+    assert!(app.command_available(crate::config::Command::CreateCheckpoint));
+    assert!(app.finish_checkpoint(ticket, Ok(9)));
+    assert_eq!(
+        app.checkpoint_notice.as_deref(),
+        Some("Captured checkpoint #9")
+    );
+}
+
+#[test]
+fn conversation_navigation_preserves_selection_and_unread_position() {
+    use crate::{
+        app::conversations::{self, Reading, Status, View},
+        store::{
+            Conversation, ConversationLine, ConversationPreview, Message, Thread, ThreadState,
+        },
+    };
+
+    let mut app = review_app();
+    let thread = |id| Thread {
+        id,
+        session: Some("default".into()),
+        directive_id: None,
+        state: ThreadState::Open,
+        original_anchor: None,
+        confirmed_anchor: None,
+    };
+    let entry = |id| ConversationPreview {
+        thread: thread(id),
+        unread: 1,
+    };
+    let list = |ids: &[i64]| Reading {
+        status: Status::default(),
+        list: Some(ids.iter().map(|id| entry(*id)).collect()),
+        room: None,
+        error: None,
+    };
+    assert_eq!(named(&mut app, "thread invalid"), Update::Redraw);
+    assert!(
+        app.chat
+            .notice
+            .as_deref()
+            .unwrap()
+            .contains("positive thread ID")
+    );
+    assert_eq!(named(&mut app, "threads"), Update::ConversationRefresh);
+    assert!(app.conversation_read(Ok(list(&[3, 5]))));
+    assert_eq!(press(&mut app, 'j'), Update::Redraw);
+    assert!(app.conversation_read(Ok(list(&[5, 3]))));
+    assert_eq!(
+        input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now()),
+        Update::ConversationRefresh
+    );
+    assert_eq!(
+        app.conversation_poll().unwrap().1,
+        View::Thread { id: 5, seen: None }
+    );
+
+    assert!(app.conversation_read(Ok(Reading {
+        status: Status::default(),
+        list: None,
+        room: Some(Conversation {
+            thread: thread(5),
+            lines: vec![ConversationLine {
+                message: Message {
+                    id: 12,
+                    thread_id: 5,
+                    session: "default".into(),
+                    agent_binding_id: Some(1),
+                    reply_to: None,
+                    delivery_id: None,
+                    body: "A new agent message".into(),
+                },
+                receipt: None,
+                unstructured: false,
+                artifacts: Vec::new(),
+            }],
+        }),
+        error: None,
+    })));
+    assert_eq!(
+        app.conversation_poll().unwrap().1,
+        View::Thread {
+            id: 5,
+            seen: Some(12)
+        }
+    );
+    assert_eq!(press(&mut app, 'k'), Update::Redraw);
+    assert_eq!(
+        app.conversation_poll().unwrap().1,
+        View::Thread { id: 5, seen: None }
+    );
+    assert_eq!(press(&mut app, 'j'), Update::Redraw);
+    assert_eq!(
+        app.conversation_poll().unwrap().1,
+        View::Thread {
+            id: 5,
+            seen: Some(12)
+        }
+    );
+    assert!(app.conversation_read(Err(std::io::Error::other("store unavailable"))));
+    assert_eq!(app.chat.notice.as_deref(), Some("store unavailable"));
+    assert_eq!(press(&mut app, 'c'), Update::Redraw);
+    app.handle(Event::Paste("reply\0\n".into()));
+    assert_eq!(press(&mut app, 'x'), Update::Redraw);
+    let Some(Modal::Conversation(conversations::Dialog::Thread { draft, .. })) = &app.modal else {
+        panic!("conversation editor expected");
+    };
+    assert_eq!(draft.as_deref(), Some("reply\nx"));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    let Some(Modal::Conversation(conversations::Dialog::Thread { draft, .. })) = &app.modal else {
+        panic!("conversation remains open after cancelling a draft");
+    };
+    assert!(draft.is_none());
+}

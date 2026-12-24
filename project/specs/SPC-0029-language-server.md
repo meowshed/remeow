@@ -2,7 +2,7 @@
 id: SPC-0029
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states: [REQ-0017]
 ---
 
@@ -66,7 +66,8 @@ request from a changed working file asks for a refresh. Replies for an old
 workspace, picker query or source position are discarded. The client cancels
 superseded requests and applies frame, queue, result and time limits. It
 accepts source locations within the current catalog and rejects remote URIs
-and paths outside the workspace. On shutdown it attempts the protocol
+and paths outside the workspace. Local Windows drive paths use standard
+file URIs and recognize canonical verbatim roots. On shutdown it attempts the protocol
 handshake and reaps the direct child within a bounded sequence. A server
 that exits can be started again through the launch preview after a short
 backoff.
