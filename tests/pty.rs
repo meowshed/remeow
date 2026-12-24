@@ -779,6 +779,8 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("MAIN_WORKTREE_SOURCE")?;
     terminal.send(b" a")?;
+    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.send(b"\r")?;
     terminal.expect(b"Target", 0)?;
     terminal.send(format!("{}\r", area.join("MAIN_AGENT.json").display()).as_bytes())?;
     terminal.expect(b"confirm", 0)?;
@@ -788,6 +790,9 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.send(b":worktrees\r")?;
     terminal.expect(b"selected", after)?;
     terminal.send(b"j a")?;
+    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Target JSON")?;
     let after = terminal.output.len();
     terminal.send(format!("{}\r", area.join("SECOND_REVIEWER.json").display()).as_bytes())?;
     terminal.expect(b"confirm", after)?;
@@ -2126,6 +2131,163 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
     let after = terminal.output.len();
     terminal.send(b"q:reload\r")?;
     terminal.expect(b"\x1b[?1000l", after)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "before\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("source"), "POPUP_MENU_SOURCE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("POPUP_MENU_SOURCE")?;
+    terminal.send(b":agent_status\r")?;
+    terminal.expect_visible("> [New agent session]")?;
+    terminal.send(b"j")?;
+    terminal.expect_visible("> Change agent")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Enter target file (advanced)")?;
+    terminal.send(b":worktrees\r")?;
+    terminal.expect_visible("Worktrees · F2 actions")?;
+    terminal.send(b"\x1bOQ")?;
+    terminal.expect_visible("Worktrees · actions")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Worktrees · F2 actions")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("> Connect agent to selected worktree")?;
+    terminal.resize(40, 12)?;
+    terminal.expect_visible("Enter · j/k · Esc back")?;
+    terminal.expect_visible("> Connect agent to selected worktree")?;
+    terminal.send(b"\x1b[B")?;
+    terminal.expect_hidden("> Connect agent to selected worktree")?;
+    terminal.send(b"\x1b[A")?;
+    terminal.expect_visible("> Connect agent to selected worktree")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn conversation_keyboard_discovers_and_confirms_existing_agent() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let base = area.path().canonicalize()?;
+    let root = base.join("workspace");
+    let state = base.join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "before\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("source"), "DISCOVERY_SOURCE\n")?;
+    let process = base.join("discover.sh");
+    let log = base.join("observations.json");
+    let observations: Vec<_> = ["FIRST_SESSION", "SECOND_SESSION"].into_iter().map(|name| serde_json::json!({
+        "version": 1, "adapter": "local", "provider": "fixture", "instance": name,
+        "label": name, "workspace": root, "target": {"id": name, "kind": "terminal", "fields": {"name": name}}
+    })).collect();
+    fs::write(&log, b"[]")?;
+    fs::write(&process, "#!/bin/sh\nset -eu\ncat \"$1\"\n")?;
+    fs::set_permissions(&process, fs::Permissions::from_mode(0o700))?;
+    fs::write(
+        base.join("discover.star"),
+        "api_version = 1\ndef discover(request, context):\n    return {\"profile\": \"fixture-discover\"}\n",
+    )?;
+    let config = base.join("config.star");
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(
+    command_profiles = [command_profile(id = "fixture-discover", purpose = "discover", target_kind = "workspace", argv = [{:?}, {:?}, "{{target.path}}"])],
+    adapters = [adapter(id = "local", module = "discover.star", review_delivery = False, agents = {{"console": {{"provider": "fixture"}}}}, lifecycle = {{"discover": "discover", "profiles": ["fixture-discover"]}})],
+)
+"#,
+            process.to_string_lossy(),
+            log.to_string_lossy()
+        ),
+    )?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let baseline = GitBackend.resolve_base(&workspace, "HEAD")?;
+    store
+        .open_session("default", &baseline)
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("DISCOVERY_SOURCE")?;
+    terminal.send(b":thread general\r")?;
+    terminal.expect_visible("> [Connect agent]")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("> local")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("[Discover]")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("No sessions found for this worktree.")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("> local")?;
+    fs::write(&log, serde_json::to_vec(&observations[..1])?)?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("[Discover]")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("FIRST_SESSION")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("confirm binding")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("[Connect agent]")?;
+    assert!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .is_none()
+    );
+    fs::write(&log, serde_json::to_vec(&observations)?)?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("> local")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("[Discover]")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("FIRST_SESSION")?;
+    terminal.expect_visible("SECOND_SESSION")?;
+    terminal.send(b"j\r")?;
+    terminal.expect_visible("confirm binding")?;
+    assert!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .is_none()
+    );
+    terminal.send(b"\r")?;
+    terminal.expect_hidden("confirm binding")?;
+    terminal.expect_visible("SECOND_SESSION")?;
+    assert_eq!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .observation
+            .instance,
+        "SECOND_SESSION"
+    );
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()

@@ -103,14 +103,17 @@ Verification and scope are specified in [#20](https://github.com/meowshed/remeow
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [src/app/tests.rs, tests/pty.rs]
 
 Remeow MUST expose context-appropriate commands through command and argument completion, hints for all incomplete chords, and equivalent pointer actions where useful. Feedback from a new action MUST be visible after a completed agent binding or handoff.
 
-Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22), [#140](https://github.com/meowshed/remeow/issues/140) and [#187](https://github.com/meowshed/remeow/issues/187).
+Popup actions MUST be reachable from the keyboard with visible focus and
+selection at compact terminal sizes.
+
+Verification and scope are specified in [#22](https://github.com/meowshed/remeow/issues/22), [#140](https://github.com/meowshed/remeow/issues/140) and [#187](https://github.com/meowshed/remeow/issues/187) and [#271](https://github.com/meowshed/remeow/issues/271).
 
 ## REQ-0036
 

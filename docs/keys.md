@@ -59,6 +59,7 @@ End                      caret_end
 Enter                    choose
 F                        caret_find_back
 F1                       help
+F2                       popup_actions
 G                        review_last
 H                        caret_screen_top
 Home                     caret_start

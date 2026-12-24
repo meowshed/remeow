@@ -27,6 +27,7 @@ pub(crate) mod layout;
 pub(crate) mod live_status;
 pub(crate) mod markdown;
 mod pointer;
+mod popup;
 mod prompt;
 mod protection;
 pub(crate) mod references;
@@ -273,6 +274,8 @@ pub struct App {
     pub(crate) zoom: bool,
     chord: Option<Chord>,
     pub(crate) hits: HitMap,
+    popup_focus: Option<popup::Focus>,
+    popup_menu: Option<popup::Menu>,
     drag: Option<pointer::Drag>,
     sidebar_size: Option<u16>,
     context_size: Option<u16>,
@@ -350,6 +353,8 @@ impl App {
             zoom: false,
             chord: None,
             hits: HitMap::default(),
+            popup_focus: None,
+            popup_menu: None,
             drag: None,
             sidebar_size: None,
             context_size: None,
@@ -661,14 +666,18 @@ impl App {
             Event::Resize(width, height) => {
                 self.width = width;
                 self.height = height;
-                self.invalidate_context();
+                self.chord = None;
+                self.invalidate_geometry();
                 self.fit_review();
                 self.fit_explore();
                 Update::Redraw
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
-                if self.width < layout::MIN_WIDTH || self.height < layout::MIN_HEIGHT {
+                if self.width < layout::MIN_WIDTH
+                    || self.height < layout::MIN_HEIGHT
+                    || self.popup_action_mode()
+                {
                     return Update::Unchanged;
                 }
                 if self.help_paste(&value) {
@@ -754,6 +763,11 @@ impl App {
     }
 
     fn invalidate_rendered_context(&mut self) {
+        self.popup_menu = None;
+        self.invalidate_geometry();
+    }
+
+    fn invalidate_geometry(&mut self) {
         self.drag = None;
         self.hits = HitMap::default();
         if let Some(Modal::Prompt(prompt)) = &mut self.modal {

@@ -3,8 +3,11 @@
 Open a specific checkout with `remeow --workspace PATH`; choose a named view
 with `--view NAME`. The default Leader key is Space. `?` or F1 shows actions
 that are available in your current context, including overridden bindings.
-The command prompt starts with `:` and completes named operations. Escape
-closes a popup and returns to the preceding source pane.
+The command prompt starts with `:` and completes named operations. In a popup
+with an action list, F2 focuses its available actions. Use `j/k` or arrows to
+move the `>` selection and Enter to activate it. The worktree picker also uses
+Tab to switch between checkouts and actions for the selected checkout. Escape
+returns from the action list to the popup, then to the preceding source pane.
 
 ## Semantic navigation and search
 
@@ -120,13 +123,17 @@ section acceptance and link handling.
    The multiline composer supports Shift-selection, Ctrl-z to undo, Alt-Enter
    for a new line, Ctrl-e for an external editor and Ctrl-s to save or preview.
 2. Bind an agent with `:agent_connect` or launch one with `:new_agent`.
-   Choose the exact workspace, host target and model in its preview. ReMeow
-   uses that agent's ordinary interactive session.
+   For an existing session, select a discovery adapter with `j/k` and Enter,
+   confirm discovery, select the session, and confirm the binding. For a new
+   session select an agent and model. ReMeow uses the agent's ordinary
+   interactive session.
 3. Press `S` to preview a task or accumulated review. Confirm the recipient,
    included directives, context and checkpoint. After publication inspect
    the receipt with `Space h`. A queued or notified item still awaits
    receiver acknowledgement.
-4. Press `Space t` for General and code threads. `gc` opens threads at the
+4. Press `Space t` for General and code threads. In a conversation press Tab
+   to switch between the action list and message history. Use `j/k` or arrows
+   to select an action and Enter to activate it. `gc` opens threads at the
    source caret, `]t` and `[t` navigate open threads, `]T` and `[T` unread
    threads. Use `c` to reply. Agents can open a comment at any code location
    or General through the [comments CLI](../project/specs/SPC-0014-comments-cli.md).

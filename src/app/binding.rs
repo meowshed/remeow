@@ -130,7 +130,9 @@ impl App {
         if matches!(command, Command::Close | Command::Help) {
             return None;
         }
-        let can_update = self.binding_ticket.is_none() && self.repository.is_some();
+        let can_update = self.binding_ticket.is_none()
+            && self.launch_ticket.is_none()
+            && self.repository.is_some();
         match &self.modal {
             Some(Modal::AgentTarget { path, selected }) => Some(
                 can_update
@@ -167,8 +169,13 @@ impl App {
     }
 
     pub(super) fn binding_text(&mut self, key: KeyEvent) -> Option<Update> {
-        if matches!(self.modal, Some(Modal::AgentTarget { selected: None, .. }))
-            && key.code == KeyCode::Char('w')
+        if matches!(
+            self.modal,
+            Some(
+                Modal::AgentTarget { selected: None, .. }
+                    | Modal::Launch(super::launch::Dialog::DiscoverSelect { worktree: None, .. })
+            )
+        ) && key.code == KeyCode::Char('w')
             && key.modifiers == KeyModifiers::CONTROL
         {
             return Some(self.invoke(Invocation::plain(Command::Worktrees)));
@@ -216,10 +223,7 @@ impl App {
                         path: path.into(),
                     }
                 } else {
-                    self.modal = Some(Modal::AgentTarget {
-                        selected,
-                        path: String::new(),
-                    });
+                    self.open_discovery(selected);
                     return Some(Update::Redraw);
                 }
             }
@@ -268,17 +272,22 @@ impl App {
             }
             Ok(Response::Preview(_)) => false,
             Ok(Response::Saved(notice)) => {
-                if pending {
+                if pending && self.return_to_conversation() {
+                    self.chat.notice = Some(notice.clone());
+                } else if pending {
                     self.modal = None;
                 }
                 self.binding_notice = Some(notice);
                 true
             }
             Err(error) => {
-                if pending {
+                let notice = format!("Agent binding: {error}");
+                if pending && self.return_to_conversation() {
+                    self.chat.notice = Some(notice.clone());
+                } else if pending {
                     self.modal = None;
                 }
-                self.binding_notice = Some(format!("Agent binding: {error}"));
+                self.binding_notice = Some(notice);
                 false
             }
         }

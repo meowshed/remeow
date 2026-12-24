@@ -13,6 +13,7 @@ use super::invocation::Invocation;
 pub enum Command {
     Close,
     Help,
+    PopupActions,
     HelpSelect,
     Prompt,
     Visual,
@@ -304,6 +305,11 @@ pub enum Command {
 impl Command {
     const ALL: &[(Self, &str, &str)] = &[
         (Self::Close, "close", "Close pane or quit"),
+        (
+            Self::PopupActions,
+            "popup_actions",
+            "Select actions in the current popup",
+        ),
         (Self::Help, "help", "Search actions and key bindings"),
         (
             Self::HelpSelect,
@@ -1335,6 +1341,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("q", Command::Close),
     ("?", Command::Help),
     ("F1", Command::Help),
+    ("F2", Command::PopupActions),
     ("<Leader> ?", Command::Help),
     ("<Leader> f", Command::FindFiles),
     ("<Leader> /", Command::SearchText),

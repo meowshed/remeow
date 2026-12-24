@@ -14,6 +14,9 @@ use crate::{
 
 impl App {
     pub(crate) fn command_available(&self, command: Command) -> bool {
+        if command == Command::PopupActions {
+            return self.modal.is_some() && !self.popup_actions().is_empty();
+        }
         if let Some(available) = self.hierarchy_available(command) {
             return available;
         }
@@ -148,6 +151,7 @@ impl App {
                     || (command == Command::SendAgentTask && available)
                     || (command == Command::AgentConnect
                         && self.binding_ticket.is_none()
+                        && self.launch_ticket.is_none()
                         && available)
                     || (command == Command::Choose && available);
             }
@@ -363,7 +367,7 @@ impl App {
         branches.next().is_none().then_some(index + 1)
     }
 
-    pub(super) fn action_available(&self, action: &Invocation) -> bool {
+    pub(crate) fn action_available(&self, action: &Invocation) -> bool {
         self.command_available(action.command)
             && match (&action.command, &action.argument) {
                 (
@@ -398,6 +402,10 @@ impl App {
     }
 
     pub(super) fn invoke(&mut self, action: Invocation) -> Update {
+        if action.command != Command::PopupActions && self.action_available(&action) {
+            self.popup_focus = None;
+            self.popup_menu = None;
+        }
         let count = self.carets.count.take();
         if self.action_available(&action)
             && let Some(update) = self.caret_action(action.command, count)
@@ -461,6 +469,9 @@ impl App {
             return Update::Unchanged;
         }
         let command = action.command;
+        if command == Command::PopupActions {
+            return self.toggle_popup_actions();
+        }
         if command == Command::Quit {
             if matches!(self.modal, Some(Modal::Help(_)))
                 && let Some(Modal::Help(help)) = self.modal.take()
@@ -562,6 +573,21 @@ impl App {
         }
         if command == Command::Cancel && self.cancel_launch() {
             return Update::Redraw;
+        }
+        if matches!(command, Command::Close | Command::Cancel)
+            && matches!(
+                self.modal,
+                Some(
+                    Modal::AgentTarget { .. }
+                        | Modal::AgentPreview(_)
+                        | Modal::Launch(_)
+                        | Modal::Worktrees(_)
+                )
+            )
+            && self.return_to_conversation()
+        {
+            self.hits = HitMap::default();
+            return Update::ConversationRefresh;
         }
         if command == Command::Cancel && self.cancel_conversation_draft() {
             return Update::Redraw;
