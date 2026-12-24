@@ -173,8 +173,8 @@ impl App {
                 let cursor = self.review.cursor();
                 let file = view.review.files.get(cursor.file).ok_or(error)?;
                 match cursor.row {
-                    Row::Line(hunk, line) => {
-                        let row = file.hunks[hunk].lines[line];
+                    Row::Line(_, _) | Row::Context(_, _) => {
+                        let row = file.row_line(cursor.row).ok_or(error)?;
                         let side = self.review.line_side(row);
                         from_diff(
                             file,
@@ -189,6 +189,7 @@ impl App {
                         file.hunks[hunk].current.start as usize,
                         0,
                     ),
+                    Row::Gap(_) => Err("Select a source line in the gap before using LSP"),
                     _ => from_diff(file, Side::Current, 0, 0),
                 }
             }
@@ -829,15 +830,10 @@ impl App {
                 let file_index = self.review.cursor().file;
                 let file = view.review.files.get(file_index)?;
                 let source_line = u32::try_from(line).ok()?;
-                let cursor = file.hunks.iter().enumerate().find_map(|(hunk, item)| {
-                    item.lines
-                        .iter()
-                        .position(|row| row.current == Some(source_line))
-                        .map(|index| crate::review::Cursor {
-                            file: file_index,
-                            row: Row::Line(hunk, index),
-                        })
-                })?;
+                let cursor = crate::review::Cursor {
+                    file: file_index,
+                    row: file.row_for_source(Side::Current, source_line)?,
+                };
                 Some(Location::Diff {
                     file: Arc::clone(file),
                     side: Side::Current,

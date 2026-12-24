@@ -115,7 +115,23 @@ impl App {
             },
             |(_, side, _)| side,
         );
-        let line = selection.map_or(0, |(_, _, range)| range.start.saturating_sub(1) as usize);
+        let line = selection.map_or_else(
+            || {
+                self.review
+                    .cursor()
+                    .row
+                    .gap()
+                    .and_then(|index| file.gap(index))
+                    .map_or(0, |gap| {
+                        if side == Side::Base {
+                            gap.base.start as usize
+                        } else {
+                            gap.current.start as usize
+                        }
+                    })
+            },
+            |(_, _, range)| range.start.saturating_sub(1) as usize,
+        );
         Some((ContextSource::Review { file, side }, line))
     }
 

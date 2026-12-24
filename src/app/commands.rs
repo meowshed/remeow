@@ -195,6 +195,19 @@ impl App {
             Command::ReadingScrollLeft | Command::ReadingScrollRight => {
                 !self.settings.reading.wrap && self.source_line_in(self.focus).is_some()
             }
+            Command::ReviewPeekSource => {
+                self.focus == Pane::Main
+                    && self.explore.mode == super::explore::MajorMode::Review
+                    && self
+                        .initial_context()
+                        .is_some_and(|(source, _)| source.len() > 0)
+            }
+            Command::ReviewGapExpand | Command::ReviewGapCollapse | Command::ReviewGapAll => {
+                self.explore.mode == super::explore::MajorMode::Review
+                    && self.focus == Pane::Main
+                    && self.mode == Mode::Normal
+                    && self.review.cursor().row.gap().is_some()
+            }
             Command::ReviewProjection => {
                 self.repository.is_some() && self.explore.mode == super::explore::MajorMode::Review
             }
@@ -655,6 +668,24 @@ impl App {
                 } else {
                     -1
                 }),
+            (Command::ReviewPeekSource, _) => {
+                let byte = self.caret_byte(Pane::Main);
+                if let Some((source, line)) = self.initial_context() {
+                    self.install_context(source, line);
+                    self.set_pane_caret_byte(Pane::Context, byte);
+                }
+            }
+            (Command::ReviewGapExpand | Command::ReviewGapCollapse | Command::ReviewGapAll, _) => {
+                if let Some(view) = &self.repository {
+                    let action = match command {
+                        Command::ReviewGapExpand => crate::review::GapAction::Expand,
+                        Command::ReviewGapCollapse => crate::review::GapAction::Collapse,
+                        _ => crate::review::GapAction::All,
+                    };
+                    self.review
+                        .change_gap(&view.review, action, self.review_height());
+                }
+            }
             (Command::ReviewProjection, _) => self.paired_requested = !self.paired_requested,
             (Command::ReviewBaseColumn | Command::ReviewCurrentColumn, _) => {
                 let side = if command == Command::ReviewBaseColumn {

@@ -3,7 +3,7 @@ id: SPC-0025
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067]
+states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068]
 ---
 
 # Review projections and panes

@@ -8,7 +8,7 @@ use super::{
     caret::{cell_width, line_text},
     explore::MajorMode,
 };
-use crate::review::{Row, Side};
+use crate::review::Side;
 
 #[derive(Clone, Copy, Default)]
 struct Horizontal {
@@ -85,19 +85,13 @@ impl App {
         let cursor = self.review.cursor();
         let active = (cursor.file == file)
             .then(|| {
-                let Row::Line(hunk, line) = cursor.row else {
-                    return None;
-                };
                 let row = self
                     .repository
                     .as_ref()?
                     .review
                     .files
                     .get(file)?
-                    .hunks
-                    .get(hunk)?
-                    .lines
-                    .get(line)?;
+                    .row_line(cursor.row)?;
                 if side == Side::Base {
                     row.base
                 } else {
@@ -114,14 +108,8 @@ impl App {
             Pane::Main if self.explore.mode == MajorMode::Explore => Some(Side::Current),
             Pane::Main => {
                 let cursor = self.review.cursor();
-                let Row::Line(hunk, row) = cursor.row else {
-                    return None;
-                };
                 let file = self.repository.as_ref()?.review.files.get(cursor.file)?;
-                Some(
-                    self.review
-                        .line_side(*file.hunks.get(hunk)?.lines.get(row)?),
-                )
+                Some(self.review.line_side(file.row_line(cursor.row)?))
             }
             _ => None,
         }
@@ -129,17 +117,7 @@ impl App {
 
     pub(crate) fn paired_prefix_width(&self, cursor: crate::review::Cursor, side: Side) -> u16 {
         let number = self.repository.as_ref().and_then(|view| {
-            let Row::Line(hunk, row) = cursor.row else {
-                return None;
-            };
-            let line = view
-                .review
-                .files
-                .get(cursor.file)?
-                .hunks
-                .get(hunk)?
-                .lines
-                .get(row)?;
+            let line = view.review.files.get(cursor.file)?.row_line(cursor.row)?;
             if side == Side::Base {
                 line.base
             } else {
@@ -185,17 +163,7 @@ impl App {
                         .repository
                         .as_ref()
                         .and_then(|view| {
-                            let Row::Line(hunk, row) = cursor.row else {
-                                return None;
-                            };
-                            let line = view
-                                .review
-                                .files
-                                .get(cursor.file)?
-                                .hunks
-                                .get(hunk)?
-                                .lines
-                                .get(row)?;
+                            let line = view.review.files.get(cursor.file)?.row_line(cursor.row)?;
                             line.current
                                 .or(line.base)
                                 .map(|line| (line + 1).to_string().len())

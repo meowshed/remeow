@@ -477,12 +477,12 @@ impl App {
 impl App {
     pub(crate) fn reading_focus_label(&self) -> String {
         use super::{Pane, explore::MajorMode};
-        use crate::review::{Row, Side};
+        use crate::review::Side;
         let side = match self.focus {
             Pane::Context => self.auxiliary.context.as_ref().map(|source| source.side()),
             Pane::Main
                 if self.explore.mode == MajorMode::Review
-                    && matches!(self.review.cursor().row, Row::Line(_, _)) =>
+                    && self.review.cursor().row.is_source() =>
             {
                 self.repository.as_ref().and_then(|view| {
                     self.review

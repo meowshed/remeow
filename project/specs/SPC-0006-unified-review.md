@@ -3,7 +3,7 @@ id: SPC-0006
 artifact: spec
 status: live
 revised: 2026-12-21
-states: [REQ-0006, REQ-0067]
+states: [REQ-0006, REQ-0067, REQ-0068]
 ---
 
 # Unified review stream
@@ -51,6 +51,23 @@ review the two sides wrap independently and shorter segments leave empty
 space until the next logical row. Wrapper rows do not create additional
 hunks or change stored review decisions. A long selected line remains
 visible at the caret's segment. The default projection is unwrapped.
+
+## Hidden source context
+
+Omitted unchanged source between, before and after the original hunks has a
+selectable gap row with a hidden-line count. `zo` reveals up to twenty more
+lines from its neighboring changes, `zO` reveals the complete gap, `zc`
+collapses it and `za` toggles its expansion. Leading and trailing ranges
+are counted in the projection without allocating a row per hidden line.
+Risk-filtered and collapsed files omit the gap rows until their regular
+projection is visible again. Expanded context has both source coordinates
+and supports source reading, caret movement, selection and annotations.
+It is independent of the original hunk fingerprints, acceptance, staging
+and reverse patches. `Leader d c` opens the full selected endpoint in the
+Context pane at the current source coordinate. An unchanged source revision
+retains its expanded ranges on refresh; changed context falls back to the
+file header when identity is uncertain. Binary and unavailable sources do
+not create text gaps.
 
 ## Behaviour
 

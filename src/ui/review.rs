@@ -258,10 +258,9 @@ pub(super) fn visual_rows(
                     column_width.saturating_sub(app.paired_prefix_width(source, side)),
                 )
             } else {
-                let Row::Line(hunk, line) = cursor.row else {
+                let Some(row) = file.row_line(cursor.row) else {
                     break;
                 };
-                let row = file.hunks[hunk].lines[line];
                 if app.review.line_side(row) != side {
                     continue;
                 }
@@ -274,10 +273,9 @@ pub(super) fn visual_rows(
                     ),
                 )
             };
-            let Row::Line(hunk, line) = source.row else {
+            let Some(row) = file.row_line(source.row) else {
                 continue;
             };
-            let row = file.hunks[hunk].lines[line];
             let number = if side == Side::Base {
                 row.base
             } else {
@@ -392,8 +390,19 @@ fn row_line(
                 header(&file.hunks[index])
             )
         }
-        Row::Line(index, line) => {
-            let line = file.hunks[index].lines[line];
+        Row::Gap(_) => {
+            style = style.fg(theme.muted.resolve(app.truecolor));
+            let hidden = app.review.gap_hidden(cursor, file).unwrap_or_default();
+            if hidden == 0 {
+                format!("{pointer}{icon} Unchanged context expanded · zc collapse")
+            } else {
+                format!(
+                    "{pointer}{icon} … {hidden} unchanged lines hidden · zo expand · zc collapse"
+                )
+            }
+        }
+        Row::Line(_, _) | Row::Context(_, _) => {
+            let line = file.row_line(cursor.row).expect("projected source line");
             let marker = match (line.base, line.current) {
                 (_, None) => {
                     style = style.fg(theme.diff_removed.resolve(app.truecolor));
@@ -445,16 +454,12 @@ fn paired_line(
     let theme = &app.settings.theme;
     let left = width.saturating_sub(1) / 2;
     let cell = |side: Side, width: u16| {
-        let Some(
-            cursor @ Cursor {
-                row: Row::Line(index, line),
-                ..
-            },
-        ) = cursors[side.index()]
-        else {
+        let Some(cursor) = cursors[side.index()] else {
             return vec![Span::raw(" ".repeat(usize::from(width)))];
         };
-        let row = file.hunks[index].lines[line];
+        let Some(row) = file.row_line(cursor.row) else {
+            return vec![Span::raw(" ".repeat(usize::from(width)))];
+        };
         let number = match side {
             Side::Base => row.base,
             Side::Current => row.current,
@@ -600,7 +605,11 @@ fn code_spans(
             },
         },
     ));
-    if !terminated && text.char_indices().nth(usize::from(width) * 2).is_none() {
+    if !terminated
+        && (!app.settings.reading.wrap
+            || visual.segment + 1 == visual.source.starts[side.index()].len())
+        && (app.settings.reading.wrap || text.char_indices().nth(usize::from(width) * 2).is_none())
+    {
         spans.push(Span::styled(" [no newline]", style));
     }
     spans
@@ -775,14 +784,110 @@ mod tests {
     fn selected(app: &App) -> Option<&str> {
         let cursor = app.review.cursor();
         let file = &app.repository.as_ref()?.review.files[cursor.file];
-        match cursor.row {
-            Row::Line(hunk, line) => Some(file.text(file.hunks[hunk].lines[line])),
-            _ => None,
-        }
+        file.row_line(cursor.row).map(|line| file.text(line))
     }
 
     fn snapshot(actual: &str, expected: &str) {
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn hidden_context_expands_without_changing_review_marks_or_source_addresses() {
+        let mut app = App::new("/demo", 100, 25);
+        let original = (0..100)
+            .map(|i| format!("line {i:03} 界\n"))
+            .collect::<String>()
+            .trim_end()
+            .to_owned();
+        let current = original
+            .replace("line 020", "changed 020")
+            .replace("line 080", "changed 080");
+        load(&mut app, vec![change("long.rs", &original, &current)]);
+        let view = app.repository.as_ref().unwrap();
+        let file = std::sync::Arc::clone(&view.review.files[0]);
+        let ids = file.mark_ids().collect::<Vec<_>>();
+        assert_eq!(file.hunks.len(), 2);
+        keys(&mut app, "j");
+        assert_eq!(app.review.cursor().row, Row::Gap(0));
+        assert!(render(&app, 100, 25).contains("17 unchanged lines hidden"));
+        assert!(!app.command_available(crate::config::Command::ReviewAcceptHunk));
+        assert!(!app.command_available(crate::config::Command::Reject));
+        keys(&mut app, "zoj");
+        assert_eq!(app.review.cursor().row, Row::Context(0, 0));
+        assert_eq!(
+            app.review
+                .source_range(&app.repository.as_ref().unwrap().review)
+                .unwrap()
+                .2
+                .start,
+            1
+        );
+        keys(&mut app, "w");
+        let byte = app.caret_byte(Pane::Main);
+        let cursor = app.review.cursor();
+        named(&mut app, "review_source");
+        assert_eq!(app.focus, Pane::Context);
+        assert_eq!(app.auxiliary.context_line, 0);
+        assert_eq!(app.caret_byte(Pane::Context), byte);
+        keys(&mut app, "q");
+        assert_eq!(app.review.cursor(), cursor);
+        assert_eq!(app.caret_byte(Pane::Main), byte);
+        keys(&mut app, "]ca");
+        assert!(app.review.accepted(app.review.cursor()));
+        let height = usize::from(app.layout().content(Pane::Main).height.saturating_sub(2));
+        app.review.restore_cursor(
+            Cursor {
+                file: 0,
+                row: Row::Gap(1),
+            },
+            height,
+        );
+        keys(&mut app, "zO");
+        assert_eq!(app.review.gap_hidden(app.review.cursor(), &file), Some(0));
+        app.review.restore_cursor(
+            Cursor {
+                file: 0,
+                row: Row::Context(1, 0),
+            },
+            height,
+        );
+        assert_eq!(
+            app.review
+                .source_range(&app.repository.as_ref().unwrap().review)
+                .unwrap()
+                .2
+                .start,
+            file.gap(1).unwrap().current.start + 1
+        );
+        named(&mut app, "review_projection");
+        assert!(app.review.paired());
+        assert_eq!(
+            app.review.paired_cursors(app.review.cursor()),
+            Some([Some(app.review.cursor()), Some(app.review.cursor())])
+        );
+        keys(&mut app, "zc");
+        assert_eq!(app.review.cursor().row, Row::Gap(1));
+        assert_eq!(
+            app.review.gap_hidden(app.review.cursor(), &file),
+            Some(file.gap(1).unwrap().len())
+        );
+        app.review.restore_cursor(
+            Cursor {
+                file: 0,
+                row: Row::Gap(2),
+            },
+            height,
+        );
+        keys(&mut app, "zoG");
+        assert!(matches!(
+            app.review.cursor().row,
+            Row::Gap(2) | Row::Context(2, _)
+        ));
+        assert_eq!(file.mark_ids().collect::<Vec<_>>(), ids);
+        assert!(app.review.accepted(Cursor {
+            file: 0,
+            row: Row::Hunk(0)
+        }));
     }
 
     #[test]

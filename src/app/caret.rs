@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 use super::{App, Pane, Update, explore::MajorMode};
 use crate::{
     config::{Command, invocation::Invocation},
-    review::{Cursor, Row, Side},
+    review::{Cursor, Side},
 };
 use std::{ops::Range, path::PathBuf};
 
@@ -196,10 +196,7 @@ impl App {
                 let view = self.repository.as_ref()?;
                 let cursor = self.review.cursor();
                 let file = view.review.files.get(cursor.file)?;
-                let Row::Line(hunk, row) = cursor.row else {
-                    return None;
-                };
-                let line = *file.hunks.get(hunk)?.lines.get(row)?;
+                let line = file.row_line(cursor.row)?;
                 let side = self.review.line_side(line);
                 file.source_line(
                     side,
@@ -859,10 +856,7 @@ impl App {
             }
             SourceRow::Review(cursor) => {
                 let file = self.repository.as_ref()?.review.files.get(cursor.file)?;
-                let Row::Line(hunk, row) = cursor.row else {
-                    return None;
-                };
-                let entry = *file.hunks.get(hunk)?.lines.get(row)?;
+                let entry = file.row_line(cursor.row)?;
                 let side = side.unwrap_or_else(|| self.review.line_side(entry));
                 let line = match side {
                     Side::Base => entry.base?,

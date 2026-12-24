@@ -10,4 +10,4 @@ pub(crate) mod stage;
 mod view;
 
 pub(crate) use model::{File, Hunk, Review, ReviewLine, Side};
-pub(crate) use view::{Cursor, Motion, ReviewView, RiskFilter, Row};
+pub(crate) use view::{Cursor, GapAction, Motion, ReviewView, RiskFilter, Row};
