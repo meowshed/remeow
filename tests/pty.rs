@@ -1586,7 +1586,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     terminal.resize(45, 16)?;
     terminal.expect_visible("FIRST_")?;
     terminal.send(b"QUESTION\r")?;
-    terminal.resize(120, 30)?;
+    terminal.resize(PTY_COLUMNS, PTY_ROWS)?;
     let deadline = Instant::now() + WAIT;
     let delivery = loop {
         if let Some(line) = store
@@ -1703,9 +1703,11 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
             "body": "SOURCE_LOCAL_REPLY",
         }))?,
     )?;
+    let after = terminal.output.len();
     run("post", &["--input", reply.to_str().unwrap()])?;
-    terminal.expect_visible("●")?;
-    terminal.expect_visible("CONVERSATION_SOURCE")?;
+    terminal.expect("●".as_bytes(), after)?;
+    // Opening the same source-local thread proves its caret anchor survived
+    // the asynchronous reply, independently of terminal frame coalescing.
     terminal.send(b"gc")?;
     terminal.expect_visible("Threads at caret")?;
     terminal.send(b"\r")?;
