@@ -8,7 +8,9 @@ closes a popup and returns to the preceding source pane.
 
 ## Read and navigate the workspace
 
-1. Use `R` to toggle Explore and Review. `Space f` searches file names;
+1. Use `R` to toggle Explore and Review. `Space f` searches file names
+   with fresh workspace paths and basename-first fuzzy ranking. Ctrl-r refreshes
+   the catalog while the file picker is open.
    `Space /` starts live grep; `Space s` searches workspace symbols when the
    configured language server provides them. Use Enter to open a result or
    Ctrl-v to inspect it in Context.
