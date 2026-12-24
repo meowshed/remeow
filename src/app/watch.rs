@@ -120,31 +120,24 @@ impl Signals {
 
 pub(crate) struct Monitor {
     _watcher: Option<Mutex<RecommendedWatcher>>,
+    _remote: Option<crate::daemon::WatchConnection>,
     signals: Arc<Signals>,
 }
 
 impl Monitor {
     pub(crate) fn start(workspace: &Workspace) -> Self {
         let signals = Arc::new(Signals::default());
-        let metadata = if workspace.is_git() {
-            GitBackend.metadata_paths(workspace).map(Some)
+        let target = signals.clone();
+        let remote = crate::daemon::watch(workspace, move |signal| target.receive(signal)).ok();
+        let watcher = if remote.is_none() {
+            let target = signals.clone();
+            WatchPaths::for_workspace(workspace)
+                .and_then(|paths| paths.start(move |signal| target.receive(signal)))
+                .ok()
         } else {
-            Ok(None)
+            None
         };
-        let watcher = metadata
-            .and_then(|metadata| {
-                WatchPaths {
-                    root: workspace.root.clone(),
-                    metadata,
-                    marker: workspace
-                        .script
-                        .as_ref()
-                        .map(|script| script.marker().to_owned()),
-                }
-                .start(Arc::clone(&signals))
-            })
-            .ok();
-        if watcher.is_none() {
+        if watcher.is_none() && remote.is_none() {
             *signals.pending.lock().unwrap() = Pending {
                 manual: true,
                 ..Pending::default()
@@ -152,6 +145,7 @@ impl Monitor {
         }
         Self {
             _watcher: watcher.map(Mutex::new),
+            _remote: remote,
             signals,
         }
     }
@@ -200,9 +194,10 @@ impl Monitor {
     }
 }
 
-enum Signal {
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Signal {
     Ignore,
-    Paths(Vec<PathBuf>),
+    Paths(#[serde(with = "native_paths")] Vec<PathBuf>),
     Unknown { restart: bool },
 }
 
@@ -214,7 +209,23 @@ struct WatchPaths {
 }
 
 impl WatchPaths {
-    fn start(self, signals: Arc<Signals>) -> io::Result<RecommendedWatcher> {
+    fn for_workspace(workspace: &Workspace) -> io::Result<Self> {
+        let metadata = if workspace.is_git() {
+            Some(GitBackend.metadata_paths(workspace)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            root: workspace.root.clone(),
+            metadata,
+            marker: workspace
+                .script
+                .as_ref()
+                .map(|script| script.marker().to_owned()),
+        })
+    }
+
+    fn start(self, receive: impl Fn(Signal) + Send + 'static) -> io::Result<RecommendedWatcher> {
         let classifier = self.clone();
         let mut watcher = RecommendedWatcher::new(
             move |event: notify::Result<Event>| {
@@ -222,7 +233,7 @@ impl WatchPaths {
                     Ok(event) => classifier.classify(event),
                     Err(_) => Signal::Unknown { restart: true },
                 };
-                signals.receive(signal);
+                receive(signal);
             },
             Config::default().with_follow_symlinks(false),
         )
@@ -339,6 +350,60 @@ impl WatchPaths {
     }
 }
 
+pub(crate) struct Feed {
+    _watcher: Mutex<RecommendedWatcher>,
+    events: tokio::sync::broadcast::Sender<Signal>,
+}
+
+impl Feed {
+    pub(crate) fn new(workspace: &Workspace) -> anyhow::Result<Arc<Self>> {
+        let (events, _) = tokio::sync::broadcast::channel(256);
+        let sender = events.clone();
+        let watcher = WatchPaths::for_workspace(workspace)?.start(move |signal| {
+            if !matches!(signal, Signal::Ignore) {
+                let _ = sender.send(signal);
+            }
+        })?;
+        Ok(Arc::new(Self {
+            _watcher: Mutex::new(watcher),
+            events,
+        }))
+    }
+
+    pub(crate) fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Signal> {
+        self.events.subscribe()
+    }
+}
+
+mod native_paths {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::path::PathBuf;
+
+    pub(super) fn serialize<S: Serializer>(
+        paths: &[PathBuf],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        paths
+            .iter()
+            .map(|path| crate::store::encode_path(path.as_os_str()))
+            .collect::<Vec<_>>()
+            .serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<PathBuf>, D::Error> {
+        Vec::<Vec<u8>>::deserialize(deserializer)?
+            .into_iter()
+            .map(|path| {
+                crate::store::decode_path(path)
+                    .map(PathBuf::from)
+                    .map_err(serde::de::Error::custom)
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +497,7 @@ mod tests {
         let signals = Arc::new(Signals::default());
         let manual = Monitor {
             _watcher: None,
+            _remote: None,
             signals,
         };
         manual.signals.pending.lock().unwrap().manual = true;

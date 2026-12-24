@@ -62,6 +62,7 @@ def diagnose(version, text):
 while message := receive():
     method = message.get("method")
     if method == "initialize":
+        record({"initialize": True})
         references = (message["params"].get("initializationOptions") or {}).get(
             "testReferences", False
         )
@@ -90,6 +91,7 @@ while message := receive():
             record({"change": params["contentChanges"][0]["range"]})
         previous = version
     elif method == "textDocument/definition":
+        uri = message["params"]["textDocument"]["uri"]
         record({"definition": message["params"]["position"]})
         reply(message, [
             {"uri": "file:///outside-remeow.txt", "range": range_at_start},

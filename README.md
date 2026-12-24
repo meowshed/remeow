@@ -161,3 +161,12 @@ See the [session storage specification](project/specs/SPC-0005-session-state.md)
 - [GitHub Issues](https://github.com/meowshed/remeow/issues)
 
 ReMeow is licensed under the [Apache License 2.0](LICENSE).
+
+## Multiple reviewer instances
+
+Run `remeow --workspace /path/to/worktree --view review` and
+`remeow --workspace /path/to/worktree --view design` in separate terminals.
+The local daemon shares worktree observation and matching approved language
+servers. The named views retain their own reading positions. Use
+`remeow daemon status` to see active shared resources, `remeow daemon start`
+to keep the service running, and `remeow daemon stop` to shut it down.

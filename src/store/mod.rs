@@ -60,9 +60,11 @@ use crate::{
     vcs::{Baseline, Revision, Workspace},
 };
 
-pub(crate) use location::{decode as decode_path, encode as encode_path};
+pub(crate) use location::{
+    daemon_directory, decode as decode_path, encode as encode_path, verify_private_file,
+};
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -255,7 +257,18 @@ impl Store {
         })
     }
 
-    pub(crate) fn navigation(&self) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn navigation(&self, view: Option<&str>) -> Result<Option<Vec<u8>>> {
+        if let Some(view) = view {
+            return self
+                .connection
+                .query_row(
+                    "SELECT state FROM tui_named_navigation WHERE name = ?1",
+                    [view],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(Into::into);
+        }
         self.connection
             .query_row(
                 "SELECT state FROM tui_navigation WHERE singleton = 1",
@@ -266,16 +279,22 @@ impl Store {
             .map_err(Into::into)
     }
 
-    pub(crate) fn save_navigation(&self, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn save_navigation(&self, view: Option<&str>, bytes: &[u8]) -> Result<()> {
         ensure!(
             bytes.len() <= MAX_STATE_BYTES,
             "worktree navigation exceeds the state size limit"
         );
-        self.connection.execute(
-            "INSERT INTO tui_navigation VALUES (1, ?1)
-             ON CONFLICT(singleton) DO UPDATE SET state = excluded.state",
-            [bytes],
-        )?;
+        if let Some(view) = view {
+            self.connection.execute(
+                "INSERT INTO tui_named_navigation VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET state = excluded.state",
+                params![view, bytes],
+            )?;
+        } else {
+            self.connection.execute(
+                "INSERT INTO tui_navigation VALUES (1, ?1) ON CONFLICT(singleton) DO UPDATE SET state = excluded.state",
+                [bytes],
+            )?;
+        }
         Ok(())
     }
 
@@ -500,6 +519,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
              UPDATE snapshot SET editor_image = 1 WHERE id IN
                 (SELECT before_id FROM editor_window UNION SELECT after_id FROM editor_window);",
         )?;
+    }
+    if version < 14 {
+        tx.execute_batch("CREATE TABLE tui_named_navigation (name TEXT PRIMARY KEY, state BLOB NOT NULL CHECK (length(state) <= 524288)) STRICT")?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

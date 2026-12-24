@@ -48,8 +48,8 @@ pub(crate) struct Plan {
     pub workspace: Workspace,
     pub declaration: Entry<LanguageServer>,
     pub executable: PathBuf,
-    executable_identity: String,
-    environment: BTreeMap<String, Option<OsString>>,
+    pub(crate) executable_identity: String,
+    pub(crate) environment: BTreeMap<String, Option<OsString>>,
 }
 
 impl Plan {
@@ -186,7 +186,7 @@ pub(crate) fn matching_server<'a>(
         })
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     Definition,
     ContextDefinition,
@@ -242,7 +242,7 @@ pub(crate) struct Location {
     pub identity: Option<blake3::Hash>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Diagnostic {
     pub range: Range,
     pub severity: Option<u16>,
@@ -328,6 +328,13 @@ impl Client {
         })
     }
 
+    pub(crate) async fn enqueue(&self, intent: Intent) -> io::Result<()> {
+        tokio::time::timeout(Duration::from_secs(2), self.sender.send(intent))
+            .await
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)
+    }
+
     pub(crate) async fn stop(self) {
         self.cancel.cancel();
         let _ = self.worker.await;
@@ -409,7 +416,9 @@ impl<'a> Server<'a> {
                 () = self.cancel.cancelled() => return Ok(()),
                 intent = self.receiver.recv() => match intent {
                     None => return Ok(()),
-                    Some(Intent::Sync(document)) => { self.sync(document).await?; }
+                    Some(Intent::Sync(document)) => {
+                        if self.document_is_current(&document).await? { self.sync(document).await?; }
+                    }
                     Some(Intent::Cancel) => { self.cancel_query().await?; }
                     Some(Intent::Query(query)) => self.query(*query).await?,
                 },
@@ -547,6 +556,19 @@ impl<'a> Server<'a> {
         self.notify("textDocument/didOpen", json!({"textDocument":{"uri":uri,"languageId":language,"version":self.version,"text":&*source.text}})).await
     }
 
+    async fn document_is_current(&self, document: &Document) -> io::Result<bool> {
+        let workspace = self.plan.workspace.clone();
+        let path = document.source.path.clone();
+        let identity = document.source.identity;
+        tokio::task::spawn_blocking(move || {
+            workspace
+                .source_text(&path)
+                .is_ok_and(|bytes| blake3::hash(&bytes) == identity)
+        })
+        .await
+        .map_err(io::Error::other)
+    }
+
     async fn query(&mut self, query: Query) -> io::Result<()> {
         self.cancel_query().await?;
         let (method, provider) = query.action.method();
@@ -564,16 +586,7 @@ impl<'a> Server<'a> {
             .await;
             return Ok(());
         }
-        let workspace = self.plan.workspace.clone();
-        let path = query.document.source.path.clone();
-        let identity = query.document.source.identity;
-        let current = tokio::task::spawn_blocking(move || {
-            workspace
-                .source_text(&path)
-                .is_ok_and(|bytes| blake3::hash(&bytes) == identity)
-        })
-        .await
-        .map_err(io::Error::other)?;
+        let current = self.document_is_current(&query.document).await?;
         if !current {
             self.reply(
                 query.id,

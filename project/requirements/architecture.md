@@ -167,3 +167,18 @@ protected tag and check the hosted draft assets against the verified bytes.
 
 Verification and scope are specified in [#158](https://github.com/meowshed/remeow/issues/158)
 and [#181](https://github.com/meowshed/remeow/issues/181).
+
+## REQ-0061
+
+- class: architectural
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [tests/daemon.rs, tests/pty.rs]
+
+ReMeow MUST support independent reviewer clients connected to one user-local
+service, with worktree-scoped observations, shared approved language servers,
+client-specific request cancellation and independently restorable named views.
+
+Verification and scope are specified in [#200](https://github.com/meowshed/remeow/issues/200).

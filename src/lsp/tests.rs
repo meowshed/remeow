@@ -137,6 +137,9 @@ async fn stale_diagnostics_and_superseded_replies_do_not_reach_the_app() {
     assert!(
         matches!(event(&mut receiver).await, Event::Diagnostics { items, identity, .. } if items[0].text == "MOCK_DIAGNOSTIC_2" && identity == blake3::hash(newer.as_bytes()))
     );
+    // A second reviewer may still hold the old document. Its delayed sync
+    // must not replace the version already observed from disk.
+    client.send(Intent::Sync(document(text))).unwrap();
     client
         .send(request(12, Action::Definition, document(text), 0, ""))
         .unwrap();

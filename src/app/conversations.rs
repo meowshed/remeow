@@ -61,6 +61,7 @@ pub struct State {
 }
 
 pub struct Reading {
+    pub(crate) review: Option<super::directives::State>,
     pub status: Status,
     pub list: Option<Vec<ConversationPreview>>,
     pub room: Option<Conversation>,
@@ -217,6 +218,7 @@ pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {
         Some(Store::open(workspace)?)
     };
     let mut reading = Reading {
+        review: None,
         status: Status::default(),
         list: None,
         room: None,

@@ -79,6 +79,19 @@ impl App {
         })
     }
 
+    pub(crate) fn install_shared_review(&mut self, ticket: Ticket, state: State) -> bool {
+        if ticket.workspace == self.repository_version
+            && let Some(view) = &self.repository
+            && state.version > self.directives.version
+        {
+            let review = Arc::clone(&view.review);
+            self.install_directives(state, &review);
+            true
+        } else {
+            false
+        }
+    }
+
     pub(super) fn install_directives(&mut self, state: State, review: &Review) {
         if self.directives.version > state.version && state.notice.is_none() {
             return;

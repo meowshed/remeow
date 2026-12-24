@@ -26,6 +26,9 @@ use tokio_util::sync::CancellationToken;
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
+    /// Name an independent persistent reviewer view.
+    #[arg(long, global = true)]
+    view: Option<String>,
     /// Path to a user config.star file.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
@@ -80,10 +83,30 @@ enum Command {
         #[command(subcommand)]
         action: VcsAction,
     },
+    /// Manage shared local reviewer services.
+    Daemon {
+        #[command(subcommand)]
+        action: DaemonAction,
+    },
     /// Inspect portable review packets without a terminal UI.
     Packet {
         #[command(subcommand)]
         action: PacketAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum DaemonAction {
+    /// Start the shared daemon.
+    Start,
+    /// Show the daemon and current subscriptions.
+    Status,
+    /// Stop the shared daemon.
+    Stop,
+    #[command(hide = true)]
+    Serve {
+        #[arg(long)]
+        idle: bool,
     },
 }
 
@@ -133,6 +156,8 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let options = Options {
+        view: cli.view,
+        explicit_workspace: cli.workspace.is_some(),
         user_config: cli.config,
         directory: cli.directory,
         backend: match cli.backend.parse() {
@@ -171,6 +196,12 @@ async fn main() -> ExitCode {
                 Ok(())
             }),
         Some(Command::Packet { action }) => packet(action),
+        Some(Command::Daemon { action }) => match action {
+            DaemonAction::Start => remeow::daemon::start(),
+            DaemonAction::Status => remeow::daemon::status(),
+            DaemonAction::Stop => remeow::daemon::stop(),
+            DaemonAction::Serve { idle } => remeow::daemon::serve(idle).await,
+        },
         None => remeow::run_with_config(options).await.map_err(Into::into),
     };
     match result {
