@@ -15,24 +15,25 @@ agent loop throughout these waves and complete the user documentation against
 the final interfaces. Release signing and candidate integrity remain tracked
 in the release candidate section.
 
-| Order | UX refinement                                                                                   | Dependencies    |
-| ----- | ----------------------------------------------------------------------------------------------- | --------------- |
-| 1     | [#209](https://github.com/meowshed/remeow/issues/209) Responsive panes and dialogs              | #208            |
-| 2     | [#210](https://github.com/meowshed/remeow/issues/210) Review progress and activity feedback     | #209            |
-| 3     | [#217](https://github.com/meowshed/remeow/issues/217) Contextual actions and discovery          | #209, #210      |
-| 4     | [#214](https://github.com/meowshed/remeow/issues/214) Stable source viewport                    | #209            |
-| 5     | [#213](https://github.com/meowshed/remeow/issues/213) Expand hidden diff context                | #214            |
-| 6     | [#211](https://github.com/meowshed/remeow/issues/211) Source-local thread UX                    | #209, #210      |
-| 7     | [#212](https://github.com/meowshed/remeow/issues/212) Multiline composer                        | #211            |
-| 8     | [#215](https://github.com/meowshed/remeow/issues/215) Picker editing and selection              | #209, #212      |
-| 9     | [#216](https://github.com/meowshed/remeow/issues/216) Exact historical comparisons              | #213, #215      |
-| 10    | [#218](https://github.com/meowshed/remeow/issues/218) Task and review-round workflow            | #210, #212      |
-| 11    | [#224](https://github.com/meowshed/remeow/issues/224) Source-exact Markdown reading             | #214, #213      |
-| 12    | [#221](https://github.com/meowshed/remeow/issues/221) Accessible terminal presentation          | #209, #217      |
-| 13    | [#219](https://github.com/meowshed/remeow/issues/219) Intra-line and structural change evidence | #213, #214      |
-| 14    | [#220](https://github.com/meowshed/remeow/issues/220) Searchable jump history                   | #215, #216      |
-| 15    | [#222](https://github.com/meowshed/remeow/issues/222) End-to-end UX validation                  | #209–#221, #224 |
-| 16    | [#223](https://github.com/meowshed/remeow/issues/223) Complete user manual and man pages        | #222            |
+| Order | UX refinement                                                                                   | Dependencies          |
+| ----- | ----------------------------------------------------------------------------------------------- | --------------------- |
+| 1     | [#209](https://github.com/meowshed/remeow/issues/209) Responsive panes and dialogs              | #208                  |
+| 2     | [#210](https://github.com/meowshed/remeow/issues/210) Review progress and activity feedback     | #209                  |
+| 3     | [#217](https://github.com/meowshed/remeow/issues/217) Contextual actions and discovery          | #209, #210            |
+| 3a    | [#227](https://github.com/meowshed/remeow/issues/227) Configurable border glyphs                | #217                  |
+| 4     | [#214](https://github.com/meowshed/remeow/issues/214) Stable source viewport                    | #209                  |
+| 5     | [#213](https://github.com/meowshed/remeow/issues/213) Expand hidden diff context                | #214                  |
+| 6     | [#211](https://github.com/meowshed/remeow/issues/211) Source-local thread UX                    | #209, #210            |
+| 7     | [#212](https://github.com/meowshed/remeow/issues/212) Multiline composer                        | #211                  |
+| 8     | [#215](https://github.com/meowshed/remeow/issues/215) Picker editing and selection              | #209, #212            |
+| 9     | [#216](https://github.com/meowshed/remeow/issues/216) Exact historical comparisons              | #213, #215            |
+| 10    | [#218](https://github.com/meowshed/remeow/issues/218) Task and review-round workflow            | #210, #212            |
+| 11    | [#224](https://github.com/meowshed/remeow/issues/224) Source-exact Markdown reading             | #214, #213            |
+| 12    | [#221](https://github.com/meowshed/remeow/issues/221) Accessible terminal presentation          | #209, #217            |
+| 13    | [#219](https://github.com/meowshed/remeow/issues/219) Intra-line and structural change evidence | #213, #214            |
+| 14    | [#220](https://github.com/meowshed/remeow/issues/220) Searchable jump history                   | #215, #216            |
+| 15    | [#222](https://github.com/meowshed/remeow/issues/222) End-to-end UX validation                  | #209–#221, #224, #227 |
+| 16    | [#223](https://github.com/meowshed/remeow/issues/223) Complete user manual and man pages        | #222                  |
 
 ### Earlier product priorities
 

@@ -332,22 +332,21 @@ fn fixture(mode: &str) -> io::Result<Pty> {
 #[test]
 fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
     let mut terminal = Pty::spawn(&mut Command::new(env!("CARGO_BIN_EXE_remeow")), false)?;
-    terminal.expect(b"\x1b[25;9HMain", 0)?;
+    terminal.expect_workspace_ready("No Git or Jujutsu worktree found")?;
     assert!(
         !tcgetattr(&terminal.slave)?
             .local_flags
             .contains(LocalFlags::ICANON)
     );
     terminal.send(b" e")?;
-    terminal.expect(b"Sidebar", 0)?;
-    let after = terminal.output.len();
+    terminal.expect_visible("Sidebar")?;
     terminal.resize(42, 10)?;
     terminal.expect_visible("Esc back")?;
     terminal.expect_visible("Sidebar")?;
     terminal.send(b"\x17k")?;
     terminal.expect_visible("NORMAL  Main")?;
     terminal.send(b"?")?;
-    terminal.expect(b"Keys", after)?;
+    terminal.expect_visible("Keys")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -379,6 +378,64 @@ fn nerd_fonts_are_applied_to_the_trusted_project_and_file_picker() -> io::Result
     terminal.send(b"\r")?;
     terminal.expect_visible("fn main()")?;
     terminal.expect_visible("󱘗 source.rs")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.rs"), "fn source_fixture() {}\n")?;
+    fs::create_dir(root.join(".remeow"))?;
+    fs::write(
+        root.join(".remeow/config.star"),
+        "settings = config(mouse_capture = True)\n",
+    )?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .arg("--trust-workspace-config")
+        .arg("--leader")
+        .arg(",");
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.expect_visible("[, f] Find files")?;
+    terminal.expect_visible("Choose comparison")?;
+    terminal.expect_visible("General thread")?;
+    terminal.send(b"\x1b[<0;5;5M\x1b[<0;5;5m")?;
+    terminal.expect_visible("source.rs")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("No changed files")?;
+    terminal.send(b":help \"go to definition\"\r")?;
+    terminal.expect_visible("Configure a language server")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Keys · actions")?;
+    terminal.send(b":help \"find files\"\r")?;
+    terminal.expect_visible(", f")?;
+    terminal.expect_visible("Keys")?;
+    terminal.send(b"\r")?;
+    terminal.expect_hidden("Keys · actions")?;
+    terminal.send(b"source.rs")?;
+    terminal.expect_visible("source.rs")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("fn source_fixture()")?;
+    terminal.send(b"cKEEP_THIS_DRAFT")?;
+    terminal.expect_visible("KEEP_THIS_DRAFT")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Discard draft?")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("KEEP_THIS_DRAFT")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Discard draft?")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("fn source_fixture()")?;
+    terminal.expect_hidden("KEEP_THIS_DRAFT")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -842,7 +899,8 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     terminal.send(b"\x10")?;
     terminal.expect(b"Pinned", 0)?;
     terminal.send(b":open design.md\r")?;
-    terminal.expect(b"Explore", 0)?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("WORKFLOW_FIXTURE")?;
     terminal.send(b"cVERIFY_WORKFLOW\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -1125,9 +1183,8 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.expect(b"implementation_fixture", 0)?;
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("ORIGINAL_SECTION")?;
-    let after = terminal.output.len();
     terminal.send(b"cCHECK_DIRECTIVE\r")?;
-    terminal.expect(b"saved", after)?;
+    terminal.expect_visible("Directive saved")?;
     let after = terminal.output.len();
     terminal.send(b"R]ca")?;
     terminal.expect(b"[accepted]", after)?;
@@ -1441,9 +1498,10 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CONVERSATION_AGENT", 0)?;
     terminal.send(b" t")?;
-    terminal.expect(b"General", 0)?;
+    terminal.expect_visible("Enter open")?;
+    terminal.expect_visible("General")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Compose", 0)?;
+    terminal.expect_visible("Compose")?;
     terminal.resize(40, 12)?;
     terminal.expect_visible("Esc back")?;
     terminal.send(b"cFIRST_")?;
@@ -1919,7 +1977,7 @@ def open_editor(location, context):
     let revision = fixture_git(&root, &["rev-parse", "HEAD"])?;
     terminal.expect(&revision.as_bytes()[..12], 0)?;
     terminal.send(b":open \"file name.rs\"\r")?;
-    terminal.expect(b"editor_line", 0)?;
+    terminal.expect_visible("editor_line")?;
     let after = terminal.output.len();
     terminal.send(b"j E")?;
     let deadline = Instant::now() + WAIT;
@@ -3205,10 +3263,9 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     terminal.send(b":risk_filter\r")?;
     terminal.expect(b"hidden", 0)?;
     terminal.send(b":open details.md\r")?;
-    terminal.expect(b"Explore", 0)?;
-    let before = terminal.output.len();
+    terminal.expect_visible("Explore · read-only")?;
     terminal.send(b"cREVISIT_REQUIREMENT\r")?;
-    terminal.expect(b"saved", before)?;
+    terminal.expect_visible("Directive saved")?;
     let deadline = Instant::now() + WAIT;
     loop {
         if store

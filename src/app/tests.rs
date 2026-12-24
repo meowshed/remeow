@@ -246,7 +246,7 @@ settings = config(keymap=keymap(
     );
     assert!(app.chord_label().is_some());
     app.input_tick(now + Duration::from_millis(200));
-    assert!(matches!(app.modal, Some(Modal::Help { .. })));
+    assert!(matches!(app.modal, Some(Modal::Help(_))));
     press(&mut app, 'q');
     input(&mut app, KeyCode::F(2), KeyModifiers::NONE, now);
     input(&mut app, KeyCode::Char('x'), KeyModifiers::NONE, now);
@@ -856,6 +856,11 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
     };
     assert_eq!(draft.as_deref(), Some("reply\nx"));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert!(matches!(app.modal, Some(Modal::DiscardDraft(_))));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert!(matches!(app.modal, Some(Modal::Conversation(_))));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
     let Some(Modal::Conversation(conversations::Dialog::Thread { draft, .. })) = &app.modal else {
         panic!("conversation remains open after cancelling a draft");
     };

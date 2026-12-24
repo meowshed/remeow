@@ -49,7 +49,9 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
     }
 
     normal(&mut app, '?');
+    app.handle(Event::Paste("focus context pane".into()));
     assert!(render(&app, 100, 24).contains("Focus context pane"));
+    key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
     key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
     assert!(render(&app, 100, 24).contains("NORMAL  Context"));
     window(&mut app, 'z');
@@ -63,9 +65,8 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
     window(&mut app, 'k');
     assert!(render(&app, 40, 10).contains("test-workspace"));
     normal(&mut app, '?');
-    let compact_help = render(&app, 40, 10);
-    assert!(compact_help.contains("Command prompt"));
-    assert!(compact_help.contains("Toggle sidebar"));
+    app.handle(Event::Paste("command prompt".into()));
+    assert!(render(&app, 40, 10).contains("Command prompt"));
 }
 
 #[test]
@@ -85,5 +86,6 @@ fn visual_and_prompt_do_not_turn_text_input_into_global_commands() {
         key(&mut app, KeyCode::Enter, KeyModifiers::NONE),
         Update::Redraw
     );
+    app.handle(Event::Paste("toggle sidebar".into()));
     assert!(render(&app, 80, 20).contains("Toggle sidebar"));
 }

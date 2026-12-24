@@ -20,11 +20,27 @@ pub(super) fn lines(
 ) -> Vec<Line<'static>> {
     let source = &app.explore;
     let Some(document) = &source.document else {
-        return vec![
+        let mut lines = vec![
             Line::from(display_path(&app.workspace)),
             Line::from("Explore · read-only"),
-            Line::from("Leader f or :open PATH opens a source file"),
+            Line::from(format!(
+                "{} or :open PATH opens a file",
+                app.key_hint(crate::config::Command::FindFiles)
+            )),
         ];
+        for (offset, (action, label)) in app
+            .starter_actions()
+            .into_iter()
+            .take(height.saturating_sub(lines.len()))
+            .enumerate()
+        {
+            hits.insert(
+                ratatui::layout::Rect::new(area.x + 1, area.y + 4 + offset as u16, width, 1),
+                Hit::Action(action),
+            );
+            lines.push(Line::raw(label));
+        }
+        return lines;
     };
     let text = document.line(source.line);
     let indent = text.len() - text.trim_start_matches([' ', '\t']).len();

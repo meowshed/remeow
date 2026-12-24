@@ -3,7 +3,7 @@ id: SPC-0008
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0021]
+states: [REQ-0021, REQ-0065]
 ---
 
 # TUI commands, completion and input
@@ -49,8 +49,20 @@ defaults to 300 milliseconds and can be set to zero.
   `:worktree` suggests available worktree numbers and
   paths, quoting paths with spaces. Changing the workspace or its observed
   generation clears cached suggestions.
-- `?` opens help. `:help QUERY` searches names, labels and bindings.
-  `j/k` and `Ctrl-d/u` scroll help. The default Leader is Space.
+- `?` opens the contextual action palette. `:help QUERY` searches names, labels and bindings.
+  F1 also opens the palette. `/` edits its query; `j/k`, arrow keys and
+  Ctrl-n/p select actions. Enter executes the selected invocation or opens
+  the command prompt for required arguments. Search includes unavailable
+  relevant actions and explains missing capabilities. The displayed keys
+  reflect the effective mapping. Esc finishes query editing, then restores
+  the originating interaction, including a suspended command prompt.
+  Empty workspace views offer actionable file, comparison, mode and agent
+  shortcuts; wide status bars show relevant shortcuts. Set
+  `keymap(context_hints = False)` to suppress these additional hints.
+  Unsaved directive, goal, conversation and worktree drafts require an
+  explicit discard decision. Esc from a handoff preview returns to its draft.
+  The status identifies the active interaction and the comparison side when
+  space permits. The default Leader is Space.
   Leader `f`, `/` and `s` are reserved for files, grep and symbols and
   appear when their command providers are available. The same availability
   rule applies to `c`, `p`, `R`, `Leader E` and `S`. `Ctrl-w z` zooms
@@ -89,4 +101,4 @@ retain the prefix in the status line and clip the popup to the available
 area. Requested semantic panes remain reachable through their focus and
 open commands even when a split cannot fit. The responsive layout and
 minimum usable size are specified in [review panes](SPC-0025-review-panes.md).
-Help lists the discoverable command set.
+The palette validates the action again in its originating context before dispatch.

@@ -20,6 +20,7 @@ pub struct Prompt {
     pub(crate) cursor: usize,
     pub(crate) error: Option<String>,
     pub(crate) completion: Option<Completion>,
+    pub(crate) return_to: Option<Box<Modal>>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -122,11 +123,21 @@ impl App {
             KeyCode::Esc => return self.invoke(Invocation::plain(Command::Cancel)),
             KeyCode::Enter => {
                 let parsed = Invocation::parse(&prompt.text);
-                if let Ok(ref action) = parsed
-                    && self.action_available(action)
-                {
-                    self.modal = None;
-                    return self.invoke(parsed.expect("parsed command"));
+                if let Ok(ref action) = parsed {
+                    if prompt.return_to.is_some() {
+                        let Some(Modal::Prompt(mut prompt)) = self.modal.take() else {
+                            unreachable!()
+                        };
+                        self.modal = prompt.return_to.take().map(|previous| *previous);
+                        if self.action_available(action) {
+                            return self.invoke(parsed.expect("parsed command"));
+                        }
+                        prompt.return_to = self.modal.take().map(Box::new);
+                        self.modal = Some(Modal::Prompt(prompt));
+                    } else if self.action_available(action) {
+                        self.modal = None;
+                        return self.invoke(parsed.expect("parsed command"));
+                    }
                 }
                 if let Some(Modal::Prompt(prompt)) = &mut self.modal {
                     prompt.error = Some(match parsed {

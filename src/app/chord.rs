@@ -32,6 +32,9 @@ impl App {
         if self.width < super::layout::MIN_WIDTH || self.height < super::layout::MIN_HEIGHT {
             return Update::Unchanged;
         }
+        if let Some(update) = self.help_key(key) {
+            return update;
+        }
         if let Some(update) = self.caret_key(key) {
             return update;
         }
@@ -45,6 +48,18 @@ impl App {
             return self.invoke(Invocation::plain(Command::Cancel));
         }
         if matches!(self.modal, Some(Modal::Prompt(_))) {
+            if matches!(key.code, KeyCode::F(_))
+                && let Some((_, node)) = self.settings.keymap.child(0, stroke)
+                && self.settings.keymap.children(node).next().is_none()
+                && let Some(action) = self
+                    .settings
+                    .keymap
+                    .invocation(node)
+                    .filter(|action| action.command == Command::Help)
+                    .cloned()
+            {
+                return self.invoke(action);
+            }
             return self.prompt_input(key);
         }
         if let Some(update) = self.worktree_task_text(key) {

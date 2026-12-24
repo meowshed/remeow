@@ -20,8 +20,26 @@ impl App {
                     || self.exact_visual());
         }
 
-        if command == Command::Quit || command == Command::Cancel {
+        if command == Command::Help {
+            return self.help_can_open();
+        }
+        if matches!(command, Command::Quit | Command::Cancel) {
             return true;
+        }
+        if matches!(self.modal, Some(Modal::Help(_))) {
+            return matches!(
+                command,
+                Command::Close
+                    | Command::Choose
+                    | Command::HelpSelect
+                    | Command::ReviewUp
+                    | Command::ReviewDown
+                    | Command::ReviewHalfUp
+                    | Command::ReviewHalfDown
+            );
+        }
+        if matches!(self.modal, Some(Modal::DiscardDraft(_))) {
+            return matches!(command, Command::Choose | Command::Close);
         }
         if let Some(available) = self.activity_available(command) {
             return available;
@@ -69,7 +87,7 @@ impl App {
                         && available)
                     || (command == Command::Choose && available);
             }
-            Some(Modal::Integrations { .. } | Modal::Help { .. } | Modal::ReviewInfo { .. }) => {
+            Some(Modal::Integrations { .. } | Modal::ReviewInfo { .. }) => {
                 return dialog_motion || matches!(command, Command::Close | Command::Help);
             }
             Some(Modal::ConfigError { .. }) => {
@@ -331,6 +349,22 @@ impl App {
         if command == Command::Quit {
             return Update::Quit;
         }
+        if let Some(update) = self.help_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
+        if command == Command::Help {
+            let query = if let Argument::Text(query) = &action.argument {
+                query.as_str()
+            } else {
+                ""
+            };
+            return self.open_help(query);
+        }
+        if let Some(update) = self.discard_action(command) {
+            self.hits = HitMap::default();
+            return update;
+        }
         if command == Command::Cancel && self.chord.take().is_some() {
             self.hits = HitMap::default();
             return Update::Redraw;
@@ -353,6 +387,14 @@ impl App {
             && command == Command::Cancel
             && prompt.completion.take().is_some()
         {
+            return Update::Redraw;
+        }
+        if matches!(command, Command::Cancel | Command::Close)
+            && let Some(Modal::Prompt(prompt)) = &mut self.modal
+            && let Some(previous) = prompt.return_to.take()
+        {
+            self.modal = Some(*previous);
+            self.hits = HitMap::default();
             return Update::Redraw;
         }
         if command == Command::Cancel && self.cancel_worktree_task() {
@@ -403,14 +445,6 @@ impl App {
                     .saturating_sub(usize::from(self.height.saturating_sub(3)))
             });
             match &mut self.modal {
-                Some(Modal::Help { offset, entries }) => {
-                    *offset = offset.saturating_add_signed(step).min(
-                        entries
-                            .len()
-                            .saturating_sub(usize::from(self.height.saturating_sub(2))),
-                    );
-                    return Update::Redraw;
-                }
                 Some(Modal::ReviewInfo { offset }) => {
                     *offset = offset
                         .saturating_add_signed(step)
@@ -532,17 +566,6 @@ impl App {
         }
         match (command, action.argument) {
             (Command::Close | Command::Cancel, _) => return self.close(command == Command::Close),
-            (Command::Help, query) => {
-                let query = if let Argument::Text(query) = &query {
-                    query.as_str()
-                } else {
-                    ""
-                };
-                self.modal = Some(Modal::Help {
-                    offset: 0,
-                    entries: self.binding_help(query),
-                });
-            }
             (Command::ReviewInfo, _) => self.modal = Some(Modal::ReviewInfo { offset: 0 }),
             (Command::Integrations, _) => self.modal = Some(Modal::Integrations { offset: 0 }),
             (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
@@ -683,49 +706,6 @@ impl App {
         self.fit_review();
         self.fit_explore();
         Update::Redraw
-    }
-
-    fn binding_help(&self, query: &str) -> Vec<String> {
-        let mut groups: Vec<(Invocation, Vec<String>)> = Vec::new();
-        for (key, action) in self
-            .settings
-            .keymap
-            .invocations()
-            .filter(|(_, action)| self.action_available(action))
-        {
-            if let Some((_, keys)) = groups.iter_mut().find(|(existing, _)| existing == action) {
-                keys.push(key);
-            } else {
-                groups.push((action.clone(), vec![key]));
-            }
-        }
-        let mut entries = vec!["j/k scroll · Esc close · :help QUERY searches".into()];
-        let query = query.to_lowercase();
-        entries.extend(groups.into_iter().filter_map(|(action, keys)| {
-            let label = if action.argument == Argument::None {
-                action.command.label().into()
-            } else {
-                action.to_string()
-            };
-            let keys = keys.join(" / ");
-            (query.is_empty()
-                || format!("{keys} {label} {action}")
-                    .to_lowercase()
-                    .contains(&query))
-            .then(|| format!("{keys:<23} {label}"))
-        }));
-        entries.extend(
-            Command::all()
-                .filter(|command| self.command_available(*command))
-                .filter(|command| {
-                    query.is_empty()
-                        || format!("{} {}", command.name(), command.label())
-                            .to_lowercase()
-                            .contains(&query)
-                })
-                .map(|command| format!(":{}", command.usage())),
-        );
-        entries
     }
 
     fn close(&mut self, quit: bool) -> Update {
