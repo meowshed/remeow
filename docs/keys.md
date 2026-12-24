@@ -126,6 +126,7 @@ W                        caret_big_word_next
 [ T                      thread_unread_previous
 [ c                      review_previous_hunk
 [ d                      diagnostic_previous
+[ f                      review_previous_unreviewed_file
 [ m                      heading_previous
 [ q                      quickfix_previous
 [ r                      risk_previous
@@ -134,6 +135,7 @@ W                        caret_big_word_next
 ] T                      thread_unread_next
 ] c                      review_next_hunk
 ] d                      diagnostic_next
+] f                      review_next_unreviewed_file
 ] m                      heading_next
 ] q                      quickfix_next
 ] r                      risk_next
