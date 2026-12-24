@@ -200,3 +200,20 @@ layout. Invalid custom popup glyphs MUST be rejected.
 
 Verification and scope are specified in
 [#227](https://github.com/meowshed/remeow/issues/227).
+
+## REQ-0078
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: evaluation
+- imposed: Owner follow-up and UX research
+- tests: [tests/pty.rs, tests/shell.rs, tests/runtime.rs, tests/store.rs, tests/setup.rs]
+
+ReMeow MUST retain a repeatable user journey acceptance corpus and record
+responsiveness under interactive background load. Release evidence MUST
+distinguish scripted scenarios, native platform checks and independent
+human usability observations.
+
+Verification and scope are specified in [#222](https://github.com/meowshed/remeow/issues/222)
+and [SPC-0058](../specs/SPC-0058-user-journey-validation.md).
