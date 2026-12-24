@@ -349,3 +349,19 @@ Visual selection and wrapping MUST refer to those coordinates consistently.
 Link navigation MUST use the parsed source range under the caret, preserving
 explicit selection for ambiguous overlaps and exact revision identity for
 historical references.
+
+## REQ-0075
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#221](https://github.com/meowshed/remeow/issues/221)
+- tests: [src/ui/syntax.rs, tests/config.rs, tests/store.rs, tests/pty.rs]
+
+ReMeow MUST preserve review meaning, source positions and visible focus
+through terminal color capabilities, monochrome presentation and optional
+ASCII controls. Shipped RGB presets MUST provide readable text and caret
+contrast. A headless review summary MUST expose comparison progress, pending
+directives, unread thread counts and exact anchor evidence without requiring
+a bound agent, terminal UI or implicit read acknowledgement.

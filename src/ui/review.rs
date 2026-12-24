@@ -440,6 +440,9 @@ fn row_line(
             ));
         }
     };
+    if !tags.is_empty() {
+        style = style.fg(theme.risk.resolve(app.truecolor));
+    }
     for tag in tags {
         write!(value, " [{tag}]").unwrap();
     }
@@ -536,8 +539,13 @@ pub(super) fn code_prefix(
     };
     let before = number(Side::Base, line.base);
     let current = number(Side::Current, line.current);
+    let separator = if app.settings.theme.ascii_glyphs {
+        '|'
+    } else {
+        '│'
+    };
     if width >= 24 {
-        format!("{pointer}{marker} {before:>4} {current:>4} │ ")
+        format!("{pointer}{marker} {before:>4} {current:>4} {separator} ")
     } else {
         let visible = if line.current.is_some() {
             current
@@ -602,7 +610,16 @@ fn code_spans(
         prefix.pop();
         prefix.push(marker);
     }
-    let mut spans = vec![Span::styled(prefix, style)];
+    let marker_style = match marker {
+        Some('●' | '*') => style
+            .fg(app.settings.theme.unread.resolve(app.truecolor))
+            .add_modifier(Modifier::BOLD),
+        Some('!') => style
+            .fg(app.settings.theme.diagnostic.resolve(app.truecolor))
+            .add_modifier(Modifier::BOLD),
+        _ => style,
+    };
+    let mut spans = vec![Span::styled(prefix, marker_style)];
     spans.extend(super::syntax::caret_spans(
         app,
         text,

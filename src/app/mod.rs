@@ -272,6 +272,8 @@ pub struct App {
     drawer_size: Option<u16>,
     pub(crate) settings: Settings,
     pub(crate) truecolor: bool,
+    pub(crate) colors_enabled: bool,
+    pub(crate) indexed_colors: bool,
     pub(crate) config_notice: Option<String>,
     sidebar: bool,
     context: bool,
@@ -342,6 +344,8 @@ impl App {
             drawer_size: None,
             settings: Settings::default(),
             truecolor: false,
+            colors_enabled: true,
+            indexed_colors: false,
             config_notice: None,
             sidebar: false,
             context: false,
@@ -352,11 +356,32 @@ impl App {
     }
 
     pub fn configure(&mut self, settings: Settings, truecolor: bool) {
+        self.configure_terminal(settings, truecolor, truecolor, false, false);
+    }
+
+    pub(crate) fn configure_terminal(
+        &mut self,
+        settings: Settings,
+        truecolor: bool,
+        indexed: bool,
+        no_color: bool,
+        dumb: bool,
+    ) {
         if self.settings.keymap != settings.keymap {
             self.chord = None;
         }
         self.settings = settings;
-        self.truecolor = truecolor;
+        use crate::config::ColorDepth;
+        let depth = self.settings.theme.color_depth;
+        self.truecolor = match depth {
+            ColorDepth::Auto => truecolor,
+            ColorDepth::Truecolor => true,
+            _ => false,
+        };
+        self.indexed_colors = self.truecolor
+            || depth == ColorDepth::Ansi256
+            || (depth == ColorDepth::Auto && indexed);
+        self.colors_enabled = self.settings.theme.colors_enabled(no_color, dumb);
         self.language.notice = None;
         self.refresh_risk_filter();
         self.invalidate_rendered_context();

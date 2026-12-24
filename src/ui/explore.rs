@@ -129,7 +129,11 @@ pub(super) fn lines(
         {
             '!'
         } else {
-            '│'
+            if app.settings.theme.ascii_glyphs {
+                '|'
+            } else {
+                '│'
+            }
         };
         let number = if visual.segment > 0 {
             String::new()
@@ -148,7 +152,16 @@ pub(super) fn lines(
         } else {
             Style::new()
         };
-        let mut spans = vec![Span::styled(row, style)];
+        let marker_style = match separator {
+            '●' | '*' => style
+                .fg(app.settings.theme.unread.resolve(app.truecolor))
+                .add_modifier(Modifier::BOLD),
+            '!' => style
+                .fg(app.settings.theme.diagnostic.resolve(app.truecolor))
+                .add_modifier(Modifier::BOLD),
+            _ => style,
+        };
+        let mut spans = vec![Span::styled(row, marker_style)];
         spans.extend(super::syntax::caret_spans(
             app,
             text,

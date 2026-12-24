@@ -181,7 +181,16 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             let text = text.strip_suffix('\n').unwrap_or(text);
             let (syntax, start) = source.syntax_site(index);
             let style = Style::new();
-            let mut spans = vec![Span::styled(line, style)];
+            let marker_style = match marker {
+                '●' | '*' => style
+                    .fg(app.settings.theme.unread.resolve(app.truecolor))
+                    .add_modifier(Modifier::BOLD),
+                '!' => style
+                    .fg(app.settings.theme.diagnostic.resolve(app.truecolor))
+                    .add_modifier(Modifier::BOLD),
+                _ => style,
+            };
+            let mut spans = vec![Span::styled(line, marker_style)];
             spans.extend(super::syntax::caret_spans(
                 app,
                 text,

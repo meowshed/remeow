@@ -1122,6 +1122,86 @@ fn saved_directive() -> StoredDirective {
 }
 
 #[test]
+fn accessible_review_summary_reports_exact_source_and_unread_threads_without_acknowledging() {
+    let fixture = Fixture::new();
+    fixture.write("source.rs", b"old line\n");
+    fixture.commit_all();
+    fixture.write("source.rs", b"new line\n");
+    let mut store = Store::open_in(
+        &fixture.area.path().join("cli-state/remeow"),
+        &fixture.workspace,
+        Retention::default(),
+    )
+    .unwrap();
+    let mut session = store.open_session("default", &fixture.baseline()).unwrap();
+    let mut directive = saved_directive();
+    directive.directive.location.path =
+        remeow::packet::RepoPath::from_relative(Path::new("source.rs")).unwrap();
+    directive.directive.location.side = remeow::packet::Side::Current;
+    directive.directive.location.range = Some(remeow::packet::LineRange { start: 1, end: 1 });
+    directive.directive.location.excerpt = Some("new line\n".into());
+    let id = directive.directive.id.clone();
+    session.state.directives.push(directive);
+    store.save_state(&session).unwrap();
+    let thread = store.directive_thread("default", &id).unwrap();
+    let target = observation(&fixture.root, "accessible-agent");
+    let binding = store.connect_agent("default", &target).unwrap();
+    store
+        .post_agent_message(
+            "default",
+            binding.id,
+            &target,
+            GENERAL_THREAD,
+            &message("Agent needs clarification", None),
+        )
+        .unwrap();
+    let before = store
+        .reviewer_read_position("default", GENERAL_THREAD)
+        .unwrap();
+    let output = fixture.cli(&["state", "review"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("new line"));
+    assert!(text.contains("1 unread"));
+    let output = fixture.cli(&["state", "review", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["data"]["summary"]["files"][0]["reviewed"], false);
+    assert_eq!(
+        value["data"]["summary"]["directives"][0]["anchor"]["excerpt"],
+        "new line\n"
+    );
+    let output = fixture.cli(&["state", "review", "--thread", &thread.id.to_string()]);
+    assert!(output.status.success());
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("new line")
+    );
+    let output = fixture.cli(&["state", "review", "--thread", "1"]);
+    assert!(output.status.success());
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("Agent needs clarification")
+    );
+    assert_eq!(
+        store
+            .reviewer_read_position("default", GENERAL_THREAD)
+            .unwrap(),
+        before
+    );
+}
+
+#[test]
 fn shared_threads_preserve_drafts_publication_and_history_across_rewrites() {
     let fixture = Fixture::new();
     let mut store = fixture.store(Retention::default());

@@ -417,6 +417,70 @@ fn theme_uses_ansi_fallback_and_truecolor_when_requested() {
 }
 
 #[test]
+fn theme_presets_and_explicit_monochrome_preserve_focus_and_ascii_options() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("theme.star");
+    fs::write(&path, r##"settings = config(theme = theme(preset = "light", color_mode = "never", ascii_glyphs = True, active_border = "#101010"))"##).unwrap();
+    let sources = Sources::new(
+        Options {
+            user_config: Some(path.clone()),
+            ..Options::default()
+        },
+        temp.path(),
+    )
+    .unwrap();
+    let settings = sources
+        .load(temp.path(), &CancellationToken::new())
+        .unwrap();
+    assert_eq!(settings.theme.preset, remeow::config::ThemePreset::Light);
+    assert!(settings.theme.ascii_glyphs);
+    assert!(!settings.theme.colors_enabled(false, false));
+    let mut app = App::new("workspace", 80, 20);
+    app.configure(settings, true);
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+    terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+    assert!(
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset)
+    );
+    assert!(
+        terminal.backend().buffer()[(0, 0)]
+            .modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
+    for (depth, expected) in [
+        ("ansi16", Color::LightRed),
+        ("ansi256", Color::Indexed(196)),
+        ("truecolor", Color::Rgb(255, 0, 0)),
+    ] {
+        fs::write(&path, format!(r##"settings = config(theme = theme(color_mode = "always", color_depth = "{depth}", active_border = ["#FF0000", "196"]))"##)).unwrap();
+        let source = Sources::new(
+            Options {
+                user_config: Some(path.clone()),
+                ..Options::default()
+            },
+            temp.path(),
+        )
+        .unwrap();
+        app.configure(
+            source.load(temp.path(), &CancellationToken::new()).unwrap(),
+            true,
+        );
+        terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+        assert_eq!(terminal.backend().buffer()[(0, 0)].fg, expected);
+    }
+    let mut theme = remeow::config::Theme::default();
+    assert!(!theme.colors_enabled(true, false));
+    assert!(!theme.colors_enabled(false, true));
+    theme.color_mode = remeow::config::ColorMode::Always;
+    assert!(theme.colors_enabled(true, true));
+}
+
+#[test]
 fn border_presets_and_custom_glyphs_apply_only_to_dialogs() {
     use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 

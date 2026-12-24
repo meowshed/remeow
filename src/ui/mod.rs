@@ -20,7 +20,7 @@ mod tracker;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
@@ -247,7 +247,67 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         draw_modal(frame, app, modal, area, &mut hits);
     }
     draw_chord(frame, app, body, &mut hits);
+    let theme = &app.settings.theme;
+    for cell in &mut frame.buffer_mut().content {
+        if !app.colors_enabled {
+            cell.fg = Color::Reset;
+            cell.bg = Color::Reset;
+            cell.modifier.remove(Modifier::DIM);
+        } else {
+            if cell.fg == Color::Reset {
+                cell.fg = theme.text.resolve(app.truecolor);
+            }
+            if cell.bg == Color::Reset {
+                cell.bg = theme.background.resolve(app.truecolor);
+            }
+            if !app.indexed_colors {
+                cell.fg = ansi16(cell.fg);
+                cell.bg = ansi16(cell.bg);
+            }
+        }
+    }
     hits
+}
+
+fn ansi16(color: Color) -> Color {
+    const PALETTE: [(Color, [u8; 3]); 16] = [
+        (Color::Black, [0, 0, 0]),
+        (Color::Red, [128, 0, 0]),
+        (Color::Green, [0, 128, 0]),
+        (Color::Yellow, [128, 128, 0]),
+        (Color::Blue, [0, 0, 128]),
+        (Color::Magenta, [128, 0, 128]),
+        (Color::Cyan, [0, 128, 128]),
+        (Color::Gray, [192, 192, 192]),
+        (Color::DarkGray, [128, 128, 128]),
+        (Color::LightRed, [255, 0, 0]),
+        (Color::LightGreen, [0, 255, 0]),
+        (Color::LightYellow, [255, 255, 0]),
+        (Color::LightBlue, [0, 0, 255]),
+        (Color::LightMagenta, [255, 0, 255]),
+        (Color::LightCyan, [0, 255, 255]),
+        (Color::White, [255, 255, 255]),
+    ];
+    let rgb = match color {
+        Color::Indexed(index @ 0..=15) => return PALETTE[index as usize].0,
+        Color::Indexed(index @ 16..=231) => {
+            let index = index - 16;
+            let level = |n: u8| if n == 0 { 0 } else { 55 + 40 * n };
+            [level(index / 36), level(index / 6 % 6), level(index % 6)]
+        }
+        Color::Indexed(index @ 232..=255) => [8 + 10 * (index - 232); 3],
+        Color::Rgb(r, g, b) => [r, g, b],
+        _ => return color,
+    };
+    PALETTE
+        .iter()
+        .min_by_key(|(_, candidate)| {
+            rgb.iter()
+                .zip(candidate)
+                .map(|(a, b)| (i32::from(*a) - i32::from(*b)).pow(2))
+                .sum::<i32>()
+        })
+        .map_or(Color::Reset, |(color, _)| *color)
 }
 
 fn agent_activity_label(app: &App, binding: i64) -> String {
@@ -301,9 +361,15 @@ fn draw_pane(
     } else {
         theme.border
     };
+    let ascii_border = crate::config::BorderStyle::Preset(crate::config::BorderPreset::Ascii);
     let mut block = Block::default()
         .title(icons::Icons::new(app).pane(pane))
         .borders(layout.borders(pane))
+        .border_set(if theme.ascii_glyphs {
+            ascii_border.symbols()
+        } else {
+            ratatui::symbols::border::PLAIN
+        })
         .title_style(Style::new().fg(border.resolve(app.truecolor)).add_modifier(
             if pane == app.focus {
                 Modifier::BOLD
