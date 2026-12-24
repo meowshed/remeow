@@ -77,7 +77,22 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .style(style),
         Rect::new(inner.x, inner.y, inner.width, 2),
     );
-    let content_height = inner.height.saturating_sub(3);
+    let compact = inner.width < 65;
+    let footer = if compact {
+        if picker.scope == Scope::Directives {
+            vec!["Enter thread · Esc back", "^q quickfix · ^s scope"]
+        } else {
+            vec!["Enter open · Esc back", "^v context · ^p pin · ^q list"]
+        }
+    } else if matches!(picker.scope, Scope::Files | Scope::Symbols) {
+        vec!["Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix"]
+    } else if picker.scope == Scope::Directives {
+        vec!["Enter thread · Ctrl-q quickfix · Ctrl-s scope"]
+    } else {
+        vec!["Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix · Ctrl-s scope"]
+    };
+    let footer_height = footer.len() as u16;
+    let content_height = inner.height.saturating_sub(2 + footer_height);
     let preview_width = if inner.width >= 70 && !picker.rows.is_empty() {
         inner.width / 2
     } else {
@@ -172,15 +187,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
         frame.render_widget(Paragraph::new(lines).style(style), preview_inner);
     }
-    let help = if matches!(picker.scope, Scope::Files | Scope::Symbols) {
-        "Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix"
-    } else if picker.scope == Scope::Directives {
-        "Enter thread · Ctrl-q quickfix · Ctrl-s scope"
-    } else {
-        "Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix · Ctrl-s scope"
-    };
     frame.render_widget(
-        Paragraph::new(help).style(style),
-        Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
+        Paragraph::new(footer.into_iter().map(Line::raw).collect::<Vec<_>>()).style(style),
+        Rect::new(
+            inner.x,
+            inner.bottom() - footer_height,
+            inner.width,
+            footer_height,
+        ),
     );
 }

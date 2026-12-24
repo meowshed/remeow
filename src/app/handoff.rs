@@ -121,6 +121,24 @@ impl Request {
     }
 }
 
+pub(crate) fn preview_rows(plan: &Preview, width: u16) -> Vec<String> {
+    use crate::vcs::{display_path, display_text};
+    let target = &plan.binding.observation;
+    let description = format!(
+        "Recipient {}\nInstance {}\nWorkspace {}\n\n{}",
+        display_text(&target.label),
+        display_text(&target.instance),
+        display_path(&target.workspace),
+        plan.packet
+            .to_markdown()
+            .lines()
+            .map(display_text)
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    super::layout::wrap_cells(&description, width)
+}
+
 impl App {
     pub(super) fn handoff_available(&self, command: Command) -> Option<bool> {
         let pending = self.handoff_ticket.is_some();
@@ -191,16 +209,13 @@ impl App {
                 let down = action.command == Command::ReviewDown;
                 match &mut self.modal {
                     Some(Modal::Handoff(Dialog::Preview { offset, plan, .. })) => {
-                        let columns = usize::from(self.width.min(86).saturating_sub(2).max(1));
-                        let lines = plan
-                            .packet
-                            .to_markdown()
-                            .lines()
-                            .map(|line| line.chars().count().div_ceil(columns).max(1))
-                            .sum::<usize>();
-                        let lines = u16::try_from(lines).unwrap_or(u16::MAX);
+                        let columns = self.width.min(86).saturating_sub(2);
+                        let lines = preview_rows(plan, columns).len();
+                        let body = usize::from(self.height.min(22).saturating_sub(4));
+                        let max = u16::try_from(lines.saturating_sub(body)).unwrap_or(u16::MAX);
+                        *offset = (*offset).min(max);
                         *offset = if down {
-                            offset.saturating_add(1).min(lines.saturating_sub(1))
+                            offset.saturating_add(1).min(max)
                         } else {
                             offset.saturating_sub(1)
                         };

@@ -342,7 +342,10 @@ fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
     terminal.expect(b"Sidebar", 0)?;
     let after = terminal.output.len();
     terminal.resize(42, 10)?;
-    terminal.expect(b"\x1b[10;9HMain", after)?;
+    terminal.expect_visible("Esc back")?;
+    terminal.expect_visible("Sidebar")?;
+    terminal.send(b"\x17k")?;
+    terminal.expect_visible("NORMAL  Main")?;
     terminal.send(b"?")?;
     terminal.expect(b"Keys", after)?;
     terminal.send(b"\x03")?;
@@ -815,6 +818,8 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
         );
         terminal.receive(Duration::from_millis(20))?;
     }
+    terminal.resize(45, 16)?;
+    terminal.expect_visible("Explore")?;
     let after = terminal.output.len();
     terminal.send(b"SMaintain the rule\r")?;
     terminal.expect(b"publish", after)?;
@@ -1401,7 +1406,14 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     terminal.expect(b"General", 0)?;
     terminal.send(b"\r")?;
     terminal.expect(b"Compose", 0)?;
-    terminal.send(b"cFIRST_QUESTION\r")?;
+    terminal.resize(40, 12)?;
+    terminal.expect_visible("Esc back")?;
+    terminal.send(b"cFIRST_")?;
+    terminal.expect_visible("[Send]")?;
+    terminal.resize(45, 16)?;
+    terminal.expect_visible("FIRST_")?;
+    terminal.send(b"QUESTION\r")?;
+    terminal.resize(120, 30)?;
     let deadline = Instant::now() + WAIT;
     let delivery = loop {
         if let Some(line) = store
@@ -2968,9 +2980,11 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
         assert!(Instant::now() < deadline, "review hunk was accepted");
         terminal.receive(Duration::from_millis(20))?;
     }
+    terminal.resize(40, 12)?;
+    terminal.expect_visible("NORMAL  Main")?;
     let before = terminal.output.len();
     terminal.send(b" /\x13\x13HISTORICAL_LINE")?;
-    terminal.expect(b"Historical", before)?;
+    terminal.expect_visible("HISTORICAL_LINE")?;
     terminal.send(b"\x11")?;
     terminal.expect(b"Quickfix", before)?;
     terminal.send(b"]qcCHECK_PICKER_HISTORY\r")?;
@@ -2999,6 +3013,7 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
         );
         terminal.receive(Duration::from_millis(20))?;
     }
+    terminal.resize(120, 30)?;
     let before = terminal.output.len();
     terminal.send(b" /LIVE_LINE")?;
     terminal.expect(b"Current", before)?;
@@ -4640,4 +4655,52 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     second.send(b"\x03")?;
     second.finish(true)?;
     Ok(())
+}
+
+#[test]
+fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.txt"), "previous value\n")?;
+    fixture_git(&root, &["add", "source.txt"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(root.join("source.txt"), "CURRENT_FIXTURE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("CURRENT_FIXTURE")?;
+    for (width, height) in [(40, 12), (45, 16), (60, 20), (80, 24), (120, 30), (180, 50)] {
+        terminal.resize(width, height)?;
+        terminal.expect_visible("CURRENT_FIXTURE")?;
+    }
+    terminal.resize(45, 16)?;
+    terminal.expect_visible("CURRENT_FIXTURE")?;
+    terminal.send(b" di")?;
+    terminal.expect_visible("Comparison details")?;
+    terminal.expect_visible("Baseline HEAD")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("CURRENT_FIXTURE")?;
+    terminal.send(b" fsource")?;
+    terminal.expect_visible("Repository files")?;
+    terminal.expect_visible("^v context")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\x16")?;
+    terminal.expect_visible("Current source at open")?;
+    terminal.expect_visible("CURRENT_FIXTURE")?;
+    terminal.expect_visible("Esc back")?;
+    terminal.resize(120, 30)?;
+    terminal.expect_visible("Current source at open")?;
+    terminal.resize(19, 7)?;
+    terminal.expect_visible("Terminal too small")?;
+    terminal.resize(45, 16)?;
+    terminal.expect_visible("Current source at open")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("CURRENT_FIXTURE")?;
+    terminal.expect_visible("NORMAL  Main")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
 }

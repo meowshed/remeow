@@ -80,7 +80,7 @@ Verification and scope are specified in [#16](https://github.com/meowshed/remeow
 - revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
-- tests: [src/ui/review.rs, tests/shell.rs]
+- tests: [src/app/layout.rs, src/ui/review.rs, tests/shell.rs, tests/pty.rs]
 
 Remeow MUST give the reviewer unified and side-by-side views of the same selected change in fixed semantic panes.
 
@@ -161,3 +161,22 @@ MUST survive changes to the original file. Reviewers MUST be able to
 inspect provenance and explicitly open or preview an attachment.
 
 Verification and scope are specified in [#56](https://github.com/meowshed/remeow/issues/56).
+
+## REQ-0063
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#209](https://github.com/meowshed/remeow/issues/209)
+- tests: [src/app/layout.rs, src/ui/review.rs, tests/shell.rs, tests/pty.rs]
+
+ReMeow MUST keep requested semantic panes and review actions reachable in
+compact terminals, preserve focused source and draft state on resize, and
+expose exact comparison identity when the main header is abbreviated.
+Rendering and pointer targets MUST use the same visible geometry. Below the
+supported minimum size the shell MUST explain how to restore the workspace
+view and suspend invisible actions until the terminal is resized.
+
+Verification and scope are specified in
+[#209](https://github.com/meowshed/remeow/issues/209).

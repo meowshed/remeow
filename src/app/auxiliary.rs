@@ -23,7 +23,6 @@ pub(crate) struct Auxiliary {
     pub drawer: usize,
     pub context: Option<ContextSource>,
     pub context_line: usize,
-    pub restore_focus: Option<Pane>,
 }
 
 pub(crate) enum ContextSource {
@@ -130,9 +129,7 @@ impl App {
         self.auxiliary.context = Some(source);
         self.context = true;
         self.zoom = false;
-        if self.pane_visible(Pane::Context) {
-            self.focus = Pane::Context;
-        }
+        self.focus = Pane::Context;
         self.fit_review();
         self.invalidate_context();
     }
@@ -263,7 +260,7 @@ impl App {
             Pane::Main => return None,
         };
         let page = if self.focus == Pane::Drawer {
-            usize::from(self.drawer_height(self.height.saturating_sub(1)) / 2)
+            usize::from(self.layout().drawer.height / 2)
         } else {
             usize::from(self.height / 2)
         }

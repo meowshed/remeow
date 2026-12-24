@@ -16,6 +16,7 @@ pub(crate) mod explore;
 pub(crate) mod handoff;
 pub(crate) mod language;
 pub(crate) mod launch;
+pub(crate) mod layout;
 pub(crate) mod live_status;
 pub(crate) mod markdown;
 mod pointer;
@@ -54,8 +55,6 @@ use repository::{RepositoryScan, RepositoryView};
 
 pub(crate) use pointer::{Hit, HitMap};
 pub use prompt::Prompt;
-pub(crate) const MIN_SIDE_WIDTH: u16 = 80;
-pub(crate) const MIN_DRAWER_HEIGHT: u16 = 14;
 pub(crate) const MIN_PAIRED_WIDTH: u16 = 72;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -91,6 +90,9 @@ pub enum Modal {
         entries: Vec<String>,
     },
     Prompt(Prompt),
+    ReviewInfo {
+        offset: usize,
+    },
     Worktrees(worktree_navigation::Picker),
     WorkspaceSession(workspace_sessions::Dialog),
     Dashboard,
@@ -526,63 +528,29 @@ impl App {
         }
     }
 
-    pub(crate) fn drawer_height(&self, body: u16) -> u16 {
-        if !self.zoom && self.pane_visible(Pane::Drawer) {
-            self.drawer_size
-                .unwrap_or((body / 3).min(8))
-                .clamp(2, body.saturating_sub(6).max(2))
-        } else {
-            0
-        }
-    }
-
     fn review_height(&self) -> usize {
-        let body = self.height.saturating_sub(1);
-        let inner = body.saturating_sub(self.drawer_height(body) + 2);
-        usize::from(inner.saturating_sub(2))
+        let layout = self.layout();
+        let height = if layout.main.is_empty() {
+            layout.body.height
+        } else {
+            layout.main.height
+        };
+        usize::from(height.saturating_sub(4))
     }
 
     fn fit_review(&mut self) {
-        let height = self.review_height();
-        if self.pane_visible(Pane::Main)
+        let main = self.layout().main;
+        if !main.is_empty()
             && let Some(view) = &self.repository
         {
-            let reserved = self.side_width(Pane::Sidebar, self.width)
-                + self.side_width(Pane::Context, self.width)
-                + 2;
-            let paired =
-                self.paired_requested && self.width.saturating_sub(reserved) >= MIN_PAIRED_WIDTH;
-            self.review.set_paired(&view.review, paired, height);
+            let paired = self.paired_requested && main.width.saturating_sub(2) >= MIN_PAIRED_WIDTH;
+            self.review
+                .set_paired(&view.review, paired, self.review_height());
         }
     }
 
     pub(crate) fn pane_visible(&self, pane: Pane) -> bool {
-        if self.zoom {
-            return self.focus == pane;
-        }
-        match pane {
-            Pane::Main => true,
-            Pane::Sidebar => self.sidebar && self.width >= MIN_SIDE_WIDTH,
-            Pane::Context => self.context && self.width >= MIN_SIDE_WIDTH,
-            Pane::Drawer => self.drawer && self.height >= MIN_DRAWER_HEIGHT,
-        }
-    }
-
-    pub(crate) fn side_width(&self, pane: Pane, width: u16) -> u16 {
-        if !self.pane_visible(pane) {
-            return 0;
-        }
-        match pane {
-            Pane::Sidebar => self
-                .sidebar_size
-                .unwrap_or((width / 4).min(26))
-                .clamp(12, (width / 3).max(12)),
-            Pane::Context => self
-                .context_size
-                .unwrap_or(width / 3)
-                .clamp(12, (width / 3).max(12)),
-            _ => 0,
-        }
+        self.layout().visible(pane)
     }
 
     pub fn handle(&mut self, event: Event) -> Update {
@@ -595,29 +563,15 @@ impl App {
                 self.width = width;
                 self.height = height;
                 self.invalidate_context();
-                if self.zoom {
-                    let narrow_side = matches!(self.focus, Pane::Sidebar | Pane::Context)
-                        && width < MIN_SIDE_WIDTH;
-                    let short_drawer = self.focus == Pane::Drawer && height < MIN_DRAWER_HEIGHT;
-                    if narrow_side || short_drawer {
-                        self.zoom = false;
-                    }
-                }
-                if !self.pane_visible(self.focus) {
-                    self.auxiliary.restore_focus = Some(self.focus);
-                    self.focus = Pane::Main;
-                } else if let Some(pane) = self.auxiliary.restore_focus
-                    && self.pane_visible(pane)
-                {
-                    self.focus = pane;
-                    self.auxiliary.restore_focus = None;
-                }
                 self.fit_review();
                 self.fit_explore();
                 Update::Redraw
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
+                if self.width < layout::MIN_WIDTH || self.height < layout::MIN_HEIGHT {
+                    return Update::Unchanged;
+                }
                 if let Some(update) = self.dashboard_paste(&value) {
                     return update;
                 }

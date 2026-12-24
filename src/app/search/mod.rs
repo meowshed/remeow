@@ -415,9 +415,7 @@ impl App {
         self.auxiliary.drawer = selected;
         self.drawer = true;
         self.zoom = false;
-        if self.pane_visible(Pane::Drawer) {
-            self.focus = Pane::Drawer;
-        }
+        self.focus = Pane::Drawer;
         self.fit_review();
         self.fit_explore();
         Update::Redraw
@@ -431,25 +429,18 @@ impl App {
                 line,
                 byte,
                 identity,
-            } => {
-                if context && self.width < super::MIN_SIDE_WIDTH {
-                    self.explore.notice =
-                        Some("Widen the terminal to open the Context Split".into());
-                    return Update::Redraw;
-                }
-                Update::Explore(Request::Open(SourceRequest {
-                    path,
-                    line: line.unwrap_or(0),
-                    byte,
-                    expected: identity,
-                    selection_end: None,
-                    navigation: if context {
-                        Navigation::Context
-                    } else {
-                        Navigation::New
-                    },
-                }))
-            }
+            } => Update::Explore(Request::Open(SourceRequest {
+                path,
+                line: line.unwrap_or(0),
+                byte,
+                expected: identity,
+                selection_end: None,
+                navigation: if context {
+                    Navigation::Context
+                } else {
+                    Navigation::New
+                },
+            })),
             Location::Diff {
                 file,
                 side,
@@ -467,12 +458,9 @@ impl App {
                     self.explore.notice = Some("Diff changed; run the search again".into());
                     return Update::Redraw;
                 };
-                if context && self.width >= super::MIN_SIDE_WIDTH {
+                if context {
                     self.install_context(ContextSource::Review { file, side }, line);
                     self.set_caret_byte(byte);
-                } else if context {
-                    self.explore.notice =
-                        Some("Widen the terminal to open the Context Split".into());
                 } else {
                     self.remember_search_jump(cursor, byte);
                     self.focus = Pane::Main;

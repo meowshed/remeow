@@ -385,15 +385,8 @@ impl App {
                     return Update::Redraw;
                 }
             }
-            if self.width < super::MIN_SIDE_WIDTH {
-                return self
-                    .markdown_notice("Widen the terminal to open historical source in Context");
-            }
             self.install_context(ContextSource::Review { file, side }, line);
             return Update::Redraw;
-        }
-        if context && self.width < super::MIN_SIDE_WIDTH {
-            return self.markdown_notice("Widen the terminal to open the Context Split");
         }
         Update::Explore(Request::Follow(FollowRequest {
             origin: origin.path.clone(),

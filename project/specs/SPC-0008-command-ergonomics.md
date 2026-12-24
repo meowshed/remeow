@@ -2,7 +2,7 @@
 id: SPC-0008
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-0021]
 ---
 
@@ -86,4 +86,7 @@ from a resized or regenerated viewport cannot
 invoke an action until a new frame publishes its hit map. No review operation
 can be selected from a deleted or hidden rendered row. Narrow terminals
 retain the prefix in the status line and clip the popup to the available
-area. Help lists the discoverable command set.
+area. Requested semantic panes remain reachable through their focus and
+open commands even when a split cannot fit. The responsive layout and
+minimum usable size are specified in [review panes](SPC-0025-review-panes.md).
+Help lists the discoverable command set.
