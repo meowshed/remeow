@@ -32,6 +32,7 @@ pub(crate) mod risk;
 pub mod runtime;
 pub(crate) mod search;
 pub(crate) mod tracker;
+pub(crate) mod viewport;
 pub(crate) mod watch;
 pub mod workers;
 pub(crate) mod workspace_sessions;
@@ -207,6 +208,7 @@ pub enum Update {
 
 pub struct App {
     pub(crate) carets: caret::State,
+    pub(crate) reading_view: viewport::State,
     pub(crate) workspace: PathBuf,
     pub(crate) backend_choice: crate::vcs::BackendChoice,
     pub(crate) repository: Option<RepositoryView>,
@@ -278,6 +280,7 @@ impl App {
             auxiliary: auxiliary::Auxiliary::default(),
             explore: Explore::default(),
             carets: caret::State::default(),
+            reading_view: viewport::State::default(),
             search: search::State::default(),
             language: language::State::default(),
             markdown_raw: false,
@@ -564,6 +567,16 @@ impl App {
     }
 
     fn handle_at(&mut self, event: Event, now: Instant) -> Update {
+        if matches!(event, Event::Mouse(mouse) if matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp | crossterm::event::MouseEventKind::ScrollDown))
+        {
+            self.reading_view.manual_vertical = true;
+        }
+        let update = self.reduce_event(event, now);
+        self.sync_source_viewports();
+        update
+    }
+
+    fn reduce_event(&mut self, event: Event, now: Instant) -> Update {
         match event {
             Event::Resize(width, height) => {
                 self.width = width;

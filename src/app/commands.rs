@@ -187,6 +187,14 @@ impl App {
             }
             Command::FocusMain => true,
             Command::ReviewInfo => self.repository.is_some(),
+            Command::ReadingWrap
+            | Command::ReadingNumbers
+            | Command::ReadingRecenter
+            | Command::ReadingScrollUp
+            | Command::ReadingScrollDown => self.focus == Pane::Main || self.focus == Pane::Context,
+            Command::ReadingScrollLeft | Command::ReadingScrollRight => {
+                !self.settings.reading.wrap && self.source_line_in(self.focus).is_some()
+            }
             Command::ReviewProjection => {
                 self.repository.is_some() && self.explore.mode == super::explore::MajorMode::Review
             }
@@ -633,6 +641,20 @@ impl App {
                     );
                 }
             }
+            (Command::ReadingWrap, _) => self.settings.reading.wrap = !self.settings.reading.wrap,
+            (Command::ReadingNumbers, _) => {
+                self.settings.reading.relative_numbers = !self.settings.reading.relative_numbers
+            }
+            (Command::ReadingScrollLeft | Command::ReadingScrollRight, _) => {
+                self.scroll_source_horizontal(command == Command::ReadingScrollRight);
+            }
+            (Command::ReadingRecenter, _) => self.recenter_source(),
+            (Command::ReadingScrollUp | Command::ReadingScrollDown, _) => self
+                .scroll_source_vertical(if command == Command::ReadingScrollDown {
+                    1
+                } else {
+                    -1
+                }),
             (Command::ReviewProjection, _) => self.paired_requested = !self.paired_requested,
             (Command::ReviewBaseColumn | Command::ReviewCurrentColumn, _) => {
                 let side = if command == Command::ReviewBaseColumn {

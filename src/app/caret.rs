@@ -52,18 +52,6 @@ impl Caret {
     pub(crate) fn actual_column(self, text: &str) -> usize {
         cell_column(text, self.byte(text))
     }
-
-    pub(crate) fn left(self, text: &str, width: u16) -> usize {
-        let column = self.actual_column(text);
-        let size = line_text(text)[self.byte(text)..]
-            .graphemes(true)
-            .next()
-            .map_or(1, cell_width);
-        column
-            .saturating_add(size)
-            .saturating_sub(usize::from(width))
-            .min(column)
-    }
 }
 
 pub(crate) fn line_text(text: &str) -> &str {
@@ -223,6 +211,11 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    pub(super) fn source_position(&self) -> Option<String> {
+        let address = self.current_address()?;
+        Some(format!("{}:{}", address.key.line + 1, address.column + 1))
     }
 
     pub(crate) fn caret_byte(&self, pane: Pane) -> usize {
@@ -1115,7 +1108,6 @@ mod tests {
         caret.set_byte(text, 1);
         assert_eq!(caret.actual_column(text), 4);
         assert_eq!(caret.byte(text), 1);
-        assert_eq!(caret.left(text, 5), 1);
         caret.set_byte(text, 5);
         assert_eq!(caret.byte(text), 4);
         caret.set_column(7);

@@ -26,7 +26,9 @@ opens its argument prompt. Optional extra hints can be disabled with
 In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
 comparison, and `:worktrees` to switch between existing worktrees.
 In the unified review stream, use `]c` / `[c` to move between hunks, `Leader d f` to
-focus the current file, and `za` to fold or unfold. See the
+focus the current file, and `za` to fold or unfold. Use `zw` for soft wrap,
+`zn` for relative line numbers, `zh` / `zl` for horizontal scrolling and
+`zz` to recenter the source. Reading margins are configurable in Starlark. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
 Use Leader `z` for the structural summary, Leader `Z` for evidence at
 the cursor and `]r` / `[r` to visit findings. See

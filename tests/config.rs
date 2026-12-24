@@ -48,6 +48,8 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
     assert_eq!(defaults["keymap"]["context_hints"], true);
     assert_eq!(defaults["theme"]["nerd_fonts"], false);
     assert_eq!(defaults["theme"]["border_style"], "rounded");
+    assert_eq!(defaults["reading"]["wrap"], false);
+    assert_eq!(defaults["reading"]["scrolloff"], 2);
     assert_eq!(
         defaults["provenance"]["theme.active_border"]["layer"],
         "built-in"
@@ -59,6 +61,7 @@ settings = config(
     theme = theme(active_border = ["#AABBCC", "blue"], nerd_fonts = True, border_style = "double"),
     keymap = keymap(leader = ";", context_hints = False, bindings = {"<Leader> h": "help"}),
     mouse_capture = True,
+    reading = {"wrap": True, "scrolloff": 6},
     language_servers = [language_server(
         id = "sample", argv = ["sh", "-c", "touch never-run"],
         filetypes = ["rust"], settings = {"token": "private-token"},
@@ -79,6 +82,7 @@ settings = config(
 settings = config(
     theme = theme(active_border = "magenta", status = "yellow", nerd_fonts = False, border_style = "ascii"),
     keymap = keymap(leader = ","),
+    reading = {"relative_numbers": True, "wrap": False},
     language_servers = [language_server(id = "sample", enabled = False)],
 )
 "#,
@@ -95,6 +99,8 @@ settings = config(
     assert_eq!(regular["theme"]["active_border"]["color"], "#AABBCC");
     assert_eq!(regular["theme"]["nerd_fonts"], true);
     assert_eq!(regular["theme"]["border_style"], "double");
+    assert_eq!(regular["reading"]["wrap"], true);
+    assert_eq!(regular["reading"]["scrolloff"], 6);
     assert_eq!(regular["language_servers"]["sample"]["layer"], "user");
     assert_eq!(regular["backends"]["other"]["layer"], "user");
     let printed = String::from_utf8(output.stdout).unwrap();
@@ -118,6 +124,10 @@ settings = config(
     assert_eq!(trusted["theme"]["active_border"]["color"], "Magenta");
     assert_eq!(trusted["theme"]["nerd_fonts"], false);
     assert_eq!(trusted["theme"]["border_style"], "ascii");
+    assert_eq!(trusted["reading"]["wrap"], false);
+    assert_eq!(trusted["reading"]["relative_numbers"], true);
+    assert_eq!(trusted["reading"]["scrolloff"], 6);
+    assert_eq!(trusted["provenance"]["reading.wrap"]["layer"], "worktree");
     assert_eq!(
         trusted["provenance"]["theme.border_style"]["layer"],
         "worktree"

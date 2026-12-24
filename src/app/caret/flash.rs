@@ -66,11 +66,7 @@ impl App {
                     .height
                     .saturating_sub(2),
             );
-            let start = self
-                .auxiliary
-                .context_line
-                .saturating_sub(height / 2)
-                .min(source.len().saturating_sub(height));
+            let start = self.context_top();
             rows.extend(
                 (start..source.len().min(start + height))
                     .filter_map(|line| self.address(SourceRow::Context(line), None, 0)),

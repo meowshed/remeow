@@ -492,16 +492,20 @@ impl App {
             }
             _ => None,
         };
+        let mut label = self.focus.label().to_owned();
         if self.width >= 32
             && let Some(side) = side
         {
-            return format!(
-                "{}:{}",
-                self.focus.label(),
-                if side == Side::Base { "base" } else { "disk" }
-            );
+            label.push_str(if side == Side::Base { ":base" } else { ":disk" });
         }
-        self.focus.label().into()
+        if self.width >= 100
+            && self.settings.reading.position
+            && let Some(position) = self.source_position()
+        {
+            label.push(' ');
+            label.push_str(&position);
+        }
+        label
     }
 
     pub(crate) fn interaction_mode_label(&self) -> &'static str {

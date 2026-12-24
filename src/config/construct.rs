@@ -45,6 +45,7 @@ struct LayerFields {
     theme: Option<Json>,
     storage: Option<Json>,
     risk: Option<super::schema::RiskPatch>,
+    reading: Option<super::schema::ReadingPatch>,
     keymap: Option<Json>,
     mouse_capture: Option<bool>,
     mouse_scroll_lines: Option<u8>,
@@ -359,6 +360,9 @@ fn decode_layer(value: Json) -> Result<Layer> {
             "mouse_scroll_lines must be between 1 and 20"
         );
     }
+    if let Some(reading) = &raw.reading {
+        reading.validate()?;
+    }
     if let Some(risk) = &raw.risk {
         risk.validate()?;
     }
@@ -381,6 +385,7 @@ fn decode_layer(value: Json) -> Result<Layer> {
         dashboard: raw.dashboard,
         dashboard_widgets,
         risk: raw.risk,
+        reading: raw.reading,
         storage: raw
             .storage
             .map(|value| storage_patch(tagged(value, "storage")?))

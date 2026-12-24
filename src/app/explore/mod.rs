@@ -98,6 +98,36 @@ impl Explore {
         }
     }
 
+    pub(crate) fn fit_margin(&mut self, height: usize, margin: usize) {
+        let height = height.max(1);
+        let margin = margin.min((height - 1) / 2);
+        let before = (0..margin).fold(self.line, |line, _| self.previous_visible(line));
+        let after = (0..margin).fold(self.line, |line, _| self.next_visible(line));
+        let earliest = (1..height).fold(after, |line, _| self.previous_visible(line));
+        self.top = self.top.min(before).max(earliest);
+        self.set_line(self.line, height);
+    }
+
+    pub(crate) fn scroll(&mut self, delta: isize, height: usize) {
+        let height = height.max(1);
+        let step = |line| {
+            if delta < 0 {
+                self.previous_visible(line)
+            } else {
+                self.next_visible(line)
+            }
+        };
+        let top = (0..delta.unsigned_abs()).fold(self.top, |line, _| step(line));
+        let end = (1..height).fold(top, |line, _| self.next_visible(line));
+        self.top = top;
+        self.set_line(self.line.clamp(top, end), height);
+    }
+
+    pub(crate) fn recenter(&mut self, height: usize) {
+        self.top = (0..height / 2).fold(self.line, |line, _| self.previous_visible(line));
+        self.set_line(self.line, height);
+    }
+
     fn move_cursor(&mut self, motion: Motion, height: usize) {
         let half = (height / 2).max(1);
         let line = match motion {

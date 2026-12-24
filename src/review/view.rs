@@ -1021,6 +1021,27 @@ impl ReviewView {
         self.fit(height);
     }
 
+    pub(crate) fn fit_margin(&mut self, height: usize, margin: usize) {
+        let height = height.max(1);
+        let margin = margin.min((height - 1) / 2);
+        let Some(selected) = self.position() else {
+            return;
+        };
+        let top = self.window(height).0;
+        self.top = top
+            .min(selected.saturating_sub(margin))
+            .max(selected.saturating_add(margin).saturating_sub(height - 1))
+            .min(self.projection.len.saturating_sub(height));
+    }
+
+    pub(crate) fn recenter(&mut self, height: usize) {
+        self.top = self
+            .position()
+            .unwrap_or_default()
+            .saturating_sub(height / 2);
+        self.fit(height);
+    }
+
     pub(crate) fn fit(&mut self, height: usize) {
         self.top = self.window(height).0;
     }
