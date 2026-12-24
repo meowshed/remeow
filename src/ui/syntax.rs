@@ -91,7 +91,7 @@ pub(super) struct SourceViewport {
 }
 
 /// Render a horizontally scrolled source line. The selected source cell
-/// keeps its exact byte coordinate even when Markdown is rendered elsewhere.
+/// keeps its exact byte coordinate in both raw and formatted projections.
 pub(super) fn caret_spans(
     app: &App,
     text: &str,
@@ -111,6 +111,21 @@ pub(super) fn caret_spans(
     use unicode_segmentation::UnicodeSegmentation;
 
     let text = line_text(text);
+    let markdown = (!app.markdown_raw)
+        .then(|| syntax.and_then(|tree| tree.markdown.as_ref()))
+        .flatten();
+    let style = if markdown.is_some_and(|metadata| {
+        metadata
+            .headings
+            .iter()
+            .any(|heading| heading.bytes.start < offset + text.len() && offset < heading.bytes.end)
+    }) {
+        style
+            .fg(app.settings.theme.active_border.resolve(app.truecolor))
+            .add_modifier(Modifier::BOLD)
+    } else {
+        style
+    };
     let paint = app.visual_paint(&key, text);
     let width = usize::from(width);
     let limit = left.saturating_add(width);
@@ -122,7 +137,8 @@ pub(super) fn caret_spans(
                 (next <= limit).then_some(next)
             })
             .is_some();
-    if left == 0
+    if markdown.is_none()
+        && left == 0
         && fits
         && caret.is_none()
         && paint.selection.is_none()
@@ -196,7 +212,13 @@ pub(super) fn caret_spans(
             cell_style = cell_style.add_modifier(Modifier::REVERSED);
         }
         let mut symbol = String::new();
-        super::review::append_source(&mut symbol, cluster, size.max(1) as u16);
+        if let Some(glyph) =
+            markdown.and_then(|metadata| metadata.display_cell(offset + byte, cluster))
+        {
+            symbol.push(glyph);
+        } else {
+            super::review::append_source(&mut symbol, cluster, size.max(1) as u16);
+        }
         if symbol.is_empty() {
             symbol.push(' ');
         }
@@ -291,4 +313,79 @@ pub(super) fn fit(spans: Vec<Span<'static>>, width: u16, padding: Style) -> Vec<
         fitted.push(Span::styled(" ".repeat(remaining), padding));
     }
     fitted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        app::{
+            Pane,
+            caret::{LineKey, cell_width},
+        },
+        review::Side,
+    };
+    use unicode_segmentation::UnicodeSegmentation;
+
+    #[test]
+    fn formatted_markdown_cells_remain_stable_with_caret_wrap_and_raw_toggle() {
+        let source = "## Heading 界\n\n- [x] 界 [first](a.rs) [second](b.rs)\n\n| A | B |\n|---|---|\n| x | y |\n\n````md\nhello\n````\n";
+        let syntax = Syntax::analyse(
+            std::path::Path::new("spec.md"),
+            source,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .unwrap();
+        let mut app = App::new("/demo", 100, 25);
+        let mut offset = 0;
+        for (index, line) in source.split_inclusive('\n').enumerate() {
+            let raw = line.trim_end_matches('\n');
+            let render = |app: &App, caret, width, left, start_byte| {
+                caret_spans(
+                    app,
+                    raw,
+                    offset,
+                    Some(&syntax),
+                    Style::default(),
+                    SourceViewport {
+                        width,
+                        left,
+                        start_byte,
+                        caret,
+                        key: LineKey {
+                            pane: Pane::Main,
+                            path: "spec.md".into(),
+                            side: Side::Current,
+                            line: index,
+                        },
+                    },
+                )
+                .into_iter()
+                .map(|span| span.content.into_owned())
+                .collect::<String>()
+            };
+            let formatted = render(&app, None, 100, 0, None);
+            for (byte, _) in raw.grapheme_indices(true) {
+                assert_eq!(render(&app, Some(byte), 100, 0, None), formatted);
+            }
+            assert_eq!(
+                formatted.graphemes(true).map(cell_width).sum::<usize>(),
+                raw.graphemes(true).map(cell_width).sum::<usize>()
+            );
+            app.markdown_raw = true;
+            assert_eq!(render(&app, Some(0), 100, 0, None).trim_end(), raw);
+            app.markdown_raw = false;
+            app.settings.reading.wrap = true;
+            if raw.is_empty() {
+                assert_eq!(render(&app, Some(0), 45, 0, Some(0)), " ");
+            } else {
+                assert_eq!(
+                    render(&app, Some(0), 45, 0, Some(0)),
+                    render(&app, None, 45, 0, Some(0))
+                );
+            }
+            app.settings.reading.wrap = false;
+            offset += line.len();
+        }
+    }
 }

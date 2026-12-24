@@ -41,7 +41,8 @@ pub(crate) struct Link {
 #[derive(Debug)]
 struct Edit {
     bytes: Range<usize>,
-    glyph: &'static str,
+    glyph: char,
+    repeat: bool,
 }
 
 #[derive(Debug)]
@@ -115,10 +116,10 @@ impl Metadata {
             if edits.len() >= MAX_DISPLAY_EDITS {
                 continue;
             }
-            let glyph = match kind {
-                "task_list_marker_checked" => "✓",
-                "task_list_marker_unchecked" => "□",
-                "fenced_code_block_delimiter" => "───",
+            let (glyph, repeat) = match kind {
+                "task_list_marker_checked" => ('✓', false),
+                "task_list_marker_unchecked" => ('□', false),
+                "fenced_code_block_delimiter" => ('─', true),
                 "|" if node.parent().is_some_and(|parent| {
                     matches!(
                         parent.kind(),
@@ -126,11 +127,11 @@ impl Metadata {
                     )
                 }) =>
                 {
-                    "│"
+                    ('│', true)
                 }
-                "setext_h1_underline" | "setext_h2_underline" => "───",
+                "setext_h1_underline" | "setext_h2_underline" => ('─', true),
                 "atx_h1_marker" | "atx_h2_marker" | "atx_h3_marker" | "atx_h4_marker"
-                | "atx_h5_marker" | "atx_h6_marker" => "",
+                | "atx_h5_marker" | "atx_h6_marker" => ('▏', true),
                 _ => continue,
             };
             let mut range = node.byte_range();
@@ -144,16 +145,15 @@ impl Metadata {
                 }
             }
             if !range.is_empty()
-                && !source
-                    .get(range.clone())
-                    .is_some_and(|text| text.contains('\n'))
+                && source.get(range.clone()).is_some_and(|text| {
+                    text.bytes()
+                        .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+                })
             {
-                if glyph.is_empty() && source.as_bytes().get(range.end) == Some(&b' ') {
-                    range.end += 1;
-                }
                 edits.push(Edit {
                     bytes: range,
                     glyph,
+                    repeat,
                 });
             }
         }
@@ -213,6 +213,14 @@ impl Metadata {
             }
         }
         edits.sort_unstable_by_key(|edit| edit.bytes.start);
+        let mut previous_end = 0;
+        edits.retain(|edit| {
+            if edit.bytes.start < previous_end {
+                return false;
+            }
+            previous_end = edit.bytes.end;
+            true
+        });
         Some(Self {
             headings,
             links,
@@ -242,26 +250,43 @@ impl Metadata {
             .filter(move |link| link.lines.contains(&line))
     }
 
+    /// One replacement cell for a single source ASCII byte. Decorations are
+    /// limited to ranges with one source byte per displayed cell, so existing
+    /// caret, selection, wrapping and pointer geometry remains exact.
+    pub(crate) fn display_cell(&self, offset: usize, cluster: &str) -> Option<char> {
+        if cluster.len() != 1 || !cluster.is_ascii() {
+            return None;
+        }
+        let index = self.edits.partition_point(|edit| edit.bytes.end <= offset);
+        let edit = self.edits.get(index)?;
+        edit.bytes
+            .contains(&offset)
+            .then_some(if edit.repeat || offset == edit.bytes.start {
+                edit.glyph
+            } else {
+                ' '
+            })
+    }
+
     pub(crate) fn render(&self, text: &str, start: usize) -> Option<String> {
         let end = start + text.len();
         let first = self.edits.partition_point(|edit| edit.bytes.end <= start);
-        let mut output = String::new();
-        let mut cursor = start;
-        for edit in &self.edits[first..] {
-            if edit.bytes.start >= end {
-                break;
-            }
-            if edit.bytes.start < cursor || edit.bytes.end > end {
-                continue;
-            }
-            output.push_str(text.get(cursor - start..edit.bytes.start - start)?);
-            output.push_str(edit.glyph);
-            cursor = edit.bytes.end;
-        }
-        if cursor == start {
+        if self
+            .edits
+            .get(first)
+            .is_none_or(|edit| edit.bytes.start >= end)
+        {
             return None;
         }
-        output.push_str(text.get(cursor - start..)?);
+        let mut output = String::new();
+        use unicode_segmentation::UnicodeSegmentation;
+        for (byte, cluster) in text.grapheme_indices(true) {
+            if let Some(glyph) = self.display_cell(start + byte, cluster) {
+                output.push(glyph);
+            } else {
+                output.push_str(cluster);
+            }
+        }
         Some(output)
     }
 }
@@ -501,7 +526,13 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(rendered.len(), text.lines().count());
-        assert_eq!(rendered[0], "Design\n");
+        assert_eq!(rendered[0], "▏ Design\n");
+        for (raw, rendered) in text.split_inclusive('\n').zip(&rendered) {
+            assert_eq!(
+                unicode_width::UnicodeWidthStr::width(raw),
+                unicode_width::UnicodeWidthStr::width(rendered.as_str())
+            );
+        }
         assert!(rendered[4].contains('✓'));
         assert_eq!(rendered[7], "# Inside fence\n");
     }
