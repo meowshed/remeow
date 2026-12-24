@@ -92,6 +92,9 @@ impl Pty {
         } else {
             Stdio::from(opened.slave.try_clone()?)
         };
+        if !command.get_envs().any(|(name, _)| name == "NO_COLOR") {
+            command.env_remove("NO_COLOR");
+        }
         if let Some(color) = color {
             command.env("COLORTERM", color);
         } else {
@@ -3081,6 +3084,48 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
         terminal.receive(Duration::from_millis(20))?;
     }
     terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn no_color_keeps_the_source_caret_visible_in_a_real_terminal() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.rs"), "fn ACCESSIBLE_SOURCE() {}\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .env("NO_COLOR", "1")
+        .env("COLORTERM", "truecolor");
+    let mut terminal = Pty::spawn_with_color(&mut command, false, Some("truecolor"))?;
+    terminal.expect_visible("No changed files")?;
+    terminal.send(b":open source.rs\r")?;
+    terminal.expect_visible("fn ACCESSIBLE_SOURCE")?;
+    let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
+    parser.process(&terminal.output);
+    let screen = parser.screen();
+    assert!((0..PTY_ROWS).all(|row| (0..PTY_COLUMNS).all(|column| {
+        screen.cell(row, column).is_none_or(|cell| {
+            cell.fgcolor() == vt100::Color::Default && cell.bgcolor() == vt100::Color::Default
+        })
+    })));
+    let source_row = screen
+        .contents()
+        .lines()
+        .position(|line| line.contains("fn ACCESSIBLE_SOURCE"))
+        .unwrap() as u16;
+    assert!((0..PTY_COLUMNS).any(|column| {
+        screen
+            .cell(source_row, column)
+            .is_some_and(|cell| cell.inverse())
+    }));
+    terminal.send(b"w\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }

@@ -15,6 +15,7 @@ mod lsp;
 mod markdown;
 pub mod packet;
 mod review;
+pub use review::summary as review_summary;
 pub mod store;
 mod syntax;
 pub(crate) mod tracker;
@@ -163,9 +164,12 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     app.sessions.seed(&app.navigation);
     let truecolor = std::env::var("COLORTERM")
         .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
+    let indexed = std::env::var("TERM").is_ok_and(|value| value.contains("256color"));
+    let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
+    let dumb = std::env::var_os("TERM").is_some_and(|value| value == "dumb");
     let mut user_settings = loaded.user;
     terminal.mouse_capture(loaded.effective.mouse.capture)?;
-    app.configure(loaded.effective, truecolor);
+    app.configure_terminal(loaded.effective, truecolor, indexed, no_color, dumb);
     let mut runtime = Runtime::new(Workers::<ReadResult>::new(Default::default()));
     let initial = if directory_mode {
         RepositoryRequest::OpenFolder(config_root.clone())
@@ -470,7 +474,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 Update::InspectArtifact(id) => {
                     if let Some(view) = &app.repository {
                         let workspace = view.comparison.workspace.clone();
-                        let image_preview = app.truecolor;
+                        let image_preview = app.truecolor && app.colors_enabled;
                         let ticket = runtime.workers.read_blocking(ReadKind::Artifact, move |_| {
                             adapter::artifact::inspect(&workspace, id, image_preview)
                                 .map(|view| ReadResult::Artifact(Box::new(view)))
@@ -650,7 +654,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             directory_mode = view.comparison.workspace.is_directory();
                             runtime.workers.cancel_read(ReadKind::Config);
                             terminal.mouse_capture(user_settings.mouse.capture)?;
-                            app.configure(user_settings.clone(), truecolor);
+                            app.configure_terminal(
+                                user_settings.clone(),
+                                truecolor,
+                                indexed,
+                                no_color,
+                                dumb,
+                            );
                             app.config_notice = None;
                             request_config(
                                 &mut app,
@@ -697,7 +707,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             app.settings.language_servers != loaded.effective.language_servers;
                         terminal.mouse_capture(loaded.effective.mouse.capture)?;
                         user_settings = loaded.user;
-                        app.configure(loaded.effective, truecolor);
+                        app.configure_terminal(
+                            loaded.effective,
+                            truecolor,
+                            indexed,
+                            no_color,
+                            dumb,
+                        );
                         if matches!(app.modal, Some(app::Modal::Dashboard)) {
                             request_dashboard(&mut app, &mut runtime);
                         }

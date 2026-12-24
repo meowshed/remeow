@@ -11,3 +11,5 @@ mod view;
 
 pub(crate) use model::{File, Hunk, Review, ReviewLine, Side};
 pub(crate) use view::{Cursor, GapAction, Motion, ReviewView, RiskFilter, Row};
+
+pub mod summary;

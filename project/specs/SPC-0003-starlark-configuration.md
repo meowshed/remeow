@@ -65,6 +65,20 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   appears and when to offer the structural summary. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
   and an ID removes that value.
+- `theme(preset = "dark")` selects a complete semantic palette. Presets
+  are `adaptive` (terminal default), `dark`, `light`, `high_contrast` and
+  `monochrome`. Individual roles override the preset. The `background`,
+  `caret_foreground`, `caret_background`, `flash_foreground`,
+  `flash_background`, `risk`, `unread`, `diagnostic` and `disabled` roles
+  supplement the existing review colors. A reset caret foreground chooses
+  a contrasting color for the resolved background.
+- `color_mode = "auto"` respects nonempty `NO_COLOR` and `TERM=dumb`;
+  `always` or `never` explicitly override detection. `color_depth = "auto"`
+  selects truecolor or 256 colors from terminal capability, with an ANSI-16
+  fallback. Explicit depths are `ansi16`, `ansi256` and `truecolor`.
+  `ascii_glyphs = True` selects ASCII source markers and pane separators,
+  disables Nerd Font icons and keeps raw Markdown source visible. Popup
+  borders remain controlled by `border_style`.
 - `theme(border_style = "rounded")` sets popup frame glyphs for dialogs
   and pickers. Main workbench separators are independent of this setting. The default is rounded, matching lazygit. Named alternatives
   are `single`, `double`, `bold`, `ascii` and `hidden`. A custom dictionary

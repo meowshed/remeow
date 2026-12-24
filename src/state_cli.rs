@@ -35,6 +35,16 @@ pub(crate) struct StateArgs {
 enum StateAction {
     /// Report session state, retained snapshots and storage use.
     Status,
+    /// Read comparison progress, pending directives and unread threads without the TUI.
+    Review {
+        #[arg(long, conflicts_with = "checkpoint")]
+        base: Option<String>,
+        #[arg(long)]
+        checkpoint: Option<i64>,
+        /// Show exact saved anchor and messages for a selected thread.
+        #[arg(long)]
+        thread: Option<i64>,
+    },
     /// Capture the current working tree without starting a handoff.
     Capture {
         /// Select the initial immutable baseline (default HEAD).
@@ -166,6 +176,164 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 writeln!(output, "No saved session {:?}", session_id)?;
             }
             storage_stats(&store, &mut output)?;
+        }
+        StateAction::Review {
+            base,
+            checkpoint,
+            thread,
+        } => {
+            if let Some(thread) = thread {
+                let conversation = store.conversation(session_id, thread)?;
+                if structured {
+                    return report(
+                        &mut output,
+                        &scope,
+                        session_id,
+                        "review_thread",
+                        json!({
+                            "thread": conversation.thread,
+                            "messages": conversation.lines.iter().map(|line| json!({"message": line.message, "receipt": line.receipt, "unstructured": line.unstructured, "artifacts": line.artifacts})).collect::<Vec<_>>(),
+                        }),
+                    );
+                }
+                writeln!(
+                    output,
+                    "Thread {} ({:?})",
+                    conversation.thread.id, conversation.thread.state
+                )?;
+                for (label, anchor) in [
+                    ("Original", conversation.thread.original_anchor.as_ref()),
+                    ("Confirmed", conversation.thread.confirmed_anchor.as_ref()),
+                ] {
+                    if let Some(anchor) = anchor {
+                        write_anchor(&mut output, label, &anchor.location)?;
+                    }
+                }
+                for line in conversation.lines {
+                    let author = line
+                        .message
+                        .agent_binding_id
+                        .map_or_else(|| "Reviewer".into(), |id| format!("Agent binding {id}"));
+                    writeln!(output, "Message {} · {author}", line.message.id)?;
+                    write_body(&mut output, &line.message.body)?;
+                    if let Some(receipt) = line.receipt {
+                        writeln!(
+                            output,
+                            "Delivery {} · {}",
+                            receipt.delivery_id,
+                            if receipt.acknowledged {
+                                "acknowledged"
+                            } else {
+                                "pending"
+                            }
+                        )?;
+                    }
+                }
+                return Ok(());
+            }
+            let comparison = if let Some(id) = checkpoint {
+                store
+                    .compare_checkpoint(
+                        session_id,
+                        id,
+                        &settings.storage.scope,
+                        settings.storage.capture,
+                        &cancel,
+                    )?
+                    .comparison
+            } else {
+                let baseline = if let Some(base) = base {
+                    backend.resolve_base(&workspace, &base)?
+                } else if let Some(session) = store.session(session_id)? {
+                    session.baseline
+                } else {
+                    backend.resolve_base(&workspace, "HEAD")?
+                };
+                backend.compare(&workspace, &baseline, &cancel)?
+            };
+            let review =
+                remeow::review_summary::summarize(&store, session_id, &comparison, &cancel)?;
+            if structured {
+                return report(
+                    &mut output,
+                    &scope,
+                    session_id,
+                    "review",
+                    json!({"checkpoint": checkpoint, "summary": review}),
+                );
+            }
+            writeln!(output, "Workspace {}", display_path(&workspace.root))?;
+            writeln!(
+                output,
+                "Baseline {} · {}",
+                remeow::vcs::display_text(&review.baseline.label),
+                review
+                    .baseline
+                    .revision
+                    .as_ref()
+                    .map_or("empty", |revision| &revision.id)
+            )?;
+            if let Some(id) = checkpoint {
+                writeln!(output, "Checkpoint #{id} → disk")?;
+            }
+            writeln!(
+                output,
+                "Target disk · observed revision {}",
+                review
+                    .revision
+                    .as_ref()
+                    .map_or("unknown", |revision| &revision.id)
+            )?;
+            writeln!(
+                output,
+                "Reviewed {}/{} files, {}/{} hunks; {} unavailable",
+                review.reviewed_files,
+                review.files.len(),
+                review.reviewed_hunks,
+                review.hunks,
+                review.unavailable_files
+            )?;
+            for file in review.files {
+                writeln!(
+                    output,
+                    "{} {} +{} -{}{}{}",
+                    file.kind,
+                    file.path.display(),
+                    file.added,
+                    file.removed,
+                    if file.reviewed { " [accepted]" } else { "" },
+                    if file.incomplete { " [incomplete]" } else { "" }
+                )?;
+            }
+            for directive in review.directives {
+                writeln!(
+                    output,
+                    "Directive {} ({:?}){}",
+                    directive.id,
+                    directive.status,
+                    if directive.attached { "" } else { " [unbound]" }
+                )?;
+                write_anchor(&mut output, "Source", &directive.anchor)?;
+                write_body(&mut output, &directive.instruction)?;
+            }
+            for thread in review.threads {
+                writeln!(
+                    output,
+                    "Thread {} ({:?}) · {} unread · state review --thread {}",
+                    thread.thread.id, thread.thread.state, thread.unread, thread.thread.id
+                )?;
+                if let Some(anchor) = thread.thread.confirmed_anchor {
+                    write_anchor(&mut output, "Source", &anchor.location)?;
+                }
+            }
+            if let Some((id, outcome)) = review.latest_round {
+                writeln!(
+                    output,
+                    "Last review outcome #{id} · {}",
+                    outcome.verdict.label()
+                )?;
+                write_body(&mut output, &outcome.summary)?;
+            }
         }
         StateAction::Capture { base, name } => {
             if base.is_some() || store.session(session_id)?.is_none() {
@@ -420,6 +588,39 @@ fn storage_stats(store: &Store, output: &mut impl Write) -> Result<()> {
         "{} snapshots, {} manifest entries, {} unique blobs ({} bytes)",
         stats.snapshots, stats.manifest_rows, stats.unique_blobs, stats.blob_bytes,
     )?;
+    Ok(())
+}
+
+fn write_body(output: &mut impl Write, body: &str) -> io::Result<()> {
+    for line in body.lines() {
+        writeln!(output, "  {}", remeow::vcs::display_text(line))?;
+    }
+    Ok(())
+}
+
+fn write_anchor(
+    output: &mut impl Write,
+    label: &str,
+    location: &remeow::packet::Location,
+) -> io::Result<()> {
+    writeln!(
+        output,
+        "{label}: {} {:?} {}",
+        location.path.display(),
+        location.side,
+        location.range.map_or_else(String::new, |range| format!(
+            "{}-{}",
+            range.start, range.end
+        ))
+    )?;
+    writeln!(
+        output,
+        "  Generation {}",
+        remeow::vcs::display_text(&location.source_generation)
+    )?;
+    if let Some(excerpt) = &location.excerpt {
+        write_body(output, excerpt)?;
+    }
     Ok(())
 }
 

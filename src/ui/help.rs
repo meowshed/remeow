@@ -81,9 +81,16 @@ pub(super) fn draw(
             format!("{marker}{state}{} · {keys}", entry.label)
         };
         let mut line = Line::raw(display_text(&label));
-        if row == dialog.selected {
-            line = line.style(text_style.add_modifier(Modifier::REVERSED));
-        }
+        let row_style = if entry.reason.is_some() {
+            text_style.fg(theme.disabled.resolve(app.truecolor))
+        } else {
+            text_style
+        };
+        line = line.style(if row == dialog.selected {
+            row_style.add_modifier(Modifier::REVERSED)
+        } else {
+            row_style
+        });
         hits.insert(
             Rect::new(inner.x, inner.y + 1 + list.len() as u16, inner.width, 1),
             Hit::Action(Invocation {

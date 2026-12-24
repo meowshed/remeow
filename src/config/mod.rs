@@ -27,8 +27,9 @@ pub use crate::review::risk::{Preferences as RiskPreferences, Rule as RiskRule};
 pub use keys::{Command, Keymap};
 pub use schema::{
     Adapter, AgentDefaults, AgentDefinition, Backend, BorderGlyphs, BorderPreset, BorderStyle,
-    CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse, Parameter, Purpose,
-    ReadingPreferences, SCHEMA_VERSION, Storage, Theme, ThemeColor,
+    ColorDepth, ColorMode, CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse,
+    Parameter, Purpose, ReadingPreferences, SCHEMA_VERSION, Storage, Theme, ThemeColor,
+    ThemePreset,
 };
 
 use schema::{Declaration, Layer};
@@ -459,6 +460,18 @@ impl Builder {
             if theme.border_style.is_some() {
                 self.origin("theme.border_style", &origin);
             }
+            if theme.preset.is_some() {
+                self.origin("theme.preset", &origin);
+            }
+            if theme.color_depth.is_some() {
+                self.origin("theme.color_depth", &origin);
+            }
+            if theme.color_mode.is_some() {
+                self.origin("theme.color_mode", &origin);
+            }
+            if theme.ascii_glyphs.is_some() {
+                self.origin("theme.ascii_glyphs", &origin);
+            }
             for (field, _) in theme.values() {
                 self.origin(&format!("theme.{field}"), &origin);
             }
@@ -794,6 +807,12 @@ impl Settings {
             "schema_version": SCHEMA_VERSION,
             "theme": {
                 "nerd_fonts": self.theme.nerd_fonts,
+                "preset": self.theme.preset, "color_mode": self.theme.color_mode, "color_depth": self.theme.color_depth, "ascii_glyphs": self.theme.ascii_glyphs,
+                "background": colors(self.theme.background),
+                "caret_foreground": colors(self.theme.caret_foreground), "caret_background": colors(self.theme.caret_background),
+                "flash_foreground": colors(self.theme.flash_foreground), "flash_background": colors(self.theme.flash_background),
+                "risk": colors(self.theme.risk), "unread": colors(self.theme.unread),
+                "diagnostic": colors(self.theme.diagnostic), "disabled": colors(self.theme.disabled),
                 "border_style": self.theme.border_style,
                 "text": colors(self.theme.text), "muted": colors(self.theme.muted),
                 "border": colors(self.theme.border), "active_border": colors(self.theme.active_border),

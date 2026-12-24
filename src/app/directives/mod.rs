@@ -749,7 +749,7 @@ impl App {
     }
 }
 
-fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool {
+pub(crate) fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool {
     let Some(file) = review.files.get(cursor.file) else {
         return false;
     };

@@ -459,12 +459,24 @@ impl App {
         let mut marker = None;
         for thread in self.threads_at(path, side, line, identity) {
             if thread.preview.unread > 0 {
-                return Some('●');
+                return Some(if self.settings.theme.ascii_glyphs {
+                    '*'
+                } else {
+                    '●'
+                });
             }
             if thread.preview.thread.state == crate::store::ThreadState::Open {
-                marker = Some('○');
+                marker = Some(if self.settings.theme.ascii_glyphs {
+                    'o'
+                } else {
+                    '○'
+                });
             } else if marker.is_none() {
-                marker = Some('✓');
+                marker = Some(if self.settings.theme.ascii_glyphs {
+                    'v'
+                } else {
+                    '✓'
+                });
             }
         }
         marker

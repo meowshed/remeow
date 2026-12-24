@@ -37,6 +37,11 @@ focus the current file, and `za` to fold or unfold. Use `zw` for soft wrap,
 expand or collapse it, `zO` to reveal the whole gap and `Leader d c` to
 inspect the full source at the caret. Reading margins are configurable in Starlark. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
+Use `remeow state review` for a plain-text comparison summary and
+`remeow state review --thread ID` to inspect exact anchors and recent messages
+without the full-screen interface. Add `--json` for structured output.
+`theme(preset = "high_contrast")`, `NO_COLOR` and `ascii_glyphs = True`
+provide alternative terminal presentations.
 Use `:dashboard` to browse workspace and task actions. `:review_round`
 records an explicit local review outcome tied to the reviewed comparison.
 Use Leader `z` for the structural summary, Leader `Z` for evidence at

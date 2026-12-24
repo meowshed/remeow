@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use ratatui::{
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::Span,
 };
 
@@ -38,6 +38,7 @@ fn highlighted_spans(
     let slice = &text[..end];
     if markdown_rendered
         && !app.markdown_raw
+        && !app.settings.theme.ascii_glyphs
         && let Some(markdown) = syntax.and_then(|tree| tree.markdown.as_ref())
         && let Some(pretty) = markdown.render(slice, offset)
     {
@@ -111,7 +112,7 @@ pub(super) fn caret_spans(
     use unicode_segmentation::UnicodeSegmentation;
 
     let text = line_text(text);
-    let markdown = (!app.markdown_raw)
+    let markdown = (!app.markdown_raw && !app.settings.theme.ascii_glyphs)
         .then(|| syntax.and_then(|tree| tree.markdown.as_ref()))
         .flatten();
     let style = if markdown.is_some_and(|metadata| {
@@ -202,7 +203,13 @@ pub(super) fn caret_spans(
             .filter(|highlight| highlight.bytes.start <= offset + byte)
             .map_or(style, |highlight| role_style(app, style, highlight.role));
         if paint.backdrop {
-            cell_style = cell_style.add_modifier(Modifier::DIM);
+            if app.settings.theme.preset == crate::config::ThemePreset::Adaptive
+                && app.colors_enabled
+            {
+                cell_style = cell_style.add_modifier(Modifier::DIM);
+            } else if app.colors_enabled {
+                cell_style = cell_style.fg(app.settings.theme.muted.resolve(app.truecolor));
+            }
         }
         if paint
             .selection
@@ -231,19 +238,13 @@ pub(super) fn caret_spans(
                 if *label != ' ' && column == range.start {
                     symbol = label.to_string();
                     symbol.push_str(&" ".repeat(size.saturating_sub(1)));
-                    cell_style = cell_style
-                        .bg(app.settings.theme.active_border.resolve(app.truecolor))
-                        .fg(ratatui::style::Color::Black);
+                    cell_style = highlight_cell(app, cell_style, true);
                 }
                 break;
             }
         }
         if caret_cell == Some(column) {
-            cell_style = cell_style
-                .remove_modifier(Modifier::DIM | Modifier::REVERSED)
-                .fg(ratatui::style::Color::Black)
-                .bg(app.settings.theme.active_border.resolve(app.truecolor))
-                .add_modifier(Modifier::BOLD);
+            cell_style = highlight_cell(app, cell_style, false);
         }
         if let Some(last) = result.last_mut().filter(|last| last.style == cell_style) {
             last.content.to_mut().push_str(&symbol);
@@ -253,10 +254,7 @@ pub(super) fn caret_spans(
         painted = current;
     }
     if text.is_empty() && caret_cell == Some(0) {
-        result.push(Span::styled(
-            " ",
-            style.bg(app.settings.theme.active_border.resolve(app.truecolor)),
-        ));
+        result.push(Span::styled(" ", highlight_cell(app, style, false)));
     }
     if trailing {
         if painted < end {
@@ -265,6 +263,79 @@ pub(super) fn caret_spans(
         result.push(Span::styled("›", muted));
     }
     result
+}
+
+/// Choose a legible caret or jump label over the resolved background. An
+/// explicit configured foreground wins; reset requests an automatic contrast.
+fn highlight_cell(app: &App, style: Style, flash: bool) -> Style {
+    let style = style
+        .remove_modifier(Modifier::DIM | Modifier::REVERSED)
+        .add_modifier(Modifier::BOLD);
+    if !app.colors_enabled {
+        return style.add_modifier(Modifier::REVERSED);
+    }
+    let theme = &app.settings.theme;
+    let (foreground, background) = if flash {
+        (theme.flash_foreground, theme.flash_background)
+    } else {
+        (theme.caret_foreground, theme.caret_background)
+    };
+    let mut background = background.resolve(app.truecolor);
+    if background == Color::Reset {
+        background = theme.active_border.resolve(app.truecolor);
+    }
+    if background == Color::Reset {
+        return style.add_modifier(Modifier::REVERSED);
+    }
+    if !app.indexed_colors {
+        background = super::ansi16(background);
+    }
+    let mut foreground = foreground.resolve(app.truecolor);
+    if foreground == Color::Reset {
+        foreground = contrast_text(background);
+    }
+    style.fg(foreground).bg(background)
+}
+
+fn contrast_text(background: Color) -> Color {
+    let rgb = match background {
+        Color::Rgb(r, g, b) => [r, g, b],
+        Color::Indexed(index @ 16..=231) => {
+            let index = index - 16;
+            let level = |n: u8| if n == 0 { 0 } else { 55 + 40 * n };
+            [level(index / 36), level(index / 6 % 6), level(index % 6)]
+        }
+        Color::Indexed(index @ 232..=255) => [8 + 10 * (index - 232); 3],
+        Color::Black
+        | Color::Blue
+        | Color::Red
+        | Color::Magenta
+        | Color::Green
+        | Color::Cyan
+        | Color::LightBlue
+        | Color::Indexed(0 | 1 | 2 | 4 | 5 | 6 | 12) => return Color::White,
+        _ => return Color::Black,
+    };
+    if relative_luminance(rgb) > 0.179 {
+        Color::Black
+    } else {
+        Color::White
+    }
+}
+
+fn relative_luminance(rgb: [u8; 3]) -> f64 {
+    rgb.into_iter()
+        .zip([0.2126, 0.7152, 0.0722])
+        .map(|(channel, weight)| {
+            let value = f64::from(channel) / 255.0;
+            let linear = if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            };
+            weight * linear
+        })
+        .sum()
 }
 
 fn role_style(app: &App, style: Style, role: Role) -> Style {
@@ -326,6 +397,56 @@ mod tests {
         review::Side,
     };
     use unicode_segmentation::UnicodeSegmentation;
+
+    #[test]
+    fn shipped_rgb_roles_and_automatic_caret_colors_have_readable_contrast() {
+        use crate::config::{Theme, ThemePreset};
+        let luminance = |color| match color {
+            Color::Rgb(r, g, b) => relative_luminance([r, g, b]),
+            Color::Black => 0.0,
+            Color::White => 1.0,
+            _ => panic!("expected a known RGB role"),
+        };
+        let contrast = |a, b| {
+            let a = luminance(a);
+            let b = luminance(b);
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for preset in [
+            ThemePreset::Dark,
+            ThemePreset::Light,
+            ThemePreset::HighContrast,
+        ] {
+            let mut theme = Theme::default();
+            theme.apply_preset(preset);
+            let background = theme.background.color;
+            for color in [
+                theme.text,
+                theme.muted,
+                theme.active_border,
+                theme.diff_added,
+                theme.diff_removed,
+                theme.risk,
+                theme.unread,
+                theme.diagnostic,
+                theme.disabled,
+            ] {
+                assert!(
+                    contrast(color.color, background) >= 4.5,
+                    "{preset:?} {:?}",
+                    color.color
+                );
+            }
+            let caret = theme.active_border.color;
+            assert!(contrast(contrast_text(caret), caret) >= 4.5);
+        }
+        for background in [Color::Rgb(0, 0, 0), Color::Rgb(250, 250, 250)] {
+            assert!(contrast(contrast_text(background), background) >= 4.5);
+        }
+        assert_eq!(contrast_text(Color::Indexed(16)), Color::White);
+        assert_eq!(contrast_text(Color::Indexed(231)), Color::Black);
+        assert_eq!(contrast_text(Color::Indexed(232)), Color::White);
+    }
 
     #[test]
     fn formatted_markdown_cells_remain_stable_with_caret_wrap_and_raw_toggle() {

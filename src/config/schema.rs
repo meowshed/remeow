@@ -177,6 +177,19 @@ pub(super) struct ThemePatch {
     pub status: Option<ColorChoice>,
     pub diff_added: Option<ColorChoice>,
     pub diff_removed: Option<ColorChoice>,
+    pub preset: Option<ThemePreset>,
+    pub color_mode: Option<ColorMode>,
+    pub color_depth: Option<ColorDepth>,
+    pub ascii_glyphs: Option<bool>,
+    pub background: Option<ColorChoice>,
+    pub caret_foreground: Option<ColorChoice>,
+    pub caret_background: Option<ColorChoice>,
+    pub flash_foreground: Option<ColorChoice>,
+    pub flash_background: Option<ColorChoice>,
+    pub risk: Option<ColorChoice>,
+    pub unread: Option<ColorChoice>,
+    pub diagnostic: Option<ColorChoice>,
+    pub disabled: Option<ColorChoice>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -334,6 +347,36 @@ impl BorderStyle {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreset {
+    #[default]
+    Adaptive,
+    Dark,
+    Light,
+    HighContrast,
+    Monochrome,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorMode {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorDepth {
+    #[default]
+    Auto,
+    Ansi16,
+    Ansi256,
+    Truecolor,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Theme {
     pub nerd_fonts: bool,
@@ -346,6 +389,19 @@ pub struct Theme {
     pub status: ThemeColor,
     pub diff_added: ThemeColor,
     pub diff_removed: ThemeColor,
+    pub preset: ThemePreset,
+    pub color_mode: ColorMode,
+    pub color_depth: ColorDepth,
+    pub ascii_glyphs: bool,
+    pub background: ThemeColor,
+    pub caret_foreground: ThemeColor,
+    pub caret_background: ThemeColor,
+    pub flash_foreground: ThemeColor,
+    pub flash_background: ThemeColor,
+    pub risk: ThemeColor,
+    pub unread: ThemeColor,
+    pub diagnostic: ThemeColor,
+    pub disabled: ThemeColor,
 }
 
 impl Default for Theme {
@@ -361,7 +417,76 @@ impl Default for Theme {
             status: ThemeColor::plain(Color::Reset),
             diff_added: ThemeColor::plain(Color::Green),
             diff_removed: ThemeColor::plain(Color::Red),
+            preset: ThemePreset::Adaptive,
+            color_mode: ColorMode::Auto,
+            color_depth: ColorDepth::Auto,
+            ascii_glyphs: false,
+            background: ThemeColor::plain(Color::Reset),
+            caret_foreground: ThemeColor::plain(Color::Reset),
+            caret_background: ThemeColor::plain(Color::Reset),
+            flash_foreground: ThemeColor::plain(Color::Reset),
+            flash_background: ThemeColor::plain(Color::Reset),
+            risk: ThemeColor::plain(Color::Yellow),
+            unread: ThemeColor::plain(Color::Cyan),
+            diagnostic: ThemeColor::plain(Color::Yellow),
+            disabled: ThemeColor::plain(Color::DarkGray),
         }
+    }
+}
+
+impl Theme {
+    pub fn colors_enabled(&self, no_color: bool, dumb_terminal: bool) -> bool {
+        match self.color_mode {
+            ColorMode::Always => true,
+            ColorMode::Never => false,
+            ColorMode::Auto => {
+                !no_color && !dumb_terminal && self.preset != ThemePreset::Monochrome
+            }
+        }
+    }
+
+    pub(crate) fn apply_preset(&mut self, preset: ThemePreset) {
+        let mut next = Self {
+            preset,
+            ..Self::default()
+        };
+        let rgb = |value: u32, fallback| ThemeColor {
+            color: Color::Rgb((value >> 16) as u8, (value >> 8) as u8, value as u8),
+            fallback,
+        };
+        let palette = match preset {
+            ThemePreset::Adaptive | ThemePreset::Monochrome => None,
+            ThemePreset::Dark => Some([
+                0x101419, 0xE6EDF3, 0x9CAAB8, 0x8DD7FF, 0x90E0AA, 0xFF9B9B, 0xFFD166,
+            ]),
+            ThemePreset::Light => Some([
+                0xFAFAFA, 0x1A1D23, 0x505B66, 0x075985, 0x166534, 0x991B1B, 0x854D0E,
+            ]),
+            ThemePreset::HighContrast => Some([
+                0x000000, 0xFFFFFF, 0xD4D4D4, 0x00FFFF, 0x00FF00, 0xFF8080, 0xFFFF00,
+            ]),
+        };
+        if let Some([background, text, muted, active, added, removed, risk]) = palette {
+            next.background = rgb(background, Color::Reset);
+            next.text = rgb(text, Color::Reset);
+            next.muted = rgb(muted, Color::Reset);
+            next.border = next.muted;
+            next.active_border = rgb(active, Color::Cyan);
+            next.modal_border = next.active_border;
+            next.status = next.text;
+            next.diff_added = rgb(added, Color::Green);
+            next.diff_removed = rgb(removed, Color::Red);
+            next.risk = rgb(risk, Color::Yellow);
+            next.diagnostic = next.risk;
+            next.unread = next.active_border;
+            next.disabled = next.muted;
+        }
+        next.nerd_fonts = self.nerd_fonts;
+        next.ascii_glyphs = self.ascii_glyphs;
+        next.border_style = self.border_style.clone();
+        next.color_mode = self.color_mode;
+        next.color_depth = self.color_depth;
+        *self = next;
     }
 }
 
@@ -376,12 +501,33 @@ impl ThemePatch {
             ("status", &self.status),
             ("diff_added", &self.diff_added),
             ("diff_removed", &self.diff_removed),
+            ("background", &self.background),
+            ("caret_foreground", &self.caret_foreground),
+            ("caret_background", &self.caret_background),
+            ("flash_foreground", &self.flash_foreground),
+            ("flash_background", &self.flash_background),
+            ("risk", &self.risk),
+            ("unread", &self.unread),
+            ("diagnostic", &self.diagnostic),
+            ("disabled", &self.disabled),
         ]
         .into_iter()
         .filter_map(|(name, choice)| choice.as_ref().map(|choice| (name, choice.resolve())))
     }
 
     pub(super) fn apply(&self, theme: &mut Theme) -> Result<()> {
+        if let Some(preset) = self.preset {
+            theme.apply_preset(preset);
+        }
+        if let Some(color_mode) = self.color_mode {
+            theme.color_mode = color_mode;
+        }
+        if let Some(color_depth) = self.color_depth {
+            theme.color_depth = color_depth;
+        }
+        if let Some(ascii) = self.ascii_glyphs {
+            theme.ascii_glyphs = ascii;
+        }
         if let Some(enabled) = self.nerd_fonts {
             theme.nerd_fonts = enabled;
         }
@@ -398,6 +544,15 @@ impl ThemePatch {
             (&mut theme.status, &self.status),
             (&mut theme.diff_added, &self.diff_added),
             (&mut theme.diff_removed, &self.diff_removed),
+            (&mut theme.background, &self.background),
+            (&mut theme.caret_foreground, &self.caret_foreground),
+            (&mut theme.caret_background, &self.caret_background),
+            (&mut theme.flash_foreground, &self.flash_foreground),
+            (&mut theme.flash_background, &self.flash_background),
+            (&mut theme.risk, &self.risk),
+            (&mut theme.unread, &self.unread),
+            (&mut theme.diagnostic, &self.diagnostic),
+            (&mut theme.disabled, &self.disabled),
         ] {
             if let Some(value) = value {
                 *target = value.resolve()?;

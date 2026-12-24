@@ -12,11 +12,14 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-pub(super) struct Icons(bool);
+pub(super) struct Icons(bool, bool);
 
 impl Icons {
     pub(super) fn new(app: &App) -> Self {
-        Self(app.settings.theme.nerd_fonts)
+        Self(
+            app.settings.theme.nerd_fonts && !app.settings.theme.ascii_glyphs,
+            app.settings.theme.ascii_glyphs,
+        )
     }
 
     pub(super) fn prefix(self, glyph: &'static str) -> &'static str {
@@ -68,6 +71,9 @@ impl Icons {
     }
 
     pub(super) fn fold(self, folded: bool) -> &'static str {
+        if self.1 {
+            return if folded { ">" } else { "v" };
+        }
         match (self.0, folded) {
             (true, true) => "󰅂",
             (true, false) => "󰅀",
@@ -77,6 +83,9 @@ impl Icons {
     }
 
     pub(super) fn review(self, mark: char) -> char {
+        if self.1 && mark == '✓' {
+            return 'v';
+        }
         if !self.0 {
             return mark;
         }
@@ -118,8 +127,8 @@ mod tests {
 
     #[test]
     fn icons_are_optional_and_use_one_source_cell() {
-        let plain = Icons(false);
-        let nerd = Icons(true);
+        let plain = Icons(false, false);
+        let nerd = Icons(true, false);
         assert_eq!(plain.path(Path::new("src/main.rs")), "src/main.rs");
         assert_eq!(plain.review('✓'), '✓');
         for extension in [
