@@ -203,8 +203,12 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 continue;
             },
             Some(event) = language_receiver.recv() => {
-                let update = app.language_event(event);
-                apply_search_result(&mut app, &mut runtime, update);
+                match app.language_event(event) {
+                    Update::Language(work) => language_clients.request(
+                        &mut app, &mut runtime, work, &language_sender,
+                    ),
+                    update => apply_search_result(&mut app, &mut runtime, update),
+                }
                 continue;
             },
             event = runtime.next(&mut input) => event,
@@ -1255,9 +1259,7 @@ fn request_picker_preview(app: &mut App, runtime: &mut Runtime<ReadResult>) {
                     .run(&cancel)
                     .map(|preview| ReadResult::PickerPreview(Box::new(preview)))
             });
-        if let Some(picker) = &mut app.search.picker {
-            picker.preview_ticket = Some(ticket);
-        }
+        app.set_picker_preview_ticket(ticket);
     }
     runtime.invalidate();
 }

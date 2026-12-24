@@ -39,6 +39,18 @@ closes a popup and returns to the preceding source pane.
    The external editor gets the exact line and byte column. ReMeow refreshes
    when a foreground editor returns, or observes subsequent disk changes.
 
+## Explore a call or type hierarchy
+
+With an active server, use `Space N c` / `Space N C` for callers or callees
+and `Space N h` / `Space N H` for subtypes or supertypes. `Space N l` reopens
+the last hierarchy. Select a node with `j/k`; Tab or `h/l` folds or expands it.
+`K/J` changes the root and direction, Backspace returns to the preceding
+root, `/` filters loaded nodes, and `s` changes their order. The preview
+shows the selected source location; `o` cycles definitions and call sites.
+Enter jumps, Ctrl-v opens Context, Space marks nodes and Ctrl-q sends them to
+Quickfix. `zO/zC` expand or collapse within the hierarchy's limits. See the
+[full hierarchy interaction](../project/specs/SPC-0061-lsp-hierarchies.md).
+
 ## Compare revisions and iterations
 
 | Intent                                      | Action                                                                                                           |

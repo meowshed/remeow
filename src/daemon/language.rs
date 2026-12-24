@@ -155,6 +155,8 @@ enum Intent {
         line: usize,
         byte: usize,
         text: String,
+        #[serde(default)]
+        hierarchy_item: Option<Box<lsp::hierarchy::Item>>,
     },
     Sync(Document),
     Cancel,
@@ -171,6 +173,7 @@ impl From<lsp::Intent> for Intent {
                 line: query.line,
                 byte: query.byte,
                 text: query.text,
+                hierarchy_item: query.hierarchy_item,
             },
             lsp::Intent::Sync(document) => Self::Sync(document.into()),
             lsp::Intent::Cancel => Self::Cancel,
@@ -191,12 +194,14 @@ struct Location {
 enum Answer {
     Locations { items: Vec<Location>, partial: bool },
     Hover(String),
+    Hierarchy(lsp::hierarchy::ResultSet),
 }
 
 impl From<lsp::Answer> for Answer {
     fn from(answer: lsp::Answer) -> Self {
         match answer {
             lsp::Answer::Hover(text) => Self::Hover(text),
+            lsp::Answer::Hierarchy(items) => Self::Hierarchy(items),
             lsp::Answer::Locations(locations) => Self::Locations {
                 partial: locations.partial,
                 items: locations
@@ -219,6 +224,7 @@ impl Answer {
     fn into_native(self) -> Result<lsp::Answer> {
         Ok(match self {
             Self::Hover(text) => lsp::Answer::Hover(text),
+            Self::Hierarchy(items) => lsp::Answer::Hierarchy(items),
             Self::Locations { items, partial } => lsp::Answer::Locations(lsp::Locations {
                 partial,
                 items: items
@@ -543,10 +549,10 @@ async fn run(
                 Some(Command::Intent(client, intent)) => {
                     if !clients.contains_key(&client) { continue; }
                     match intent {
-                        Intent::Query { id, action, document, line, byte, text } => {
+                        Intent::Query { id, action, document, line, byte, text, hierarchy_item } => {
                             queue.cancel(client, &server).await;
                             match document.into_native() {
-                                Ok(document) => queue.pending.push_back((client, lsp::Query { id, action, document, line, byte, text })),
+                                Ok(document) => queue.pending.push_back((client, lsp::Query { id, action, document, line, byte, text, hierarchy_item })),
                                 Err(error) => send(&mut clients, client, Event::Reply { query: id, result: Err(error.to_string()) }),
                             }
                         }

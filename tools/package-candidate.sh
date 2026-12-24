@@ -152,6 +152,9 @@ esac
 installed="$stage/unpacked/$name"
 app="$installed/bin/$executable"
 cmp "$source/LICENSE" "$installed/LICENSE"
+if [[ -f "$source/NOTICE" ]]; then
+    cmp "$source/NOTICE" "$installed/NOTICE"
+fi
 test "$("$app" --version)" = "remeow $version"
 "$app" packet schema | "$python" -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)'
 for helper in remeow-codex remeow-opencode remeow-pi remeow-copilot remeow-agy; do

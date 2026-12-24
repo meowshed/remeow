@@ -14,6 +14,9 @@ use crate::{
 
 impl App {
     pub(crate) fn command_available(&self, command: Command) -> bool {
+        if let Some(available) = self.hierarchy_available(command) {
+            return available;
+        }
         if let Some(available) = self.theme_available(command) {
             return available;
         }
@@ -490,6 +493,10 @@ impl App {
         {
             self.composer_notice = Some(format!("Cannot keep draft: {error:#}"));
             return Update::Redraw;
+        }
+        if let Some(update) = self.hierarchy_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.theme_action(&action) {
             self.hits = HitMap::default();

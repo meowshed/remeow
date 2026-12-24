@@ -4,6 +4,7 @@
 //! Read-only language-server sessions. Approved configuration owns process
 //! launch. Protocol messages can only produce in-workspace source evidence.
 
+pub(crate) mod hierarchy;
 pub(crate) mod semantic;
 mod source;
 mod transport;
@@ -196,6 +197,8 @@ pub enum Action {
     Implementations,
     Hover,
     Symbols,
+    HierarchyPrepare(hierarchy::Direction),
+    HierarchyChildren(hierarchy::Direction),
 }
 
 impl Action {
@@ -208,6 +211,8 @@ impl Action {
             Self::Implementations => ("textDocument/implementation", "implementationProvider"),
             Self::Hover => ("textDocument/hover", "hoverProvider"),
             Self::Symbols => ("workspace/symbol", "workspaceSymbolProvider"),
+            Self::HierarchyPrepare(direction) => (direction.prepare(), direction.provider()),
+            Self::HierarchyChildren(direction) => (direction.children(), direction.provider()),
         }
     }
 }
@@ -227,6 +232,7 @@ pub(crate) struct Query {
     pub line: usize,
     pub byte: usize,
     pub text: String,
+    pub hierarchy_item: Option<Box<hierarchy::Item>>,
 }
 
 pub(crate) enum Intent {
@@ -254,6 +260,7 @@ pub(crate) struct Diagnostic {
 pub(crate) enum Answer {
     Locations(Locations),
     Hover(String),
+    Hierarchy(hierarchy::ResultSet),
 }
 
 pub(crate) struct Locations {
@@ -362,6 +369,7 @@ struct OpenDocument {
 struct Pending {
     id: u64,
     action: Action,
+    hierarchy_item: Option<Box<hierarchy::Item>>,
     expires: Instant,
 }
 
@@ -485,7 +493,7 @@ impl<'a> Server<'a> {
             "capabilities": {
                 "general":{"positionEncodings":["utf-8","utf-16","utf-32"]},
                 "workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":false,"semanticTokens":{"refreshSupport":true}},
-                "textDocument":{"semanticTokens":semantic::capability(),"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
+                "textDocument":{"callHierarchy":{"dynamicRegistration":false},"typeHierarchy":{"dynamicRegistration":false},"semanticTokens":semantic::capability(),"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
             }
         }});
         self.send(request).await?;
@@ -644,7 +652,40 @@ impl<'a> Server<'a> {
             .await;
             return Ok(());
         }
-        let params = if query.action == Action::Symbols {
+        let params = if matches!(query.action, Action::HierarchyChildren(_)) {
+            let Some(item) = query.hierarchy_item.as_ref().filter(|item| item.valid()) else {
+                self.reply(query.id, Err(io::Error::other("Invalid hierarchy item")))
+                    .await;
+                return Ok(());
+            };
+            if let Some(site) = &item.definition {
+                let Some(path) = site.native_path() else {
+                    self.reply(query.id, Err(io::Error::other("Invalid hierarchy source")))
+                        .await;
+                    return Ok(());
+                };
+                let workspace = self.plan.workspace.clone();
+                let identity = site.identity;
+                let current = tokio::task::spawn_blocking(move || {
+                    workspace
+                        .source_text(&path)
+                        .is_ok_and(|bytes| blake3::hash(&bytes).as_bytes() == &identity)
+                })
+                .await
+                .map_err(io::Error::other)?;
+                if !current {
+                    self.reply(
+                        query.id,
+                        Err(io::Error::other(
+                            "Hierarchy source changed; reopen the hierarchy",
+                        )),
+                    )
+                    .await;
+                    return Ok(());
+                }
+            }
+            json!({"item":item.raw})
+        } else if query.action == Action::Symbols {
             json!({"query":query.text})
         } else {
             let Some(position) =
@@ -674,6 +715,7 @@ impl<'a> Server<'a> {
         self.pending = Some(Pending {
             id: query.id,
             action: query.action,
+            hierarchy_item: query.hierarchy_item,
             expires: Instant::now() + REQUEST_TIMEOUT,
         });
         Ok(())
@@ -791,7 +833,10 @@ impl<'a> Server<'a> {
                         .unwrap_or("Language server rejected the request"),
                     1024,
                 ))),
-                None => self.answer(pending.action, &message["result"]).await,
+                None => {
+                    self.answer(pending.action, pending.hierarchy_item, &message["result"])
+                        .await
+                }
             };
             self.reply(pending.id, answer).await;
         }
@@ -866,7 +911,37 @@ impl<'a> Server<'a> {
         })
     }
 
-    async fn answer(&self, action: Action, result: &Value) -> io::Result<Answer> {
+    async fn answer(
+        &self,
+        action: Action,
+        item: Option<Box<hierarchy::Item>>,
+        result: &Value,
+    ) -> io::Result<Answer> {
+        if let Action::HierarchyPrepare(direction) | Action::HierarchyChildren(direction) = action {
+            let workspace = self.plan.workspace.clone();
+            let encoding = self.encoding;
+            let docs = self
+                .documents
+                .iter()
+                .map(|doc| (doc.source.path.clone(), doc.source.clone()))
+                .collect();
+            let result = result.clone();
+            let prepare = matches!(action, Action::HierarchyPrepare(_));
+            return tokio::task::spawn_blocking(move || {
+                hierarchy::decode(
+                    workspace,
+                    encoding,
+                    docs,
+                    direction,
+                    prepare,
+                    item.map(|item| *item),
+                    result,
+                )
+            })
+            .await
+            .map_err(io::Error::other)?
+            .map(Answer::Hierarchy);
+        }
         if action == Action::Hover {
             return Ok(Answer::Hover(hover_text(&result["contents"])));
         }

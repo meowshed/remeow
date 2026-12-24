@@ -6052,3 +6052,66 @@ fn file_picker_reads_live_catalog_and_refreshes_without_reloading_review() -> io
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.c"), "first();\nsecond();\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let config = area.path().join("lsp.star");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    fs::write(
+        &config,
+        format!(
+            r#"settings = config(language_servers = [language_server(id = "hierarchy", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["c"], workspace_opt_in = [{:?}])])"#,
+            fixture.to_str().unwrap(),
+            area.path().join("hierarchy.log").to_str().unwrap(),
+            root.to_str().unwrap()
+        ),
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("No changed files")?;
+    terminal.send(b":open source.c\r")?;
+    terminal.expect_visible("first();")?;
+    terminal.send(b":lsp_start\r")?;
+    terminal.expect_visible("Executable")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("LSP ready")?;
+    terminal.send(b" Nc")?;
+    terminal.expect_visible("Call hierarchy")?;
+    terminal.expect_visible("caller")?;
+    terminal.expect_visible("alternative")?;
+    terminal.send(b"j")?;
+    terminal.expect_visible("site 1/3")?;
+    terminal.send(b"o")?;
+    terminal.expect_visible("site 2/3")?;
+    terminal.send(b"J")?;
+    terminal.expect_visible("Callees")?;
+    terminal.expect_visible("callee")?;
+    terminal.send(b"\x7f")?;
+    terminal.expect_visible("Callers")?;
+    terminal.expect_visible("site 2/3")?;
+    terminal.send(b"/caller\r")?;
+    terminal.expect_visible("/caller/")?;
+    terminal.send(b" ")?;
+    terminal.expect_visible("1 marked")?;
+    terminal.send(b"\x11")?;
+    terminal.expect_visible("Quickfix")?;
+    terminal.send(b" Nl")?;
+    terminal.expect_visible("Call hierarchy")?;
+    terminal.send(b"q")?;
+    terminal.expect_hidden("Call hierarchy")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
