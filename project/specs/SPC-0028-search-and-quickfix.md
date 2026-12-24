@@ -3,7 +3,7 @@ id: SPC-0028
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0016, REQ-0071, REQ-0077]
+states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082]
 ---
 
 # Search and Quickfix
@@ -58,9 +58,16 @@ searching leaves the saved list intact. `:quickfix_clear` returns the drawer
 to the directive list. Quickfix belongs to the current worktree and clears
 when changing worktrees.
 
-`/` searches literally in the focused source, context pane or Review
-projection. `n` and `N` repeat with wraparound. To search changed lines behind
-folds in Review, use the Diff only scope.
+`/` opens forward source-local search in the focused source, context pane or
+Review projection. `g /` opens backward search, preserving `?` for action
+help. The editable query defaults to case-sensitive literal matching. Alt-r
+changes literal/regex mode and Alt-c toggles case. Typing previews highlighted
+matches and a count capped at 10,000 without moving the caret. Enter confirms
+and jumps; Escape restores the previous search. `n` and `N` repeat with
+wraparound, `*` and `#` search the whole word under the caret, and
+`:nohlsearch` clears highlighting while retaining the last query. Character
+find motions have their own history. To search changed lines behind folds in
+Review, use the Diff only scope.
 
 ### Jump history
 

@@ -166,3 +166,19 @@ and position encoding, retain syntax highlighting for uncovered text, and
 fall back safely when the server does not supply usable tokens. The user MUST
 be able to disable semantic tokens in Starlark. Historical or stale bytes
 MUST retain their own syntax presentation.
+
+## REQ-0082
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#250](https://github.com/meowshed/remeow/issues/250)
+- tests: [src/app/caret.rs, src/app/source_search.rs, src/ui/review.rs, tests/pty.rs]
+
+ReMeow MUST provide editable forward and backward source-local search with
+literal/regex and case controls, match highlighting and bounded preview
+counts. Cancellation MUST retain the preceding search and caret. Word
+search MUST respect whole-word boundaries, and character find motions MUST
+retain their own independent history. Repeated matches MUST land on valid
+source grapheme positions.

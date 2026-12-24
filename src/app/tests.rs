@@ -204,7 +204,7 @@ fn delay_and_popup_cover_every_prefix_with_contextual_hints() {
         );
         assert_eq!(
             hints.iter().any(|(label, _, _)| *label == "/"),
-            prefix == ' '
+            matches!(prefix, ' ' | 'g')
         );
         let screen = render(&mut app);
         assert!(screen.contains(app.chord_label().unwrap()));

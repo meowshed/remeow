@@ -1168,13 +1168,40 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("j/k select · Enter open · x unpin"));
             ("Context Basket", lines)
         }
-        Modal::SourceSearch { query } => (
-            "Find in viewport",
-            vec![
-                Line::raw(format!("/{}", display_text(query))),
-                Line::raw("Enter find · Esc cancel"),
-            ],
-        ),
+        Modal::SourceSearch(dialog) => {
+            let mut lines = vec![Line::raw(format!(
+                "{} · {} · {} · {} matches",
+                if dialog.backwards {
+                    "Backward"
+                } else {
+                    "Forward"
+                },
+                if dialog.literal { "literal" } else { "regex" },
+                if dialog.case_sensitive {
+                    "case"
+                } else {
+                    "ignore case"
+                },
+                if dialog.count == crate::app::source_search::MAX_MATCHES {
+                    "10000+".to_owned()
+                } else {
+                    dialog.count.to_string()
+                }
+            ))];
+            lines.extend(composer::lines(
+                &dialog.editor,
+                &dialog.query,
+                area.width.min(56).saturating_sub(2),
+                1,
+            ));
+            if let Some(error) = &dialog.error {
+                lines.push(Line::raw(display_text(error)));
+            }
+            lines.push(Line::raw(
+                "Alt-r mode · Alt-c case · Enter find · Esc cancel",
+            ));
+            ("Find in viewport", lines)
+        }
         Modal::HistoricalEditor { path, line } => (
             "Open current counterpart",
             vec![

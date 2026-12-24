@@ -11,6 +11,6 @@ pub(crate) mod structural;
 mod view;
 
 pub(crate) use model::{File, Hunk, Review, ReviewLine, Side};
-pub(crate) use view::{Cursor, GapAction, Motion, ReviewView, RiskFilter, Row};
+pub(crate) use view::{Cursor, GapAction, Motion, ReviewView, RiskFilter, Row, search_positions};
 
 pub mod summary;

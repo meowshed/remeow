@@ -7,7 +7,7 @@ pub(crate) use source::SourceLocation;
 
 use std::{io, ops::Range, path::PathBuf};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use tokio_util::sync::CancellationToken;
 
 use super::{App, HitMap, Modal, Mode, Pane, Update};
@@ -77,6 +77,9 @@ pub(crate) struct Explore {
     folds: Vec<Range<usize>>,
     pub(super) query: String,
     pub(super) query_backwards: bool,
+    pub(super) query_pattern: Option<regex::Regex>,
+    pub(super) preview_pattern: Option<regex::Regex>,
+    pub(super) highlight_search: bool,
     back: Vec<Place>,
     forward: Vec<Place>,
 }
@@ -374,7 +377,6 @@ impl App {
                 }
                 if !same {
                     self.explore.top = 0;
-                    self.explore.query.clear();
                 }
                 self.explore.document = Some(document);
                 self.explore.mode = MajorMode::Explore;
@@ -488,7 +490,7 @@ impl App {
                 Command::Choose | Command::Close | Command::Help
             ));
         }
-        if matches!(self.modal, Some(Modal::SourceSearch { .. })) {
+        if matches!(self.modal, Some(Modal::SourceSearch(_))) {
             return Some(matches!(
                 command,
                 Command::Choose | Command::Close | Command::Help
@@ -510,7 +512,10 @@ impl App {
                             Some(super::auxiliary::ContextSource::Explore(_))
                         ))
             }
-            Command::SourceSearch => source || self.searchable_review_or_context(),
+            Command::SourceSearch | Command::SourceSearchBackward => {
+                source || self.searchable_review_or_context()
+            }
+            Command::ClearSearchHighlight => self.explore.highlight_search,
             Command::SearchNext | Command::SearchPrevious => {
                 (source || self.searchable_review_or_context()) && !self.explore.query.is_empty()
             }
@@ -585,13 +590,7 @@ impl App {
         }
         if action.command == Command::Choose {
             match &self.modal {
-                Some(Modal::SourceSearch { query }) => {
-                    self.explore.query.clone_from(query);
-                    self.explore.query_backwards = false;
-                    self.modal = None;
-                    self.search_viewport(false);
-                    return Some(Update::Redraw);
-                }
+                Some(Modal::SourceSearch(_)) => return Some(self.accept_source_search()),
                 Some(Modal::HistoricalEditor { path, line }) => {
                     let (path, line) = (path.clone(), *line);
                     self.modal = None;
@@ -698,13 +697,21 @@ impl App {
                     Update::Editor(request)
                 }
             }
-            Command::SourceSearch => {
-                self.modal = Some(Modal::SourceSearch {
-                    query: String::new(),
-                });
+            Command::SourceSearch | Command::SourceSearchBackward => {
+                self.explore.preview_pattern = None;
+                self.modal = Some(Modal::SourceSearch(Box::new(
+                    super::source_search::Dialog::new(
+                        action.command == Command::SourceSearchBackward,
+                    ),
+                )));
+                Update::Redraw
+            }
+            Command::ClearSearchHighlight => {
+                self.explore.highlight_search = false;
                 Update::Redraw
             }
             Command::SearchNext | Command::SearchPrevious => {
+                self.explore.highlight_search = true;
                 self.search_viewport(
                     self.explore.query_backwards ^ (action.command == Command::SearchPrevious),
                 );
@@ -747,23 +754,7 @@ impl App {
     }
 
     pub(super) fn explore_text(&mut self, key: KeyEvent) -> Option<Update> {
-        if !matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
-            return None;
-        }
-        let text = match &mut self.modal {
-            Some(Modal::SourceSearch { query }) => query,
-            _ => return None,
-        };
-        match key.code {
-            KeyCode::Char(ch) if !ch.is_control() && text.len() + ch.len_utf8() <= 256 => {
-                text.push(ch)
-            }
-            KeyCode::Backspace => {
-                text.pop();
-            }
-            _ => return None,
-        }
-        Some(Update::Redraw)
+        self.source_search_edit(key)
     }
 
     pub(super) fn remember_search_jump(&mut self, cursor: Cursor, side: Side, byte: usize) {
@@ -781,9 +772,12 @@ impl App {
     }
 
     pub(super) fn search_viewport(&mut self, backwards: bool) {
-        let query = &self.explore.query;
-        if query.is_empty() {
+        let Some(query) = self.explore.query_pattern.clone() else {
             return;
+        };
+        let previous = (self.focus == Pane::Main).then(|| self.current_place());
+        if previous.is_some() {
+            self.remember_jump(Pane::Main);
         }
         let byte = self.caret_byte(self.focus);
         let hit = match self.focus {
@@ -792,7 +786,7 @@ impl App {
                     context.len(),
                     self.auxiliary.context_line,
                     byte,
-                    query,
+                    &query,
                     backwards,
                     |line| context.line(line),
                 )
@@ -803,7 +797,7 @@ impl App {
                         doc.len(),
                         self.explore.line,
                         byte,
-                        query,
+                        &query,
                         backwards,
                         |line| Some(doc.line(line)),
                     )
@@ -813,11 +807,15 @@ impl App {
                 let height = self.review_height();
                 let result = self.repository.as_ref().and_then(|view| {
                     self.review
-                        .find(&view.review, query, byte, backwards, height)
+                        .find(&view.review, &query, byte, backwards, height)
                 });
                 self.explore.notice = result.is_none().then(|| "Text not found".into());
                 if let Some(byte) = result {
                     self.set_caret_byte(byte);
+                    if let Some(previous) = previous {
+                        let target = self.current_place();
+                        self.record_navigation(Navigation::New, previous, &target);
+                    }
                 }
                 return;
             }
@@ -831,6 +829,10 @@ impl App {
                 self.explore.set_line(line, self.explore_height());
             }
             self.set_caret_byte(byte);
+            if let Some(previous) = previous {
+                let target = self.current_place();
+                self.record_navigation(Navigation::New, previous, &target);
+            }
         }
     }
 
@@ -1039,6 +1041,8 @@ impl App {
                 self.explore.top = 0;
                 self.explore.folds.clear();
                 self.explore.query.clear();
+                self.explore.query_pattern = None;
+                self.explore.highlight_search = false;
                 MajorMode::Explore
             }
         };

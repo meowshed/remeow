@@ -149,6 +149,7 @@ c                        directive
 d                        workspace_detach
 e                        caret_word_end
 f                        caret_find
+g /                      source_search_backward
 g D                      lsp_context
 g E                      caret_big_word_end_previous
 g I                      jump_forward

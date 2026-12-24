@@ -1047,6 +1047,38 @@ mod tests {
     }
 
     #[test]
+    fn local_search_previews_regex_word_matches_and_preserves_query_during_find() {
+        let mut app = App::new("/demo", 100, 25);
+        let text = "alpha alphabet alpha beta alpha";
+        load(
+            &mut app,
+            vec![change("source.rs", "old\n", &format!("{text}\n"))],
+        );
+        keys(&mut app, "]cjj");
+        keys(&mut app, "*");
+        assert_eq!(app.caret_byte(Pane::Main), 15);
+        assert_eq!(app.source_search_matches(Pane::Main, text).len(), 3);
+        keys(&mut app, "fb");
+        key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        keys(&mut app, "n");
+        assert_eq!(app.caret_byte(Pane::Main), 26);
+        keys(&mut app, "/beta");
+        assert_eq!(app.source_search_matches(Pane::Main, text).len(), 1);
+        key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert_eq!(app.source_search_matches(Pane::Main, text).len(), 3);
+        keys(&mut app, "g/");
+        app.handle(Event::Paste(r"\balpha\b".into()));
+        key(&mut app, KeyCode::Char('r'), KeyModifiers::ALT);
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(app.caret_byte(Pane::Main), 15);
+        named(&mut app, "nohlsearch");
+        assert!(app.source_search_matches(Pane::Main, text).is_empty());
+        keys(&mut app, "n");
+        assert_eq!(app.caret_byte(Pane::Main), 0);
+        assert_eq!(app.source_search_matches(Pane::Main, text).len(), 3);
+    }
+
+    #[test]
     fn source_caret_flash_and_visual_yank_are_character_exact() {
         let mut app = App::new("/demo", 94, 14);
         load(
