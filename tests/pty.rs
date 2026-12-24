@@ -758,6 +758,44 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     assert_eq!(conversation.lines.len(), 2);
     assert!(!conversation.lines[1].receipt.as_ref().unwrap().acknowledged);
     assert_eq!(fs::read_to_string(base.join("wake-log"))?, already_notified);
+    let failed = conversation.lines[1].receipt.as_ref().unwrap();
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("AFTER_WAKE_FIXTURE")?;
+    fs::write(root.join("source"), "AFTER_WAKE_EXTRA_CHANGE\n")?;
+    let access = remeow::store::CommentAccess {
+        session: "default",
+        binding: failed.binding,
+        observed: &observation,
+    };
+    store
+        .post_comment(
+            &access,
+            &remeow::store::CommentPost {
+                id: "activity-fixture-reply".into(),
+                target: remeow::store::CommentTarget::General,
+                body: "UNREAD_ACTIVITY_REPLY".into(),
+                reply_to: None,
+                delivery_id: None,
+                artifacts: Vec::new(),
+            },
+        )
+        .map_err(io::Error::other)?;
+    terminal.expect_visible("!1 failed")?;
+    terminal.expect_visible("FS changed")?;
+    terminal.expect_visible("1 new")?;
+    terminal.send(b" da")?;
+    terminal.expect_visible("Workspace activity")?;
+    terminal.expect_visible("Delivery · 3 pending · 1 failed")?;
+    terminal.send(b"jjjj")?;
+    terminal.expect_visible("notification failed")?;
+    terminal.resize(40, 12)?;
+    terminal.expect_visible("Workspace activity")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("!1")?;
+    store
+        .acknowledge_message(&access, &failed.delivery_id)
+        .map_err(io::Error::other)?;
+    terminal.expect_hidden("!1")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()

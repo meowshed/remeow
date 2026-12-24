@@ -149,6 +149,23 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
             },
         );
     }
+    if width >= 32 {
+        let progress = app.review_progress_label();
+        let suffix_width = Line::raw(progress.as_str()).width() as u16 + 3;
+        if suffix_width < width {
+            let text = lines[0].to_string();
+            let path = if Line::raw(text.as_str()).width() <= usize::from(width - suffix_width) {
+                text
+            } else {
+                let path = review.files.get(app.review.cursor().file).map_or_else(
+                    || display_path(&app.workspace),
+                    |file| super::icons::Icons::new(app).path(&file.path),
+                );
+                super::suffix(&path, width - suffix_width)
+            };
+            lines[0] = Line::from(format!("{path} · {progress}"));
+        }
+    }
     if review.files.is_empty() {
         if !repository.comparison.workspace.is_directory() || repository.checkpoint.is_some() {
             lines.push(Line::from("No changed files"));
@@ -959,6 +976,77 @@ mod tests {
         assert_eq!(app.review.cursor().row, Row::Hunk(0));
         named(&mut app, "review_first");
         assert_eq!(app.review.cursor(), Cursor::default());
+    }
+
+    #[test]
+    fn review_progress_counts_entire_comparison_across_folds_filters_and_refresh() {
+        let mut app = App::new("/demo", 100, 24);
+        let changes = |after: &str| {
+            let mut missing = change("z.rs", "old\n", "new\n");
+            missing.kind = ChangeKind::Unavailable;
+            missing.provenance.incomplete = true;
+            missing.working = Some(FileVersion {
+                mode: Some(FileMode::Regular),
+                content: Content::Unavailable(crate::vcs::Unavailable::Unreadable),
+            });
+            vec![
+                change("a.rs", "old\n", after),
+                change("b.rs", "before\n", "after\n"),
+                missing,
+            ]
+        };
+        load(&mut app, changes("new\n"));
+        keys(&mut app, "]ca");
+        let progress = app.review.progress();
+        assert_eq!(
+            (
+                progress.files,
+                progress.hunks,
+                progress.reviewed_files,
+                progress.reviewed_hunks,
+                progress.unavailable_files
+            ),
+            (3, 2, 1, 1, 1)
+        );
+        assert!(render(&app, 100, 24).contains("1/3 files · 1/2 hunks"));
+        keys(&mut app, " df");
+        let limited = app.review.progress();
+        assert_eq!(
+            (
+                limited.hidden_files,
+                limited.hidden_hunks,
+                limited.reviewed_hunks
+            ),
+            (2, 1, 1)
+        );
+        keys(&mut app, " df");
+        let review = Arc::clone(&app.repository.as_ref().unwrap().review);
+        app.review.filter_risk(
+            &review,
+            Some(crate::review::RiskFilter {
+                rows: std::collections::BTreeMap::from([(
+                    1,
+                    std::collections::BTreeSet::from([0]),
+                )]),
+                order: None,
+            }),
+            20,
+        );
+        let filtered = app.review.progress();
+        assert_eq!(
+            (
+                filtered.hidden_files,
+                filtered.hidden_hunks,
+                filtered.reviewed_hunks
+            ),
+            (2, 1, 1)
+        );
+        load(&mut app, changes("replaced\n"));
+        assert_eq!(app.review.progress().reviewed_hunks, 0);
+        named(&mut app, "activity");
+        assert!(render(&app, 100, 24).contains("Workspace activity"));
+        key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(app.modal.is_none());
     }
 
     #[test]

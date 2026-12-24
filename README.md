@@ -97,6 +97,11 @@ checked. See [revision checks](project/specs/SPC-0040-revision-checks.md).
 Press `S` to preview and queue a task or review for the bound agent.
 Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
 
+Use Leader `da` or `:activity` to inspect review progress, workspace
+freshness, unread threads, pending deliveries, failed notifications, and
+recent workbench notices. Leader `di` shows the exact comparison endpoints.
+See [live worktree status](project/specs/SPC-0039-live-worktree-status.md).
+
 Use `Tab` to review changes since a handoff or a saved filesystem
 checkpoint. Leader `b` chooses the comparison and Leader `C` creates a
 named checkpoint. See [checkpoint comparison](project/specs/SPC-0016-checkpoint-comparison.md).

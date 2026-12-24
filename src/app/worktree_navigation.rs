@@ -112,6 +112,8 @@ pub(super) struct Bookmark {
     thread: Option<i64>,
     #[serde(default)]
     pub(super) context_label: String,
+    #[serde(default)]
+    activity: Vec<super::activity::Notice>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -335,6 +337,7 @@ impl App {
     }
 
     pub(crate) fn remember_worktree(&mut self) {
+        self.capture_activity();
         if self.sessions.detached
             || self.navigation.source.is_some()
             || self.explore.read.is_some()
@@ -408,6 +411,7 @@ impl App {
             drawer: self.drawer,
             context: self.context,
             context_label: self.worktree_context(),
+            activity: self.activity.saved(),
             thread: match &self.modal {
                 Some(Modal::Conversation(conversations::Dialog::Thread { id, .. })) => Some(*id),
                 _ => None,
@@ -431,6 +435,7 @@ impl App {
             return;
         };
         self.navigation.remember(saved.clone());
+        self.activity.restore(saved.activity.clone());
         self.sidebar = saved.sidebar;
         self.paired_requested = saved.paired;
         self.drawer = saved.drawer;

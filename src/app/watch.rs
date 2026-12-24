@@ -154,6 +154,18 @@ impl Monitor {
         self.signals.pending.lock().unwrap().status()
     }
 
+    pub(crate) fn service_label(&self) -> &'static str {
+        if self.restart_required() {
+            "watcher disconnected; refresh to reconnect"
+        } else if self._remote.is_some() {
+            "shared daemon watcher"
+        } else if self._watcher.is_some() {
+            "local watcher"
+        } else {
+            "manual refresh"
+        }
+    }
+
     pub(crate) fn observation(&self) -> Observation {
         let pending = self.signals.pending.lock().unwrap();
         Observation {

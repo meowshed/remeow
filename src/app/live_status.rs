@@ -283,6 +283,14 @@ impl LiveStatus {
             .find(|entry| &entry.workspace == workspace)
     }
 
+    pub(crate) fn inbox(
+        &self,
+        workspace: &Workspace,
+    ) -> Option<(&WorkspaceInbox, Option<u64>, bool)> {
+        let entry = self.entry(workspace)?;
+        Some((entry.inbox.as_ref()?, entry.inbox_at, entry.inbox_stale))
+    }
+
     pub fn badge(&self, workspace: &Workspace) -> Option<String> {
         self.entry(workspace)?.badge()
     }

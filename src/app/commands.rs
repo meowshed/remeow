@@ -23,6 +23,9 @@ impl App {
         if command == Command::Quit || command == Command::Cancel {
             return true;
         }
+        if let Some(available) = self.activity_available(command) {
+            return available;
+        }
         if command == Command::PreviousWorktree
             && matches!(
                 self.modal,
@@ -289,6 +292,7 @@ impl App {
             self.hits = HitMap::default();
             return update;
         }
+        self.capture_activity();
         let repeatable = self.caret_context()
             && matches!(
                 action.command,
@@ -430,6 +434,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if let Some(update) = self.activity_action(&action) {
+            self.hits = HitMap::default();
+            return update;
         }
         if let Some(update) = self.artifacts_action(&action) {
             self.hits = HitMap::default();

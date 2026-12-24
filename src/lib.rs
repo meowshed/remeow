@@ -508,6 +508,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             },
             Ok(RuntimeEvent::Render) => {
                 language_clients.sync(&mut app);
+                app.capture_activity();
                 if let Err(error) =
                     terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
                 {

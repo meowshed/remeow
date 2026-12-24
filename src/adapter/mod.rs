@@ -137,18 +137,57 @@ pub(crate) async fn notify_queued(
     } else {
         lifecycle.review_wake_profile.as_ref()?;
     }
-    let Some(path) = binding.observation.target.fields.get("observation_file") else {
-        return Some("Queued for pickup · reconnect the agent to enable notification".into());
+    let recipient = binding.id;
+    let ticket = tokio::task::spawn_blocking({
+        let workspace = workspace.clone();
+        let delivery = delivery.clone();
+        move || {
+            Store::open(&workspace)?.begin_notification(DEFAULT_SESSION, recipient, &delivery, chat)
+        }
+    })
+    .await;
+    let ticket = match ticket {
+        Ok(Ok(Some(ticket))) => ticket,
+        Ok(Ok(None)) => return Some("Delivery is no longer pending for this binding".into()),
+        Ok(Err(error)) => {
+            return Some(format!(
+                "Queued for pickup · could not record notification · {error:#}"
+            ));
+        }
+        Err(error) => {
+            return Some(format!(
+                "Queued for pickup · could not record notification · {error}"
+            ));
+        }
     };
-    let request = HostRequest {
-        observation: workspace.root.join(path),
-        workspace,
-        binding: binding.id,
-        delivery: Some(delivery),
+    let result = if let Some(path) = binding.observation.target.fields.get("observation_file") {
+        HostRequest {
+            observation: workspace.root.join(path),
+            workspace: workspace.clone(),
+            binding: recipient,
+            delivery: Some(delivery),
+        }
+        .run(settings, cancel)
+        .await
+    } else {
+        Err(anyhow::anyhow!(
+            "reconnect the agent to enable notification"
+        ))
     };
-    Some(match request.run(settings, cancel).await {
-        Ok(()) => "Wake requested · awaiting acknowledgement".into(),
-        Err(error) => format!("Queued for pickup · notification unavailable · {error:#}"),
+    let failure = result.err().map(|error| format!("{error:#}"));
+    let saved = tokio::task::spawn_blocking({
+        let failure = failure.clone();
+        move || Store::open(&workspace)?.finish_notification(ticket, failure.as_deref())
+    })
+    .await;
+    let notice = match failure {
+        Some(error) => format!("Queued for pickup · notification unavailable · {error}"),
+        None => "Wake requested · awaiting acknowledgement".into(),
+    };
+    Some(match saved {
+        Ok(Ok(())) => notice,
+        Ok(Err(error)) => format!("{notice} · notification result could not be saved · {error:#}"),
+        Err(error) => format!("{notice} · notification result could not be saved · {error}"),
     })
 }
 

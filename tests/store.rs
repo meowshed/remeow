@@ -383,7 +383,8 @@ fn agent_binding_schema_upgrade_keeps_earlier_review_state() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE workspace_session;
+        "DROP TABLE receiver_notification;
+         DROP TABLE workspace_session;
          DROP TABLE tui_named_navigation;
          DROP TABLE tui_navigation;
          DROP TABLE tracker_cache;
@@ -684,7 +685,8 @@ fn editor_images_remain_file_scoped_after_migration_and_retention() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE tui_named_navigation;
+        "DROP TABLE receiver_notification;
+         DROP TABLE tui_named_navigation;
          ALTER TABLE snapshot DROP COLUMN editor_image;
          PRAGMA user_version = 12;",
     )
@@ -1256,7 +1258,8 @@ fn migrating_review_state_creates_one_thread_per_existing_directive() {
     drop(store);
     let old = rusqlite::Connection::open(database).unwrap();
     old.execute_batch(
-        "DROP TABLE workspace_session;
+        "DROP TABLE receiver_notification;
+         DROP TABLE workspace_session;
          DROP TABLE tui_named_navigation;
          DROP TABLE tui_navigation;
          DROP TABLE tracker_cache;

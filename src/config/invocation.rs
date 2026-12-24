@@ -80,6 +80,7 @@ impl Command {
             | Self::ShowReference
             | Self::Artifact
             | Self::DrawerItem
+            | Self::ActivitySelect
             | Self::WorkspaceSessionRow => ArgumentKind::Number,
             Self::ReviewScroll => ArgumentKind::Signed,
             Self::ReviewRange => ArgumentKind::Range,

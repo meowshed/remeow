@@ -2,7 +2,7 @@
 id: SPC-0017
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-0029]
 ---
 
@@ -105,3 +105,9 @@ settings = config(command_profiles = [
 Disconnected or stale recipients leave their existing deliveries pending.
 A bad profile or failed wake reports its error and the recorded delivery stays
 available to the original receiver.
+
+Native chat notification attempts, including an explicit retry, record their
+latest generation, observation time and outcome in the same worktree store.
+The [activity view](SPC-0039-live-worktree-status.md) exposes failed or
+uncertain notifications until receipt acknowledgement or a subsequent
+successful notification. Notification success does not acknowledge a message.
