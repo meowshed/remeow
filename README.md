@@ -55,8 +55,10 @@ In Markdown use Leader `o` for the outline, `:pin_section` to keep a
 section in the next handoff and Leader `A` to preview section acceptance.
 See [Markdown review](project/specs/SPC-0031-markdown-review.md).
 Use Leader `/` for live grep and `Ctrl-s` to switch between source, changed
-files, diff lines and directives. `Ctrl-q` sends the current results to the
-[Quickfix drawer](project/specs/SPC-0028-search-and-quickfix.md).
+files, diff lines, directives and threads. Alt-c toggles case sensitivity,
+Alt-r toggles literal search, and Tab toggles preview. Ctrl-x marks results,
+Alt-a marks all received results, and Ctrl-q sends the marked subset (or all
+received results) to the [Quickfix drawer](project/specs/SPC-0028-search-and-quickfix.md).
 Use `:lsp_start` on a current file to approve a configured language server.
 `gd` opens definitions, `gD` opens them in Context, and Leader `s` finds
 workspace symbols. See [language servers](project/specs/SPC-0029-language-server.md).

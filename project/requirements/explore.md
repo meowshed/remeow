@@ -115,3 +115,22 @@ ReMeow MUST provide an opt-in Nerd Fonts glyph set with normal configuration
 precedence, predictable terminal cell widths and usable default labels.
 
 Verification and scope are specified in [#204](https://github.com/meowshed/remeow/issues/204).
+
+## REQ-0071
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#215](https://github.com/meowshed/remeow/issues/215)
+- tests: [src/app/composer.rs, src/app/tests.rs, src/app/search/provider.rs, tests/pty.rs]
+
+ReMeow MUST provide a grapheme-safe editable query for prompts and source
+pickers, display the active search scope and matching mode, and retain
+recent queries within the worktree session. Results MUST retain their
+identity and validated source coordinate through incremental arrivals and
+query cancellation. Explicit marks MUST support source pin subsets and
+Quickfix subsets. Narrow layouts MUST provide an accessible preview toggle.
+
+Verification and scope are specified in
+[#215](https://github.com/meowshed/remeow/issues/215).

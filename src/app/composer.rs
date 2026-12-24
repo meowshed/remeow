@@ -77,7 +77,7 @@ impl Composer {
             .push_back((body.to_owned(), self.cursor(body), self.anchor));
     }
 
-    fn replace(&mut self, body: &mut String, range: Range<usize>, value: &str) {
+    pub(crate) fn replace(&mut self, body: &mut String, range: Range<usize>, value: &str) {
         if range.is_empty() && value.is_empty() {
             return;
         }
@@ -96,14 +96,22 @@ impl Composer {
     }
 
     pub(crate) fn paste(&mut self, body: &mut String, value: &str) {
+        self.paste_mode(body, value, MAX_INSTRUCTION_BYTES, true);
+    }
+
+    pub(crate) fn paste_single(&mut self, body: &mut String, value: &str, limit: usize) {
+        self.paste_mode(body, value, limit, false);
+    }
+
+    fn paste_mode(&mut self, body: &mut String, value: &str, limit: usize, multiline: bool) {
         let cursor = self.cursor(body);
         let range = self.selection(body).unwrap_or(cursor..cursor);
-        let remaining = MAX_INSTRUCTION_BYTES.saturating_sub(body.len() - range.len());
+        let remaining = limit.saturating_sub(body.len() - range.len());
         let clean: String = value
             .replace("\r\n", "\n")
             .replace('\r', "\n")
             .chars()
-            .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
+            .filter(|ch| !ch.is_control() || (multiline && matches!(ch, '\n' | '\t')))
             .collect();
         let length = boundaries(&clean)
             .take_while(|byte| *byte <= remaining)
@@ -115,12 +123,26 @@ impl Composer {
     }
 
     pub(crate) fn edit(&mut self, body: &mut String, key: KeyEvent) -> bool {
+        self.edit_mode(body, key, MAX_INSTRUCTION_BYTES, true)
+    }
+
+    pub(crate) fn edit_single(&mut self, body: &mut String, key: KeyEvent, limit: usize) -> bool {
+        self.edit_mode(body, key, limit, false)
+    }
+
+    fn edit_mode(
+        &mut self,
+        body: &mut String,
+        key: KeyEvent,
+        limit: usize,
+        multiline: bool,
+    ) -> bool {
         let cursor = self.cursor(body);
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if key.code == KeyCode::Enter && alt {
-            self.paste(body, "\n");
+        if key.code == KeyCode::Enter && alt && multiline {
+            self.paste_mode(body, "\n", limit, true);
             return true;
         }
         if control && key.code == KeyCode::Char('z') {
@@ -151,7 +173,7 @@ impl Composer {
         if !control && !alt {
             match key.code {
                 KeyCode::Char(ch) if !ch.is_control() => {
-                    self.paste(body, ch.encode_utf8(&mut [0; 4]));
+                    self.paste_mode(body, ch.encode_utf8(&mut [0; 4]), limit, multiline);
                     return true;
                 }
                 KeyCode::Backspace | KeyCode::Delete => {
@@ -209,7 +231,7 @@ impl Composer {
                     end
                 }
             }
-            KeyCode::Up | KeyCode::Down => {
+            KeyCode::Up | KeyCode::Down if multiline => {
                 let column = *self
                     .column
                     .get_or_insert_with(|| body[start..cursor].graphemes(true).count());
@@ -241,6 +263,16 @@ impl Composer {
         if !matches!(key.code, KeyCode::Up | KeyCode::Down) {
             self.column = None;
         }
+        let target = if target < cursor {
+            boundaries(body)
+                .take_while(|byte| *byte <= target)
+                .last()
+                .unwrap_or(0)
+        } else {
+            boundaries(body)
+                .find(|byte| *byte >= target)
+                .unwrap_or(body.len())
+        };
         self.cursor = Some(target);
         true
     }
@@ -687,6 +719,37 @@ mod tests {
         editor.paste(&mut body, "extra");
         assert_eq!(body.len(), MAX_INSTRUCTION_BYTES);
         assert!(!editor.edit(&mut body, key(KeyCode::F(1), KeyModifiers::NONE)));
+    }
+
+    #[test]
+    fn single_line_picker_edits_clusters_and_rejects_line_breaks() {
+        let mut editor = Composer::default();
+        let mut body = String::new();
+        editor.paste_single(&mut body, "e\u{301}🙂\nfile", 256);
+        assert_eq!(body, "e\u{301}🙂file");
+        editor.edit_single(
+            &mut body,
+            KeyEvent::new(KeyCode::Home, KeyModifiers::NONE),
+            256,
+        );
+        editor.edit_single(
+            &mut body,
+            KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT),
+            256,
+        );
+        editor.paste_single(&mut body, "x", 256);
+        assert_eq!(body, "x🙂file");
+        editor.edit_single(
+            &mut body,
+            KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL),
+            256,
+        );
+        assert_eq!(body, "e\u{301}🙂file");
+        assert!(!editor.edit_single(
+            &mut body,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT),
+            256
+        ));
     }
 
     #[test]

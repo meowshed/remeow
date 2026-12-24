@@ -29,6 +29,7 @@ pub(crate) enum Scope {
     Changed,
     Diff,
     Directives,
+    Threads,
     Symbols,
 }
 
@@ -40,8 +41,13 @@ impl Scope {
             Self::Changed => "Live grep · Changed files",
             Self::Diff => "Live grep · Diff only",
             Self::Directives => "Live grep · Directives",
+            Self::Threads => "Live grep · Threads",
             Self::Symbols => "Workspace symbols",
         }
+    }
+
+    pub(crate) fn is_text(self) -> bool {
+        !matches!(self, Self::Files | Self::Symbols)
     }
 
     pub(super) fn next(self) -> Self {
@@ -49,10 +55,34 @@ impl Scope {
             Self::Repo => Self::Changed,
             Self::Changed => Self::Diff,
             Self::Diff => Self::Directives,
-            Self::Directives => Self::Repo,
+            Self::Directives => Self::Threads,
+            Self::Threads => Self::Repo,
             _ => self,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Options {
+    pub case_sensitive: bool,
+    pub literal: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            case_sensitive: true,
+            literal: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Identity {
+    Live(PathBuf, Option<usize>, usize, Option<blake3::Hash>),
+    Diff(PathBuf, Side, usize, usize, WorkspaceVersion),
+    Directive(String),
+    Thread(i64),
 }
 
 #[derive(Clone)]
@@ -82,12 +112,39 @@ pub(crate) enum Location {
         path: PathBuf,
         line: Option<usize>,
     },
+    Thread {
+        id: i64,
+        path: PathBuf,
+        line: Option<usize>,
+    },
 }
 
 impl Location {
+    pub(crate) fn identity(&self) -> Identity {
+        match self {
+            Self::Live {
+                path,
+                line,
+                byte,
+                identity,
+            } => Identity::Live(path.clone(), *line, *byte, *identity),
+            Self::Diff {
+                side,
+                line,
+                byte,
+                version,
+                ..
+            } => Identity::Diff(self.path().to_owned(), *side, *line, *byte, *version),
+            Self::Directive { id, .. } => Identity::Directive(id.clone()),
+            Self::Thread { id, .. } => Identity::Thread(*id),
+        }
+    }
+
     pub(crate) fn path(&self) -> &std::path::Path {
         match self {
-            Self::Live { path, .. } | Self::Directive { path, .. } => path,
+            Self::Live { path, .. } | Self::Directive { path, .. } | Self::Thread { path, .. } => {
+                path
+            }
             Self::Diff {
                 file,
                 side: Side::Base,
@@ -110,6 +167,13 @@ impl Location {
                 format!("{mark} {}", line_label(path, Some(*line)))
             }
             Self::Directive { id, path, line } => format!("{id} {}", line_label(path, *line)),
+            Self::Thread { id, path, line } => {
+                if *id == crate::store::GENERAL_THREAD {
+                    "General".into()
+                } else {
+                    format!("#{id} {}", line_label(path, *line))
+                }
+            }
         }
     }
 }
@@ -126,6 +190,7 @@ pub(crate) struct Query {
     pub id: u64,
     pub scope: Scope,
     pub query: String,
+    pub options: Options,
     pub workspace: Workspace,
     pub files: Arc<[PathBuf]>,
     pub review: Arc<Review>,
@@ -234,7 +299,13 @@ impl Query {
             _ if self.query.is_empty() => return Ok(()),
             _ => {}
         }
-        let pattern = RegexBuilder::new(&self.query)
+        let expression = if self.options.literal {
+            regex::escape(&self.query)
+        } else {
+            self.query.clone()
+        };
+        let pattern = RegexBuilder::new(&expression)
+            .case_insensitive(!self.options.case_sensitive)
             .size_limit(1024 * 1024)
             .dfa_size_limit(1024 * 1024)
             .build()
@@ -249,6 +320,7 @@ impl Query {
                 self.diff(&pattern, cancel, output);
                 Ok(())
             }
+            Scope::Threads => self.threads(&pattern, cancel, output),
             Scope::Directives => {
                 for (location, text) in &self.notes {
                     if cancel.is_cancelled() {
@@ -264,6 +336,78 @@ impl Query {
             }
             _ => unreachable!("scope handled before compiling the pattern"),
         }
+    }
+
+    fn threads(
+        &self,
+        pattern: &Regex,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
+        use crate::store::{DEFAULT_SESSION, Store};
+        let Some(store) = Store::existing(&self.workspace).map_err(io::Error::other)? else {
+            return Ok(());
+        };
+        let mut after = 0;
+        let mut bytes = 0;
+        loop {
+            let threads = store
+                .threads(DEFAULT_SESSION, after, 128)
+                .map_err(io::Error::other)?;
+            if threads.is_empty() || cancel.is_cancelled() {
+                break;
+            }
+            for thread in threads {
+                after = thread.id;
+                let mut message_after = 0;
+                let location = thread
+                    .confirmed_anchor
+                    .as_ref()
+                    .map(|anchor| &anchor.location);
+                let path = location
+                    .and_then(|location| location.path.to_native().ok())
+                    .unwrap_or_default();
+                let line = location.and_then(|location| {
+                    location
+                        .range
+                        .map(|range| range.start.saturating_sub(1) as usize)
+                });
+                'messages: loop {
+                    if cancel.is_cancelled() {
+                        return Ok(());
+                    }
+                    let messages = store
+                        .thread_messages(DEFAULT_SESSION, thread.id, message_after, 128)
+                        .map_err(io::Error::other)?;
+                    if messages.is_empty() {
+                        break;
+                    }
+                    for message in messages {
+                        message_after = message.id;
+                        bytes += message.body.len();
+                        if bytes > BYTE_LIMIT {
+                            output.scan_limit = true;
+                            return Ok(());
+                        }
+                        if let Some(text) = message.body.lines().find(|line| pattern.is_match(line))
+                        {
+                            if !output.push(
+                                Location::Thread {
+                                    id: thread.id,
+                                    path: path.clone(),
+                                    line,
+                                },
+                                text,
+                            ) {
+                                return Ok(());
+                            }
+                            break 'messages;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn fuzzy(&self, cancel: &CancellationToken, output: &mut Output<impl FnMut(Batch)>) {
@@ -501,6 +645,7 @@ mod tests {
             id: 2,
             scope: Scope::Repo,
             query: "needle".into(),
+            options: Options::default(),
             workspace,
             files,
             review,
@@ -582,6 +727,20 @@ mod tests {
     }
 
     #[test]
+    fn literal_and_case_controls_apply_to_the_same_source_coordinates() {
+        let (_temp, mut query, _) = fixture();
+        query.scope = Scope::Repo;
+        query.query = "NEEDLE".into();
+        query.options.case_sensitive = false;
+        assert!(!collect(query).0.is_empty());
+        let (_temp, mut query, _) = fixture();
+        query.scope = Scope::Repo;
+        query.query = "[".into();
+        query.options.literal = true;
+        assert!(matches!(collect(query), (rows, Status::Ready { .. }) if rows.is_empty()));
+    }
+
+    #[test]
     fn empty_invalid_bounded_and_cancelled_queries_have_distinct_outcomes() {
         let (temp, mut query, _) = fixture();
         query.query = String::new();
@@ -607,6 +766,7 @@ mod tests {
                 files: Arc::clone(&query.files),
                 notes: Vec::new(),
                 query: query.query.clone(),
+                options: query.options,
                 scope: query.scope,
                 id: query.id,
                 file_scope: None,

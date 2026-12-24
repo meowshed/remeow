@@ -2,8 +2,8 @@
 id: SPC-0028
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0016]
+revised: 2026-12-24
+states: [REQ-0016, REQ-0071]
 ---
 
 # Search and Quickfix
@@ -11,7 +11,7 @@ states: [REQ-0016]
 ## Scope
 
 The shared picker searches file names, current source, review rows and saved
-directives in Explore and Review.
+directives and conversation messages in Explore and Review.
 
 ## Behaviour
 
@@ -20,7 +20,8 @@ matching prefers contiguous text and also accepts ordered letters from the
 path. Results show review marks for changed, accepted and needs-fix files.
 
 Leader `/` searches a case-sensitive Unicode regular expression one line at
-a time. `Ctrl-s` cycles the search scope.
+a time. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
+Alt-r toggles literal/regex matching. The picker displays its active mode.
 
 | Scope         | Search input                                                                                                                                                                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -28,21 +29,30 @@ a time. `Ctrl-s` cycles the search scope.
 | Changed files | Working files in that catalog and in the active comparison                                                                                                                     |
 | Diff only     | Removed and added rows on their respective sides of the active comparison, including folds and off-screen rows. The `Leader d f` filter limits this scope to the current file. |
 | Directives    | Stored directive text, including resolved directives. Each hit opens the directive history.                                                                                    |
+| Threads       | Saved conversation messages, including General and resolved code threads. Each hit opens its stable conversation.                                                              |
 
-Use the arrow keys to select a result. In wide terminals the preview shows
-source context with syntax styling where a parser is available. Enter opens the
+The query uses the shared [composer](SPC-0056-multiline-composer.md) in
+single-line mode. Left/Right, Home/End, Ctrl-word motions, Shift-selection,
+Delete, Ctrl-u, Ctrl-z and paste work at the query caret. Alt-Up and Alt-Down
+recall recent queries in the same scope during the worktree session.
+Use Up/Down, Ctrl-j/k or mouse selection to choose a result. In wide terminals the preview shows
+source context with syntax styling where a parser is available. Tab toggles
+preview; narrow terminals switch between the list and preview. Enter opens the
 result. `Ctrl-v` opens source in the Context Split where terminal width permits.
 A diff jump unfolds its target without changing the saved acceptance mark. A
 working-tree text result opens only if its observed contents still match. A diff
 result is actionable for its original comparison generation.
 
-`Ctrl-p` adds the selected current file or exact source line to the context
-basket once its preview is ready. Remeow verifies the source catalog and file
+Ctrl-x marks or unmarks the selected result; Alt-a toggles all received
+marks. `Ctrl-p` adds the selected current file or exact source line to the
+context basket once its preview is ready, or atomically adds the marked
+current-source subset after validating its source coordinates. Remeow verifies the source catalog and file
 contents before persisting the pin. The pinned excerpt can be included in the
 next handoff. Historical results retain their source side and can be inspected
 in a split or in Review.
 
-`Ctrl-q` copies the results currently received into Quickfix. `]q` and `[q`
+`Ctrl-q` copies the marked subset into Quickfix, or all results currently
+received when no mark is present. `]q` and `[q`
 cycle entries. The drawer also accepts Enter or mouse selection. Further
 searching leaves the saved list intact. `:quickfix_clear` returns the drawer
 to the directive list. Quickfix belongs to the current worktree and clears
@@ -58,8 +68,9 @@ In Git, the catalog lists tracked and nonignored untracked paths. In a plain
 folder it follows the Explore directory catalog and its ignore rules. Readers
 read up to 1 MiB per file without following symlinks. Live grep takes at most
 200 results and scans up to 100,000 paths or roughly 96 MiB of text per query.
-Search workers stream batches for the active input, preserve selection as the
-list grows and discard results from superseded queries. Leader `s` uses the active [language
+Search workers stream batches for the active input, preserve selected result
+identity when it survives an edited query, and discard results and previews
+from superseded queries. Leader `s` uses the active [language
 server](SPC-0029-language-server.md) when it supports workspace symbols.
 
 ## Failure paths

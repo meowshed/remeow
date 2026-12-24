@@ -1124,3 +1124,97 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
         Some("Thread anchor needs reattachment")
     );
 }
+
+#[test]
+fn picker_retains_result_identity_across_batches_and_rejects_old_queries() {
+    use super::search::{Batch, Hit, Location, Status, Work};
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    let hit = |name: &str| Hit {
+        location: Location::Live {
+            path: name.into(),
+            line: None,
+            byte: 0,
+            identity: None,
+        },
+        snippet: String::new(),
+    };
+    assert_eq!(named(&mut app, "find_files"), Update::Search(Work::Query));
+    let old = app.search.picker.as_ref().unwrap().id;
+    assert_eq!(
+        app.picker_batch(Batch::Hits(old, vec![hit("first.rs"), hit("second.rs")])),
+        Update::Search(Work::Preview)
+    );
+    input(&mut app, KeyCode::Down, KeyModifiers::NONE, Instant::now());
+    input(
+        &mut app,
+        KeyCode::Char('x'),
+        KeyModifiers::CONTROL,
+        Instant::now(),
+    );
+    assert!(
+        app.search
+            .picker
+            .as_ref()
+            .unwrap()
+            .is_marked(&hit("second.rs"))
+    );
+    assert_eq!(press(&mut app, 's'), Update::Search(Work::Query));
+    let current = app.search.picker.as_ref().unwrap().id;
+    assert_ne!(old, current);
+    assert_eq!(
+        app.picker_batch(Batch::Hits(old, vec![hit("stale.rs")])),
+        Update::Unchanged
+    );
+    assert_eq!(
+        app.picker_batch(Batch::Hits(current, vec![hit("some.rs")])),
+        Update::Search(Work::Preview)
+    );
+    assert_eq!(
+        app.picker_batch(Batch::Hits(current, vec![hit("second.rs")])),
+        Update::Search(Work::Preview)
+    );
+    let picker = app.search.picker.as_ref().unwrap();
+    assert_eq!(picker.selected, 1);
+    assert!(picker.is_marked(&picker.rows[1]));
+    app.picker_batch(Batch::Done(
+        current,
+        Status::Ready {
+            result_limit: false,
+            scan_limit: false,
+            skipped: 0,
+        },
+    ));
+    let row = render_buffer(&mut app)
+        .content()
+        .chunks(usize::from(app.width))
+        .position(|cells| {
+            cells
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .contains("some.rs")
+        })
+        .unwrap();
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        10,
+        row as u16,
+    );
+    assert_eq!(app.search.picker.as_ref().unwrap().selected, 0);
+    input(
+        &mut app,
+        KeyCode::Char('q'),
+        KeyModifiers::CONTROL,
+        Instant::now(),
+    );
+    assert_eq!(app.search.quickfix.as_ref().unwrap().len(), 1);
+    assert_eq!(
+        app.search.quickfix.as_ref().unwrap()[0].location.path(),
+        std::path::Path::new("second.rs")
+    );
+    assert_eq!(named(&mut app, "find_files"), Update::Search(Work::Query));
+    input(&mut app, KeyCode::Up, KeyModifiers::ALT, Instant::now());
+    assert_eq!(app.search.picker.as_ref().unwrap().query, "s");
+}

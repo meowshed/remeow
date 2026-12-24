@@ -4,7 +4,7 @@
 mod provider;
 pub(super) use provider::fuzzy_score;
 
-use std::{io, sync::Arc};
+use std::{collections::VecDeque, io, sync::Arc};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio_util::sync::CancellationToken;
@@ -24,7 +24,7 @@ use crate::{
     vcs::{Revision, Workspace},
 };
 
-pub(crate) use provider::{Batch, Hit, Location, Query, Scope, Status, run};
+pub(crate) use provider::{Batch, Hit, Identity, Location, Options, Query, Scope, Status, run};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Work {
@@ -37,12 +37,20 @@ pub(crate) struct State {
     sequence: u64,
     pub picker: Option<Picker>,
     pub quickfix: Option<Vec<Hit>>,
+    history: VecDeque<(Scope, String, Options)>,
 }
 
 pub(crate) struct Picker {
     pub id: u64,
     pub scope: Scope,
     pub query: String,
+    pub editor: super::composer::Composer,
+    pub options: Options,
+    pub marks: Vec<Identity>,
+    pub preview_toggled: bool,
+    preferred: Option<Identity>,
+    history_index: Option<usize>,
+    history_query: Option<(String, Options)>,
     pub rows: Vec<Hit>,
     pub selected: usize,
     pub status: Status,
@@ -51,6 +59,23 @@ pub(crate) struct Picker {
     pub notice: Option<&'static str>,
     open_when_ready: Option<bool>,
     cancel: CancellationToken,
+}
+
+impl Picker {
+    pub(crate) fn is_marked(&self, row: &Hit) -> bool {
+        self.marks.contains(&row.location.identity())
+    }
+    fn marked_rows(&self) -> Vec<Hit> {
+        if self.marks.is_empty() {
+            self.rows.clone()
+        } else {
+            self.rows
+                .iter()
+                .filter(|row| self.is_marked(row))
+                .cloned()
+                .collect()
+        }
+    }
 }
 
 impl Drop for Picker {
@@ -120,9 +145,9 @@ impl PreviewRequest {
                     pin,
                 })
             }
-            Location::Directive { .. } => Err(io::Error::other(
-                "Enter opens the saved directive and its replies",
-            )),
+            Location::Directive { .. } | Location::Thread { .. } => {
+                Err(io::Error::other("Enter opens the saved conversation"))
+            }
         }
     }
 }
@@ -130,7 +155,29 @@ impl PreviewRequest {
 impl App {
     pub(super) fn search_available(&self, command: Command) -> Option<bool> {
         if matches!(self.modal, Some(Modal::Picker)) {
-            return Some(command == Command::Help);
+            let picker = self.search.picker.as_ref()?;
+            return Some(match command {
+                Command::Help | Command::Choose | Command::PickerPreview => true,
+                Command::PickerScope | Command::PickerCase | Command::PickerLiteral => {
+                    picker.scope.is_text()
+                }
+                Command::PickerSplit | Command::PickerPin => {
+                    !matches!(picker.scope, Scope::Directives | Scope::Threads)
+                }
+                Command::PickerMove
+                | Command::PickerRow
+                | Command::PickerMark
+                | Command::PickerMarkRow
+                | Command::PickerAll
+                | Command::PickerQuickfix => !picker.rows.is_empty(),
+                Command::PickerOlderQuery => self
+                    .search
+                    .history
+                    .iter()
+                    .any(|(scope, _, _)| *scope == picker.scope),
+                Command::PickerNewerQuery => picker.history_index.is_some(),
+                _ => false,
+            });
         }
         if self.modal.is_some() && !matches!(self.modal, Some(Modal::Prompt(_))) {
             return None;
@@ -180,75 +227,227 @@ impl App {
         if !matches!(self.modal, Some(Modal::Picker)) {
             return None;
         }
+        let plain = |command| Invocation::plain(command);
+        let move_by = |step| Invocation {
+            command: Command::PickerMove,
+            argument: Argument::Signed(step),
+        };
+        let action = match (key.code, key.modifiers) {
+            (KeyCode::Up, _) | (KeyCode::Char('k'), KeyModifiers::CONTROL) => Some(move_by(-1)),
+            (KeyCode::Down, _) | (KeyCode::Char('j'), KeyModifiers::CONTROL) => Some(move_by(1)),
+            (KeyCode::PageUp, _) => Some(move_by(-10)),
+            (KeyCode::PageDown, _) => Some(move_by(10)),
+            (KeyCode::Enter, KeyModifiers::NONE) => Some(plain(Command::Choose)),
+            (KeyCode::Tab, KeyModifiers::NONE) => Some(plain(Command::PickerPreview)),
+            (KeyCode::Char('s'), KeyModifiers::CONTROL) => Some(plain(Command::PickerScope)),
+            (KeyCode::Char('v'), KeyModifiers::CONTROL) => Some(plain(Command::PickerSplit)),
+            (KeyCode::Char('p'), KeyModifiers::CONTROL) => Some(plain(Command::PickerPin)),
+            (KeyCode::Char('q'), KeyModifiers::CONTROL) => Some(plain(Command::PickerQuickfix)),
+            (KeyCode::Char('x'), KeyModifiers::CONTROL) => Some(plain(Command::PickerMark)),
+            (KeyCode::Char('a'), KeyModifiers::ALT) => Some(plain(Command::PickerAll)),
+            (KeyCode::Char('c'), KeyModifiers::ALT) => Some(plain(Command::PickerCase)),
+            (KeyCode::Char('r'), KeyModifiers::ALT) => Some(plain(Command::PickerLiteral)),
+            _ => None,
+        };
+        // Alt-up/down recall recent queries instead of moving the result caret.
+        let action = if key.modifiers == KeyModifiers::ALT && key.code == KeyCode::Up {
+            Some(plain(Command::PickerOlderQuery))
+        } else if key.modifiers == KeyModifiers::ALT && key.code == KeyCode::Down {
+            Some(plain(Command::PickerNewerQuery))
+        } else {
+            action
+        };
+        if let Some(action) = action {
+            return Some(self.invoke(action));
+        }
         let picker = self.search.picker.as_mut()?;
-        if key.modifiers == KeyModifiers::CONTROL {
-            return Some(match key.code {
-                KeyCode::Char('s') if picker.scope.next() != picker.scope => {
-                    let (scope, query) = (picker.scope.next(), picker.query.clone());
-                    self.start_picker(scope, query)
-                }
-                KeyCode::Char('v') => self.pick_location(true),
-                KeyCode::Char('p') => self.pick_pin(),
-                KeyCode::Char('q') if !picker.rows.is_empty() => {
-                    let rows = picker.rows.clone();
-                    let selected = picker.selected;
-                    self.close_picker();
-                    self.install_quickfix(rows, selected)
-                }
-                _ => Update::Unchanged,
-            });
+        let old = picker.query.clone();
+        if picker.editor.edit_single(&mut picker.query, key, 256) {
+            if old != picker.query {
+                picker.history_index = None;
+                picker.history_query = None;
+                return Some(self.restart_picker());
+            }
+            return Some(Update::Redraw);
         }
-        if !matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
-            return Some(Update::Unchanged);
+        Some(Update::Unchanged)
+    }
+
+    pub(super) fn picker_paste(&mut self, value: &str) -> Option<Update> {
+        let picker = self.search.picker.as_mut()?;
+        let old = picker.query.clone();
+        picker.editor.paste_single(&mut picker.query, value, 256);
+        if old == picker.query {
+            return Some(Update::Redraw);
         }
-        let update = match key.code {
-            KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
-                let step = match key.code {
-                    KeyCode::Up => -1,
-                    KeyCode::Down => 1,
-                    KeyCode::PageUp => -10,
-                    _ => 10,
-                };
+        picker.history_index = None;
+        picker.history_query = None;
+        Some(self.restart_picker())
+    }
+
+    pub(super) fn picker_action(&mut self, action: &Invocation) -> Option<Update> {
+        if !matches!(self.modal, Some(Modal::Picker)) {
+            return None;
+        }
+        let picker = self.search.picker.as_mut()?;
+        let update = match action.command {
+            Command::Choose => self.pick_location(false),
+            Command::PickerSplit => self.pick_location(true),
+            Command::PickerPin => self.pick_pin(),
+            Command::PickerQuickfix => {
                 let selected = picker
-                    .selected
-                    .saturating_add_signed(step)
-                    .min(picker.rows.len().saturating_sub(1));
-                if selected == picker.selected {
+                    .rows
+                    .get(picker.selected)
+                    .map(|row| row.location.identity());
+                let rows = picker.marked_rows();
+                let index = selected
+                    .and_then(|selected| {
+                        rows.iter()
+                            .position(|row| row.location.identity() == selected)
+                    })
+                    .unwrap_or(0);
+                if rows.is_empty() {
+                    return Some(Update::Unchanged);
+                }
+                self.close_picker();
+                self.install_quickfix(rows, index)
+            }
+            Command::PickerMove | Command::PickerRow => {
+                let selected = match action.argument {
+                    Argument::Signed(step) => picker.selected.saturating_add_signed(step),
+                    Argument::Number(index) => index.saturating_sub(1),
+                    _ => return Some(Update::Unchanged),
+                }
+                .min(picker.rows.len().saturating_sub(1));
+                if picker.selected == selected {
                     Update::Unchanged
                 } else {
                     picker.selected = selected;
+                    picker.preferred = None;
                     picker.preview = None;
                     picker.preview_ticket = None;
                     picker.notice = None;
                     Update::Search(Work::Preview)
                 }
             }
-            KeyCode::Enter => self.pick_location(false),
-            KeyCode::Backspace => {
-                let mut query = picker.query.clone();
-                query.pop();
-                let scope = picker.scope;
-                self.start_picker(scope, query)
+            Command::PickerMark | Command::PickerMarkRow => {
+                let index = if let Argument::Number(index) = action.argument {
+                    index.saturating_sub(1)
+                } else {
+                    picker.selected
+                };
+                if let Some(row) = picker.rows.get(index) {
+                    let key = row.location.identity();
+                    if let Some(index) = picker.marks.iter().position(|marked| *marked == key) {
+                        picker.marks.remove(index);
+                    } else {
+                        picker.marks.push(key);
+                    }
+                }
+                Update::Redraw
             }
-            KeyCode::Char(ch) if !ch.is_control() => {
-                return self.picker_paste(ch.encode_utf8(&mut [0; 4]));
+            Command::PickerAll => {
+                if !picker.rows.is_empty() && picker.rows.iter().all(|row| picker.is_marked(row)) {
+                    picker.marks.clear();
+                } else {
+                    picker.marks = picker
+                        .rows
+                        .iter()
+                        .map(|row| row.location.identity())
+                        .collect();
+                }
+                Update::Redraw
             }
-            _ => Update::Unchanged,
+            Command::PickerPreview => {
+                picker.preview_toggled = !picker.preview_toggled;
+                Update::Redraw
+            }
+            Command::PickerScope if picker.scope.next() != picker.scope => {
+                picker.scope = picker.scope.next();
+                picker.marks.clear();
+                picker.history_index = None;
+                self.restart_picker()
+            }
+            Command::PickerCase | Command::PickerLiteral if picker.scope.is_text() => {
+                if action.command == Command::PickerCase {
+                    picker.options.case_sensitive = !picker.options.case_sensitive;
+                } else {
+                    picker.options.literal = !picker.options.literal;
+                }
+                self.restart_picker()
+            }
+            Command::PickerOlderQuery | Command::PickerNewerQuery => {
+                self.recall_picker_query(action.command == Command::PickerOlderQuery)
+            }
+            _ => return None,
         };
         Some(update)
     }
 
-    pub(super) fn picker_paste(&mut self, value: &str) -> Option<Update> {
-        let picker = self.search.picker.as_ref()?;
-        let mut query = picker.query.clone();
-        for ch in value.chars().filter(|ch| !ch.is_control()) {
-            if query.len() + ch.len_utf8() > 256 {
-                break;
-            }
-            query.push(ch);
+    fn recall_picker_query(&mut self, older: bool) -> Update {
+        let Some(picker) = &mut self.search.picker else {
+            return Update::Unchanged;
+        };
+        let recent: Vec<_> = self
+            .search
+            .history
+            .iter()
+            .filter(|(scope, _, _)| *scope == picker.scope)
+            .collect();
+        if recent.is_empty() {
+            return Update::Unchanged;
         }
-        let scope = picker.scope;
-        Some(self.start_picker(scope, query))
+        if older {
+            if picker.history_index.is_none() {
+                picker.history_query = Some((picker.query.clone(), picker.options));
+            }
+            let index = picker
+                .history_index
+                .map_or(0, |index| (index + 1).min(recent.len() - 1));
+            picker.history_index = Some(index);
+            picker.query.clone_from(&recent[index].1);
+            picker.options = recent[index].2;
+        } else if let Some(index) = picker.history_index {
+            if let Some(index) = index.checked_sub(1) {
+                picker.history_index = Some(index);
+                picker.query.clone_from(&recent[index].1);
+                picker.options = recent[index].2;
+            } else {
+                picker.history_index = None;
+                if let Some((query, options)) = picker.history_query.take() {
+                    picker.query = query;
+                    picker.options = options;
+                }
+            }
+        } else {
+            return Update::Unchanged;
+        }
+        picker.editor = Default::default();
+        self.restart_picker()
+    }
+
+    fn restart_picker(&mut self) -> Update {
+        let Some(picker) = &mut self.search.picker else {
+            return Update::Unchanged;
+        };
+        self.search.sequence += 1;
+        picker.preferred = picker
+            .rows
+            .get(picker.selected)
+            .map(|row| row.location.identity())
+            .or(picker.preferred.take());
+        picker.cancel.cancel();
+        picker.cancel = CancellationToken::new();
+        picker.id = self.search.sequence;
+        picker.rows.clear();
+        picker.selected = 0;
+        picker.status = Status::Working;
+        picker.preview = None;
+        picker.preview_ticket = None;
+        picker.notice = None;
+        picker.open_when_ready = None;
+        self.hits = HitMap::default();
+        Update::Search(Work::Query)
     }
 
     fn start_picker(&mut self, scope: Scope, query: String) -> Update {
@@ -257,6 +456,13 @@ impl App {
             id: self.search.sequence,
             scope,
             query,
+            editor: Default::default(),
+            options: Options::default(),
+            marks: Vec::new(),
+            preview_toggled: false,
+            preferred: None,
+            history_index: None,
+            history_query: None,
             rows: Vec::new(),
             selected: 0,
             status: Status::Working,
@@ -275,7 +481,14 @@ impl App {
             self.modal = None;
             self.hits = HitMap::default();
         }
-        self.search.picker = None;
+        if let Some(picker) = self.search.picker.take()
+            && !picker.query.trim().is_empty()
+        {
+            let entry = (picker.scope, picker.query.clone(), picker.options);
+            self.search.history.retain(|saved| *saved != entry);
+            self.search.history.push_front(entry);
+            self.search.history.truncate(32);
+        }
     }
 
     pub(crate) fn picker_query(&self) -> Option<(Query, CancellationToken)> {
@@ -310,6 +523,7 @@ impl App {
                 id: picker.id,
                 scope: picker.scope,
                 query: picker.query.clone(),
+                options: picker.options,
                 workspace: view.comparison.workspace.clone(),
                 files: Arc::clone(&view.files),
                 review: Arc::clone(&view.review),
@@ -331,9 +545,22 @@ impl App {
             Batch::Hits(id, rows) if id == picker.id => {
                 let first = picker.rows.is_empty();
                 picker.rows.extend(rows);
+                let mut changed = first;
+                if let Some(preferred) = &picker.preferred
+                    && let Some(index) = picker
+                        .rows
+                        .iter()
+                        .position(|row| &row.location.identity() == preferred)
+                {
+                    picker.selected = index;
+                    picker.preferred = None;
+                    picker.preview = None;
+                    picker.preview_ticket = None;
+                    changed = true;
+                }
                 if let Some(context) = picker.open_when_ready.take() {
                     self.pick_location(context)
-                } else if first {
+                } else if changed {
                     Update::Search(Work::Preview)
                 } else {
                     Update::Redraw
@@ -341,6 +568,13 @@ impl App {
             }
             Batch::Done(id, status) if id == picker.id => {
                 picker.status = status;
+                picker.preferred = None;
+                picker.marks.retain(|marked| {
+                    picker
+                        .rows
+                        .iter()
+                        .any(|row| row.location.identity() == *marked)
+                });
                 picker.open_when_ready = None;
                 Update::Redraw
             }
@@ -372,7 +606,7 @@ impl App {
         let Some(picker) = &mut self.search.picker else {
             return Update::Unchanged;
         };
-        if context && picker.scope == Scope::Directives {
+        if context && matches!(picker.scope, Scope::Directives | Scope::Threads) {
             return Update::Unchanged;
         }
         let Some(row) = picker.rows.get(picker.selected).cloned() else {
@@ -389,6 +623,45 @@ impl App {
         let Some(picker) = &mut self.search.picker else {
             return Update::Unchanged;
         };
+        if !picker.marks.is_empty() {
+            let generation = self.repository.as_ref().map(|view| view.review.generation);
+            let selected: Option<Vec<_>> = picker
+                .marked_rows()
+                .into_iter()
+                .map(|row| match row.location {
+                    Location::Live {
+                        path,
+                        line,
+                        identity,
+                        ..
+                    } => Some(explore::SearchPin {
+                        path,
+                        line,
+                        identity,
+                    }),
+                    Location::Diff {
+                        file,
+                        side: Side::Current,
+                        line,
+                        version,
+                        ..
+                    } if Some(version) == generation => Some(explore::SearchPin {
+                        path: file.path.clone(),
+                        line: Some(line),
+                        identity: file.source_identity(Side::Current),
+                    }),
+                    _ => None,
+                })
+                .collect();
+            if let Some(selected) = selected
+                && !selected.is_empty()
+            {
+                self.close_picker();
+                return Update::Explore(Request::AddSearchPins(selected));
+            }
+            picker.notice = Some("Mark only current source results to pin them together");
+            return Update::Redraw;
+        }
         if let Some(Ok(preview)) = &picker.preview
             && let Some(location) = &preview.pin
         {
@@ -475,6 +748,7 @@ impl App {
                 }
                 Update::Redraw
             }
+            Location::Thread { id, .. } => self.open_conversation(id),
             Location::Directive { id, .. } => self.invoke(Invocation {
                 command: Command::DirectiveThread,
                 argument: Argument::Text(id),

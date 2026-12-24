@@ -71,7 +71,9 @@ impl Command {
             | Self::SaveWorkspace
             | Self::ResumeWorkspace
             | Self::AgentConnect => ArgumentKind::OptionalText,
-            Self::ThreadCandidate
+            Self::PickerRow
+            | Self::PickerMarkRow
+            | Self::ThreadCandidate
             | Self::ReviewRow
             | Self::ResizeSidebar
             | Self::ResizeContext
@@ -88,7 +90,7 @@ impl Command {
             | Self::ActivitySelect
             | Self::HelpSelect
             | Self::WorkspaceSessionRow => ArgumentKind::Number,
-            Self::ReviewScroll => ArgumentKind::Signed,
+            Self::PickerMove | Self::ReviewScroll => ArgumentKind::Signed,
             Self::ReviewRange => ArgumentKind::Range,
             _ => ArgumentKind::None,
         }
@@ -139,7 +141,12 @@ impl Command {
             ArgumentKind::Number
                 if matches!(
                     self,
-                    Self::ReviewRow | Self::ChooseAgent | Self::SidebarFile | Self::DrawerItem
+                    Self::ReviewRow
+                        | Self::ChooseAgent
+                        | Self::SidebarFile
+                        | Self::DrawerItem
+                        | Self::PickerRow
+                        | Self::PickerMarkRow
                 ) =>
             {
                 " ROW"
