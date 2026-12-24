@@ -430,6 +430,13 @@ impl App {
         if command == Command::Cancel && self.cancel_conversation_draft() {
             return Update::Redraw;
         }
+        if matches!(command, Command::Close | Command::Cancel)
+            && self.chat.anchor_details
+            && let Some(update) = self.conversation_action(&action)
+        {
+            self.hits = HitMap::default();
+            return update;
+        }
         if command == Command::Cancel
             && let Some(Modal::ProtectionEvidence { selected, .. }) = &self.modal
         {

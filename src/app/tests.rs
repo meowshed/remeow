@@ -780,6 +780,9 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
         status: Status::default(),
         list: Some(ids.iter().map(|id| entry(*id)).collect()),
         room: None,
+        projected: None,
+        thread_generation: None,
+        candidates: None,
         error: None,
     };
     assert_eq!(named(&mut app, "thread invalid"), Update::Redraw);
@@ -824,6 +827,9 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
                 artifacts: Vec::new(),
             }],
         }),
+        projected: None,
+        thread_generation: None,
+        candidates: None,
         error: None,
     })));
     assert_eq!(
@@ -865,4 +871,256 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
         panic!("conversation remains open after cancelling a draft");
     };
     assert!(draft.is_none());
+}
+
+#[test]
+fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source() {
+    use super::directives::ProjectedThread;
+    use crate::{
+        packet::{LineRange, Location, RepoPath, Side as PacketSide},
+        review::{Cursor, Row, Side},
+        store::{ConversationPreview, Thread, ThreadState},
+    };
+
+    let mut app = review_app();
+    let review = Arc::clone(&app.repository.as_ref().unwrap().review);
+    let marker = |id, file: usize, side: Side, state, unread| {
+        let source = &review.files[file];
+        let identity = source.source_identity(side).unwrap();
+        let location = Location {
+            path: RepoPath::from_relative(&source.path).unwrap(),
+            range: Some(LineRange { start: 2, end: 2 }),
+            side: if side == Side::Current {
+                PacketSide::Current
+            } else {
+                PacketSide::Baseline
+            },
+            source_generation: format!("fixture:{identity}"),
+            symbol: None,
+            excerpt: None,
+            provenance: None,
+        };
+        ProjectedThread {
+            preview: ConversationPreview {
+                thread: Thread {
+                    id,
+                    session: Some("default".into()),
+                    directive_id: None,
+                    state,
+                    original_anchor: None,
+                    confirmed_anchor: None,
+                },
+                unread,
+            },
+            attached: Some(location),
+            path: Some(source.path.clone()),
+            identity: Some(identity),
+        }
+    };
+    app.chat.source_threads = vec![
+        marker(2, 0, Side::Base, ThreadState::Resolved, 0),
+        marker(3, 0, Side::Current, ThreadState::Open, 0),
+        marker(4, 0, Side::Current, ThreadState::Open, 1),
+        marker(5, 1, Side::Current, ThreadState::Open, 1),
+    ];
+    let file = &review.files[0];
+    assert_eq!(
+        app.thread_marker(&file.path, Side::Base, 1, file.source_identity(Side::Base)),
+        Some('✓')
+    );
+    assert_eq!(
+        app.thread_marker(
+            &file.path,
+            Side::Current,
+            1,
+            file.source_identity(Side::Current)
+        ),
+        Some('●')
+    );
+    assert_eq!(
+        app.thread_marker(
+            &file.path,
+            Side::Current,
+            0,
+            file.source_identity(Side::Current)
+        ),
+        None
+    );
+    assert_eq!(
+        app.thread_marker(
+            &file.path,
+            Side::Current,
+            1,
+            file.source_identity(Side::Base)
+        ),
+        None
+    );
+    let cursor = Cursor {
+        file: 0,
+        row: Row::File,
+    };
+    app.review.reveal(&review, cursor, Side::Current, 12);
+    named(&mut app, "review_toggle_fold");
+    assert!(app.review.folded(cursor));
+    assert_eq!(named(&mut app, "thread_source 3"), Update::Redraw);
+    assert!(!app.review.folded(cursor));
+    assert_eq!(app.source_position().as_deref(), Some("2:1"));
+    assert_eq!(
+        named(&mut app, "source_threads"),
+        Update::ConversationRefresh
+    );
+    let Some(Modal::Conversation(conversations::Dialog::List {
+        entries: Some(entries),
+        ..
+    })) = &app.modal
+    else {
+        panic!("expected overlapping threads")
+    };
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.thread.id)
+            .collect::<Vec<_>>(),
+        vec![3, 4]
+    );
+    press(&mut app, 'q');
+    assert_eq!(named(&mut app, "thread_next"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 0);
+    assert_eq!(named(&mut app, "thread_next"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 1);
+    assert_eq!(named(&mut app, "thread_previous"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 0);
+    assert_eq!(named(&mut app, "thread_unread_next"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 1);
+    assert_eq!(named(&mut app, "thread_unread_previous"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 0);
+    assert!(
+        matches!(named(&mut app, "thread_resolve 3"), Update::Conversation(request) if matches!(*request, conversations::Request::Resolution { id: 3, resolve: true, .. }))
+    );
+    assert!(
+        matches!(named(&mut app, "thread_resolve 2"), Update::Conversation(request) if matches!(*request, conversations::Request::Resolution { id: 2, resolve: false, .. }))
+    );
+    assert_eq!(named(&mut app, "thread_resolve 99"), Update::Redraw);
+    assert_eq!(named(&mut app, "thread_source 99"), Update::Redraw);
+    assert_eq!(
+        named(&mut app, "thread_anchor 4"),
+        Update::ConversationRefresh
+    );
+    assert!(app.chat.anchor_details);
+    press(&mut app, 'j');
+    press(&mut app, 'k');
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert!(!app.chat.anchor_details);
+    press(&mut app, 'q');
+    let mut unbound = marker(6, 2, Side::Current, ThreadState::Open, 0);
+    unbound.attached = None;
+    app.chat.source_threads.push(unbound);
+    assert_eq!(named(&mut app, "thread_source 6"), Update::Redraw);
+    assert_eq!(
+        app.chat.notice.as_deref(),
+        Some("Thread anchor needs reattachment")
+    );
+    assert_eq!(named(&mut app, "threads"), Update::ConversationRefresh);
+    for (filter, count) in [("Open", 4), ("Unread", 2), ("Unbound", 1), ("All", 5)] {
+        assert_eq!(
+            input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now()),
+            Update::ConversationRefresh
+        );
+        assert_eq!(app.chat.filter.label(), filter);
+        let Some(Modal::Conversation(conversations::Dialog::List {
+            entries: Some(entries),
+            ..
+        })) = &app.modal
+        else {
+            panic!("expected filtered thread list")
+        };
+        assert_eq!(entries.len(), count);
+    }
+    press(&mut app, 'q');
+    app.chat.source_threads.clear();
+    assert_eq!(named(&mut app, "thread_next"), Update::Redraw);
+    assert_eq!(
+        app.chat.notice.as_deref(),
+        Some("No attached threads match")
+    );
+}
+
+#[test]
+fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment() {
+    use super::{
+        conversations::{Reading, Status},
+        directives::{project_threads, thread_candidates},
+    };
+    use crate::{
+        packet::{LineRange, Location, RepoPath, Side},
+        store::{ConversationPreview, Thread, ThreadAnchor, ThreadState},
+    };
+    let mut app = review_app();
+    let comparison = Arc::make_mut(&mut app.repository.as_mut().unwrap().comparison);
+    comparison.changes[0].working.as_mut().unwrap().content =
+        Content::Text(Arc::from(b"shared\nshared\n".as_slice()));
+    let anchor = ThreadAnchor {
+        location: Location {
+            path: RepoPath::from_relative(&comparison.changes[0].path).unwrap(),
+            range: Some(LineRange { start: 5, end: 5 }),
+            side: Side::Current,
+            source_generation: "fixture:old".into(),
+            symbol: None,
+            excerpt: Some("shared\n".into()),
+            provenance: None,
+        },
+        evidence: None,
+    };
+    let preview = ConversationPreview {
+        thread: Thread {
+            id: 8,
+            session: Some("default".into()),
+            directive_id: None,
+            state: ThreadState::Open,
+            original_anchor: Some(anchor.clone()),
+            confirmed_anchor: Some(anchor),
+        },
+        unread: 1,
+    };
+    let cancellation = CancellationToken::new();
+    let projected = project_threads(
+        comparison,
+        std::slice::from_ref(&preview),
+        &[],
+        &cancellation,
+    );
+    assert!(projected[0].attached.is_none());
+    let candidates = thread_candidates(comparison, &preview.thread, &cancellation);
+    assert_eq!(candidates.len(), 2);
+    app.chat.source_threads = projected;
+    assert_eq!(
+        named(&mut app, "thread_anchor 8"),
+        Update::ConversationRefresh
+    );
+    let generation = app.repository.as_ref().unwrap().review.generation;
+    assert!(app.conversation_read(Ok(Reading {
+        review: None,
+        status: Status::default(),
+        list: None,
+        room: None,
+        projected: None,
+        thread_generation: Some(generation),
+        candidates: Some((8, candidates)),
+        error: None
+    })));
+    press(&mut app, 'j');
+    assert_eq!(app.chat.candidate, 1);
+    press(&mut app, 'k');
+    assert_eq!(app.chat.candidate, 0);
+    press(&mut app, 'j');
+    assert!(matches!(
+        input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now()),
+        Update::Explore(_)
+    ));
+    assert!(app.modal.is_none());
+    assert!(matches!(named(&mut app, "thread_source 8"), Update::Redraw));
+    assert_eq!(
+        app.chat.notice.as_deref(),
+        Some("Thread anchor needs reattachment")
+    );
 }

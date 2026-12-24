@@ -2451,3 +2451,72 @@ fn plain_directory_shares_agent_binding_comments_and_handoff_across_processes() 
     assert_eq!(String::from_utf8_lossy(&diff.stdout), "M design.md\n");
     assert!(!root.join(".git").exists());
 }
+
+#[test]
+fn standalone_thread_resolution_and_reattachment_preserve_original_evidence() {
+    use remeow::{
+        packet::{LineRange, Location, RepoPath, Side},
+        store::{DirectiveEvidence, ThreadAnchor},
+    };
+    let fixture = Fixture::new();
+    fixture.write("spec.md", b"# Spec\nNew section\n");
+    fixture.commit_all();
+    let mut store = fixture.store(Retention::default());
+    store.open_session("default", &fixture.baseline()).unwrap();
+    let original = ThreadAnchor {
+        location: Location {
+            path: RepoPath::from_relative(Path::new("spec.md")).unwrap(),
+            range: Some(LineRange { start: 1, end: 1 }),
+            side: Side::Current,
+            symbol: None,
+            source_generation: "fixture".into(),
+            excerpt: Some("# Spec".into()),
+            provenance: None,
+        },
+        evidence: Some(DirectiveEvidence {
+            document: "fixture".into(),
+            before: String::new(),
+            after: String::new(),
+            syntax_key: None,
+        }),
+    };
+    let id = store
+        .open_code_thread("default", &original, &message("Original question", None))
+        .unwrap();
+    let mut moved = original.clone();
+    moved.location.range = Some(LineRange { start: 2, end: 2 });
+    moved.location.excerpt = Some("New section".into());
+    store
+        .reattach_code_thread("default", id, &original, &moved)
+        .unwrap();
+    assert!(
+        store
+            .reattach_code_thread("default", id, &original, &moved)
+            .is_err()
+    );
+    store
+        .set_code_thread_state("default", id, ThreadState::Open, true)
+        .unwrap();
+    assert!(
+        store
+            .set_code_thread_state("default", id, ThreadState::Open, true)
+            .is_err()
+    );
+    let room = store.conversation("default", id).unwrap();
+    assert_eq!(room.thread.original_anchor, Some(original));
+    assert_eq!(room.thread.confirmed_anchor, Some(moved));
+    assert_eq!(room.thread.state, ThreadState::Resolved);
+    assert_eq!(room.lines[0].message.body, "Original question");
+    store
+        .set_code_thread_state("default", id, ThreadState::Resolved, false)
+        .unwrap();
+    assert_eq!(
+        store.conversation("default", id).unwrap().thread.state,
+        ThreadState::Open
+    );
+    assert!(
+        store
+            .set_code_thread_state("default", GENERAL_THREAD, ThreadState::Open, true)
+            .is_err()
+    );
+}

@@ -74,7 +74,9 @@ Bound agents can read incremental thread updates and post replies with
 Use `:references` to inspect requirements, specifications, task links and
 check evidence saved by an [external workflow](project/specs/SPC-0041-embedded-workflows.md).
 
-Use Leader `t` for General and code threads. Press `c` to write a message
+Use Leader `t` for General and code threads, `gc` for threads at the source
+caret and `]t` / `[t` to visit open threads. `]T` / `[T` visit unread threads.
+Press `c` to write a message
 for the bound agent. Replies appear in the open TUI. Leader `T` can focus
 the agent terminal through a configured host profile. See
 [worktree conversations](project/specs/SPC-0017-worktree-conversations.md).

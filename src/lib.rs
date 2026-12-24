@@ -1202,6 +1202,12 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     {
         let comparison = std::sync::Arc::clone(&repository.comparison);
         let version = app.directives.version;
+        let generation = repository.review.generation;
+        let previous = if app.chat.thread_generation == Some(generation) {
+            app.chat.source_threads.clone()
+        } else {
+            Vec::new()
+        };
         let ticket = runtime
             .workers
             .read_blocking(ReadKind::Conversation, move |cancel| {
@@ -1219,6 +1225,31 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
                         &cancel,
                     ));
                 }
+                reading.projected = Some(directives::project_threads(
+                    &comparison,
+                    reading.list.as_deref().unwrap_or_default(),
+                    &previous,
+                    &cancel,
+                ));
+                if let conversations::View::Thread { id, .. } = view {
+                    let candidates = reading
+                        .projected
+                        .as_ref()
+                        .and_then(|threads| {
+                            threads.iter().find(|thread| {
+                                thread.preview.thread.id == id && thread.attached.is_none()
+                            })
+                        })
+                        .map_or_else(Vec::new, |thread| {
+                            directives::thread_candidates(
+                                &comparison,
+                                &thread.preview.thread,
+                                &cancel,
+                            )
+                        });
+                    reading.candidates = Some((id, candidates));
+                }
+                reading.thread_generation = Some(generation);
                 Ok(ReadResult::ConversationRead(Box::new(reading)))
             });
         app.chat.poll = Some(ticket);

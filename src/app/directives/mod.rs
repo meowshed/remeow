@@ -10,8 +10,10 @@ use crate::{
     store::{ReviewMark, ReviewState},
 };
 use anyhow::{Context, Result};
+pub(crate) use storage::{
+    Candidate, Entry, ProjectedThread, Response, State, project_threads, thread_candidates,
+};
 pub use storage::{Capture, Draft, History, Request};
-pub(crate) use storage::{Entry, Response, State};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -409,6 +411,16 @@ impl App {
             range,
         )
         .map(|capture| capture.with_syntax(text, file.syntax(revision_side)))
+    }
+
+    pub(super) fn new_directive_here(&mut self) -> Update {
+        match self.directive_capture() {
+            Ok(capture) => {
+                self.modal = Some(Modal::DirectiveDraft(Box::new(Draft::new(capture))));
+            }
+            Err(error) => self.directives.notice = Some(error.to_string()),
+        }
+        Update::Redraw
     }
 
     pub(super) fn directive_action(&mut self, action: &Invocation) -> Option<Update> {

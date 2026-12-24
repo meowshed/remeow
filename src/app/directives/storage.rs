@@ -61,6 +61,13 @@ impl Capture {
         Ok(Self { location, evidence })
     }
 
+    pub(crate) fn thread_anchor(&self) -> crate::store::ThreadAnchor {
+        crate::store::ThreadAnchor {
+            location: self.location.clone(),
+            evidence: Some(self.evidence.clone()),
+        }
+    }
+
     pub(crate) fn with_syntax(mut self, text: &str, syntax: Option<&Syntax>) -> Self {
         if let Some(syntax) = syntax
             && let Some(range) = self.location.range
@@ -197,6 +204,90 @@ fn attach(
         return None;
     };
     Some(location)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ProjectedThread {
+    pub preview: crate::store::ConversationPreview,
+    pub attached: Option<Location>,
+    pub path: Option<PathBuf>,
+    pub identity: Option<blake3::Hash>,
+}
+
+/// Resolve both reviewer directives and agent-created code threads with the
+/// same attachment engine. Cache unchanged anchors within an observed source
+/// generation so polling for new replies does not reread their files.
+pub(crate) fn project_threads(
+    comparison: &Comparison,
+    previews: &[crate::store::ConversationPreview],
+    previous: &[ProjectedThread],
+    cancel: &CancellationToken,
+) -> Vec<ProjectedThread> {
+    let mut sources = HashMap::new();
+    let previous: HashMap<_, _> = previous
+        .iter()
+        .map(|thread| (thread.preview.thread.id, thread))
+        .collect();
+    let mut output = Vec::new();
+    for preview in previews {
+        if cancel.is_cancelled() {
+            break;
+        }
+        if let Some(old) = previous.get(&preview.thread.id)
+            && old.preview.thread.confirmed_anchor == preview.thread.confirmed_anchor
+        {
+            let mut projected = (**old).clone();
+            projected.preview = preview.clone();
+            output.push(projected);
+            continue;
+        }
+        let attached = preview.thread.confirmed_anchor.as_ref().and_then(|anchor| {
+            let AnchorProjection::Exact(location) = project_anchor(
+                comparison,
+                &anchor.location,
+                anchor.evidence.as_ref(),
+                &mut sources,
+                false,
+                cancel,
+            )?
+            else {
+                return None;
+            };
+            Some(location)
+        });
+        let path = attached
+            .as_ref()
+            .and_then(|location| location.path.to_native().ok());
+        let identity = attached
+            .as_ref()
+            .and_then(|location| location.source_generation.rsplit_once(':'))
+            .and_then(|(_, digest)| blake3::Hash::from_hex(digest).ok());
+        output.push(ProjectedThread {
+            preview: preview.clone(),
+            attached,
+            path,
+            identity,
+        });
+    }
+    output
+}
+
+pub(crate) fn thread_candidates(
+    comparison: &Comparison,
+    thread: &Thread,
+    cancel: &CancellationToken,
+) -> Vec<Candidate> {
+    thread
+        .confirmed_anchor
+        .as_ref()
+        .map_or_else(Vec::new, |anchor| {
+            find_candidates(
+                comparison,
+                &anchor.location,
+                anchor.evidence.as_ref(),
+                cancel,
+            )
+        })
 }
 
 fn find_candidates(
@@ -514,6 +605,12 @@ pub struct Candidate {
     pub reason: &'static str,
     pub current: bool,
     identity: blake3::Hash,
+}
+
+impl Candidate {
+    pub(crate) fn identity(&self) -> blake3::Hash {
+        self.identity
+    }
 }
 
 pub(crate) enum Response {

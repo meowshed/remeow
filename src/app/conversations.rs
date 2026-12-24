@@ -15,7 +15,7 @@ use crate::{
         Command, Settings,
         invocation::{Argument, Invocation},
     },
-    domain::Ticket,
+    domain::{Ticket, WorkspaceVersion},
     packet::MAX_INSTRUCTION_BYTES,
     store::{
         Activity, AgentBinding, Conversation, ConversationPreview, DEFAULT_SESSION, GENERAL_THREAD,
@@ -52,12 +52,55 @@ pub struct Status {
     pub binding: Option<i64>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) enum ListScope {
+    #[default]
+    All,
+    AtSource(Vec<i64>),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ThreadFilter {
+    #[default]
+    All,
+    Open,
+    Unread,
+    Unbound,
+}
+
+impl ThreadFilter {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Open => "Open",
+            Self::Unread => "Unread",
+            Self::Unbound => "Unbound",
+        }
+    }
+    fn next(self) -> Self {
+        match self {
+            Self::All => Self::Open,
+            Self::Open => Self::Unread,
+            Self::Unread => Self::Unbound,
+            Self::Unbound => Self::All,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub status: Status,
     pub notice: Option<String>,
     pub effect: Option<Ticket>,
     pub poll: Option<Ticket>,
+    pub(crate) source_threads: Vec<super::directives::ProjectedThread>,
+    pub(crate) thread_generation: Option<WorkspaceVersion>,
+    pub(crate) scope: ListScope,
+    pub(crate) filter: ThreadFilter,
+    last_jump: Option<i64>,
+    pub(crate) anchor_details: bool,
+    pub(crate) candidates: Vec<super::directives::Candidate>,
+    pub(crate) candidate: usize,
 }
 
 pub struct Reading {
@@ -65,6 +108,9 @@ pub struct Reading {
     pub status: Status,
     pub list: Option<Vec<ConversationPreview>>,
     pub room: Option<Conversation>,
+    pub(crate) projected: Option<Vec<super::directives::ProjectedThread>>,
+    pub(crate) thread_generation: Option<WorkspaceVersion>,
+    pub(crate) candidates: Option<(i64, Vec<super::directives::Candidate>)>,
     pub error: Option<String>,
 }
 
@@ -79,6 +125,18 @@ pub enum Request {
     Retry {
         workspace: Workspace,
         message: i64,
+    },
+    Resolution {
+        workspace: Workspace,
+        id: i64,
+        expected: crate::store::ThreadState,
+        resolve: bool,
+    },
+    Reattach {
+        workspace: Workspace,
+        id: i64,
+        expected: Box<crate::store::ThreadAnchor>,
+        anchor: Box<crate::store::ThreadAnchor>,
     },
     Focus {
         workspace: Workspace,
@@ -141,6 +199,60 @@ impl Request {
             }
             Self::Retry { workspace, message } => {
                 (retry(workspace, message, settings, cancel).await?, false)
+            }
+            Self::Resolution {
+                workspace,
+                id,
+                expected,
+                resolve,
+            } => {
+                tokio::task::spawn_blocking(move || {
+                    Store::open(&workspace)?.set_code_thread_state(
+                        DEFAULT_SESSION,
+                        id,
+                        expected,
+                        resolve,
+                    )
+                })
+                .await??;
+                (
+                    if resolve {
+                        "Thread resolved"
+                    } else {
+                        "Thread reopened"
+                    }
+                    .into(),
+                    false,
+                )
+            }
+            Self::Reattach {
+                workspace,
+                id,
+                expected,
+                anchor,
+            } => {
+                tokio::task::spawn_blocking(move || {
+                    if anchor.location.side == crate::packet::Side::Current {
+                        let path = anchor.location.path.to_native()?;
+                        let content = workspace.source_text(&path)?;
+                        anyhow::ensure!(
+                            anchor
+                                .evidence
+                                .as_ref()
+                                .is_some_and(|evidence| evidence.document
+                                    == blake3::hash(&content).to_hex().as_str()),
+                            "source changed; refresh and capture the anchor again"
+                        );
+                    }
+                    Store::open(&workspace)?.reattach_code_thread(
+                        DEFAULT_SESSION,
+                        id,
+                        &expected,
+                        &anchor,
+                    )
+                })
+                .await??;
+                ("Thread reattached".into(), false)
             }
             Self::Focus {
                 workspace,
@@ -213,6 +325,9 @@ pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {
         status: Status::default(),
         list: None,
         room: None,
+        projected: None,
+        thread_generation: None,
+        candidates: None,
         error: None,
     };
     let Some(mut store) = store else {
@@ -221,7 +336,7 @@ pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {
     let session = DEFAULT_SESSION;
     match view {
         View::Status => {}
-        View::List => reading.list = Some(store.conversations(session)?),
+        View::List => {}
         View::Thread { id, seen } => {
             if let Some(seen) = seen
                 && store
@@ -236,6 +351,7 @@ pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {
             }
         }
     }
+    reading.list = Some(store.conversations(session)?);
     reading.status = Status {
         unread: store.unread_messages(session)?,
         activity: store.agent_activity(session)?,
@@ -245,6 +361,415 @@ pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {
 }
 
 impl App {
+    pub(crate) fn threads_at<'a>(
+        &'a self,
+        path: &'a std::path::Path,
+        side: crate::review::Side,
+        line: usize,
+        identity: Option<blake3::Hash>,
+    ) -> impl Iterator<Item = &'a super::directives::ProjectedThread> + 'a {
+        let side = match side {
+            crate::review::Side::Current => crate::packet::Side::Current,
+            crate::review::Side::Base
+                if self
+                    .repository
+                    .as_ref()
+                    .is_some_and(|view| view.checkpoint.is_some()) =>
+            {
+                crate::packet::Side::PreviousSnapshot
+            }
+            crate::review::Side::Base => crate::packet::Side::Baseline,
+        };
+        self.chat.source_threads.iter().filter(move |thread| {
+            identity.is_some()
+                && thread.identity == identity
+                && thread.path.as_deref() == Some(path)
+                && thread.attached.as_ref().is_some_and(|location| {
+                    location.side == side
+                        && location.range.is_some_and(|range| {
+                            (range.start as usize..=range.end as usize).contains(&(line + 1))
+                        })
+                })
+        })
+    }
+
+    pub(crate) fn thread_marker(
+        &self,
+        path: &std::path::Path,
+        side: crate::review::Side,
+        line: usize,
+        identity: Option<blake3::Hash>,
+    ) -> Option<char> {
+        let mut marker = None;
+        for thread in self.threads_at(path, side, line, identity) {
+            if thread.preview.unread > 0 {
+                return Some('●');
+            }
+            if thread.preview.thread.state == crate::store::ThreadState::Open {
+                marker = Some('○');
+            } else if marker.is_none() {
+                marker = Some('✓');
+            }
+        }
+        marker
+    }
+
+    pub(super) fn caret_thread_ids(&self) -> Vec<i64> {
+        let Some((key, identity)) = self.thread_site() else {
+            return Vec::new();
+        };
+        self.threads_at(&key.path, key.side, key.line, Some(identity))
+            .map(|thread| thread.preview.thread.id)
+            .collect()
+    }
+
+    fn filtered_threads(&self, list: Vec<ConversationPreview>) -> Vec<ConversationPreview> {
+        list.into_iter()
+            .filter(|preview| {
+                if let ListScope::AtSource(ids) = &self.chat.scope {
+                    return ids.contains(&preview.thread.id);
+                }
+                if preview.thread.id == GENERAL_THREAD {
+                    return true;
+                }
+                match self.chat.filter {
+                    ThreadFilter::All => true,
+                    ThreadFilter::Open => preview.thread.state == crate::store::ThreadState::Open,
+                    ThreadFilter::Unread => preview.unread > 0,
+                    ThreadFilter::Unbound => self.chat.source_threads.iter().any(|entry| {
+                        entry.preview.thread.id == preview.thread.id && entry.attached.is_none()
+                    }),
+                }
+            })
+            .collect()
+    }
+
+    fn show_local_threads(&mut self) -> Update {
+        let ids = self.caret_thread_ids();
+        if ids.is_empty() {
+            return self.new_directive_here();
+        }
+        self.chat.scope = ListScope::AtSource(ids);
+        self.chat.filter = ThreadFilter::All;
+        let list = self.filtered_threads(
+            self.chat
+                .source_threads
+                .iter()
+                .map(|thread| thread.preview.clone())
+                .collect(),
+        );
+        self.modal = Some(Modal::Conversation(Dialog::List {
+            entries: Some(list),
+            selected: 0,
+        }));
+        Update::ConversationRefresh
+    }
+
+    fn selected_thread_id(&self) -> Option<i64> {
+        match &self.modal {
+            Some(Modal::Conversation(Dialog::List {
+                entries: Some(entries),
+                selected,
+            })) => Some(entries.get(*selected)?.thread.id),
+            Some(Modal::Conversation(Dialog::Thread { id, .. })) => Some(*id),
+            _ => self.caret_thread_ids().first().copied(),
+        }
+    }
+
+    fn resolve_thread(&mut self, id: i64) -> Update {
+        let Some(thread) = self
+            .chat
+            .source_threads
+            .iter()
+            .find(|thread| thread.preview.thread.id == id)
+            .map(|thread| thread.preview.thread.clone())
+        else {
+            self.conversation_notice("Thread is not loaded".into());
+            return Update::Redraw;
+        };
+        if id == GENERAL_THREAD {
+            self.conversation_notice("General stays open".into());
+            return Update::Redraw;
+        }
+        if let Some(directive) = thread.directive_id {
+            let Some(entry) = self
+                .directives
+                .entries
+                .iter()
+                .find(|entry| entry.saved.directive.id == directive)
+            else {
+                self.conversation_notice("Directive is not loaded".into());
+                return Update::Redraw;
+            };
+            return Update::Directive(super::directives::Request::Resolution {
+                id: directive,
+                version: entry.saved.delivery_version,
+                resolve: entry.actionable(),
+            });
+        }
+        let Some(view) = &self.repository else {
+            return Update::Unchanged;
+        };
+        Update::Conversation(Box::new(Request::Resolution {
+            workspace: view.comparison.workspace.clone(),
+            id,
+            expected: thread.state,
+            resolve: thread.state == crate::store::ThreadState::Open,
+        }))
+    }
+
+    fn reattach_thread(&mut self, id: i64) -> Update {
+        let Some(thread) = self
+            .chat
+            .source_threads
+            .iter()
+            .find(|thread| thread.preview.thread.id == id)
+            .map(|thread| thread.preview.thread.clone())
+        else {
+            self.conversation_notice("Thread is not loaded".into());
+            return Update::Redraw;
+        };
+        let Some(expected) = thread.confirmed_anchor else {
+            self.conversation_notice("Select a code thread".into());
+            return Update::Redraw;
+        };
+        let capture = match self.directive_capture() {
+            Ok(capture) => capture,
+            Err(error) => {
+                self.conversation_notice(error.to_string());
+                return Update::Redraw;
+            }
+        };
+        if let Some(directive) = thread.directive_id {
+            let Some(entry) = self
+                .directives
+                .entries
+                .iter()
+                .find(|entry| entry.saved.directive.id == directive)
+            else {
+                self.conversation_notice("Directive is not loaded".into());
+                return Update::Redraw;
+            };
+            return Update::Directive(super::directives::Request::Reattach {
+                id: directive,
+                version: entry.saved.delivery_version,
+                capture: Box::new(capture),
+            });
+        }
+        let Some(view) = &self.repository else {
+            return Update::Unchanged;
+        };
+        Update::Conversation(Box::new(Request::Reattach {
+            workspace: view.comparison.workspace.clone(),
+            id,
+            expected: Box::new(expected),
+            anchor: Box::new(capture.thread_anchor()),
+        }))
+    }
+
+    fn show_thread_anchor(&mut self, id: i64) -> Update {
+        if matches!(self.modal, Some(Modal::Conversation(Dialog::Thread { id: current, .. })) if current == id)
+        {
+            self.chat.anchor_details = !self.chat.anchor_details;
+        } else {
+            self.open_conversation(id);
+            self.chat.anchor_details = true;
+        }
+        Update::ConversationRefresh
+    }
+
+    fn open_anchor_candidate(&mut self, index: usize) -> Update {
+        let Some(id) = self.selected_thread_id() else {
+            return Update::Unchanged;
+        };
+        let Some(candidate) = self.chat.candidates.get(index) else {
+            return Update::Unchanged;
+        };
+        if !candidate.current {
+            self.conversation_notice(
+                "Historical candidates require the original comparison".into(),
+            );
+            return Update::Redraw;
+        }
+        let Ok(path) = candidate.path.to_native() else {
+            return Update::Unchanged;
+        };
+        let location = super::search::Location::Live {
+            path,
+            line: Some(candidate.range.start.saturating_sub(1) as usize),
+            byte: 0,
+            identity: Some(candidate.identity()),
+        };
+        self.chat.last_jump = Some(id);
+        self.modal = None;
+        self.open_search_hit(
+            super::search::Hit {
+                location,
+                snippet: String::new(),
+            },
+            false,
+        )
+    }
+
+    fn thread_argument(&self, argument: &Argument) -> Option<i64> {
+        match argument {
+            Argument::Text(id) => id.parse().ok(),
+            _ => self.selected_thread_id(),
+        }
+    }
+
+    fn thread_source(&mut self, id: i64) -> Update {
+        use super::search::{Hit, Location};
+        use crate::review::{Cursor, Side};
+        let Some(thread) = self
+            .chat
+            .source_threads
+            .iter()
+            .find(|thread| thread.preview.thread.id == id)
+        else {
+            self.conversation_notice("Thread source is not loaded".into());
+            return Update::Redraw;
+        };
+        let (Some(anchor), Some(path)) = (&thread.attached, &thread.path) else {
+            self.conversation_notice("Thread anchor needs reattachment".into());
+            return Update::Redraw;
+        };
+        let line = anchor
+            .range
+            .map_or(0, |range| range.start.saturating_sub(1) as usize);
+        let side = if anchor.side == crate::packet::Side::Current {
+            Side::Current
+        } else {
+            Side::Base
+        };
+        let view = self.repository.as_ref().expect("attached thread workspace");
+        let file = view.review.files.iter().enumerate().find(|(_, file)| {
+            file.source_identity(side) == thread.identity
+                && if side == Side::Base {
+                    file.renamed_from.as_ref().unwrap_or(&file.path) == path
+                } else {
+                    &file.path == path
+                }
+        });
+        let location = if let Some((index, file)) = file
+            && let Some(row) = file.row_for_source(side, line as u32)
+        {
+            Location::Diff {
+                file: std::sync::Arc::clone(file),
+                side,
+                line,
+                byte: 0,
+                cursor: Cursor { file: index, row },
+                version: view.review.generation,
+            }
+        } else if side == Side::Current {
+            Location::Live {
+                path: path.clone(),
+                line: Some(line),
+                byte: 0,
+                identity: thread.identity,
+            }
+        } else {
+            self.conversation_notice("Historical source is unavailable in this comparison".into());
+            return Update::Redraw;
+        };
+        self.modal = None;
+        self.chat.last_jump = Some(id);
+        self.open_search_hit(
+            Hit {
+                location,
+                snippet: String::new(),
+            },
+            false,
+        )
+    }
+
+    fn jump_thread(&mut self, backwards: bool, unread: bool) -> Update {
+        let mut threads: Vec<_> = self
+            .chat
+            .source_threads
+            .iter()
+            .filter(|thread| {
+                thread.attached.is_some()
+                    && if unread {
+                        thread.preview.unread > 0
+                    } else {
+                        thread.preview.thread.state == crate::store::ThreadState::Open
+                    }
+            })
+            .collect();
+        threads.sort_by_key(|thread| {
+            (
+                thread.path.clone(),
+                thread
+                    .attached
+                    .as_ref()
+                    .and_then(|location| location.range)
+                    .map(|range| range.start),
+                thread.preview.thread.id,
+            )
+        });
+        if threads.is_empty() {
+            self.conversation_notice("No attached threads match".into());
+            return Update::Redraw;
+        }
+        let current = self.thread_site().map(|(key, _)| (key.path, key.line + 1));
+        let last = self.chat.last_jump.and_then(|id| {
+            threads.iter().position(|thread| {
+                thread.preview.thread.id == id
+                    && current.as_ref().is_some_and(|(path, line)| {
+                        thread.path.as_ref() == Some(path)
+                            && thread
+                                .attached
+                                .as_ref()
+                                .and_then(|location| location.range)
+                                .is_some_and(|range| range.start as usize == *line)
+                    })
+            })
+        });
+        let index = if let Some(last) = last {
+            if backwards {
+                (last + threads.len() - 1) % threads.len()
+            } else {
+                (last + 1) % threads.len()
+            }
+        } else if let Some((path, line)) = current {
+            let after = threads.partition_point(|thread| {
+                thread.path.as_ref().is_some_and(|target| {
+                    target < &path
+                        || (target == &path
+                            && thread
+                                .attached
+                                .as_ref()
+                                .and_then(|location| location.range)
+                                .is_some_and(|range| range.start as usize <= line))
+                })
+            });
+            if backwards {
+                let before = threads.partition_point(|thread| {
+                    thread.path.as_ref().is_some_and(|target| {
+                        target < &path
+                            || (target == &path
+                                && thread
+                                    .attached
+                                    .as_ref()
+                                    .and_then(|location| location.range)
+                                    .is_some_and(|range| (range.start as usize) < line))
+                    })
+                });
+                (before + threads.len() - 1) % threads.len()
+            } else {
+                after % threads.len()
+            }
+        } else if backwards {
+            threads.len() - 1
+        } else {
+            0
+        };
+        let id = threads[index].preview.thread.id;
+        self.thread_source(id)
+    }
+
     pub fn conversation_poll(&self) -> Option<(Workspace, View)> {
         let view = match &self.modal {
             Some(Modal::Conversation(Dialog::List { .. })) => View::List,
@@ -255,7 +780,7 @@ impl App {
                 ..
             })) => View::Thread {
                 id: *id,
-                seen: (*offset_from_bottom == 0 && self.height >= 8)
+                seen: (*offset_from_bottom == 0 && self.height >= 8 && !self.chat.anchor_details)
                     .then(|| room.as_ref()?.lines.last().map(|line| line.message.id))
                     .flatten(),
             },
@@ -276,9 +801,32 @@ impl App {
         };
         let mut changed = self.chat.status != reading.status;
         self.chat.status = reading.status;
+        if let Some(projected) = reading.projected
+            && self
+                .repository
+                .as_ref()
+                .is_some_and(|view| Some(view.review.generation) == reading.thread_generation)
+        {
+            changed |= self.chat.source_threads != projected
+                || self.chat.thread_generation != reading.thread_generation;
+            self.chat.source_threads = projected;
+            self.chat.thread_generation = reading.thread_generation;
+        }
+        if let Some((id, candidates)) = reading.candidates
+            && matches!(self.modal, Some(Modal::Conversation(Dialog::Thread { id: current, .. })) if current == id)
+            && self.chat.candidates != candidates
+        {
+            self.chat.candidates = candidates;
+            self.chat.candidate = self
+                .chat
+                .candidate
+                .min(self.chat.candidates.len().saturating_sub(1));
+            changed = true;
+        }
+        let list = reading.list.map(|list| self.filtered_threads(list));
         match &mut self.modal {
             Some(Modal::Conversation(Dialog::List { entries, selected })) => {
-                if let Some(list) = reading.list
+                if let Some(list) = list
                     && entries.as_ref() != Some(&list)
                 {
                     let id = entries
@@ -345,13 +893,50 @@ impl App {
     pub(super) fn conversation_available(&self, command: Command) -> Option<bool> {
         let pending = self.chat.effect.is_some();
         let scroll = matches!(command, Command::ReviewUp | Command::ReviewDown);
+        let in_conversation = matches!(self.modal, Some(Modal::Conversation(_)));
+        if in_conversation
+            && matches!(
+                command,
+                Command::ThreadSource
+                    | Command::ThreadResolve
+                    | Command::ThreadReattach
+                    | Command::ThreadAnchor
+                    | Command::DirectiveResolve
+                    | Command::DirectiveReattach
+                    | Command::LanguageHover
+            )
+        {
+            let composing = matches!(
+                self.modal,
+                Some(Modal::Conversation(Dialog::Thread { draft: Some(_), .. }))
+            );
+            return Some(
+                !pending
+                    && !composing
+                    && self
+                        .selected_thread_id()
+                        .is_some_and(|id| id != GENERAL_THREAD),
+            );
+        }
+        if in_conversation && self.chat.anchor_details && command == Command::ThreadCandidate {
+            return Some(!self.chat.candidates.is_empty());
+        }
         match &self.modal {
             Some(Modal::Conversation(Dialog::List { entries, .. })) => Some(
                 scroll
                     || matches!(
                         command,
-                        Command::Close | Command::Prompt | Command::OpenThread
+                        Command::Close
+                            | Command::Prompt
+                            | Command::OpenThread
+                            | Command::ThreadFilter
+                            | Command::Compare
+                            | Command::ThreadSource
+                            | Command::ThreadResolve
+                            | Command::ThreadReattach
                     )
+                    || (matches!(command, Command::ThreadNew | Command::Directive)
+                        && matches!(self.chat.scope, ListScope::AtSource(_)))
                     || (command == Command::Choose
                         && entries.as_ref().is_some_and(|entries| !entries.is_empty())),
             ),
@@ -369,7 +954,13 @@ impl App {
                         }))
                     || matches!(
                         command,
-                        Command::Close | Command::Prompt | Command::Threads | Command::OpenThread
+                        Command::Close
+                            | Command::Prompt
+                            | Command::Threads
+                            | Command::OpenThread
+                            | Command::ThreadSource
+                            | Command::ThreadResolve
+                            | Command::ThreadReattach
                     )
                     || (command == Command::OpenAgentTerminal
                         && self.current_agent().is_some()
@@ -386,12 +977,25 @@ impl App {
                         && !pending
                         && draft.is_none())
                     || (command == Command::Choose
+                        && self.chat.anchor_details
+                        && !self.chat.candidates.is_empty())
+                    || (command == Command::Choose
                         && draft.is_some()
                         && !pending
                         && self.current_agent().is_some()),
             ),
             _ => match command {
                 Command::OpenAgentTerminal => Some(self.current_agent().is_some() && !pending),
+                Command::SourceThreads
+                | Command::ThreadNew
+                | Command::ThreadNext
+                | Command::ThreadPrevious
+                | Command::ThreadUnreadNext
+                | Command::ThreadUnreadPrevious
+                | Command::ThreadSource
+                | Command::ThreadResolve
+                | Command::ThreadReattach
+                | Command::ThreadAnchor => Some(self.repository.is_some() && !pending),
                 Command::Threads | Command::OpenThread => {
                     Some(self.repository.is_some() && !pending)
                 }
@@ -402,11 +1006,113 @@ impl App {
     }
 
     pub(super) fn conversation_action(&mut self, action: &Invocation) -> Option<Update> {
-        let command = action.command;
+        let command = if matches!(self.modal, Some(Modal::Conversation(_))) {
+            match action.command {
+                Command::DirectiveResolve => Command::ThreadResolve,
+                Command::DirectiveReattach => Command::ThreadReattach,
+                Command::LanguageHover => Command::ThreadAnchor,
+                other => other,
+            }
+        } else {
+            action.command
+        };
+        if self.chat.anchor_details
+            && matches!(self.modal, Some(Modal::Conversation(Dialog::Thread { .. })))
+        {
+            match command {
+                Command::ReviewUp => {
+                    self.chat.candidate = self.chat.candidate.saturating_sub(1);
+                    return Some(Update::Redraw);
+                }
+                Command::ReviewDown => {
+                    self.chat.candidate =
+                        (self.chat.candidate + 1).min(self.chat.candidates.len().saturating_sub(1));
+                    return Some(Update::Redraw);
+                }
+                Command::Choose if !self.chat.candidates.is_empty() => {
+                    return Some(self.open_anchor_candidate(self.chat.candidate));
+                }
+                Command::Close | Command::Cancel => {
+                    self.chat.anchor_details = false;
+                    return Some(Update::Redraw);
+                }
+                _ => {}
+            }
+        }
+        match command {
+            Command::SourceThreads => return Some(self.show_local_threads()),
+            Command::ThreadNew => return Some(self.new_directive_here()),
+            Command::Directive
+                if matches!(self.modal, Some(Modal::Conversation(Dialog::List { .. })))
+                    && matches!(self.chat.scope, ListScope::AtSource(_)) =>
+            {
+                return Some(self.new_directive_here());
+            }
+            Command::ThreadNext
+            | Command::ThreadPrevious
+            | Command::ThreadUnreadNext
+            | Command::ThreadUnreadPrevious => {
+                return Some(self.jump_thread(
+                    matches!(
+                        command,
+                        Command::ThreadPrevious | Command::ThreadUnreadPrevious
+                    ),
+                    matches!(
+                        command,
+                        Command::ThreadUnreadNext | Command::ThreadUnreadPrevious
+                    ),
+                ));
+            }
+            Command::ThreadResolve => {
+                let id = self.thread_argument(&action.argument)?;
+                return Some(self.resolve_thread(id));
+            }
+            Command::ThreadReattach => {
+                let id = self
+                    .thread_argument(&action.argument)
+                    .or(self.chat.last_jump)?;
+                return Some(self.reattach_thread(id));
+            }
+            Command::ThreadAnchor => {
+                let id = self.thread_argument(&action.argument)?;
+                return Some(self.show_thread_anchor(id));
+            }
+            Command::ThreadCandidate => {
+                let Argument::Number(index) = action.argument else {
+                    return Some(Update::Unchanged);
+                };
+                return Some(self.open_anchor_candidate(index.saturating_sub(1)));
+            }
+            Command::ThreadSource => {
+                let id = self.thread_argument(&action.argument)?;
+                return Some(self.thread_source(id));
+            }
+            Command::ThreadFilter | Command::Compare
+                if matches!(self.modal, Some(Modal::Conversation(Dialog::List { .. }))) =>
+            {
+                self.chat.scope = ListScope::All;
+                self.chat.filter = self.chat.filter.next();
+                let list = self.filtered_threads(
+                    self.chat
+                        .source_threads
+                        .iter()
+                        .map(|thread| thread.preview.clone())
+                        .collect(),
+                );
+                self.modal = Some(Modal::Conversation(Dialog::List {
+                    entries: Some(list),
+                    selected: 0,
+                }));
+                return Some(Update::ConversationRefresh);
+            }
+            _ => {}
+        }
         let workspace = &self.repository.as_ref()?.comparison.workspace;
         let binding = self.current_agent().cloned();
         let request = match command {
             Command::Threads => {
+                self.chat.scope = ListScope::All;
+                self.chat.filter = ThreadFilter::All;
                 self.chat.notice = None;
                 self.modal = Some(Modal::Conversation(Dialog::List {
                     entries: None,
@@ -547,6 +1253,9 @@ impl App {
     }
 
     pub fn open_conversation(&mut self, id: i64) -> Update {
+        self.chat.anchor_details = false;
+        self.chat.candidates.clear();
+        self.chat.candidate = 0;
         self.chat.notice = None;
         self.modal = Some(Modal::Conversation(Dialog::Thread {
             id,

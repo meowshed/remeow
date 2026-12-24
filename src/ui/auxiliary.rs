@@ -144,7 +144,11 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                     code_start,
                 },
             );
-            let marker = if source
+            let marker = if let Some(marker) =
+                app.thread_marker(source.path(), source.side(), index, source.identity())
+            {
+                marker
+            } else if source
                 .current_identity()
                 .is_some_and(|identity| app.diagnostic_at(source.path(), identity, index).is_some())
             {

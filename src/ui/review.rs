@@ -551,15 +551,21 @@ fn code_spans(
         Side::Current => row.current,
     }
     .expect("a rendered source line has a line number");
-    if side == Side::Current
-        && let Some(identity) = file.source_identity(side)
-        && app
-            .diagnostic_at(&file.path, identity, number as usize)
-            .is_some()
-    {
-        prefix.pop();
-        prefix.push('!');
-    }
+    let path = if side == Side::Base {
+        file.renamed_from.as_ref().unwrap_or(&file.path)
+    } else {
+        &file.path
+    };
+    let marker = app
+        .thread_marker(path, side, number as usize, file.source_identity(side))
+        .or_else(|| {
+            (side == Side::Current
+                && file.source_identity(side).is_some_and(|identity| {
+                    app.diagnostic_at(&file.path, identity, number as usize)
+                        .is_some()
+                }))
+            .then_some('!')
+        });
     let source = file
         .source_line(side, number)
         .expect("a rendered source line has bytes");
@@ -579,6 +585,10 @@ fn code_spans(
             if selected { "›" } else { "↪" },
             " ".repeat(prefix.chars().count().saturating_sub(1))
         );
+    }
+    if let Some(marker) = marker {
+        prefix.pop();
+        prefix.push(marker);
     }
     let mut spans = vec![Span::styled(prefix, style)];
     spans.extend(super::syntax::caret_spans(

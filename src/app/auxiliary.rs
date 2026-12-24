@@ -37,6 +37,13 @@ impl ContextSource {
             Self::Explore(_) => Side::Current,
         }
     }
+    pub(crate) fn identity(&self) -> Option<blake3::Hash> {
+        match self {
+            Self::Review { file, side } => file.source_identity(*side),
+            Self::Explore(document) => Some(document.identity()),
+        }
+    }
+
     pub fn current_identity(&self) -> Option<blake3::Hash> {
         match self {
             Self::Review {

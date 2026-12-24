@@ -116,7 +116,14 @@ pub(super) fn lines(
         } else {
             " "
         };
-        let separator = if app
+        let separator = if let Some(marker) = app.thread_marker(
+            &document.path,
+            crate::review::Side::Current,
+            index,
+            Some(document.identity()),
+        ) {
+            marker
+        } else if app
             .diagnostic_at(&document.path, document.identity(), index)
             .is_some()
         {

@@ -257,3 +257,23 @@ a row for each omitted line.
 
 Verification and scope are specified in
 [#213](https://github.com/meowshed/remeow/issues/213).
+
+## REQ-0069
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#211](https://github.com/meowshed/remeow/issues/211)
+- tests: [src/app/conversations.rs, tests/store.rs, tests/pty.rs]
+
+ReMeow MUST project open, unread and resolved code threads at their verified
+source ranges and offer traversal, selection, creation and conversation
+from the source caret. Thread lists MUST expose unbound anchors, original
+source evidence, candidate locations and explicit reviewer reattachment.
+Incoming replies MUST preserve source position and selection. Resolution
+and confirmed anchor changes MUST preserve original evidence and messages
+and reject conflicting concurrent changes.
+
+Verification and scope are specified in
+[#211](https://github.com/meowshed/remeow/issues/211).
