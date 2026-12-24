@@ -981,10 +981,8 @@ impl App {
     }
 
     fn move_previous_end(&mut self, big: bool) -> bool {
-        loop {
-            let Some(text) = self.source_line_in(self.focus) else {
-                return false;
-            };
+        let origin = self.current_address();
+        if let Some(text) = self.source_line_in(self.focus) {
             let byte = self.caret_byte(self.focus);
             let clusters: Vec<_> = line_text(text).grapheme_indices(true).collect();
             let index = clusters.partition_point(|(offset, _)| *offset < byte);
@@ -1002,13 +1000,23 @@ impl App {
                 self.set_caret_byte(clusters[i - 1].0);
                 return true;
             }
-            if !self.move_text_row(true) {
-                return false;
-            }
-            let mut caret = self.caret_for(self.focus);
-            caret.set_column(usize::MAX);
-            self.set_caret(caret);
         }
+        // On an earlier row the last word itself is the destination. Starting
+        // another intra-row backward motion there would skip that word.
+        while self.move_text_row(true) {
+            if let Some(text) = self.source_line_in(self.focus)
+                && let Some((byte, _)) = line_text(text)
+                    .grapheme_indices(true)
+                    .rfind(|(_, cluster)| word_class(cluster, big) != 0)
+            {
+                self.set_caret_byte(byte);
+                return true;
+            }
+        }
+        if let Some(origin) = origin {
+            self.go_address(&origin);
+        }
+        false
     }
 
     fn match_delimiter(&mut self) {

@@ -43,7 +43,7 @@ pub(super) fn lines(
             format!(" · {}", crate::vcs::display_text(label))
         });
     let mut lines = vec![
-        Line::from(display_path(&document.path)),
+        Line::from(super::icons::Icons::new(app).path(&document.path)),
         Line::from(format!(
             "Explore · read-only · line {}/{}{scope}",
             source.line + 1,

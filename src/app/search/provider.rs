@@ -85,6 +85,18 @@ pub(crate) enum Location {
 }
 
 impl Location {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        match self {
+            Self::Live { path, .. } | Self::Directive { path, .. } => path,
+            Self::Diff {
+                file,
+                side: Side::Base,
+                ..
+            } => file.renamed_from.as_deref().unwrap_or(&file.path),
+            Self::Diff { file, .. } => &file.path,
+        }
+    }
+
     pub(crate) fn label(&self) -> String {
         match self {
             Self::Live { path, line, .. } => line_label(path, *line),

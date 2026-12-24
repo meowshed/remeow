@@ -6,6 +6,7 @@ mod auxiliary;
 mod conversations;
 mod dashboard;
 mod explore;
+mod icons;
 mod protections;
 mod review;
 mod search;
@@ -125,20 +126,22 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let status_text = format!("{mode}  {}  {extra}", app.focus.label());
     frame.render_widget(Paragraph::new(status_text.as_str()).style(style), status);
     if app.repository.is_some() && app.chord_label().is_none() {
+        let icons = icons::Icons::new(app);
         let label = app.current_agent().map_or_else(
-            || "[Connect agent]".into(),
+            || format!("[{}Connect agent]", icons.prefix("󰚩 ")),
             |binding| {
                 let state = agent_activity_label(app, binding.id);
                 format!(
-                    "[{} · status {state}]",
-                    display_text(&binding.observation.label)
+                    "[{} · status {}{state}]",
+                    display_text(&binding.observation.label),
+                    icons.activity(&state)
                 )
             },
         );
         let chat = if app.chat.status.unread > 0 {
-            format!("[{} new]", app.chat.status.unread)
+            format!("[{}{} new]", icons.prefix("󰍩 "), app.chat.status.unread)
         } else if app.current_agent().is_some() {
-            "[Threads]".into()
+            format!("[{}Threads]", icons.prefix("󰍩 "))
         } else {
             String::new()
         };
@@ -250,7 +253,7 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         theme.border
     };
     let mut block = Block::default()
-        .title(pane.label())
+        .title(icons::Icons::new(app).pane(pane))
         .borders(Borders::ALL)
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
     if pane == Pane::Main
@@ -1544,8 +1547,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                             .map_or_else(String::new, |label| format!(" · last seen {label}"))
                     };
                     lines.push(Line::from(format!(
-                        "{selected} {} {branch}{state} · {path}{context}",
+                        "{selected} {} {}{branch}{state} · {}{path}{context}",
                         index + 1,
+                        icons::Icons::new(app).branch(),
+                        icons::Icons::new(app).folder(),
                     )));
                 }
                 if app.command_available(Command::AgentConnect) {

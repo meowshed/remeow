@@ -3,7 +3,7 @@ id: SPC-0003
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0003, REQ-0030]
+states: [REQ-0003, REQ-0030, REQ-0062]
 ---
 
 # Starlark configuration
@@ -59,12 +59,16 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
 - The load order is built-ins, global user file, trusted worktree file,
   external project overlay, then `--leader KEY` and `--no-mouse`. The external
   overlay applies even when the checked-in overlay is untrusted. Theme roles replace
-  individual colors. Keymap bindings use one to eight strokes and can use
+  individual colors. The optional `theme(nerd_fonts = True)` setting follows
+  the same per-field precedence. Keymap bindings use one to eight strokes and can use
   `<Leader>`. Risk settings control which [review evidence](SPC-0030-risk-evidence.md)
   appears and when to offer the structural summary. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
   and an ID removes that value.
-- The shell uses the configured colors and key bindings. RGB roles may specify
+- The shell uses the configured colors and key bindings. Nerd Fonts
+  expand the icon vocabulary when enabled; the default UI uses ordinary
+  terminal glyphs and text. A Nerd Font Mono terminal font is needed for
+  predictable single-cell icon widths. RGB roles may specify
   an ANSI fallback. The shell uses that fallback when `COLORTERM` does not
   indicate true color. Mouse capture defaults off. The schema also defines
   scroll step, chord hint delay and optional ambiguity timeout. See

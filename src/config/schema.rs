@@ -119,6 +119,7 @@ impl StoragePatch {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ThemePatch {
+    pub nerd_fonts: Option<bool>,
     pub text: Option<ColorChoice>,
     pub muted: Option<ColorChoice>,
     pub border: Option<ColorChoice>,
@@ -191,6 +192,7 @@ fn parse_color(name: &str) -> Result<Color> {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Theme {
+    pub nerd_fonts: bool,
     pub text: ThemeColor,
     pub muted: ThemeColor,
     pub border: ThemeColor,
@@ -204,6 +206,7 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            nerd_fonts: false,
             text: ThemeColor::plain(Color::Reset),
             muted: ThemeColor::plain(Color::DarkGray),
             border: ThemeColor::plain(Color::Reset),
@@ -233,6 +236,9 @@ impl ThemePatch {
     }
 
     pub(super) fn apply(&self, theme: &mut Theme) -> Result<()> {
+        if let Some(enabled) = self.nerd_fonts {
+            theme.nerd_fonts = enabled;
+        }
         for (target, value) in [
             (&mut theme.text, &self.text),
             (&mut theme.muted, &self.muted),

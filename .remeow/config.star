@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 settings = config(
+    theme = theme(nerd_fonts = True),
     language_servers = [
         language_server(
             id = "rust-analyzer",

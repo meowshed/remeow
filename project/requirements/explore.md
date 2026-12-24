@@ -70,7 +70,8 @@ Verification and scope are specified in [#19](https://github.com/meowshed/remeow
 ReMeow MUST expose a visible source caret with grapheme-safe Vim navigation,
 precise language-server requests and source destinations in its reading panes.
 
-Verification and scope are specified in [#199](https://github.com/meowshed/remeow/issues/199).
+Verification and scope are specified in [#199](https://github.com/meowshed/remeow/issues/199)
+and [#206](https://github.com/meowshed/remeow/issues/206).
 
 ## REQ-0059
 
@@ -100,3 +101,17 @@ motions, with temporary match highlighting and an unobstructed reading view
 after the jump completes.
 
 Verification and scope are specified in [#202](https://github.com/meowshed/remeow/issues/202).
+
+## REQ-0062
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/ui/icons.rs, src/ui/review.rs, tests/config.rs]
+
+ReMeow MUST provide an opt-in Nerd Fonts glyph set with normal configuration
+precedence, predictable terminal cell widths and usable default labels.
+
+Verification and scope are specified in [#204](https://github.com/meowshed/remeow/issues/204).
