@@ -36,6 +36,13 @@ impl Request {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ComparisonAction {
+    Repository(RepositoryRequest),
+    Historical(super::historical::Kind),
+    ReturnLive,
+}
+
 impl App {
     pub(crate) fn finish_checkpoint(
         &mut self,
@@ -54,7 +61,7 @@ impl App {
         captured
     }
 
-    pub(crate) fn comparison_options(&self) -> Vec<(String, Option<RepositoryRequest>)> {
+    pub(crate) fn comparison_options(&self) -> Vec<(String, Option<ComparisonAction>)> {
         let Some(view) = &self.repository else {
             return Vec::new();
         };
@@ -66,8 +73,16 @@ impl App {
                 id => id,
             };
             options.push((
-                format!("{backend} base {}", view.git_base.label),
-                Some(RepositoryRequest::Git),
+                if view.comparison.historical() {
+                    "Return to live review".into()
+                } else {
+                    format!("{backend} base {}", view.git_base.label)
+                },
+                Some(if view.comparison.historical() {
+                    ComparisonAction::ReturnLive
+                } else {
+                    ComparisonAction::Repository(RepositoryRequest::Git)
+                }),
             ));
         }
         options.push((
@@ -75,7 +90,8 @@ impl App {
                 || "Previous handoff · none".into(),
                 |id| format!("Previous handoff · #{id}"),
             ),
-            view.previous_handoff.map(RepositoryRequest::Checkpoint),
+            view.previous_handoff
+                .map(|id| ComparisonAction::Repository(RepositoryRequest::Checkpoint(id))),
         ));
         options.extend(
             view.checkpoints
@@ -84,10 +100,29 @@ impl App {
                 .map(|checkpoint| {
                     (
                         format!("#{} · {}", checkpoint.id, checkpoint.label),
-                        Some(RepositoryRequest::Checkpoint(checkpoint.id)),
+                        Some(ComparisonAction::Repository(RepositoryRequest::Checkpoint(
+                            checkpoint.id,
+                        ))),
                     )
                 }),
         );
+        if view.comparison.workspace.is_git() {
+            use super::historical::Kind;
+            options.extend([
+                (
+                    "Inspect a commit / parent…".into(),
+                    Some(ComparisonAction::Historical(Kind::Commit)),
+                ),
+                (
+                    "Compare two revisions…".into(),
+                    Some(ComparisonAction::Historical(Kind::Range)),
+                ),
+                (
+                    "Compare merge-base to target…".into(),
+                    Some(ComparisonAction::Historical(Kind::MergeBase)),
+                ),
+            ]);
+        }
         options
     }
 
@@ -128,6 +163,9 @@ impl App {
         let view = self.repository.as_ref()?;
         let update = match action.command {
             Command::Compare => {
+                if self.historical() {
+                    return Some(Update::Repository(self.live_request()));
+                }
                 let current = view.checkpoint.as_ref().map(|checkpoint| checkpoint.id);
                 let request = if current.is_some() && !view.comparison.workspace.is_directory() {
                     RepositoryRequest::Git
@@ -186,9 +224,13 @@ impl App {
             }
             Command::Choose => match &self.modal {
                 Some(Modal::CompareAgainst { selected }) => {
-                    let request = self.comparison_options().get(*selected)?.1.clone()?;
+                    let action = self.comparison_options().get(*selected)?.1.clone()?;
                     self.modal = None;
-                    Update::Repository(request)
+                    match action {
+                        ComparisonAction::Repository(request) => Update::Repository(request),
+                        ComparisonAction::Historical(kind) => self.open_history(kind),
+                        ComparisonAction::ReturnLive => Update::Repository(self.live_request()),
+                    }
                 }
                 Some(Modal::CheckpointName(name)) => self.queue_checkpoint(name.clone())?,
                 _ => return None,

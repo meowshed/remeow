@@ -118,6 +118,9 @@ impl Site<'_> {
 
 impl App {
     fn language_site(&self) -> Result<Site<'_>, &'static str> {
+        if self.historical() {
+            return Err("Historical bytes cannot be synchronized with the live language server");
+        }
         fn from_document(doc: &explore::Document, line: usize, byte: usize) -> Site<'_> {
             Site {
                 path: &doc.path,
@@ -470,6 +473,9 @@ impl App {
     }
 
     pub(super) fn reference_client(&self, path: &Path) -> Option<u64> {
+        if self.historical() {
+            return None;
+        }
         self.language_client(path).map(|(client, _)| client)
     }
 
@@ -774,6 +780,9 @@ impl App {
         identity: blake3::Hash,
         line: usize,
     ) -> Option<&lsp::Diagnostic> {
+        if self.historical() {
+            return None;
+        }
         self.language
             .diagnostics
             .get(path)

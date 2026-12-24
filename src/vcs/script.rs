@@ -377,6 +377,7 @@ impl ScriptBackend {
             workspace: workspace.clone(),
             base: base.clone(),
             head: current,
+            target: None,
             changes,
             ignored,
         })

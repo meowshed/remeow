@@ -18,6 +18,7 @@ mod discard;
 pub(crate) mod explore;
 pub(crate) mod handoff;
 pub(crate) mod help;
+pub(crate) mod historical;
 pub(crate) mod language;
 pub(crate) mod launch;
 pub(crate) mod layout;
@@ -121,6 +122,7 @@ pub enum Modal {
     CompareAgainst {
         selected: usize,
     },
+    Historical(Box<historical::Dialog>),
     CheckpointName(String),
     Reject(reject::Dialog),
     Protections {
@@ -225,6 +227,7 @@ pub struct App {
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
     pub(crate) editor_ticket: Option<Ticket>,
+    pub(crate) live_view: Option<historical::LiveView>,
     pub(crate) external_draft: Option<composer::ExternalDraft>,
     pub(crate) composer_notice: Option<String>,
     pub(crate) worktree_task_ticket: Option<Ticket>,
@@ -292,6 +295,7 @@ impl App {
             binding_ticket: None,
             launch_ticket: None,
             editor_ticket: None,
+            live_view: None,
             external_draft: None,
             composer_notice: None,
             worktree_task_ticket: None,
@@ -421,6 +425,19 @@ impl App {
                     && self.repository.as_ref().is_some_and(|old| {
                         old.comparison.workspace.id == view.comparison.workspace.id
                     });
+                let historical = view.comparison.historical();
+                let previous_historical = self.historical();
+                if same_workspace && historical && !previous_historical {
+                    self.save_live_view();
+                }
+                let live_model = if same_workspace && !historical && previous_historical {
+                    self.restore_live_view(&view.comparison.workspace.id)
+                } else {
+                    None
+                };
+                if !same_workspace {
+                    self.live_view = None;
+                }
                 if !same_workspace
                     || self.repository.as_ref().is_some_and(|old| {
                         old.comparison.base != view.comparison.base
@@ -431,7 +448,7 @@ impl App {
                     self.chord = None;
                 }
                 if !same_workspace {
-                    if !resumed && !attaching {
+                    if !resumed && !attaching && !previous_historical {
                         self.remember_worktree();
                     }
                     self.activity.clear_workspace();
@@ -460,11 +477,15 @@ impl App {
                 if self.exact_visual() {
                     self.clear_exact_selection();
                 }
-                let old = self
-                    .repository
-                    .as_ref()
-                    .filter(|old| old.comparison.workspace.id == view.comparison.workspace.id)
-                    .map(|old| old.review.as_ref());
+                let old = live_model.as_deref().or_else(|| {
+                    self.repository
+                        .as_ref()
+                        .filter(|old| {
+                            old.comparison.workspace.id == view.comparison.workspace.id
+                                && old.comparison.historical() == historical
+                        })
+                        .map(|old| old.review.as_ref())
+                });
                 let height = self.review_height();
                 let filtered = self.review.risk_filter().is_some();
                 self.review.update(old, &view.review, height);
@@ -607,6 +628,9 @@ impl App {
                 }
                 if let Some(update) = self.picker_paste(&value) {
                     return update;
+                }
+                if self.history_paste(&value) {
+                    return Update::Redraw;
                 }
                 if self.worktree_task_paste(&value) {
                     return Update::Redraw;

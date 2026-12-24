@@ -994,7 +994,7 @@ impl App {
                 line,
                 byte: self.caret_byte(self.focus),
             },
-            historical,
+            historical || view.comparison.historical(),
         ))
     }
 }

@@ -48,6 +48,7 @@ fn review_app() -> App {
             revision: None,
         },
         head: None,
+        target: None,
         changes,
         ignored: Vec::new(),
     };
@@ -73,6 +74,7 @@ fn review_app() -> App {
         review: review.into(),
         project: None,
         refs: vec!["feature/one".into(), "feature/two".into()],
+        commits: Vec::new(),
         files: Default::default(),
         watch: None,
         directives: None,
@@ -671,9 +673,14 @@ fn checkpoint_picker_selects_the_requested_comparison_and_bounds_manual_names() 
 
     let mut app = review_app();
     assert_eq!(
-        app.comparison_options(),
-        vec![
-            ("Git base HEAD".into(), Some(RepositoryRequest::Git)),
+        &app.comparison_options()[..2],
+        &[
+            (
+                "Git base HEAD".into(),
+                Some(super::checkpoints::ComparisonAction::Repository(
+                    RepositoryRequest::Git
+                ))
+            ),
             ("Previous handoff · none".into(), None),
         ]
     );

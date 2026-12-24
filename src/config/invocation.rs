@@ -43,7 +43,10 @@ impl Command {
             | Self::UseCheckpoint
             | Self::RetryMessage
             | Self::ExportReject => ArgumentKind::Text,
-            Self::Help
+            Self::HistoryCommit
+            | Self::HistoryRange
+            | Self::HistoryMergeBase
+            | Self::Help
             | Self::Directive
             | Self::DirectiveResolve
             | Self::DirectiveReattach
@@ -71,7 +74,9 @@ impl Command {
             | Self::SaveWorkspace
             | Self::ResumeWorkspace
             | Self::AgentConnect => ArgumentKind::OptionalText,
-            Self::PickerRow
+            Self::HistoryRow
+            | Self::HistoryField
+            | Self::PickerRow
             | Self::PickerMarkRow
             | Self::ThreadCandidate
             | Self::ReviewRow
@@ -114,6 +119,12 @@ impl Command {
             ArgumentKind::Text if self == Self::UseCheckpoint => " base|git|ID",
             ArgumentKind::Text if self == Self::RetryMessage => " chat-ID",
             ArgumentKind::Text => " NUMBER|PATH",
+            ArgumentKind::OptionalText if self == Self::HistoryCommit => " [REV [PARENT]]",
+            ArgumentKind::OptionalText
+                if matches!(self, Self::HistoryRange | Self::HistoryMergeBase) =>
+            {
+                " [BASE TARGET]"
+            }
             ArgumentKind::OptionalText if self == Self::Help => " [QUERY]",
             ArgumentKind::OptionalText if self == Self::OpenFolder => " [PATH]",
             ArgumentKind::OptionalText
@@ -172,6 +183,23 @@ impl Invocation {
         let words = words(text, false)?;
         let name = &words.first().context("enter a command")?.value;
         let command = Command::parse(name)?;
+        if matches!(
+            command,
+            Command::HistoryCommit | Command::HistoryRange | Command::HistoryMergeBase
+        ) && words.len() > 1
+        {
+            ensure!(words.len() <= 3, "usage: :{}", command.usage());
+            return Ok(Self {
+                command,
+                argument: Argument::Text(
+                    words[1..]
+                        .iter()
+                        .map(|word| quote(&word.value))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
+            });
+        }
         ensure!(words.len() <= 2, "usage: :{}", command.usage());
         let value = words.get(1).map(|word| word.value.as_str());
         let argument = match (command.argument(), value) {

@@ -322,7 +322,13 @@ impl App {
                 ),
                 ContextSource::Review { file, side } => {
                     let (packet_side, revision) = match side {
-                        ReviewSide::Current => (Side::Current, &view.comparison.head),
+                        ReviewSide::Current => {
+                            if view.comparison.historical() {
+                                (Side::Revision, &view.comparison.target)
+                            } else {
+                                (Side::Current, &view.comparison.head)
+                            }
+                        }
                         ReviewSide::Base => (
                             if view.checkpoint.is_some() {
                                 Side::PreviousSnapshot
@@ -368,7 +374,13 @@ impl App {
             .source_range(&view.review)
             .context("Select source lines in Review or Explore")?;
         let (side, revision, path) = match side {
-            ReviewSide::Current => (Side::Current, &view.comparison.head, file.path.as_path()),
+            ReviewSide::Current => {
+                if view.comparison.historical() {
+                    (Side::Revision, &view.comparison.target, file.path.as_path())
+                } else {
+                    (Side::Current, &view.comparison.head, file.path.as_path())
+                }
+            }
             ReviewSide::Base => (
                 if view.checkpoint.is_some() {
                     Side::PreviousSnapshot
@@ -379,7 +391,7 @@ impl App {
                 file.renamed_from.as_deref().unwrap_or(&file.path),
             ),
         };
-        let revision_side = if side == Side::Current {
+        let revision_side = if matches!(side, Side::Current | Side::Revision) {
             ReviewSide::Current
         } else {
             ReviewSide::Base
@@ -718,15 +730,16 @@ impl App {
     }
 
     pub(crate) fn has_open_directive(&self, cursor: Cursor) -> bool {
-        self.repository
-            .as_ref()
-            .and_then(|view| view.review.files.get(cursor.file))
-            .is_some_and(|file| {
-                self.directives
-                    .entries
-                    .iter()
-                    .any(|entry| entry.actionable() && directive_near(entry, file, cursor.row))
+        self.repository.as_ref().is_some_and(|view| {
+            let Some(file) = view.review.files.get(cursor.file) else {
+                return false;
+            };
+            self.directives.entries.iter().any(|entry| {
+                entry.actionable()
+                    && self.anchor_in_comparison(entry.location())
+                    && directive_near(entry, file, cursor.row)
             })
+        })
     }
 
     pub(crate) fn needs_fix(&self, cursor: Cursor) -> bool {
@@ -742,6 +755,7 @@ fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool
     };
     entries.iter().any(|entry| {
         entry.actionable()
+            && entry.location().side != Side::Revision
             && entry.saved.directive.kind == DirectiveKind::Fix
             && directive_near(entry, file, cursor.row)
     })
@@ -763,7 +777,7 @@ fn directive_near(entry: &Entry, file: &crate::review::File, row: Row) -> bool {
         return true;
     };
     let hunk = &file.hunks[index];
-    let lines = if anchor.side == Side::Current {
+    let lines = if matches!(anchor.side, Side::Current | Side::Revision) {
         &hunk.current
     } else {
         &hunk.base
@@ -774,6 +788,7 @@ fn directive_near(entry: &Entry, file: &crate::review::File, row: Row) -> bool {
 fn intersects(left: &Location, right: &Location) -> bool {
     left.path == right.path
         && left.side == right.side
+        && (left.side != Side::Revision || left.source_generation == right.source_generation)
         && match (left.range, right.range) {
             (Some(left), Some(right)) => left.start <= right.end && right.start <= left.end,
             _ => true,

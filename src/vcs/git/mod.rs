@@ -7,6 +7,9 @@
 mod checkpoint;
 mod create_worktree;
 pub use create_worktree::WorktreePlan;
+mod historical;
+pub(crate) use historical::CommitChoice;
+pub use historical::HistoricalSelection;
 mod metadata;
 pub(super) mod plumbing;
 mod stage;
@@ -266,6 +269,7 @@ impl VcsBackend for GitBackend {
             workspace: workspace.clone(),
             base: base.clone(),
             head,
+            target: None,
             changes,
             ignored,
         })

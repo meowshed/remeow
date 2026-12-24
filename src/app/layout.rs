@@ -220,6 +220,15 @@ impl App {
             )
             .unwrap();
         }
+        if let Some(target) = &comparison.target {
+            write!(
+                details,
+                "Target: historical revision\n{}",
+                display_text(&target.id)
+            )
+            .unwrap();
+            return details;
+        }
         details.push_str("Target: current working files");
         if let Some(head) = &comparison.head {
             write!(

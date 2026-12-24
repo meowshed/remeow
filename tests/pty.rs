@@ -1056,6 +1056,106 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
 }
 
 #[test]
+fn historical_review_keeps_live_position_index_and_revision_anchors() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().canonicalize()?.join("repo");
+    let state_home = temp.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let file = root.join("a.rs");
+    fs::write(&file, "ORIGINAL_CONTENT\n")?;
+    fixture_git(&root, &["add", "a.rs"])?;
+    fixture_git(&root, &["commit", "-m", "initial fixture"])?;
+    let base = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(&file, "HISTORICAL_CHANGE\n")?;
+    fixture_git(&root, &["commit", "-am", "historical fixture"])?;
+    let target = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(&file, "HEAD_CONTENT\n")?;
+    fixture_git(&root, &["commit", "-am", "latest fixture"])?;
+    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(&file, "LIVE_WORKING\n")?;
+    fs::write(root.join("staged.txt"), "STAGED_LIVE\n")?;
+    fixture_git(&root, &["add", "staged.txt"])?;
+    fs::write(root.join("untracked.txt"), "UNTRACKED_LIVE\n")?;
+    let index = fixture_git(&root, &["ls-files", "--stage"])?;
+    let status = fixture_git(&root, &["status", "--porcelain=v1"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("LIVE_WORKING")?;
+    terminal.send(b"/LIVE_WORKING\r")?;
+    terminal.expect_hidden("Search in view")?;
+    terminal.send(b":compare_commit\r")?;
+    terminal.expect_visible("Inspect commit")?;
+    terminal.send(b"historical fixture\r")?;
+    terminal.expect_visible("Historical")?;
+    terminal.expect_visible("HISTORICAL_CHANGE")?;
+    terminal.expect_hidden("LIVE_WORKING")?;
+    terminal.expect_hidden("STAGED_LIVE")?;
+    terminal.send(b"/HISTORICAL_CHANGE\r")?;
+    terminal.expect_hidden("Search in view")?;
+    terminal.send(b"x\x1bsa")?;
+    terminal.send(b"cCHECK_HISTORY\r")?;
+    terminal.expect_visible("Directive saved")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("LIVE_WORKING")?;
+    terminal.expect_hidden("Historical ·")?;
+    terminal.send(b"cCHECK_LIVE\r")?;
+    terminal.expect_visible("Directive saved")?;
+    terminal.send(format!(":compare_range {base} {target}\r").as_bytes())?;
+    terminal.expect_visible("HISTORICAL_CHANGE")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("LIVE_WORKING")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let saved = store.session("default").map_err(io::Error::other)?.unwrap();
+    assert_eq!(saved.baseline.revision.unwrap().id, head);
+    let historical = saved
+        .state
+        .directives
+        .iter()
+        .find(|entry| entry.directive.instruction == "CHECK_HISTORY")
+        .unwrap();
+    assert_eq!(
+        historical.directive.location.side,
+        remeow::packet::Side::Revision
+    );
+    assert!(
+        historical
+            .directive
+            .location
+            .source_generation
+            .starts_with(&target)
+    );
+    assert_eq!(
+        historical.directive.location.excerpt.as_deref(),
+        Some("HISTORICAL_CHANGE\n")
+    );
+    let live = saved
+        .state
+        .directives
+        .iter()
+        .find(|entry| entry.directive.instruction == "CHECK_LIVE")
+        .unwrap();
+    assert_eq!(live.directive.location.side, remeow::packet::Side::Current);
+    assert_eq!(
+        live.directive.location.excerpt.as_deref(),
+        Some("LIVE_WORKING\n")
+    );
+    assert!(saved.state.marks.is_empty());
+    assert_eq!(fixture_git(&root, &["ls-files", "--stage"])?, index);
+    assert_eq!(fixture_git(&root, &["status", "--porcelain=v1"])?, status);
+    assert_eq!(fs::read_to_string(&file)?, "LIVE_WORKING\n");
+    Ok(())
+}
+
+#[test]
 fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path().canonicalize()?.join("repo");
@@ -3271,6 +3371,7 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
     let before = terminal.output.len();
     terminal.send(b" /\x13\x13HISTORICAL_LINE")?;
     terminal.expect_visible("HISTORICAL_LINE")?;
+    terminal.expect_visible("1 matches")?;
     terminal.send(b"\x11")?;
     terminal.expect(b"Quickfix", before)?;
     terminal.send(b"]qcCHECK_PICKER_HISTORY\r")?;

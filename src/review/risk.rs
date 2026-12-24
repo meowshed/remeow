@@ -734,6 +734,7 @@ mod tests {
                 revision: None,
             },
             head: None,
+            target: None,
             changes: vec![Change {
                 path: path.into(),
                 renamed_from: None,

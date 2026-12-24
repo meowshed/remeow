@@ -75,7 +75,12 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                 )
             },
         )),
-        if let Some(lens) = app.risk_lens() {
+        if let Some(target) = &repository.comparison.target {
+            let target = &target.id[..12.min(target.id.len())];
+            Line::from(format!(
+                "{projection}Historical · {label} ({revision}) → {target} · Tab live"
+            ))
+        } else if let Some(lens) = app.risk_lens() {
             Line::from(format!("{lens} · {projection}{label}"))
         } else if let Some(checkpoint) = &repository.checkpoint {
             let age = checkpoint
@@ -120,6 +125,11 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         let endpoint =
             if repository.comparison.workspace.is_directory() && repository.checkpoint.is_none() {
                 "Directory · checkpoint required".to_owned()
+            } else if let Some(target) = &repository.comparison.target {
+                format!(
+                    "History {revision} → {}",
+                    &target.id[..8.min(target.id.len())]
+                )
             } else if let Some(checkpoint) = &repository.checkpoint {
                 format!("#{} → disk", checkpoint.id)
             } else {
@@ -143,6 +153,8 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                 if repository.comparison.workspace.is_directory() && repository.checkpoint.is_none()
                 {
                     "Need checkpoint".into()
+                } else if repository.comparison.historical() {
+                    "History".into()
                 } else {
                     format!("{revision} →")
                 }
@@ -709,6 +721,7 @@ mod tests {
                 }),
             },
             head: None,
+            target: None,
             changes,
             ignored: Vec::new(),
         };
@@ -732,6 +745,7 @@ mod tests {
             worktrees: Vec::new(),
             project: None,
             refs: Vec::new(),
+            commits: Vec::new(),
             files: Default::default(),
             watch: None,
             directives: None,

@@ -366,14 +366,16 @@ pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {
 }
 
 impl App {
-    pub(crate) fn threads_at<'a>(
-        &'a self,
-        path: &'a std::path::Path,
-        side: crate::review::Side,
-        line: usize,
-        identity: Option<blake3::Hash>,
-    ) -> impl Iterator<Item = &'a super::directives::ProjectedThread> + 'a {
-        let side = match side {
+    pub(crate) fn review_packet_side(&self, side: crate::review::Side) -> crate::packet::Side {
+        match side {
+            crate::review::Side::Current
+                if self
+                    .repository
+                    .as_ref()
+                    .is_some_and(|view| view.comparison.historical()) =>
+            {
+                crate::packet::Side::Revision
+            }
             crate::review::Side::Current => crate::packet::Side::Current,
             crate::review::Side::Base
                 if self
@@ -384,13 +386,52 @@ impl App {
                 crate::packet::Side::PreviousSnapshot
             }
             crate::review::Side::Base => crate::packet::Side::Baseline,
-        };
+        }
+    }
+
+    pub(crate) fn context_packet_side(&self, side: crate::review::Side) -> crate::packet::Side {
+        if matches!(
+            self.auxiliary.context,
+            Some(super::auxiliary::ContextSource::Explore(_))
+        ) {
+            crate::packet::Side::Current
+        } else {
+            self.review_packet_side(side)
+        }
+    }
+
+    pub(super) fn anchor_in_comparison(&self, location: &crate::packet::Location) -> bool {
+        if location.side == crate::packet::Side::Current {
+            return !self.historical();
+        }
+        if location.side != crate::packet::Side::Revision {
+            return true;
+        }
+        self.repository
+            .as_ref()
+            .and_then(|view| view.comparison.target.as_ref())
+            .is_some_and(|revision| {
+                location
+                    .source_generation
+                    .split_once(':')
+                    .is_some_and(|(id, _)| id == revision.id)
+            })
+    }
+
+    fn threads_at<'a>(
+        &'a self,
+        path: &'a std::path::Path,
+        side: crate::packet::Side,
+        line: usize,
+        identity: Option<blake3::Hash>,
+    ) -> impl Iterator<Item = &'a super::directives::ProjectedThread> + 'a {
         self.chat.source_threads.iter().filter(move |thread| {
             identity.is_some()
                 && thread.identity == identity
                 && thread.path.as_deref() == Some(path)
                 && thread.attached.as_ref().is_some_and(|location| {
                     location.side == side
+                        && self.anchor_in_comparison(location)
                         && location.range.is_some_and(|range| {
                             (range.start as usize..=range.end as usize).contains(&(line + 1))
                         })
@@ -402,6 +443,16 @@ impl App {
         &self,
         path: &std::path::Path,
         side: crate::review::Side,
+        line: usize,
+        identity: Option<blake3::Hash>,
+    ) -> Option<char> {
+        self.thread_marker_on(path, self.review_packet_side(side), line, identity)
+    }
+
+    pub(crate) fn thread_marker_on(
+        &self,
+        path: &std::path::Path,
+        side: crate::packet::Side,
         line: usize,
         identity: Option<blake3::Hash>,
     ) -> Option<char> {
@@ -420,10 +471,10 @@ impl App {
     }
 
     pub(super) fn caret_thread_ids(&self) -> Vec<i64> {
-        let Some((key, identity)) = self.thread_site() else {
+        let Some((key, identity, side)) = self.thread_site() else {
             return Vec::new();
         };
-        self.threads_at(&key.path, key.side, key.line, Some(identity))
+        self.threads_at(&key.path, side, key.line, Some(identity))
             .map(|thread| thread.preview.thread.id)
             .collect()
     }
@@ -639,10 +690,17 @@ impl App {
             self.conversation_notice("Thread anchor needs reattachment".into());
             return Update::Redraw;
         };
+        if !self.anchor_in_comparison(anchor) {
+            self.conversation_notice("Open the historical revision to inspect this thread".into());
+            return Update::Redraw;
+        }
         let line = anchor
             .range
             .map_or(0, |range| range.start.saturating_sub(1) as usize);
-        let side = if anchor.side == crate::packet::Side::Current {
+        let side = if matches!(
+            anchor.side,
+            crate::packet::Side::Current | crate::packet::Side::Revision
+        ) {
             Side::Current
         } else {
             Side::Base
@@ -667,7 +725,7 @@ impl App {
                 cursor: Cursor { file: index, row },
                 version: view.review.generation,
             }
-        } else if side == Side::Current {
+        } else if anchor.side == crate::packet::Side::Current {
             Location::Live {
                 path: path.clone(),
                 line: Some(line),
@@ -695,7 +753,10 @@ impl App {
             .source_threads
             .iter()
             .filter(|thread| {
-                thread.attached.is_some()
+                thread
+                    .attached
+                    .as_ref()
+                    .is_some_and(|anchor| self.anchor_in_comparison(anchor))
                     && if unread {
                         thread.preview.unread > 0
                     } else {
@@ -718,7 +779,9 @@ impl App {
             self.conversation_notice("No attached threads match".into());
             return Update::Redraw;
         }
-        let current = self.thread_site().map(|(key, _)| (key.path, key.line + 1));
+        let current = self
+            .thread_site()
+            .map(|(key, _, _)| (key.path, key.line + 1));
         let last = self.chat.last_jump.and_then(|id| {
             threads.iter().position(|thread| {
                 thread.preview.thread.id == id

@@ -97,6 +97,7 @@ impl VcsBackend for DirectoryBackend {
             workspace: workspace.clone(),
             base: base.clone(),
             head: None,
+            target: None,
             changes: Vec::new(),
             ignored: Vec::new(),
         })

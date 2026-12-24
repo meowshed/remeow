@@ -25,6 +25,11 @@ opens its argument prompt. Optional extra hints can be disabled with
 `keymap(context_hints = False)`.
 In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
 comparison, and `:worktrees` to switch between existing worktrees.
+Use `:compare_commit` to search recent commits or `:compare_commit REV [PARENT]`
+to inspect one directly. Choose `:compare_range BASE TARGET` or
+`:compare_merge_base BASE TARGET` for immutable historical comparisons. Tab
+returns to the previous live review. Historical review uses committed bytes
+and protects the index and working copy from review mutations.
 In the unified review stream, use `]c` / `[c` to move between hunks, `Leader d f` to
 focus the current file, and `za` to fold or unfold. Use `zw` for soft wrap,
 `zn` for relative line numbers, `zh` / `zl` for horizontal scrolling and

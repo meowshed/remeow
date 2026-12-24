@@ -522,3 +522,102 @@ fn worktree_creation_pins_its_commit_and_rejects_branch_or_path_collisions() {
         1
     );
 }
+
+#[test]
+fn historical_commit_ranges_use_immutable_endpoints_and_leave_disk_and_index_intact() {
+    use remeow::vcs::git::HistoricalSelection;
+    let repo = Repo::new("sha1");
+    repo.write("source.rs", "old\n");
+    repo.commit_all("root");
+    let root = repo.git(&["rev-parse", "HEAD"]);
+    repo.write("source.rs", "new\n");
+    repo.commit_all("change");
+    let changed = repo.git(&["rev-parse", "HEAD"]);
+    repo.write("unrelated.txt", "committed\n");
+    repo.commit_all("another commit");
+    repo.write("unrelated.txt", "staged\n");
+    repo.git(&["add", "unrelated.txt"]);
+    repo.write("source.rs", "working\n");
+    repo.write("untracked.txt", "untracked\n");
+    let status = repo.git(&["status", "--porcelain=v1"]);
+    let index = repo.git(&["ls-files", "--stage"]);
+    let git = GitBackend;
+    let workspace = git.discover(repo.root()).unwrap().unwrap();
+    let token = CancellationToken::new();
+    let compare = |selection| git.historical(&workspace, &selection, &token);
+    let selected = compare(HistoricalSelection::Commit {
+        revision: changed.clone(),
+        parent: 1,
+    })
+    .unwrap();
+    assert_eq!(selected.base.revision.as_ref().unwrap().id, root);
+    assert_eq!(selected.target.as_ref().unwrap().id, changed);
+    assert!(selected.historical());
+    assert_eq!(selected.changes.len(), 1);
+    let file = &selected.changes[0];
+    assert_eq!(file.path, PathBuf::from("source.rs"));
+    assert_eq!(text(&file.base.as_ref().unwrap().content), b"old\n");
+    assert_eq!(text(&file.working.as_ref().unwrap().content), b"new\n");
+    assert!(file.index.is_none());
+    assert!(!file.provenance.staged && !file.provenance.unstaged);
+    let initial = compare(HistoricalSelection::Commit {
+        revision: root.clone(),
+        parent: 1,
+    })
+    .unwrap();
+    assert!(initial.base.revision.is_none());
+    assert_eq!(initial.changes[0].kind, ChangeKind::Added);
+    let range = compare(HistoricalSelection::Range {
+        base: root.clone(),
+        target: changed.clone(),
+        merge_base: true,
+    })
+    .unwrap();
+    assert_eq!(range.changes, selected.changes);
+    let tree = repo.git(&["rev-parse", &format!("{changed}^{{tree}}")]);
+    let merge = repo.git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &root,
+        "-p",
+        &changed,
+        "-m",
+        "merge",
+    ]);
+    let merge_parent_two = compare(HistoricalSelection::Commit {
+        revision: merge.clone(),
+        parent: 2,
+    })
+    .unwrap();
+    assert!(merge_parent_two.changes.is_empty());
+    assert!(
+        compare(HistoricalSelection::Commit {
+            revision: merge,
+            parent: 3
+        })
+        .is_err()
+    );
+    let disconnected = repo.git(&["commit-tree", &tree, "-m", "disconnected"]);
+    assert!(
+        compare(HistoricalSelection::Range {
+            base: root,
+            target: disconnected,
+            merge_base: true
+        })
+        .is_err()
+    );
+    assert!(
+        compare(HistoricalSelection::Commit {
+            revision: "missing-commit".into(),
+            parent: 1
+        })
+        .is_err()
+    );
+    assert_eq!(repo.git(&["status", "--porcelain=v1"]), status);
+    assert_eq!(repo.git(&["ls-files", "--stage"]), index);
+    assert_eq!(
+        fs::read(repo.root().join("source.rs")).unwrap(),
+        b"working\n"
+    );
+}

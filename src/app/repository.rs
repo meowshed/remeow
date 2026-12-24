@@ -17,7 +17,9 @@ use crate::{
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
     vcs::{
         BackendChoice, Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
-        checkpoint::Coverage, directory::DirectoryBackend, git::GitBackend,
+        checkpoint::Coverage,
+        directory::DirectoryBackend,
+        git::{CommitChoice, GitBackend, HistoricalSelection},
     },
 };
 
@@ -32,6 +34,7 @@ pub enum RepositoryRequest {
     OpenFolder(PathBuf),
     Checkpoint(i64),
     Git,
+    Historical(HistoricalSelection),
 }
 
 pub(crate) struct RepositoryView {
@@ -40,6 +43,7 @@ pub(crate) struct RepositoryView {
     pub worktrees: Vec<WorkspaceLocation>,
     pub project: Option<PathBuf>,
     pub refs: Vec<String>,
+    pub commits: Vec<CommitChoice>,
     pub files: Arc<[PathBuf]>,
     pub watch: Option<WatchRead>,
     pub directives: Option<directives::State>,
@@ -74,6 +78,7 @@ pub(crate) struct RepositoryScan {
     directory: PathBuf,
     baseline: Selection,
     checkpoint: Option<i64>,
+    historical: Option<HistoricalSelection>,
     previous: Option<PreviousView>,
     expected_workspace: Option<WorkspaceId>,
     require_workspace: bool,
@@ -115,6 +120,19 @@ impl RepositoryScan {
             )
         };
         let directory_mode = view.is_some_and(|view| view.comparison.workspace.is_directory());
+        let historical = match &request {
+            RepositoryRequest::Historical(selection) => Some(selection.clone()),
+            RepositoryRequest::Refresh => view.and_then(|view| {
+                view.comparison
+                    .target
+                    .as_ref()
+                    .map(|target| HistoricalSelection::Pinned {
+                        base: view.comparison.base.clone(),
+                        target: target.clone(),
+                    })
+            }),
+            _ => None,
+        };
         let (directory, baseline, checkpoint) = match request {
             RepositoryRequest::Refresh => (
                 current,
@@ -123,13 +141,16 @@ impl RepositoryScan {
             ),
             RepositoryRequest::Base(revision) => (current, Selection::Resolve(revision), None),
             RepositoryRequest::Checkpoint(id) => (current, current_base(), Some(id)),
-            RepositoryRequest::Git => (current, current_base(), None),
+            RepositoryRequest::Git | RepositoryRequest::Historical(_) => {
+                (current, current_base(), None)
+            }
             RepositoryRequest::CreatedWorktree(workspace)
             | RepositoryRequest::ResumeWorkspace(workspace) => {
                 return Ok(Self {
                     directory: workspace.root,
                     baseline: Selection::Resolve("HEAD".into()),
                     checkpoint: None,
+                    historical: None,
                     previous: None,
                     expected_workspace: Some(workspace.id),
                     require_workspace: true,
@@ -143,6 +164,7 @@ impl RepositoryScan {
                     directory: current.join(path).canonicalize()?,
                     baseline: Selection::Resolve("HEAD".into()),
                     checkpoint: None,
+                    historical: None,
                     previous: None,
                     expected_workspace: None,
                     require_workspace: true,
@@ -156,6 +178,7 @@ impl RepositoryScan {
                     directory: current.join(path).canonicalize()?,
                     baseline: Selection::Resolve("directory".into()),
                     checkpoint: None,
+                    historical: None,
                     expected_workspace: None,
                     previous: None,
                     require_workspace: false,
@@ -185,6 +208,7 @@ impl RepositoryScan {
             directory: directory.to_owned(),
             baseline,
             checkpoint,
+            historical,
             expected_workspace: None,
             require_workspace: false,
             directory_mode,
@@ -311,7 +335,14 @@ impl RepositoryScan {
                 }
             }
         }
-        let (comparison, checkpoint) = if let Some(id) = self.checkpoint.or(restored) {
+        let (comparison, checkpoint) = if let Some(selection) = self.historical {
+            if !workspace.is_git() {
+                return Err(io::Error::other(
+                    "Historical revision comparisons currently require Git",
+                ));
+            }
+            (GitBackend.historical(&workspace, &selection, cancel)?, None)
+        } else if let Some(id) = self.checkpoint.or(restored) {
             let store = store
                 .as_ref()
                 .ok_or_else(|| io::Error::other("No checkpoints saved in this worktree"))?;
@@ -379,6 +410,11 @@ impl RepositoryScan {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        let commits = if workspace.is_git() {
+            GitBackend.recent_commits(&workspace).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let files = match workspace.source_paths() {
             Ok(files) => files.into(),
             Err(error) => {
@@ -389,13 +425,17 @@ impl RepositoryScan {
             }
         };
         let mut directives = directives::State::load(&comparison, cancel);
-        let protections = match protection::load(&workspace, cancel) {
-            Ok(entries) => entries,
-            Err(error) => {
-                directives
-                    .notice
-                    .get_or_insert_with(|| format!("Protected regions: {error:#}"));
-                Vec::new()
+        let protections = if comparison.historical() {
+            Vec::new()
+        } else {
+            match protection::load(&workspace, cancel) {
+                Ok(entries) => entries,
+                Err(error) => {
+                    directives
+                        .notice
+                        .get_or_insert_with(|| format!("Protected regions: {error:#}"));
+                    Vec::new()
+                }
             }
         };
         let binding = match binding::saved_agent(&workspace) {
@@ -422,6 +462,7 @@ impl RepositoryScan {
             worktrees,
             project,
             refs,
+            commits,
             files,
             watch: Some(WatchRead { monitor, sequence }),
             directives: Some(directives),

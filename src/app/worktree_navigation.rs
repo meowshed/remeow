@@ -337,6 +337,9 @@ impl App {
     }
 
     pub(crate) fn remember_worktree(&mut self) {
+        if self.historical() {
+            return;
+        }
         self.capture_activity();
         if self.sessions.detached
             || self.navigation.source.is_some()

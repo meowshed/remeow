@@ -136,6 +136,8 @@ pub enum Side {
     Baseline,
     PreviousSnapshot,
     Current,
+    /// Immutable historical target commit, identified by source generation.
+    Revision,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -548,6 +550,13 @@ impl Location {
             Side::PreviousSnapshot => ensure!(
                 comparison.previous_snapshot_id.is_some(),
                 "previous snapshot location needs a snapshot ID"
+            ),
+            Side::Revision => ensure!(
+                self.source_generation
+                    .split_once(':')
+                    .is_some_and(|(revision, digest)| !revision.is_empty()
+                        && blake3::Hash::from_hex(digest).is_ok()),
+                "historical location needs an exact revision and document digest"
             ),
             Side::Current => {}
         }

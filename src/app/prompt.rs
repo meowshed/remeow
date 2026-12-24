@@ -229,8 +229,12 @@ impl App {
                     .into_iter()
                     .filter_map(|(detail, request)| {
                         let value = match request? {
-                            crate::app::RepositoryRequest::Git => "git".to_owned(),
-                            crate::app::RepositoryRequest::Checkpoint(id) => id.to_string(),
+                            super::checkpoints::ComparisonAction::Repository(
+                                crate::app::RepositoryRequest::Git,
+                            ) => "git".to_owned(),
+                            super::checkpoints::ComparisonAction::Repository(
+                                crate::app::RepositoryRequest::Checkpoint(id),
+                            ) => id.to_string(),
                             _ => return None,
                         };
                         Some(Suggestion { value, detail })
