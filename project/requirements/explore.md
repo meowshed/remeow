@@ -70,7 +70,8 @@ Verification and scope are specified in [#19](https://github.com/meowshed/remeow
 ReMeow MUST expose a visible source caret with grapheme-safe Vim navigation,
 precise language-server requests and source destinations in its reading panes.
 
-Verification and scope are specified in [#199](https://github.com/meowshed/remeow/issues/199).
+Verification and scope are specified in [#199](https://github.com/meowshed/remeow/issues/199)
+and [#206](https://github.com/meowshed/remeow/issues/206).
 
 ## REQ-0059
 

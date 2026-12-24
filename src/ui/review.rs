@@ -614,6 +614,23 @@ mod tests {
     }
 
     #[test]
+    fn backwards_word_end_crosses_to_the_last_word_on_the_previous_line() {
+        let mut app = App::new("/demo", 94, 14);
+        load(
+            &mut app,
+            vec![change("source.rs", "old\n", "alpha beta\n gamma\n")],
+        );
+        keys(&mut app, "]cjjj0w");
+        assert_eq!(selected(&app), Some(" gamma\n"));
+        assert_eq!(app.caret_byte(Pane::Main), 1);
+        keys(&mut app, "ge");
+        assert_eq!(selected(&app), Some("alpha beta\n"));
+        assert_eq!(app.caret_byte(Pane::Main), 9);
+        keys(&mut app, "ge");
+        assert_eq!(app.caret_byte(Pane::Main), 4);
+    }
+
+    #[test]
     fn nerd_font_mode_decorates_source_and_file_navigation_without_moving_caret() {
         let mut app = App::new("/demo", 94, 14);
         load(&mut app, sample());
