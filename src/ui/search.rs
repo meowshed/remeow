@@ -247,7 +247,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
                 Some(Ok(preview)) => {
                     let source = &preview.source;
                     lines.push(Line::raw(super::icons::Icons::new(app).path(source.path())));
-                    lines.push(Line::raw(source.label()));
+                    lines.push(Line::raw(
+                        if app.historical() && source.side() == crate::review::Side::Current {
+                            "Historical target source"
+                        } else {
+                            source.label()
+                        },
+                    ));
                     let count = usize::from(preview_inner.height.saturating_sub(2));
                     let first = preview
                         .line

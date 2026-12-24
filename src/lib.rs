@@ -1011,16 +1011,19 @@ fn request_directive(
 ) {
     if let Some(view) = &app.repository {
         let comparison = std::sync::Arc::clone(&view.comparison);
+        let session_base = view.git_base.clone();
         let draft = match &request {
             directives::Request::Save(draft) => Some(draft.clone()),
             _ => None,
         };
         let recovery = draft.clone();
         if let Err(error) = runtime.workers.effect(move |cancel| async move {
-            let outcome = tokio::task::spawn_blocking(move || request.run(&comparison, &cancel))
-                .await
-                .map_err(io::Error::other)
-                .and_then(|result| result);
+            let outcome = tokio::task::spawn_blocking(move || {
+                request.run(&comparison, &session_base, &cancel)
+            })
+            .await
+            .map_err(io::Error::other)
+            .and_then(|result| result);
             Ok(ReadResult::Directive(Box::new(DirectiveCompletion {
                 outcome,
                 draft,

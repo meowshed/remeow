@@ -298,3 +298,20 @@ UTF-8 text without changing the source workspace.
 
 Verification and scope are specified in
 [#212](https://github.com/meowshed/remeow/issues/212).
+
+## REQ-0072
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#216](https://github.com/meowshed/remeow/issues/216)
+- tests: [tests/git_backend.rs, tests/pty.rs]
+
+ReMeow MUST support inspecting a Git commit against its selected parent and
+comparing two immutable commit endpoints, including their unique merge base.
+Historical comparison MUST exclude index and live working-copy changes,
+preserve the previous review position and prevent working-copy mutations.
+Historical target annotations MUST retain the exact revision and source
+identity across comparison switches. Missing or ambiguous revisions MUST
+preserve the prior usable comparison.

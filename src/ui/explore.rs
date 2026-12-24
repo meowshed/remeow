@@ -116,9 +116,9 @@ pub(super) fn lines(
         } else {
             " "
         };
-        let separator = if let Some(marker) = app.thread_marker(
+        let separator = if let Some(marker) = app.thread_marker_on(
             &document.path,
-            crate::review::Side::Current,
+            crate::packet::Side::Current,
             index,
             Some(document.identity()),
         ) {

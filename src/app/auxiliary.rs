@@ -234,6 +234,11 @@ impl App {
             return self.open_quickfix(index);
         }
         let anchor = self.drawer_entries().nth(index)?.location().clone();
+        if !self.anchor_in_comparison(&anchor) {
+            self.explore.notice =
+                Some("Open the matching source comparison to inspect this directive".into());
+            return Some(Update::Redraw);
+        }
         let path = anchor.path.to_native().ok()?;
         let line = anchor
             .range
@@ -242,15 +247,24 @@ impl App {
             return Some(self.open_source(path, line, Navigation::New));
         }
         let view = self.repository.as_ref()?;
+        let side = if anchor.side == packet::Side::Revision {
+            Side::Current
+        } else {
+            Side::Base
+        };
         let file = view.review.files.iter().find(|file| {
-            file.renamed_from.as_ref().unwrap_or(&file.path) == &path
-                && file.source_line_count(Side::Base) > 0
+            let source_path = if side == Side::Base {
+                file.renamed_from.as_ref().unwrap_or(&file.path)
+            } else {
+                &file.path
+            };
+            source_path == &path && file.source_line_count(side) > 0
         });
         if let Some(file) = file {
             self.install_context(
                 ContextSource::Review {
                     file: Arc::clone(file),
-                    side: Side::Base,
+                    side,
                 },
                 line,
             );

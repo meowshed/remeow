@@ -210,7 +210,7 @@ impl App {
         }
     }
 
-    pub(super) fn thread_site(&self) -> Option<(LineKey, blake3::Hash)> {
+    pub(super) fn thread_site(&self) -> Option<(LineKey, blake3::Hash, crate::packet::Side)> {
         let address = self.current_address()?;
         let identity = match address.row {
             SourceRow::Explore(_) => self.explore.document.as_ref()?.identity(),
@@ -223,7 +223,12 @@ impl App {
                 .get(cursor.file)?
                 .source_identity(address.key.side)?,
         };
-        Some((address.key, identity))
+        let side = match address.row {
+            SourceRow::Explore(_) => crate::packet::Side::Current,
+            SourceRow::Context(_) => self.context_packet_side(address.key.side),
+            SourceRow::Review(_) => self.review_packet_side(address.key.side),
+        };
+        Some((address.key, identity, side))
     }
 
     pub(super) fn source_position(&self) -> Option<String> {

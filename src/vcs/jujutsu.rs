@@ -260,6 +260,7 @@ impl VcsBackend for JujutsuBackend {
             workspace: workspace.clone(),
             base,
             head: Some(revision(working_copy.id)),
+            target: None,
             changes,
             ignored: Vec::new(),
         })

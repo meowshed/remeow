@@ -103,7 +103,13 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             "{}{crumb}",
             super::icons::Icons::new(app).path(source.path())
         )),
-        Line::raw(source.label()),
+        Line::raw(
+            if app.context_packet_side(source.side()) == crate::packet::Side::Revision {
+                "Historical target source"
+            } else {
+                source.label()
+            },
+        ),
     ];
     let height = usize::from(area.height.saturating_sub(2));
     let code_width = area.width.saturating_sub(6);
@@ -144,9 +150,12 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                     code_start,
                 },
             );
-            let marker = if let Some(marker) =
-                app.thread_marker(source.path(), source.side(), index, source.identity())
-            {
+            let marker = if let Some(marker) = app.thread_marker_on(
+                source.path(),
+                app.context_packet_side(source.side()),
+                index,
+                source.identity(),
+            ) {
                 marker
             } else if source
                 .current_identity()

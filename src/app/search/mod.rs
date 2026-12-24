@@ -161,8 +161,10 @@ impl App {
                 Command::PickerScope | Command::PickerCase | Command::PickerLiteral => {
                     picker.scope.is_text()
                 }
-                Command::PickerSplit | Command::PickerPin => {
-                    !matches!(picker.scope, Scope::Directives | Scope::Threads)
+                Command::PickerSplit => !matches!(picker.scope, Scope::Directives | Scope::Threads),
+                Command::PickerPin => {
+                    !self.historical()
+                        && !matches!(picker.scope, Scope::Directives | Scope::Threads)
                 }
                 Command::PickerMove
                 | Command::PickerRow
@@ -199,7 +201,13 @@ impl App {
     pub(super) fn search_command(&mut self, command: Command) -> Option<Update> {
         let scope = match command {
             Command::FindFiles => Scope::Files,
-            Command::SearchText => Scope::Repo,
+            Command::SearchText => {
+                if self.historical() {
+                    Scope::Diff
+                } else {
+                    Scope::Repo
+                }
+            }
             Command::FindSymbols => Scope::Symbols,
             Command::QuickfixClear => {
                 self.search.quickfix = None;
@@ -364,6 +372,14 @@ impl App {
             }
             Command::PickerScope if picker.scope.next() != picker.scope => {
                 picker.scope = picker.scope.next();
+                if self
+                    .repository
+                    .as_ref()
+                    .is_some_and(|view| view.comparison.historical())
+                    && picker.scope == Scope::Repo
+                {
+                    picker.scope = Scope::Diff;
+                }
                 picker.marks.clear();
                 picker.history_index = None;
                 self.restart_picker()

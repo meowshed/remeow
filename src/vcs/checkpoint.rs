@@ -198,6 +198,7 @@ pub fn compare(
             }),
         },
         head,
+        target: None,
         changes,
         ignored: Vec::new(),
     }

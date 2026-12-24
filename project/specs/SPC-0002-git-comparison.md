@@ -2,8 +2,8 @@
 id: SPC-0002
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0002]
+revised: 2026-12-24
+states: [REQ-0002, REQ-0072]
 ---
 
 # Git worktrees and comparisons
@@ -52,6 +52,29 @@ nested repositories.
   that share a Git object ID. The cache belongs to one object reader and
   holds at most 4,096 blobs or 16 MiB of payload. Each file retains its own
   mode and is compared with the bytes read from disk.
+
+## Historical review
+
+The comparison chooser exposes commit, explicit range and merge-base review
+for Git. `:compare_commit` opens a searchable recent-commit picker with selected
+parent (Tab cycles parents); `:compare_commit REV [PARENT]` resolves an explicit
+commit and one-based parent number. A root commit compares with the empty tree.
+`:compare_range BASE TARGET` compares the two resolved trees;
+`:compare_merge_base BASE TARGET` requires one unique common ancestor.
+Without arguments the range commands open an endpoint form. All historical
+comparisons retain immutable object IDs across refresh, omit index and working
+copy content, and show both endpoints in the header.
+
+Tab or `:compare_live` restores the previous disk or checkpoint comparison,
+including review projection, logical position and panel context. Historical
+source can be expanded in the context pane and searched in diff scope. Historical
+target directives carry the `revision` side, an immutable revision ID and a
+source digest, independently of the live session baseline. Their anchors remain
+valid after returning to live review when the exact original object is available.
+They appear on source lines only in the matching revision. Accept, stage,
+reject, restore and task handoff are disabled in historical review. Opening an
+external editor requires confirmation that the current working file is intended.
+The live thread history remains available for discussion.
 
 ## Failure paths
 

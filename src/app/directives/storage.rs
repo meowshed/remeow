@@ -24,10 +24,11 @@ use crate::{
         Session, Store, StoredDirective, Thread,
     },
     syntax::Syntax,
-    vcs::{Comparison, Content, FileVersion},
+    vcs::{Baseline, Comparison, Content, FileVersion},
 };
 
 const MAX_DIRECTIVES: usize = 256;
+type SourceCache = HashMap<(PathBuf, Side, Option<String>), Option<Arc<[u8]>>>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Capture {
@@ -144,7 +145,11 @@ impl State {
         }
         Self {
             version: Some(session.version),
-            marks: session.state.marks,
+            marks: if comparison.historical() {
+                Vec::new()
+            } else {
+                session.state.marks
+            },
             entries,
             notice: None,
         }
@@ -161,11 +166,15 @@ fn text(version: FileVersion) -> Option<Arc<[u8]>> {
 fn read(comparison: &Comparison, path: &Path, side: Side) -> Option<Arc<[u8]>> {
     match side {
         Side::Current => {
+            if comparison.historical() {
+                return None;
+            }
             if let Some(change) = comparison.changes.iter().find(|change| change.path == path) {
                 return change.working.clone().and_then(text);
             }
             comparison.workspace.source_text(path).ok()
         }
+        Side::Revision => None,
         Side::Baseline => comparison
             .workspace
             .backend()
@@ -189,7 +198,7 @@ fn read(comparison: &Comparison, path: &Path, side: Side) -> Option<Arc<[u8]>> {
 fn attach(
     comparison: &Comparison,
     saved: &StoredDirective,
-    sources: &mut HashMap<(PathBuf, Side), Option<Arc<[u8]>>>,
+    sources: &mut SourceCache,
     cancel: &CancellationToken,
 ) -> Option<Location> {
     let AnchorProjection::Exact(location) = project_anchor(
@@ -318,7 +327,7 @@ fn project_anchor(
     comparison: &Comparison,
     location: &Location,
     evidence: Option<&DirectiveEvidence>,
-    sources: &mut HashMap<(PathBuf, Side), Option<Arc<[u8]>>>,
+    sources: &mut SourceCache,
     include_candidates: bool,
     cancel: &CancellationToken,
 ) -> Option<AnchorProjection> {
@@ -327,6 +336,9 @@ fn project_anchor(
     let side = location.side;
     let revision = match side {
         Side::Current => {
+            if comparison.historical() {
+                return None;
+            }
             let mut aliases = comparison
                 .changes
                 .iter()
@@ -337,6 +349,34 @@ fn project_anchor(
                 path.clone_from(&first.path);
             }
             comparison.head.as_ref().map_or("empty", |rev| &rev.id)
+        }
+        Side::Revision => {
+            let (id, digest) = location.source_generation.rsplit_once(':')?;
+            let bytes = sources
+                .entry((path.clone(), side, Some(id.to_owned())))
+                .or_insert_with(|| {
+                    let backend = comparison.workspace.backend();
+                    let revision = backend
+                        .resolve_base(&comparison.workspace, id)
+                        .ok()?
+                        .revision?;
+                    if revision.id != id {
+                        return None;
+                    }
+                    backend
+                        .read_revision_file(&comparison.workspace, &revision, &path)
+                        .ok()?
+                        .and_then(text)
+                })
+                .as_ref()?;
+            if blake3::hash(bytes).to_hex().as_str() != digest {
+                return None;
+            }
+            let source = SourceLines::new(std::str::from_utf8(bytes).ok()?);
+            if source.excerpt(original)? != location.excerpt.as_deref()? {
+                return None;
+            }
+            return Some(AnchorProjection::Exact(location.clone()));
         }
         Side::Baseline => {
             let revision = &comparison.base.revision.as_ref()?.id;
@@ -356,7 +396,7 @@ fn project_anchor(
         }
     };
     let bytes = sources
-        .entry((path.clone(), side))
+        .entry((path.clone(), side, None))
         .or_insert_with(|| read(comparison, &path, side))
         .as_ref()?;
     let text = std::str::from_utf8(bytes).ok()?;
@@ -632,6 +672,7 @@ impl Request {
     pub(crate) fn run(
         self,
         comparison: &Comparison,
+        session_base: &Baseline,
         cancel: &CancellationToken,
     ) -> io::Result<Response> {
         let result = (|| -> Result<Response> {
@@ -731,7 +772,7 @@ impl Request {
                 _ => None,
             };
             let (session, retired) =
-                store.edit_default_retained(&comparison.base, retained, |session| {
+                store.edit_default_retained(session_base, retained, |session| {
                     let count = session.state.marks.len();
                     request.apply(session)?;
                     Ok(session.state.marks.len() < count)

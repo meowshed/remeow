@@ -65,6 +65,9 @@ impl App {
         if let Some(update) = self.composer_key(key) {
             return update;
         }
+        if let Some(update) = self.history_key(key) {
+            return update;
+        }
         if let Some(update) = self.worktree_task_text(key) {
             return update;
         }

@@ -124,9 +124,16 @@ impl App {
             return Vec::new();
         };
         let mut endpoints = Vec::new();
-        for revision in [&view.comparison.head, &view.git_base.revision]
-            .into_iter()
-            .flatten()
+        for revision in [
+            view.comparison
+                .target
+                .as_ref()
+                .or(view.comparison.head.as_ref()),
+            view.comparison.base.revision.as_ref(),
+            view.git_base.revision.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
         {
             if let Some(endpoint) = git_endpoint(revision)
                 && !endpoints.contains(&endpoint)
@@ -149,6 +156,13 @@ impl App {
         };
         match endpoint {
             Endpoint::Commit { sha } => {
+                if let Some(target) = &view.comparison.target {
+                    return if target.id == *sha {
+                        "Checked historical target"
+                    } else {
+                        "Earlier or different commit"
+                    };
+                }
                 if view
                     .comparison
                     .head

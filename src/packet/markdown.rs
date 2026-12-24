@@ -158,6 +158,7 @@ fn location(out: &mut String, id: &str, location: &Location) {
         Side::Baseline => "baseline",
         Side::PreviousSnapshot => "previous snapshot",
         Side::Current => "current",
+        Side::Revision => "historical target",
     };
     let mut info = format!(
         "ID: {id}\nPath: {}\nSide: {side}\n",

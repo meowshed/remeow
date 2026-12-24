@@ -344,8 +344,21 @@ pub struct Comparison {
     pub workspace: Workspace,
     pub base: Baseline,
     pub head: Option<Revision>,
+    /// Immutable target for historical comparisons. With no target, working
+    /// content comes from the live filesystem.
+    pub target: Option<Revision>,
     pub changes: Vec<Change>,
     pub ignored: Vec<PathBuf>,
+}
+
+impl Comparison {
+    pub fn historical(&self) -> bool {
+        self.target.is_some()
+    }
+
+    pub fn current_revision(&self) -> Option<&Revision> {
+        self.target.as_ref().or(self.head.as_ref())
+    }
 }
 
 /// Backend-native metadata access and raw working-copy comparison.

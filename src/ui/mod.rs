@@ -581,6 +581,105 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             ("Config error", lines)
         }
         Modal::Prompt(_) => unreachable!("prompt rendered above"),
+        Modal::Historical(dialog) => {
+            use crate::app::historical::Kind;
+            let mut lines = Vec::new();
+            let title = match dialog.kind {
+                Kind::Commit => {
+                    lines.push(Line::raw("Commit or revision"));
+                    lines.extend(composer::lines(
+                        &dialog.query.editor,
+                        &dialog.query.text,
+                        area.width.saturating_sub(2),
+                        1,
+                    ));
+                    let choices = app
+                        .repository
+                        .as_ref()
+                        .map_or_else(Vec::new, |view| dialog.choices(&view.commits));
+                    let visible = usize::from(area.height.saturating_sub(7)).max(1);
+                    let first = dialog.selected.saturating_sub(visible.saturating_sub(1));
+                    for (index, commit) in choices.iter().enumerate().skip(first).take(visible) {
+                        let marker = if index == dialog.selected { '›' } else { ' ' };
+                        let id = &commit.id[..12.min(commit.id.len())];
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::HistoryRow,
+                                argument: Argument::Number(index + 1),
+                            },
+                        ));
+                        lines.push(Line::raw(format!(
+                            "{marker} {id}  {} · {} parent(s)",
+                            display_text(&commit.subject),
+                            commit.parents.len()
+                        )));
+                    }
+                    if let Some(commit) = choices.get(dialog.selected) {
+                        modal_actions
+                            .push((lines.len(), Invocation::plain(Command::HistoryParent)));
+                        let age = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |time| time.as_secs() as i64)
+                            .saturating_sub(commit.timestamp)
+                            .max(0)
+                            / 86_400;
+                        lines.push(Line::raw(format!("Commit age: {age}d")));
+                        lines.push(Line::raw(if commit.parents.is_empty() {
+                            "Root commit · empty tree".into()
+                        } else {
+                            format!(
+                                "Parent {}/{} · Tab choose · {}",
+                                dialog.parent,
+                                commit.parents.len(),
+                                commit
+                                    .parents
+                                    .get(dialog.parent - 1)
+                                    .map(|id| &id[..12.min(id.len())])
+                                    .unwrap_or("")
+                            )
+                        }));
+                    }
+                    lines.push(Line::raw("Enter inspect · Esc back"));
+                    "Inspect commit"
+                }
+                Kind::Range | Kind::MergeBase => {
+                    for (index, (label, input)) in
+                        [("Base", &dialog.base), ("Target", &dialog.target)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        modal_actions.push((
+                            lines.len(),
+                            Invocation {
+                                command: Command::HistoryField,
+                                argument: Argument::Number(index + 1),
+                            },
+                        ));
+                        lines.push(Line::raw(format!(
+                            "{} {label}",
+                            if index == dialog.field { "›" } else { " " }
+                        )));
+                        lines.extend(composer::lines(
+                            &input.editor,
+                            &input.text,
+                            area.width.saturating_sub(2),
+                            1,
+                        ));
+                    }
+                    lines.push(Line::raw("Tab field · Enter inspect · Esc back"));
+                    if dialog.kind == Kind::MergeBase {
+                        "Merge-base to target"
+                    } else {
+                        "Compare revisions"
+                    }
+                }
+            };
+            if let Some(error) = &dialog.error {
+                lines.push(Line::raw(display_text(error)));
+            }
+            (title, lines)
+        }
         Modal::CompareAgainst { selected } => {
             let options = app.comparison_options();
             let visible = usize::from(area.height.saturating_sub(4)).max(1);
@@ -590,24 +689,31 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 options.into_iter().enumerate().skip(first).take(visible)
             {
                 if let Some(request) = request {
-                    let selector = match request {
-                        crate::app::RepositoryRequest::Git => "base".to_owned(),
-                        crate::app::RepositoryRequest::Checkpoint(id) => id.to_string(),
+                    use crate::app::{RepositoryRequest, checkpoints::ComparisonAction};
+                    let invocation = match request {
+                        ComparisonAction::Repository(RepositoryRequest::Git) => Invocation {
+                            command: Command::UseCheckpoint,
+                            argument: Argument::Text("base".into()),
+                        },
+                        ComparisonAction::Repository(RepositoryRequest::Checkpoint(id)) => {
+                            Invocation {
+                                command: Command::UseCheckpoint,
+                                argument: Argument::Text(id.to_string()),
+                            }
+                        }
+                        ComparisonAction::Historical(kind) => Invocation::plain(kind.command()),
+                        ComparisonAction::ReturnLive => Invocation::plain(Command::HistoryReturn),
                         _ => unreachable!("comparison picker options"),
                     };
-                    modal_actions.push((
-                        lines.len(),
-                        Invocation {
-                            command: Command::UseCheckpoint,
-                            argument: Argument::Text(selector),
-                        },
-                    ));
+                    modal_actions.push((lines.len(), invocation));
                 }
                 let marker = if index == *selected { "›" } else { " " };
                 lines.push(Line::raw(format!("{marker} {}", display_text(&label))));
             }
-            modal_actions.push((lines.len(), Invocation::plain(Command::CreateCheckpoint)));
-            lines.push(Line::raw("Create checkpoint · Leader C"));
+            if !app.historical() {
+                modal_actions.push((lines.len(), Invocation::plain(Command::CreateCheckpoint)));
+                lines.push(Line::raw("Create checkpoint · Leader C"));
+            }
             ("Compare against", lines)
         }
         Modal::Protections { selected } => (

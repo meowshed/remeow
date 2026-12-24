@@ -14,6 +14,51 @@ use crate::{
 
 impl App {
     pub(crate) fn command_available(&self, command: Command) -> bool {
+        if self.historical()
+            && matches!(
+                command,
+                Command::ReviewAcceptHunk
+                    | Command::ReviewAcceptFile
+                    | Command::ReviewReopen
+                    | Command::MarkdownAccept
+                    | Command::StageAccepted
+                    | Command::Reject
+                    | Command::ExportReject
+                    | Command::UndoReject
+                    | Command::Protect
+                    | Command::RestoreRegion
+                    | Command::Unprotect
+                    | Command::CreateCheckpoint
+                    | Command::Send
+            )
+        {
+            return false;
+        }
+        if self.historical()
+            && matches!(
+                command,
+                Command::SwitchMode
+                    | Command::FindFiles
+                    | Command::FindSymbols
+                    | Command::OpenSource
+                    | Command::OpenContext
+                    | Command::LanguageStart
+                    | Command::LanguageDefinition
+                    | Command::LanguageContext
+                    | Command::LanguageReferences
+                    | Command::LanguageImplementations
+                    | Command::LanguageHover
+                    | Command::DiagnosticNext
+                    | Command::DiagnosticPrevious
+                    | Command::RiskBlast
+                    | Command::Pin
+            )
+        {
+            return false;
+        }
+        if let Some(available) = self.history_available(command) {
+            return available;
+        }
         if super::caret::is_motion(command) {
             return self.caret_context()
                 && (!matches!(command, Command::VisualSwap | Command::VisualYank)
@@ -589,6 +634,10 @@ impl App {
             return update;
         }
         if let Some(update) = self.handoff_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
+        if let Some(update) = self.history_action(&action) {
             self.hits = HitMap::default();
             return update;
         }
