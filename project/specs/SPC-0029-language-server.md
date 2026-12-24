@@ -20,7 +20,9 @@ known document versions.
 A Starlark `language_server` declaration provides the argument vector,
 filetype or glob, root markers, priority, settings and environment
 allow-list. The exact canonical worktree root must appear in
-`workspace_opt_in`. Loading configuration registers settings as data. The
+`workspace_opt_in`. The value `"."` in a trusted checked-in
+configuration resolves to the current canonical worktree root. Loading
+configuration registers settings as data. The
 reviewer uses `:lsp_start` on a current source file to preview and approve
 launch. The preview identifies the configuration origin, resolved executable,
 arguments, launch root and permitted environment names. Before spawn,

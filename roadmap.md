@@ -183,7 +183,8 @@ The [macOS PTY test investigation](https://github.com/meowshed/remeow/issues/179
 tracks the intermittent local test results separately. The follow-up
 [complete code audit](https://github.com/meowshed/remeow/issues/190) and
 [coverage improvements](https://github.com/meowshed/remeow/issues/191)
-are part of release hardening.
+are part of release hardening, alongside the
+[checked-in Rust language-server profile](https://github.com/meowshed/remeow/issues/196).
 
 | Work                                                                            | Issue                                                                                                        |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

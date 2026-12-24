@@ -244,6 +244,7 @@ impl Sources {
                         source: Some(path),
                         location: None,
                     },
+                    Some(workspace),
                 )?;
             }
         }
@@ -259,6 +260,7 @@ impl Sources {
                     source: Some(path.clone()),
                     location: None,
                 },
+                None,
             )?;
             project_path = Some(path);
         }
@@ -312,6 +314,7 @@ impl Sources {
                             source: Some(path),
                             location: None,
                         },
+                        None,
                     )?,
                     None if self.explicit => {
                         anyhow::bail!("explicit config disappeared: {}", path.display())
@@ -416,7 +419,25 @@ impl Default for Builder {
 }
 
 impl Builder {
-    fn apply(&mut self, layer: Layer, origin: Origin) -> Result<()> {
+    fn apply(
+        &mut self,
+        mut layer: Layer,
+        origin: Origin,
+        trusted_worktree: Option<&Path>,
+    ) -> Result<()> {
+        for server in layer
+            .language_servers
+            .iter_mut()
+            .filter_map(|entry| entry.value.as_mut())
+        {
+            for root in &mut server.workspace_opt_in {
+                if root.as_path() == Path::new(".") {
+                    *root = trusted_worktree
+                        .context("'.' language-server opt-in requires a trusted worktree config")?
+                        .to_owned();
+                }
+            }
+        }
         if let Some(theme) = layer.theme {
             theme.apply(&mut self.settings.theme)?;
             for (field, _) in theme.values() {

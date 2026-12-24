@@ -3008,7 +3008,8 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state)
         .arg("--config")
-        .arg(&config);
+        .arg(&config)
+        .arg("--trust-workspace-config");
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"changed", 0)?;
     terminal.send(b":open source.c\r")?;
@@ -3017,10 +3018,8 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     terminal.expect(b"opt-in", 0)?;
     assert!(!log.exists());
 
-    fs::write(
-        &config,
-        declaration(&format!("[{:?}]", root.to_str().unwrap())),
-    )?;
+    fs::create_dir(root.join(".remeow"))?;
+    fs::write(root.join(".remeow/config.star"), declaration(r#"["."]"#))?;
     terminal.send(b":reload\r")?;
     terminal.expect(b"Configuration", 0)?;
     terminal.send(b":lsp_start\r")?;
