@@ -221,6 +221,16 @@ impl App {
         if let Some(available) = self.explore_available(command) {
             return available;
         }
+        if matches!(
+            command,
+            Command::ReviewPreviousUnreviewedFile | Command::ReviewNextUnreviewedFile
+        ) {
+            return self.repository.is_some()
+                && self.focus == Pane::Main
+                && self.explore.mode == super::explore::MajorMode::Review
+                && !self.review.is_empty()
+                && self.mode == Mode::Normal;
+        }
         if let Some(action) = review_motion(command) {
             let Some(view) = &self.repository else {
                 return false;
@@ -407,6 +417,8 @@ impl App {
                     | Command::ReviewHalfDown
                     | Command::SearchNext
                     | Command::SearchPrevious
+                    | Command::ReviewPreviousUnreviewedFile
+                    | Command::ReviewNextUnreviewedFile
             );
         let had_modal = self.modal.is_some();
         let previous_draft = self.draft_scope();
@@ -705,6 +717,40 @@ impl App {
         }
         if let Some(update) = self.explore_command(&action) {
             return update;
+        }
+        if matches!(
+            command,
+            Command::ReviewPreviousUnreviewedFile | Command::ReviewNextUnreviewedFile
+        ) {
+            let backwards = command == Command::ReviewPreviousUnreviewedFile;
+            if let Some(index) = self.review.unreviewed_file(backwards) {
+                let before = self.current_place();
+                let target = self.make_review_place(
+                    crate::review::Cursor {
+                        file: index,
+                        row: crate::review::Row::File,
+                    },
+                    self.review.column(),
+                    0,
+                );
+                self.record_navigation(super::explore::Navigation::New, before, &target);
+                let height = self.review_height();
+                if let Some(view) = &self.repository {
+                    self.review.select_file(&view.review, index, height);
+                }
+                self.explore.notice = None;
+            } else {
+                self.explore.notice = Some(
+                    if backwards {
+                        "No previous unreviewed file"
+                    } else {
+                        "No next unreviewed file"
+                    }
+                    .into(),
+                );
+            }
+            self.hits = HitMap::default();
+            return Update::Redraw;
         }
         if let Some(motion) = review_motion(command) {
             let height = self.review_height();

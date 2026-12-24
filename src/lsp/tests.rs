@@ -212,3 +212,40 @@ async fn full_semantic_tokens_follow_synchronized_source_without_consuming_navig
     ));
     client.stop().await;
 }
+
+#[tokio::test]
+async fn implementations_return_verified_single_and_multiple_destinations() {
+    let (area, _, plan) = mock_plan("utf-16");
+    let text = "first();\n";
+    fs::write(area.path().join("source.c"), text).unwrap();
+    let (sender, mut receiver) = mpsc::channel(16);
+    let client = Client::start(8, plan, sender);
+    assert!(matches!(event(&mut receiver).await, Event::Ready(8)));
+    for (id, expected) in [(12, 1), (13, 2)] {
+        if expected == 2 {
+            fs::write(area.path().join("extra.c"), "extra();\n").unwrap();
+        }
+        client
+            .send(request(id, Action::Implementations, document(text), 0, ""))
+            .unwrap();
+        loop {
+            if let Event::Reply {
+                query,
+                result: Ok(Answer::Locations(locations)),
+                ..
+            } = event(&mut receiver).await
+            {
+                assert_eq!(query, id);
+                assert_eq!(locations.items.len(), expected);
+                assert!(
+                    locations
+                        .items
+                        .iter()
+                        .all(|location| location.identity.is_some())
+                );
+                break;
+            }
+        }
+    }
+    client.stop().await;
+}

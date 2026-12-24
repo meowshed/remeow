@@ -396,3 +396,19 @@ an interactive preview and selection that preserves independent terminal,
 glyph and popup-frame preferences. Preview cancellation MUST restore the
 previous effective palette. Syntax and review colors MUST be independently
 configurable. The release archive MUST retain applicable palette notices.
+
+## REQ-0084
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#252](https://github.com/meowshed/remeow/issues/252)
+- tests: [src/review/view.rs, src/ui/review.rs, src/lsp/tests.rs]
+
+ReMeow MUST let the reviewer move directly to the next or previous file
+with pending review in the active file order, respecting risk filters and
+preserving single-file presentation. Navigation MUST skip accepted files,
+keep folded file headers reachable, and retain the prior source in jump
+history. Implementation-provider navigation MUST retain verified source
+locations through the language-server protocol.

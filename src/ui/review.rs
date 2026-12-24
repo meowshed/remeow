@@ -848,6 +848,52 @@ mod tests {
     }
 
     #[test]
+    fn unreviewed_file_jumps_skip_accepted_and_preserve_file_scope_and_risk_order() {
+        let mut app = App::new("/demo", 100, 25);
+        load(
+            &mut app,
+            vec![
+                change("a.rs", "old\n", "new\n"),
+                change("b.rs", "old\n", "new\n"),
+                change("c.rs", "old\n", "new\n"),
+            ],
+        );
+        let review = app.repository.as_ref().unwrap().review.clone();
+        app.review.select_file(&review, 1, 25);
+        app.review
+            .apply(&review, crate::review::Motion::AcceptFile, 25);
+        app.review.select_file(&review, 0, 25);
+        keys(&mut app, "]f");
+        assert_eq!(app.review.cursor().file, 2);
+        keys(&mut app, "[f");
+        assert_eq!(app.review.cursor().file, 0);
+        app.review
+            .apply(&review, crate::review::Motion::FileScope, 25);
+        keys(&mut app, "]f");
+        assert_eq!(app.review.cursor().file, 2);
+        assert!(app.review.single_file());
+        app.review
+            .apply(&review, crate::review::Motion::FileScope, 25);
+        app.review.filter_risk(
+            &review,
+            Some(crate::review::RiskFilter {
+                rows: [
+                    (0, [0].into_iter().collect()),
+                    (2, [0].into_iter().collect()),
+                ]
+                .into_iter()
+                .collect(),
+                order: Some(vec![2, 0]),
+            }),
+            25,
+        );
+        keys(&mut app, "]f");
+        assert_eq!(app.review.cursor().file, 0);
+        keys(&mut app, "]f");
+        assert_eq!(app.review.cursor().file, 0);
+    }
+
+    #[test]
     fn unified_and_paired_views_mark_exact_changed_tokens_without_moving_source() {
         let mut app = App::new("/demo", 100, 25);
         load(

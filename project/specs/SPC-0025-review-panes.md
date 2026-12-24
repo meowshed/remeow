@@ -3,7 +3,7 @@ id: SPC-0025
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068, REQ-0076]
+states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068, REQ-0076, REQ-0084]
 ---
 
 # Review projections and panes
@@ -110,3 +110,10 @@ Below 20 columns or 8 rows, the shell displays a resize message and
 suspends input actions and paste until the terminal is large enough.
 Ctrl-c still exits. The requested panes, focus and open dialog stay intact
 through the temporary size limit.
+
+Use `]f` and `[f` to move to the next or previous file with pending review.
+These motions follow the active file order and risk filter, skip accepted
+files, and preserve the single-file presentation when it is active. The
+file header is the destination even when the file is folded. At a boundary
+the cursor remains in place and the status line reports that there is no
+further unreviewed file. The previous location is retained for jump-back.
