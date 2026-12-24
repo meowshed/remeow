@@ -177,6 +177,107 @@ fn imports_stay_in_scope_and_trust_does_not_transfer_to_another_worktree() {
     assert!(format!("{error:#}").contains("no parent components"));
 }
 
+#[test]
+fn relative_language_server_opt_in_resolves_only_in_the_trusted_worktree() {
+    let area = TempDir::new().unwrap();
+    let first = area.path().join("first");
+    let second = area.path().join("second");
+    let home = area.path().join("config");
+    let user = home.join("remeow/config.star");
+    fs::create_dir_all(user.parent().unwrap()).unwrap();
+    fs::write(&user, "settings = config()").unwrap();
+    let profile = r#"settings = config(language_servers = [language_server(
+        id = "rust", argv = ["rust-analyzer"], filetypes = ["rust"],
+        workspace_opt_in = ["."],
+    )])"#;
+    for root in [&first, &second] {
+        fs::create_dir_all(root.join(".remeow")).unwrap();
+        fs::write(root.join(".remeow/config.star"), profile).unwrap();
+    }
+    let first = first.canonicalize().unwrap();
+    let second = second.canonicalize().unwrap();
+    let sources = Sources::new(
+        Options {
+            user_config: Some(user.clone()),
+            trust_workspace_config: true,
+            ..Options::default()
+        },
+        &first,
+    )
+    .unwrap();
+    let cancel = CancellationToken::new();
+    let settings = sources.load(&first, &cancel).unwrap();
+    let server = &settings.language_servers["rust"];
+    assert_eq!(server.origin.layer, "worktree");
+    assert_eq!(server.value.workspace_opt_in, vec![first.clone()]);
+    assert!(server.value.workspace_enabled(&first));
+    assert!(!server.value.workspace_enabled(&second));
+    assert!(
+        sources
+            .load(&second, &cancel)
+            .unwrap()
+            .language_servers
+            .is_empty()
+    );
+
+    let second_sources = Sources::new(
+        Options {
+            user_config: Some(user.clone()),
+            trust_workspace_config: true,
+            ..Options::default()
+        },
+        &second,
+    )
+    .unwrap();
+    let settings = second_sources.load(&second, &cancel).unwrap();
+    assert_eq!(
+        settings.language_servers["rust"].value.workspace_opt_in,
+        vec![second]
+    );
+
+    fs::write(&user, profile).unwrap();
+    let invalid_user = cli(&home, &first, &["config", "check"]);
+    assert!(!invalid_user.status.success());
+    assert!(
+        String::from_utf8_lossy(&invalid_user.stderr)
+            .contains("requires a trusted worktree config")
+    );
+    fs::write(&user, "settings = config()").unwrap();
+
+    let path = cli(&home, &first, &["config", "project-path"]);
+    assert!(path.status.success(), "{path:?}");
+    let project = std::path::PathBuf::from(String::from_utf8(path.stdout).unwrap().trim());
+    fs::create_dir_all(project.parent().unwrap()).unwrap();
+    fs::write(&project, profile).unwrap();
+    let invalid_project = cli(
+        &home,
+        &first,
+        &["--trust-workspace-config", "config", "check"],
+    );
+    assert!(!invalid_project.status.success());
+    assert!(
+        String::from_utf8_lossy(&invalid_project.stderr)
+            .contains("requires a trusted worktree config")
+    );
+    fs::remove_file(project).unwrap();
+
+    fs::write(
+        first.join(".remeow/config.star"),
+        profile.replace(r#"["."]"#, r#"["nested"]"#),
+    )
+    .unwrap();
+    let invalid_worktree = cli(
+        &home,
+        &first,
+        &["--trust-workspace-config", "config", "check"],
+    );
+    assert!(!invalid_worktree.status.success());
+    assert!(
+        String::from_utf8_lossy(&invalid_worktree.stderr)
+            .contains("workspace opt-ins must be absolute")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn trusted_workspace_cannot_load_a_module_through_a_symlink() {

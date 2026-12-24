@@ -56,4 +56,4 @@ Verification and scope are specified in [#18](https://github.com/meowshed/remeow
 
 Remeow MUST apply configured language-server navigation and diagnostics to the document version and revision side they represent.
 
-Verification and scope are specified in [#19](https://github.com/meowshed/remeow/issues/19) and [#193](https://github.com/meowshed/remeow/issues/193).
+Verification and scope are specified in [#19](https://github.com/meowshed/remeow/issues/19), [#193](https://github.com/meowshed/remeow/issues/193) and [#196](https://github.com/meowshed/remeow/issues/196).

@@ -10,14 +10,14 @@ revised: 2026-12-22
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [tests/config.rs, tests/pty.rs]
 
 Remeow MUST load themes, keymaps, pointer settings, language-server definitions and integration configuration from a validated Starlark configuration.
 
-Verification and scope are specified in [#5](https://github.com/meowshed/remeow/issues/5).
+Verification and scope are specified in [#5](https://github.com/meowshed/remeow/issues/5) and [#196](https://github.com/meowshed/remeow/issues/196).
 
 ## REQ-0004
 
@@ -134,7 +134,7 @@ Exact chat pickup is tracked in [#139](https://github.com/meowshed/remeow/issues
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [tests/config.rs, tests/pty.rs]
@@ -144,7 +144,7 @@ user-owned project settings outside the repository in a deterministic order.
 Linked Git worktrees MUST share the external project settings while retaining
 the explicit trust boundary for checked-in scripts.
 
-Verification and scope are specified in [#40](https://github.com/meowshed/remeow/issues/40).
+Verification and scope are specified in [#40](https://github.com/meowshed/remeow/issues/40) and [#196](https://github.com/meowshed/remeow/issues/196).
 
 ## REQ-0031
 

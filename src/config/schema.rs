@@ -312,8 +312,8 @@ impl LanguageServer {
         validate_environment(&self.env_allow)?;
         for workspace in &self.workspace_opt_in {
             ensure!(
-                workspace.is_absolute(),
-                "language-server workspace opt-ins must be absolute paths"
+                workspace.is_absolute() || workspace == Path::new("."),
+                "language-server workspace opt-ins must be absolute paths or '.' in a trusted worktree config"
             );
         }
         Ok(())

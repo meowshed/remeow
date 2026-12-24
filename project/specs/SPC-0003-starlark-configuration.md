@@ -2,7 +2,7 @@
 id: SPC-0003
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states: [REQ-0003, REQ-0030]
 ---
 
@@ -26,6 +26,9 @@ A file exports `settings = config(...)`. The configuration schema is version
 Language server definitions include argument vectors, filetypes and globs,
 root markers, priority, JSON initialization options and settings, names of
 permitted environment variables, and absolute workspace opt-in paths.
+An explicitly trusted worktree overlay may use `"."` as an opt-in to its
+own canonical root. Other relative paths and relative opt-ins in user or
+external project settings are rejected.
 Opt-in determines eligibility for a separately authorized [language server
 launch](SPC-0029-language-server.md). Profiles
 declare an argument vector, environment allowance, and a purpose. Adapter

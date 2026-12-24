@@ -8,6 +8,10 @@ Follow the [first review walkthrough](GETTING_STARTED.md) for installation
 and a native agent handoff.
 
 Run `cargo run --locked` in an interactive terminal to open the shell.
+To use the checked-in Rust language-server profile when reviewing this project,
+run `mise exec -- cargo run --locked -- --trust-workspace-config`.
+With rust-analyzer installed, open a Rust file, enter `:lsp_start` and
+confirm the preview.
 Press `?` for key help and `q` to exit from the main pane.
 In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
 comparison, and `:worktrees` to switch between existing worktrees.
