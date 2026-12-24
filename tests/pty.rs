@@ -217,7 +217,18 @@ impl Pty {
         visible: bool,
         wait: Duration,
     ) -> io::Result<()> {
-        let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
+        self.expect_screen_at_size(texts, visible, wait, (PTY_COLUMNS, PTY_ROWS))
+    }
+
+    #[track_caller]
+    fn expect_screen_at_size(
+        &mut self,
+        texts: &[&str],
+        visible: bool,
+        wait: Duration,
+        (columns, rows): (u16, u16),
+    ) -> io::Result<()> {
+        let mut parser = vt100::Parser::new(rows, columns, 0);
         parser.process(&self.output);
         let deadline = Instant::now() + wait;
         loop {
@@ -4988,9 +4999,15 @@ settings = config(command_profiles = [command_profile(
 #[test]
 #[ignore = "opt-in release latency and throughput corpus"]
 fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<()> {
-    const FILES: usize = 10_000;
-    const DIFF_FILES: usize = 100;
-    const DIFF_LINES: usize = 500;
+    let small = std::env::var_os("REMEOW_RELEASE_PROBE_SMALL").is_some();
+    let loaded = std::env::var_os("REMEOW_RELEASE_PROBE_LOADED").is_some();
+    let (files, diff_files, diff_lines) = if small {
+        (100, 4, 25)
+    } else {
+        (10_000, 100, 500)
+    };
+    let last = format!("catalogue-{:05}.txt", files - 1);
+    let picker_query = format!(" f{}", last.trim_end_matches(".txt"));
     let case = tempfile::tempdir()?;
     let root = case.path().canonicalize()?.join("repo");
     fs::create_dir(&root)?;
@@ -4999,7 +5016,7 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     fs::create_dir(&sources)?;
     let distinct = std::env::var_os("REMEOW_RELEASE_PROBE_UNIQUE").is_some();
     let mut baseline_bytes = 0;
-    for index in 0..FILES {
+    for index in 0..files {
         let contents = if distinct {
             format!("{index:07}\n")
         } else {
@@ -5008,11 +5025,15 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
         baseline_bytes += contents.len();
         fs::write(sources.join(format!("catalogue-{index:05}.txt")), contents)?;
     }
+    if loaded {
+        fs::write(root.join("load.c"), "void load(void) {}\n")?;
+        baseline_bytes += "void load(void) {}\n".len();
+    }
     fixture_git(&root, &["add", "."])?;
     fixture_git(&root, &["commit", "-m", "Benchmark base"])?;
     let mut corpus_bytes = 0;
-    for file in 0..DIFF_FILES {
-        let contents = (0..DIFF_LINES)
+    for file in 0..diff_files {
+        let contents = (0..diff_lines)
             .map(|line| format!("benchmark_{file:03}_{line:03} source payload\n"))
             .collect::<String>();
         corpus_bytes += contents.len();
@@ -5024,16 +5045,102 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
         .as_deref()
         .unwrap_or_else(|| std::ffi::OsStr::new(env!("CARGO_BIN_EXE_remeow")));
     let state = case.path().join("state");
+    let config = case.path().join("lsp.star");
+    let log = case.path().join("lsp.log");
     let mut command = Command::new(binary);
     command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    struct ProbeDaemon<'a> {
+        binary: &'a std::ffi::OsStr,
+        state: &'a Path,
+    }
+    impl Drop for ProbeDaemon<'_> {
+        fn drop(&mut self) {
+            let _ = Command::new(self.binary)
+                .env("XDG_STATE_HOME", self.state)
+                .args(["daemon", "stop"])
+                .output();
+        }
+    }
+    let _daemon = if loaded {
+        let server = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+        fs::write(
+            &config,
+            format!(
+                "settings = config(language_servers = [language_server(id = \"probe\", argv = [\"python3\", {:?}, {:?}, \"utf-16\"], filetypes = [\"c\"], workspace_opt_in = [{:?}])])",
+                server.to_str().unwrap(),
+                log.to_str().unwrap(),
+                root.to_str().unwrap()
+            ),
+        )?;
+        let output = Command::new(binary)
+            .env("XDG_STATE_HOME", &state)
+            .args(["daemon", "start"])
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        command
+            .arg("--config")
+            .arg(&config)
+            .args(["--view", "benchmark"]);
+        Some(ProbeDaemon {
+            binary,
+            state: &state,
+        })
+    } else {
+        None
+    };
     let startup = Instant::now();
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_screen_for("benchmark_000_000", true, Duration::from_secs(45))?;
     let startup_ms = startup.elapsed().as_secs_f64() * 1000.0;
+    let mut concurrent = if loaded {
+        let mut reader = Command::new(binary);
+        reader
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .arg("--config")
+            .arg(&config)
+            .args(["--view", "concurrent"]);
+        let mut reader = Pty::spawn(&mut reader, false)?;
+        reader.expect_screen_for("benchmark_000_000", true, Duration::from_secs(45))?;
+        reader.send(b":open load.c\r")?;
+        reader.expect_visible("void load")?;
+        reader.send(b":lsp_start\r")?;
+        reader.expect_visible("Executable")?;
+        reader.send(b"\r")?;
+        reader.expect_visible("LSP ready")?;
+        reader.send(b" shold")?;
+        let deadline = Instant::now() + WAIT;
+        while !fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("\"held\"")
+        {
+            assert!(
+                Instant::now() < deadline,
+                "concurrent language server request never became active"
+            );
+            reader.receive(Duration::from_millis(20))?;
+        }
+        Some(reader)
+    } else {
+        None
+    };
     terminal.send(b"]cj")?;
     terminal.expect_visible("›+         1")?;
     let mut cursor_samples = Vec::new();
-    for _ in 0..30 {
+    for iteration in 0..30 {
+        if let Some(reader) = &mut concurrent {
+            if iteration % 3 == 0 {
+                fs::write(
+                    root.join("load.c"),
+                    format!("void load(void) {{ /* {iteration} */ }}\n"),
+                )?;
+            }
+            reader.receive(Duration::ZERO)?;
+        }
         for (key, line) in [(b"j", "›+         2"), (b"k", "›+         1")] {
             let start = Instant::now();
             terminal.send(key)?;
@@ -5042,18 +5149,36 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
         }
     }
 
-    terminal.send(b" fcatalogue-09999")?;
-    terminal.expect_visible("catalogue-09999.txt")?;
+    terminal.send(picker_query.as_bytes())?;
+    terminal.expect_visible(&last)?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("catalogue-09999.txt")?;
+    terminal.expect_hidden(&last)?;
     let mut picker_samples = Vec::new();
+    if let Some(reader) = &mut concurrent {
+        terminal.expect_visible("FS changed")?;
+        reader.send(b"\x1b")?;
+        reader.expect_hidden("Workspace symbols")?;
+        reader.send(b" /NEVER_MATCH_FIRST")?;
+        reader.expect_visible("Live grep")?;
+    }
     for _ in 0..10 {
+        if let Some(reader) = &mut concurrent {
+            reader.send(b"x")?;
+            reader.receive(Duration::ZERO)?;
+        }
         let start = Instant::now();
-        terminal.send(b" fcatalogue-09999")?;
-        terminal.expect_visible("catalogue-09999.txt")?;
+        terminal.send(picker_query.as_bytes())?;
+        terminal.expect_visible(&last)?;
         picker_samples.push(start.elapsed().as_secs_f64() * 1000.0);
         terminal.send(b"\x1b")?;
-        terminal.expect_hidden("catalogue-09999.txt")?;
+        terminal.expect_hidden(&last)?;
+    }
+    if let Some(reader) = &mut concurrent {
+        reader.send(b"\x1b")?;
+        reader.expect_hidden("Live grep")?;
+        reader.send(b"\x03")?;
+        reader.finish(true)?;
+        reader.restored()?;
     }
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
@@ -5062,7 +5187,7 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     let start = Instant::now();
     let output = Command::new(binary)
         .current_dir(&root)
-        .env("XDG_STATE_HOME", state)
+        .env("XDG_STATE_HOME", &state)
         .env("XDG_CONFIG_HOME", case.path().join("config"))
         .args(["state", "capture", "--json"])
         .output()?;
@@ -5078,12 +5203,13 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
         samples[(samples.len() * 95).div_ceil(100) - 1]
     };
     println!(
-        "{{\"platform\":\"{}-{}\",\"displayed_diff_lines\":{},\"picker_files\":{},\"distinct_blobs\":{},\"file_bytes\":{},\"startup_ms\":{:.2},\"cursor_p95_ms\":{:.2},\"cached_picker_p95_ms\":{:.2},\"checkpoint_ms\":{:.2}}}",
+        "{{\"platform\":\"{}-{}\",\"displayed_diff_lines\":{},\"picker_files\":{},\"distinct_blobs\":{},\"loaded\":{},\"file_bytes\":{},\"startup_ms\":{:.2},\"cursor_p95_ms\":{:.2},\"cached_picker_p95_ms\":{:.2},\"checkpoint_ms\":{:.2}}}",
         std::env::consts::OS,
         std::env::consts::ARCH,
-        DIFF_LINES * DIFF_FILES,
-        FILES + DIFF_FILES,
+        diff_lines * diff_files,
+        files + diff_files + usize::from(loaded),
         distinct,
+        loaded,
         corpus_bytes + baseline_bytes,
         startup_ms,
         p95(&mut cursor_samples),
@@ -5621,5 +5747,53 @@ fn jump_marks_reopen_the_exact_historical_comparison_and_side() -> io::Result<()
         );
         assert_eq!(entry.directive.location.excerpt.as_deref(), Some(excerpt));
     }
+    Ok(())
+}
+
+#[test]
+fn representative_terminal_widths_keep_help_and_source_reachable() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.txt"), "OLD_SOURCE\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(root.join("source.txt"), "NEW_SOURCE\n")?;
+    let config = area.path().join("ascii.star");
+    fs::write(
+        &config,
+        "settings = config(theme = theme(ascii_glyphs = True))",
+    )?;
+    for (columns, color, ascii) in [
+        (40, None, true),
+        (60, None, false),
+        (80, Some("truecolor"), false),
+        (120, Some("truecolor"), true),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command.current_dir(&root).arg("--no-mouse").env(
+            "XDG_STATE_HOME",
+            area.path().join(format!("state-{columns}")),
+        );
+        if ascii {
+            command.arg("--config").arg(&config);
+        }
+        if color.is_none() {
+            command.env("NO_COLOR", "1");
+        }
+        let mut terminal = Pty::spawn_with_color(&mut command, false, color)?;
+        let dimensions = (columns, 22);
+        terminal.resize(dimensions.0, dimensions.1)?;
+        terminal.expect_screen_at_size(&["NEW_SOURCE"], true, WORKSPACE_READY_WAIT, dimensions)?;
+        terminal.send(b"?")?;
+        terminal.expect_screen_at_size(&["Keys", "actions"], true, WAIT, dimensions)?;
+        terminal.send(b"\x1b")?;
+        terminal.expect_screen_at_size(&["NEW_SOURCE"], true, WAIT, dimensions)?;
+        terminal.send(b"\x03")?;
+        terminal.finish(true)?;
+        terminal.restored()?;
+    }
+    assert_eq!(fs::read_to_string(root.join("source.txt"))?, "NEW_SOURCE\n");
     Ok(())
 }

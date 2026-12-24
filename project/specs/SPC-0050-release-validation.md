@@ -2,8 +2,8 @@
 id: SPC-0050
 artifact: spec
 status: live
-revised: 2026-12-23
-states: [REQ-0020, REQ-0053]
+revised: 2026-12-24
+states: [REQ-0020, REQ-0053, REQ-0078]
 ---
 
 # Review workflow release validation
@@ -38,10 +38,17 @@ data and reports.
 Run `bash tools/check.sh` and the opt-in release probe with
 `cargo test --release --test pty release_probe -- --ignored --nocapture`.
 The probe renders 50,000 diff lines and indexes 10,100 paths. Set
-`REMEOW_RELEASE_PROBE_UNIQUE=1` for distinct baseline blobs. Keep the
+`REMEOW_RELEASE_PROBE_UNIQUE=1` for distinct baseline blobs. Set
+`REMEOW_RELEASE_PROBE_SMALL=1` for the 100-line, 104-path corpus and
+`REMEOW_RELEASE_PROBE_LOADED=1` for a second named reader, an active shared
+daemon, a held fixture LSP request, repeated filesystem writes and superseded
+grep queries. Keep the
 hardware, corpus sizes, revision and complete timing results with the
 release report. The initial evaluation targets cursor p95 under 50 ms
 and cached picker p95 under 200 ms on the documented machine.
+
+Run the [user journey acceptance corpus](SPC-0058-user-journey-validation.md)
+for the candidate and record the evidence gaps explicitly.
 
 Use the [first review walkthrough](../../GETTING_STARTED.md) with an
 unpacked candidate. Verify setup, publication, inspection and recovery
