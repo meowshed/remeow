@@ -2187,7 +2187,8 @@ fn draw_language_preview(frame: &mut Frame<'_>, app: &App, area: Rect, offset: u
         body,
     );
     frame.render_widget(
-        Paragraph::new("Enter start · j/k scroll · Esc cancel").style(style),
+        Paragraph::new("Enter connect & remember · Esc decline & remember · j/k scroll")
+            .style(style),
         Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
     );
 }

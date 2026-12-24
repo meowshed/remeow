@@ -345,7 +345,10 @@ impl Pool {
         if let Some(broker) = brokers.get(&key).and_then(Weak::upgrade) {
             return Ok(broker);
         }
-        ensure!(brokers.len() < 16, "Shared language-server limit reached");
+        ensure!(
+            brokers.len() < lsp::MAX_SERVERS,
+            "Shared language-server limit reached"
+        );
         let plan = tokio::task::spawn_blocking(move || launch.plan()).await??;
         let (broker, worker) = Broker::start(plan);
         let mut workers = self.workers.lock().await;

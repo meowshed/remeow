@@ -214,3 +214,20 @@ source preview, call sites, rerooting, breadcrumbs, selection, filtering,
 sorting, Quickfix and reopening. The interaction MUST preserve the reading
 view and support bounded asynchronous expansion, recursive edge detection,
 verified source navigation, and explicit unavailable or stale source state.
+
+## REQ-0086
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#265](https://github.com/meowshed/remeow/issues/265)
+- tests: [src/lsp/mod.rs, src/store/mod.rs, tests/pty.rs]
+
+ReMeow MUST offer an eligible language server on first opening a matching
+current source file and remember approval or refusal in private worktree
+state. Automatic attachment MUST require unchanged launch evidence and the
+existing workspace opt-in. The reviewer MUST be able to override a saved
+decision explicitly. Distinct worktree roots and language profiles MUST
+retain independent choices. Each TUI and the shared daemon MUST support up
+to 64 active servers.

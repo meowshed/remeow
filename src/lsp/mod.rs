@@ -33,6 +33,7 @@ pub(crate) use source::Source;
 use source::{Encoding, file_uri, relative_uri};
 use transport::Transport;
 
+pub(crate) const MAX_SERVERS: usize = 64;
 const MAX_DOCUMENTS: usize = 8;
 const MAX_RESULTS: usize = 200;
 const INIT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -103,6 +104,28 @@ impl Plan {
             executable_identity,
             environment,
         })
+    }
+
+    pub(crate) fn approval_digest(&self) -> Result<String> {
+        let encode = crate::store::encode_path;
+        let data = serde_json::to_vec(&(
+            &self.key.id,
+            encode(self.key.root.as_os_str()),
+            &self.declaration.value,
+            self.declaration.origin.layer,
+            self.declaration
+                .origin
+                .source
+                .as_ref()
+                .map(|path| encode(path.as_os_str())),
+            encode(self.executable.as_os_str()),
+            &self.executable_identity,
+            self.environment
+                .iter()
+                .map(|(name, value)| (name, value.as_ref().map(|value| encode(value))))
+                .collect::<Vec<_>>(),
+        ))?;
+        Ok(blake3::hash(&data).to_hex().to_string())
     }
 
     fn command(&self, cancel: &CancellationToken) -> Result<std::process::Command> {

@@ -3712,7 +3712,6 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     fs::write(root.join(".remeow/config.star"), declaration(r#"["."]"#))?;
     terminal.send(b":reload\r")?;
     terminal.expect(b"Configuration", 0)?;
-    terminal.send(b":lsp_start\r")?;
     terminal.expect(b"Executable", 0)?;
     assert!(!log.exists());
     let before = terminal.output.len();
@@ -3799,7 +3798,6 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("PUBLIC-API")?;
-    terminal.send(b":lsp_start\r")?;
     terminal.expect(b"Executable", 0)?;
     let before = terminal.output.len();
     terminal.send(b"\r")?;
@@ -5126,7 +5124,6 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
         reader.expect_screen_for("benchmark_000_000", true, Duration::from_secs(45))?;
         reader.send(b":open load.c\r")?;
         reader.expect_visible("void load")?;
-        reader.send(b":lsp_start\r")?;
         reader.expect_visible("Executable")?;
         reader.send(b"\r")?;
         reader.expect_visible("LSP ready")?;
@@ -5320,7 +5317,6 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     first.expect_workspace_ready("No changed files")?;
     first.send(b":open one.c\r")?;
     first.expect_visible("one_source")?;
-    first.send(b":lsp_start\r")?;
     first.expect_visible("Executable")?;
     first.send(b"\r")?;
     first.expect_visible("LSP ready")?;
@@ -5329,9 +5325,6 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     second.expect_workspace_ready("No changed files")?;
     second.send(b":open two.c\r")?;
     second.expect_visible("two_source")?;
-    second.send(b":lsp_start\r")?;
-    second.expect_visible("Executable")?;
-    second.send(b"\r")?;
     second.expect_visible("LSP ready")?;
     status("1 watched workspaces · 1 language servers")?;
     assert_eq!(
@@ -5371,7 +5364,6 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     foreign.expect_hidden("SHARED_REVIEW_DIRECTIVE")?;
     foreign.send(b"q:open one.c\r")?;
     foreign.expect_visible("one_source")?;
-    foreign.send(b":lsp_start\r")?;
     foreign.expect_visible("Executable")?;
     foreign.send(b"\r")?;
     foreign.expect_visible("LSP ready")?;
@@ -5942,12 +5934,11 @@ fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Resu
         .arg("--config")
         .arg(&config);
     let mut terminal = Pty::spawn_with_color(&mut command, false, Some("truecolor"))?;
-    terminal.expect_visible("source.c")?;
-    terminal.send(b":open source.c\r")?;
-    terminal.expect_visible("other();")?;
-    terminal.send(b":lsp_start\r")?;
     terminal.expect_visible("Executable")?;
     terminal.send(b"\r")?;
+    terminal.expect_visible("LSP ready")?;
+    terminal.send(b":open source.c\r")?;
+    terminal.expect_visible("other();")?;
     terminal.expect(b"38;2;18;52;86", 0)?;
     let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
     parser.process(&terminal.output);
@@ -6083,7 +6074,6 @@ fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Resu
     terminal.expect_visible("No changed files")?;
     terminal.send(b":open source.c\r")?;
     terminal.expect_visible("first();")?;
-    terminal.send(b":lsp_start\r")?;
     terminal.expect_visible("Executable")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LSP ready")?;
@@ -6114,4 +6104,103 @@ fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Resu
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
+}
+
+#[test]
+fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("one.c"), "one_source();\n")?;
+    fs::write(root.join("two.c"), "two_source();\n")?;
+    fs::write(root.join("lib.rs"), "fn rust_source() {}\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    let config = area.path().join("lsp.star");
+    let c_log = area.path().join("c.log");
+    let rust_log = area.path().join("rust.log");
+    let write_config = |changed: bool| {
+        fs::write(
+            &config,
+            format!(
+                r#"settings = config(language_servers = [
+                language_server(id = "c-server", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["c"], workspace_opt_in = [{:?}], initialization_options = {{"changed": {}}}),
+                language_server(id = "rust-server", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["rust"], workspace_opt_in = [{:?}])
+            ])"#,
+                fixture.to_str().unwrap(),
+                c_log.to_str().unwrap(),
+                root.to_str().unwrap(),
+                if changed { "True" } else { "False" },
+                fixture.to_str().unwrap(),
+                rust_log.to_str().unwrap(),
+                root.to_str().unwrap()
+            ),
+        )
+    };
+    write_config(false)?;
+    let open = |view: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .arg("--config")
+            .arg(&config)
+            .args(["--view", view]);
+        Pty::spawn(&mut command, false)
+    };
+
+    let mut first = open("first-choices")?;
+    first.expect_workspace_ready("No changed files")?;
+    first.send(b":open one.c\r")?;
+    first.expect_visible("Server c-server")?;
+    assert!(!c_log.exists());
+    first.send(b"\x1b")?;
+    first.expect_visible("Language server declined")?;
+    first.send(b":open lib.rs\r")?;
+    first.expect_visible("Server rust-server")?;
+    assert!(!rust_log.exists());
+    first.send(b"\r")?;
+    first.expect_visible("LSP ready")?;
+    first.send(b"\x03")?;
+    first.finish(true)?;
+    first.restored()?;
+
+    let mut second = open("remembered-choices")?;
+    second.expect_workspace_ready("No changed files")?;
+    second.send(b":open two.c\r")?;
+    second.expect_visible("two_source")?;
+    for _ in 0..10 {
+        second.receive(Duration::from_millis(50))?;
+    }
+    second.expect_hidden("Start language server")?;
+    assert!(!c_log.exists());
+    second.send(b":open lib.rs\r")?;
+    second.expect_visible("LSP ready")?;
+    second.expect_hidden("Start language server")?;
+    second.send(b":open two.c\r")?;
+    second.expect_visible("two_source")?;
+    second.send(b":lsp_start\r")?;
+    second.expect_visible("Server c-server")?;
+    second.send(b"\r")?;
+    second.expect_visible("LSP ready · c-server")?;
+    assert!(c_log.exists());
+    second.send(b":lsp_stop\r")?;
+    second.expect_visible("Language servers stopped")?;
+    second.send(b"\x03")?;
+    second.finish(true)?;
+    second.restored()?;
+
+    write_config(true)?;
+    let mut third = open("changed-profile")?;
+    third.expect_workspace_ready("No changed files")?;
+    third.send(b":open one.c\r")?;
+    third.expect_visible("Server c-server")?;
+    third.send(b"\x1b")?;
+    third.expect_visible("Language server declined")?;
+    third.send(b"\x03")?;
+    third.finish(true)?;
+    third.restored()
 }

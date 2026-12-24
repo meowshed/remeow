@@ -70,7 +70,7 @@ pub(crate) use location::{
     daemon_directory, decode as decode_path, encode as encode_path, verify_private_file,
 };
 
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 18;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -174,6 +174,34 @@ pub enum DirectiveStatus {
 }
 
 impl Store {
+    pub(crate) fn language_choice(
+        &self,
+        root: &Path,
+        profile: &str,
+        digest: &str,
+    ) -> Result<Option<bool>> {
+        Ok(self.connection.query_row(
+            "SELECT allowed FROM language_choice WHERE root = ?1 AND profile = ?2 AND digest = ?3",
+            params![location::encode(root.as_os_str()), profile, digest],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
+    pub(crate) fn remember_language_choice(
+        &self,
+        root: &Path,
+        profile: &str,
+        digest: &str,
+        allowed: bool,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO language_choice(root, profile, digest, allowed) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(root, profile) DO UPDATE SET digest = excluded.digest, allowed = excluded.allowed",
+            params![location::encode(root.as_os_str()), profile, digest, allowed],
+        )?;
+        Ok(())
+    }
+
     pub fn open(workspace: &Workspace) -> Result<Self> {
         Self::open_with_retention(workspace, Retention::default())
     }
@@ -569,6 +597,17 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
             token TEXT NOT NULL,
             previous_binding INTEGER,
             target BLOB
+        ) STRICT",
+        )?;
+    }
+    if version < 18 {
+        tx.execute_batch(
+            "CREATE TABLE language_choice (
+            root BLOB NOT NULL,
+            profile TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            allowed INTEGER NOT NULL CHECK (allowed IN (0, 1)),
+            PRIMARY KEY (root, profile)
         ) STRICT",
         )?;
     }

@@ -31,6 +31,8 @@ The capability stays in the user state directory. On Unix the directory and
 endpoint must be owned by the current user without group or public access.
 The Unix and Windows builds use the same local-only framing. Each frame has a
 size limit, and the daemon bounds concurrent connections and subscriptions.
+The 256-subscription budget allows shared-reader and workspace-watch
+connections alongside the 64 distinct active language servers.
 
 ## Workspace observations
 
