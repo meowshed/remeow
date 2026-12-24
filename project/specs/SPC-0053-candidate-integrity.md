@@ -2,7 +2,7 @@
 id: SPC-0053
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-0057]
 ---
 
@@ -34,7 +34,10 @@ identity. GitHub-hosted runners produce the signed statements.
 The workflow records SLSA build provenance for each archive and SBOM and
 binds the CycloneDX predicate to the exact archive. The candidate workflow
 validates the CycloneDX schema before the attestation step passes the same
-inventory as the `https://cyclonedx.org/bom` predicate. From the trusted
+inventory as the `https://cyclonedx.org/bom` predicate. The consumer job
+runs in either mode when the direct attestation job succeeds and the
+workflow has not been cancelled. In dry-run mode the skipped platform
+signing jobs do not suppress consumer verification. From the trusted
 source checkout, verify a candidate with Python 3.11 or newer and an
 authenticated GitHub CLI.
 

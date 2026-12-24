@@ -281,6 +281,12 @@ class ReleasePromotion(unittest.TestCase):
 
 
 class ReleaseIntegrity(unittest.TestCase):
+    def test_consumer_runs_on_successful_attestation_with_skipped_signing_ancestors(self):
+        workflow = (TOOLS.parent / ".github/workflows/release-integrity.yml").read_text(encoding="utf-8")
+        verify_job = workflow.split("\n  verify:\n", 1)[1]
+        self.assertIn("    needs: attest\n", verify_job)
+        self.assertIn("    if: ${{ !cancelled() && needs.attest.result == 'success' }}\n", verify_job)
+
     def test_requires_checksums_for_exact_archive_and_sbom_bytes(self):
         with TemporaryDirectory() as area:
             root = Path(area)

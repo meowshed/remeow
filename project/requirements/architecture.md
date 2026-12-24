@@ -150,7 +150,7 @@ Verification and scope are specified in [#157](https://github.com/meowshed/remeo
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: Candidate integrity decision
 - tests: [.github/workflows/release-integrity.yml, tools/verify-release.py, tools/promote-release.py, tools/test-repository-checks.py]
@@ -161,11 +161,12 @@ protected release tag and require verified Developer ID notarization and
 timestamped Authenticode signatures before attesting the final archives.
 Verification MUST check the published checksums, signer workflow, source
 ref and revision, and the exact SBOM predicate. Both modes retain the
-outputs as workflow artifacts.
+outputs as workflow artifacts. A successful dry-run attestation MUST
+run the consumer verification even though platform signing is skipped.
 Publication MUST use the complete verified signed distribution from the
 protected tag and check the hosted draft assets against the verified bytes.
 
-Verification and scope are specified in [#158](https://github.com/meowshed/remeow/issues/158)
+Verification and scope are specified in [#158](https://github.com/meowshed/remeow/issues/158) and [#243](https://github.com/meowshed/remeow/issues/243)
 and [#181](https://github.com/meowshed/remeow/issues/181).
 
 ## REQ-0061
