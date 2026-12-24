@@ -1,214 +1,156 @@
 # ReMeow
 
-A local Vim-like terminal workbench for verifying changes made by coding agents.
-Read source, review worktree changes and send precise feedback through tools you
-choose.
+**A keyboard-first workbench for reviewing AI-generated code.**
 
-Read the [user manual](docs/README.md) for installation, the first review,
-daily workflows, configuration, troubleshooting, and offline CLI/man reference.
-The [native OpenCode walkthrough](GETTING_STARTED.md) covers a first agent handoff.
+ReMeow brings the human part of agentic development into a local terminal
+interface. Read a codebase, give an agent a precise task, inspect its changes,
+and work through feedback until the result is ready.
 
-Run `cargo run --locked` in an interactive terminal to open the shell.
-To use the checked-in Rust language-server profile when reviewing this project,
-run `mise exec -- cargo run --locked -- --trust-workspace-config`.
-With rust-analyzer installed, open a Rust file, enter `:lsp_start` and
-confirm the preview. The checked-in configuration also enables Nerd Fonts
-icons. With a Nerd Font Mono selected in your terminal, set
-`theme = theme(nerd_fonts = True)` in a Starlark `config()` to enable icons
-in other projects. The built-in setting is `False`.
-The main workbench uses shared pane separators. Popup frames use rounded
-corners by default. Change popup glyphs through
-`theme(border_style = "ascii")`, or select `single`, `double`, `bold`,
-`hidden` or a custom set of characters in the Starlark theme.
-Press `?` or F1 for the searchable action palette and `q` to exit from
-the main pane. Type `/` in the palette to search; Enter runs an action or
-opens its argument prompt. Optional extra hints can be disabled with
-`keymap(context_hints = False)`.
-In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
-comparison, and `:worktrees` to switch between existing worktrees.
-Use `:compare_commit` to search recent commits or `:compare_commit REV [PARENT]`
-to inspect one directly. Choose `:compare_range BASE TARGET` or
-`:compare_merge_base BASE TARGET` for immutable historical comparisons. Tab
-returns to the previous live review. Historical review uses committed bytes
-and protects the index and working copy from review mutations.
-In the unified review stream, use `]c` / `[c` to move between hunks, `Leader d f` to
-focus the current file, and `za` to fold or unfold. Use `zw` for soft wrap,
-`zn` for relative line numbers, `zh` / `zl` for horizontal scrolling and
-`zz` to recenter the source. Use `zo` / `zc` on a hidden-context gap to
-expand or collapse it, `zO` to reveal the whole gap and `Leader d c` to
-inspect the full source at the caret. Reading margins are configurable in Starlark. See the
-[review keymap](project/specs/SPC-0006-unified-review.md).
-Use `remeow state review` for a plain-text comparison summary and
-`remeow state review --thread ID` to inspect exact anchors and recent messages
-without the full-screen interface. Add `--json` for structured output.
-`theme(preset = "high_contrast")`, `NO_COLOR` and `ascii_glyphs = True`
-provide alternative terminal presentations.
-Use `:dashboard` to browse workspace and task actions. `:review_round`
-records an explicit local review outcome tied to the reviewed comparison.
-Use Leader `z` for the structural summary, Leader `Z` for evidence at
-the cursor and `]r` / `[r` to visit findings. See
-[risk-focused review](project/specs/SPC-0030-risk-evidence.md).
-Press `Leader d v` to switch to [side-by-side](project/specs/SPC-0025-review-panes.md)
-at the same source location. Use `Leader e` for the file list and
-`:context_file PATH` to read another file beside the review.
-Press `x` on a text hunk to preview its reverse patch. Use
-`:reject_patch PATH` to save it to a new file, or `u` to inspect recovery
-history. See [reverse patches](project/specs/SPC-0023-reverse-patch.md).
-Use Leader `L` to protect selected source and Leader `P` to inspect
-changes to [protected regions](project/specs/SPC-0024-protected-regions.md).
-Use `Alt-s` on an accepted hunk to preview
-[staging it in Git](project/specs/SPC-0026-accepted-staging.md).
+Use your existing terminal, editor, Git worktrees and interactive coding agents.
+ReMeow owns the review state and feedback loop. Your agent keeps its own
+models, permissions and tools.
 
-Press `R` to switch to Explore. Open a file with Leader `f` or `:open PATH`,
-pin it with `p`, or select lines with `V` and pin the selection. Leader `p`
-opens your saved pins. See the [Explore guide](project/specs/SPC-0009-explore-source.md).
-Rust and Markdown have [syntax context](project/specs/SPC-0027-source-syntax.md).
-In Visual mode use `if` or `af` to select a function or section.
-In Markdown use Leader `o` for the outline, `:pin_section` to keep a
-section in the next handoff and Leader `A` to preview section acceptance.
-See [Markdown review](project/specs/SPC-0031-markdown-review.md).
-Use Leader `/` for live grep and `Ctrl-s` to switch between source, changed
-files, diff lines, directives and threads. Alt-c toggles case sensitivity,
-Alt-r toggles literal search, and Tab toggles preview. Ctrl-x marks results,
-Alt-a marks all received results, and Ctrl-q sends the marked subset (or all
-received results) to the [Quickfix drawer](project/specs/SPC-0028-search-and-quickfix.md).
-Use `:lsp_start` on a current file to approve a configured language server.
-`gd` opens definitions, `gD` opens them in Context, and Leader `s` finds
-workspace symbols. See [language servers](project/specs/SPC-0029-language-server.md).
+**Status:** 0.1.0-alpha, under active development. The first signed release is
+being prepared.
 
-Press `c` on source or a diff to write a directive. Leader `c` opens the
-checklist. See [review directives](project/specs/SPC-0011-review-directives.md).
+## The workflow
 
-Use Leader `a` or `:agent_connect` to bind a running agent from a target
-document. Leader `g` shows the saved agent for the current worktree. The
-`remeow agent` CLI shares that state. See [agent binding](project/specs/SPC-0012-agent-binding.md).
+1. **Explore.** Find files, search text, navigate symbols with LSP, and pin
+   relevant code or specification sections. Leave directives on existing code.
+2. **Handoff.** Send a structured task to an interactive agent. ReMeow captures
+   a filesystem checkpoint and publishes the selected threads.
+3. **Review.** Read a continuous unified diff, switch to side-by-side when
+   needed, inspect surrounding source, and accept or comment on hunks.
+4. **Iterate.** Read the agent's replies in the same threads. Compare the next
+   filesystem state with the checkpoint, including changes the agent committed.
+   Resolve threads after verifying their results.
 
-Bound agents can read incremental thread updates and post replies with
-`remeow comments`. See the [comments CLI](project/specs/SPC-0014-comments-cli.md).
+```text
+ REVIEW  Base → Current                  src/parser.rs · parse
+ ──────────────────────────────────────────────────────────────
+ ✓ src/types.rs                           accepted
+ ▼ src/parser.rs                          +12 -4
+   @@ fn parse(input: &str) @@
+   -    return Ok(default());
+   +    return Err(ParseError::Invalid);
+        ↑ Thread #3 · Agent: added an explicit error and test
+ ──────────────────────────────────────────────────────────────
+ NORMAL   Iteration 2   LSP ready   [S] Send review
+```
 
-Use `:references` to inspect requirements, specifications, task links and
-check evidence saved by an [external workflow](project/specs/SPC-0041-embedded-workflows.md).
+## Getting started
 
-Use Leader `t` for General and code threads, `gc` for threads at the source
-caret and `]t` / `[t` to visit open threads. `]T` / `[T` visit unread threads.
-Press `c` to write a message
-for the bound agent. Replies appear in the open TUI. Leader `T` can focus
-the agent terminal through a configured host profile. See
-[worktree conversations](project/specs/SPC-0017-worktree-conversations.md).
+ReMeow is written in Rust. It supports terminals on macOS, Linux and Windows.
+Git is needed for Git-backed comparisons and worktrees. A coding agent and
+language servers are optional.
 
-Directives, replies and task goals use a shared multiline composer. Move and
-select with arrows and Shift-arrows, insert a newline with Alt-Enter, undo
-with Ctrl-z, and use Ctrl-e to edit the draft externally. Ctrl-s saves or
-previews the current action. Closing a modified draft offers local retention.
-See [multiline composer](project/specs/SPC-0056-multiline-composer.md).
+Until the signed alpha archive is published, install from a source checkout
+using the pinned Rust toolchain:
 
-Use `remeow adapter list` or Leader `I` to inspect configured agent and model
-choices. Discover or launch through a configured adapter using its preview
-and approval. See [agent integration lifecycle](project/specs/SPC-0018-agent-integration-lifecycle.md).
+```sh
+git clone https://github.com/meowshed/remeow.git
+cd remeow
+cargo install --locked --path .
+cd /path/to/your/project
+remeow
+```
 
-Use Leader `n` or `:new_agent` to select an agent and model, approve the
-launch and confirm the new binding. See
-[New agent session](project/specs/SPC-0019-agent-launch-picker.md).
+For installation from archives and a complete walkthrough using a disposable
+repository, see [Complete a first local review](docs/tutorial.md).
 
-Press `Leader E` to open the current source location in your editor. You can route
-it to a separate Rex tab or another host. See
-[external editor destinations](project/specs/SPC-0020-editor-destinations.md).
+Press `?` for the searchable action palette, `:` for commands, and `R` to
+switch between Explore and Review. Space is the default Leader key.
 
-Open `:worktrees` to create a checkout or send a task in an existing one.
-Use `:new_worktree` for manual creation or `:new_issue_worktree` to pick a
-GitHub issue. `:link_issue` attaches a task to the current worktree.
-Use `:worktree_issue` to read the saved task and choose what to send to an
-agent. See [worktree issues](project/specs/SPC-0033-worktree-issues.md) and
-the [worktree task workflow](project/specs/SPC-0021-worktree-task-workflow.md).
+| Action                           | Default key             |
+| -------------------------------- | ----------------------- |
+| Find files / live grep           | `Space f` / `Space /`   |
+| Workspace / document symbols     | `Space s` / `Space N s` |
+| Definition / references / hover  | `gd` / `gr` / `K`       |
+| Next or previous hunk            | `]c` / `[c`             |
+| Next or previous unreviewed hunk | `]u` / `[u`             |
+| Toggle unified / side-by-side    | `Space d v`             |
+| Accept hunk / file               | `a` / `A`               |
+| Directive / pin context          | `c` / `p`               |
+| Worktree threads                 | `Space t`               |
+| Send review                      | `S`                     |
+| Open your editor                 | `Space E`               |
 
-Use Leader `D` or `:dashboard` to open a recent worktree, resume a saved
-session, or return to review. See the [workspace dashboard](project/specs/SPC-0038-workspace-dashboard.md)
-for profiles and Starlark widgets.
+See the [complete keymap](docs/keys.md) for motions, visual selection,
+Flash-style jumps, folds, pickers and pane controls.
 
-Use Leader `k` or `:checks` to see which commit or checkpoint a CI run
-checked. See [revision checks](project/specs/SPC-0040-revision-checks.md).
+## Review and navigation
 
-Press `S` to preview and queue a task or review for the bound agent.
-Leader `h` shows queue receipts. See [durable handoff](project/specs/SPC-0015-durable-handoff.md).
+- Review a live working tree, an individual commit, a commit range, or the
+  filesystem changes since a checkpoint. Create and switch Git worktrees,
+  including worktrees linked to GitHub issues.
+- Follow definitions, declarations, type definitions, implementations and
+  references at the caret. Explore call and type hierarchies with a lazy tree,
+  source preview, exact call sites and Quickfix.
+- Search repository text, changed lines, tracked files, open source panes,
+  TODO markers and review threads. Use Tree-sitter for Rust and Markdown
+  syntax-aware reading, with LSP semantic tokens where supported.
+- Inspect accepted and unreviewed hunks, review evidence and explicit risk
+  signals. Reverse patch, stage and other file-changing actions show previews
+  and checks before execution.
+- Review Markdown specifications and plans using the same directives,
+  context pins and iteration checkpoints as source code.
 
-Use Leader `da` or `:activity` to inspect review progress, workspace
-freshness, unread threads, pending deliveries, failed notifications, and
-recent workbench notices. Leader `di` shows the exact comparison endpoints.
-See [live worktree status](project/specs/SPC-0039-live-worktree-status.md).
+## Bring your own agent
 
-Use `Tab` to review changes since a handoff or a saved filesystem
-checkpoint. Leader `b` chooses the comparison and Leader `C` creates a
-named checkpoint. See [checkpoint comparison](project/specs/SPC-0016-checkpoint-comparison.md).
+ReMeow works with ordinary interactive agent sessions. The bundled presets
+cover OpenCode, Codex CLI, Pi, Copilot CLI and Antigravity CLI, with configurable
+local host and transport adapters. You can connect an existing session or
+launch one from the workspace picker.
 
-Run `remeow --directory PATH` or `:open_folder PATH` to review an ordinary
-folder using filesystem checkpoints. See
-[plain-directory review](project/specs/SPC-0022-directory-review.md).
+Agents use the same local `remeow comments` and handoff CLI contracts as the
+TUI. They can read unread thread messages, reply to individual directives or
+post a question in the worktree's general thread.
 
-Open ReMeow in a Jujutsu workspace to compare live files with its working-copy
-parent. Use `:base REVSET` to choose another commit and `--vcs git` to open
-the Git view in a colocated workspace. See
-[Jujutsu review](project/specs/SPC-0043-jujutsu-review.md).
+Start with the [native OpenCode walkthrough](GETTING_STARTED.md) or inspect
+[all integration options](docs/integrations.md).
 
-Add a local repository provider with a Starlark `backend()` declaration and
-inspect it with `remeow vcs doctor ID`. See the
-[provider contract](project/specs/SPC-0044-starlark-vcs.md).
-For a native Sapling checkout, see the
-[Sapling preset](project/specs/SPC-0045-sapling-review.md).
+## Make it yours
 
-Wait after any chord prefix to see its available continuations. Press Tab
-in `:` for command and argument completion, or use `:help QUERY` to search.
-See the [terminal input guide](project/specs/SPC-0008-command-ergonomics.md).
+Starlark configuration supports global settings, trusted checked-in project
+settings, and private per-project overrides. Configure your editor destination,
+agent adapters, language servers, themes and keymap.
 
-For Starlark settings, start with [examples/config.star](examples/config.star).
-Use `remeow config project-path` to locate your private project config,
-`remeow config check` to validate settings, `remeow config show` to inspect
-their redacted values and origins, and `:reload` in the shell to apply changes.
+For example, the following trusted project configuration selects a theme and
+enables Rust navigation:
 
-Use `remeow packet schema` to print the portable review packet schema.
-`remeow packet check [FILE]` validates a JSON packet and
-`remeow packet markdown [FILE]` renders it. Both read stdin if FILE is omitted.
-See the [packet specification](project/specs/SPC-0004-review-packet.md) for
-examples and integration details.
+```python
+settings = config(
+    theme = theme(scheme = "catppuccin-mocha"),
+    language_servers = [
+        language_server(
+            id = "rust",
+            argv = ["rust-analyzer"],
+            filetypes = ["rust"],
+            root_markers = ["Cargo.toml"],
+            workspace_opt_in = ["."],
+        ),
+    ],
+)
+```
 
-Use `remeow adapter preview` to resolve a recipient and inspect a delivery
-planned by a Starlark script. `remeow adapter execute` verifies the approval
-token before running the plan. See [the adapter API and examples](project/specs/SPC-0007-delivery-adapters.md)
-and the [local multiplexer and receiver presets](project/specs/SPC-0032-local-multiplexer-presets.md).
-The [OpenCode preset](project/specs/SPC-0034-opencode-integration.md) covers
-session discovery, launch and pickup through the native `/remeow` command.
-The [Codex CLI preset](project/specs/SPC-0035-codex-integration.md) covers
-thread discovery, interactive terminal launch and native hooks.
-The [Pi preset](project/specs/SPC-0047-pi-integration.md) opens a native
-interactive Pi session with a `/remeow` command for queue pickup.
-The [Copilot CLI preset](project/specs/SPC-0048-copilot-integration.md)
-binds a native Copilot session and uses a local review pickup skill.
-The [Antigravity CLI preset](project/specs/SPC-0049-agy-integration.md)
-uses a native plugin to identify local conversations for review pickup.
+Save it as `.remeow/config.star` in the project and run
+`remeow --trust-workspace-config`. When you first open a Rust file, approve
+or decline the proposed server. ReMeow remembers the choice for that
+worktree and profile. Unchanged approved servers reconnect automatically.
 
-Use `remeow agents list` to inspect installed integration pieces. Use
-`remeow agents install PRESET --scope user --dry-run` to preview Codex or
-OpenCode setup and `remeow agents doctor PRESET` to check a local installation.
-See [agent integration setup](project/specs/SPC-0046-agent-setup.md).
+Use `:themes` to preview the built-in color schemes. A local daemon shares
+filesystem observations and each approved language-server connection across
+ReMeow views of the same worktree.
 
-Use `remeow state capture` in a Git worktree to save a local snapshot.
-`remeow state status` lists history and storage use, and
-`remeow state diff ID` compares a retained snapshot with the working tree.
-See the [session storage specification](project/specs/SPC-0005-session-state.md).
+See [configuration](docs/configuration.md) and the [complete example](examples/config.star).
 
-- [Vision](project/vision.md)
-- [Project record](project/README.md)
-- [Development workflow](WORKFLOW.md)
-- [Testing guidelines](TESTING_GUIDELINES.md)
-- [Roadmap](roadmap.md)
-- [GitHub Issues](https://github.com/meowshed/remeow/issues)
+## Documentation
 
-ReMeow is licensed under the [Apache License 2.0](LICENSE).
+- [User manual](docs/README.md)
+- [Daily workflows](docs/workflows.md)
+- [CLI reference](docs/cli.md) and [man pages](docs/man/man1/remeow.1)
+- [Project vision and specifications](project/README.md)
+- [Contributing](CONTRIBUTING.md) and [roadmap](roadmap.md)
 
-## Multiple reviewer instances
-
-Run `remeow --workspace /path/to/worktree --view review` and
-`remeow --workspace /path/to/worktree --view design` in separate terminals.
-The local daemon shares worktree observation and matching approved language
-servers. The named views retain their own reading positions. Use
-`remeow daemon status` to see active shared resources, `remeow daemon start`
-to keep the service running, and `remeow daemon stop` to shut it down.
+ReMeow is released under the [Apache License 2.0](LICENSE).
+See [NOTICE](NOTICE) for upstream attribution.

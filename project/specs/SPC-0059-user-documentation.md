@@ -15,6 +15,12 @@ tutorials, tasks, configuration, concepts and recovery. The engineering
 specifications remain the normative behaviour records. User procedures
 identify expected results and capability limits.
 
+The repository [README](../../README.md) is the introductory landing page
+for the first local review, the agent handoff model, current capabilities
+and release status. It links to the installation walkthrough, effective
+keymap, configuration reference and offline manual rather than duplicating
+the full reference. See [#267](https://github.com/meowshed/remeow/issues/267).
+
 ## Boundary
 
 `mise run docs-reference` regenerates the CLI and default key references

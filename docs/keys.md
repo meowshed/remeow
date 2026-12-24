@@ -83,10 +83,17 @@ Space J                  workspace_sessions
 Space L                  protect
 Space M                  markdown_raw
 Space N C                hierarchy_callees
+Space N D                lsp_declaration
 Space N H                hierarchy_supertypes
+Space N S                find_symbols
+Space N T                search_todos
+Space N b                search_open
 Space N c                hierarchy_callers
+Space N g                search_tracked
 Space N h                hierarchy_subtypes
 Space N l                hierarchy_last
+Space N s                find_document_symbols
+Space N t                lsp_type_definition
 Space P                  protections
 Space R                  reload_config
 Space S                  send_agent_task
@@ -137,6 +144,7 @@ W                        caret_big_word_next
 [ r                      risk_previous
 [ t                      thread_previous
 [ u                      review_previous_unreviewed
+[ w                      occurrence_previous
 ] T                      thread_unread_next
 ] c                      review_next_hunk
 ] d                      diagnostic_next
@@ -146,6 +154,7 @@ W                        caret_big_word_next
 ] r                      risk_next
 ] t                      thread_next
 ] u                      review_next_unreviewed
+] w                      occurrence_next
 ^                        caret_first_nonblank
 a                        review_accept_hunk
 a f                      outer_function

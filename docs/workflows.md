@@ -6,13 +6,38 @@ that are available in your current context, including overridden bindings.
 The command prompt starts with `:` and completes named operations. Escape
 closes a popup and returns to the preceding source pane.
 
+## Semantic navigation and search
+
+With an eligible language server, `gd` jumps to a definition, `gD` opens
+it in Context, `Space N D` jumps to a declaration, and `Space N t` follows a
+type definition. Multiple targets open Quickfix. `]w` / `[w` visit semantic
+occurrences of the symbol under the caret. ReMeow highlights text, read and
+write occurrences when the server supports them, and uses whole-word matches
+when that provider is unavailable.
+
+| Key                     | Search                                                       |
+| ----------------------- | ------------------------------------------------------------ |
+| `Space s` / `Space N S` | Workspace symbols, with local text fallback                  |
+| `Space N s`             | Focused document symbols, with Rust/Markdown syntax fallback |
+| `Space N g`             | Tracked files (repository source on other backends)          |
+| `Space N b`             | Main and Context source panes                                |
+| `Space N T`             | TODO, FIXME, HACK, BUG and NOTE markers                      |
+
+The new text scopes are also available through Ctrl-s in the live-grep picker.
+For TODO markers customize `config(todo_markers = ["TODO", "FIXME", "REVISIT"])`.
+The initial picker lists marker locations. Type additional words to filter
+matching lines. Enter opens a location, Ctrl-v opens Context, Ctrl-p pins
+current source and Ctrl-q creates a Quickfix list. Historical document symbols
+use the inspected syntax snapshot.
+
 ## Read and navigate the workspace
 
 1. Use `R` to toggle Explore and Review. `Space f` searches file names
    with fresh workspace paths and basename-first fuzzy ranking. Ctrl-r refreshes
    the catalog while the file picker is open.
    `Space /` starts live grep; `Space s` searches workspace symbols when the
-   configured language server provides them. Use Enter to open a result or
+   configured language server provides them, falling back to local text
+   search otherwise. Use Enter to open a result or
    Ctrl-v to inspect it in Context.
 2. Move using Vim motions, including `w/b/e`, `f/F/t/T`, `gg/G`, `0/^/$`,
    and counts. In Review, `]f` and `[f` jump between pending files, while

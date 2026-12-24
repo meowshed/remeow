@@ -143,6 +143,15 @@ project overlays for personal host settings. Running `:reload` with invalid
 configuration preserves the current valid configuration. Refer to the
 [default keymap](keys.md) and [CLI reference](cli.md) for public commands.
 
+For the TODO picker (`Space N T`), set `todo_markers` at the top level of
+`config()`. The default markers are TODO, FIXME, HACK, BUG and NOTE.
+Markers match whole words in repository source lines and use case-sensitive
+spelling. The picker query filters matching lines.
+
+```python
+settings = config(todo_markers = ["TODO", "FIXME", "REVISIT"])
+```
+
 ### Reading, appearance and storage fields
 
 The `reading` dictionary accepts `wrap` (false), `intraline` (true),
