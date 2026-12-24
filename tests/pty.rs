@@ -2306,7 +2306,7 @@ settings = config(
     terminal.send(b":new_task_worktree work/fixture\r")?;
     terminal.expect(b"Create worktree and send task", after)?;
     terminal.send(b"synthetic task\x1b[HImplement the \x13")?;
-    terminal.expect(b"Verify worktree", after)?;
+    terminal.expect_visible("Verify worktree")?;
     assert!(!linked.exists(), "worktree preview created files");
     terminal.send(b"\r")?;
     terminal.expect(b"New agent session", after)?;
