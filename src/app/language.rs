@@ -196,6 +196,19 @@ impl App {
         }
     }
 
+    pub(crate) fn language_service_label(&self) -> String {
+        format!(
+            "{} active · {} failed{}",
+            self.language.active.len(),
+            self.language.failed.len(),
+            if self.language.ticket.is_some() {
+                " · request pending"
+            } else {
+                ""
+            }
+        )
+    }
+
     pub(super) fn language_available(&self, command: Command) -> Option<bool> {
         if matches!(
             self.modal,

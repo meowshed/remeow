@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+mod activity;
 mod artifacts;
 mod auxiliary;
 mod conversations;
@@ -65,20 +66,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             .min_by_key(|(key, _)| key.len())
             .map_or_else(String::new, |(key, _)| format!("{key} help"))
     };
-    let notice = app
-        .repository_notice
-        .as_deref()
-        .or(app.handoff_notice.as_deref())
-        .or(app.worktree_task_notice.as_deref())
-        .or(app.sessions.notice.as_deref())
-        .or(app.checkpoint_notice.as_deref())
-        .or(app.binding_notice.as_deref())
-        .or(app.chat.notice.as_deref())
-        .or(app.explore.notice.as_deref())
-        .or(app.language.notice.as_deref())
-        .or(app.directives.notice.as_deref())
-        .or(app.review.fallback)
-        .or(app.config_notice.as_deref());
+    let notice = app.notice_sources().next().map(|(_, text)| text);
     let protection = protections::activity(app);
     let selected_diagnostic = app
         .focused_diagnostic()
@@ -90,7 +78,8 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         .or(selected_diagnostic)
         .or(protection.as_deref())
         .filter(|_| app.chord_label().is_none());
-    let fs = match app.watch_status() {
+    let fs_status = app.watch_status();
+    let fs = match fs_status {
         Some(watch::Status::Changed(count)) => Some(format!("FS changed (+{count} files)")),
         Some(watch::Status::Unknown) => Some("FS changed (count unknown)".into()),
         Some(watch::Status::Manual) => Some("FS watcher unavailable · manual refresh".into()),
@@ -117,8 +106,14 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             Hit::Action(Invocation::plain(Command::Help)),
         );
     }
-    let extra = match (fs, selected_notice, app.chord_label()) {
-        (Some(fs), Some(notice), _) => format!("{} · {fs}", display_text(notice)),
+    let failure = app.delivery_counts().and_then(|(_, failed, stale)| {
+        (failed > 0).then(|| format!("{}!{failed} failed", if stale { "stale " } else { "" }))
+    });
+    let mut extra = match (fs, selected_notice, app.chord_label()) {
+        (Some(fs), Some(notice), _) if status.width >= 75 && failure.is_none() => {
+            format!("{} · {fs}", display_text(notice))
+        }
+        (Some(fs), Some(notice), _) => format!("{fs} · {}", display_text(notice)),
         (Some(fs), _, Some(_)) => format!("{fs} · {hint}"),
         (Some(fs), _, _) => {
             let binding = app
@@ -132,8 +127,32 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         }
         _ => selected_notice.map_or(hint, display_text),
     };
+    if let Some(failure) = failure
+        && app.chord_label().is_none()
+    {
+        extra = format!("{failure} · {extra}");
+    }
     let style = Style::new().fg(app.settings.theme.status.resolve(app.truecolor));
-    let status_text = if layout.compact {
+    let status_text = if !layout.compact
+        && status.width < 65
+        && app.chord_label().is_none()
+        && app
+            .delivery_counts()
+            .is_some_and(|(_, failed, _)| failed > 0)
+    {
+        let (_, failed, stale) = app.delivery_counts().expect("known failed delivery count");
+        let fs = match fs_status {
+            Some(watch::Status::Changed(count)) => format!("FS+{count}"),
+            Some(watch::Status::Unknown) => "FS changed".into(),
+            Some(watch::Status::Manual) | None => "FS?".into(),
+            Some(watch::Status::Clean) => "FS clean".into(),
+        };
+        format!(
+            "{mode}  {}  {}!{failed} {fs}",
+            app.focus.label(),
+            if stale { "~" } else { "" }
+        )
+    } else if layout.compact {
         format!("{mode}  {}  Esc back · {extra}", app.focus.label())
     } else {
         format!("{mode}  {}  {extra}", app.focus.label())
@@ -189,6 +208,27 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         }
         if chat_width > 0 {
             frame.render_widget(Paragraph::new(chat).style(style), chat_rect);
+        }
+    }
+    if app.repository.is_some() && app.chord_label().is_none() && status.width >= 32 {
+        // The progress header and explicit activity command provide a stable route
+        // to all sources, including notices that cannot fit on the status line.
+        if app
+            .delivery_counts()
+            .is_some_and(|(_, failed, _)| failed > 0)
+        {
+            let start =
+                u16::try_from(Line::raw(format!("{mode}  {}  ", app.focus.label())).width())
+                    .unwrap_or(u16::MAX);
+            hits.insert(
+                Rect::new(
+                    status.x + start,
+                    status.y,
+                    status.width.saturating_sub(start).min(10),
+                    1,
+                ),
+                Hit::Action(Invocation::plain(Command::Activity)),
+            );
         }
     }
     if let Some(modal) = &app.modal {
@@ -297,6 +337,26 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         );
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
+        if app.repository.is_some() && area.width >= 34 && area.height > 2 {
+            let progress = app.review_progress_label();
+            let count_width =
+                u16::try_from(Line::raw(progress.as_str()).width()).unwrap_or(u16::MAX);
+            if count_width + 3 < area.width.saturating_sub(2) {
+                let lines = review::lines(app, area.width.saturating_sub(2), 2);
+                if let Some(first) = lines.first() {
+                    let right = area.x + 1 + u16::try_from(first.width()).unwrap_or(u16::MAX);
+                    hits.insert(
+                        Rect::new(
+                            right.saturating_sub(count_width),
+                            area.y + 1,
+                            count_width,
+                            1,
+                        ),
+                        Hit::Action(Invocation::plain(Command::Activity)),
+                    );
+                }
+            }
+        }
         if app.repository.is_some() && area.height > 3 {
             hits.insert(
                 Rect::new(area.x + 1, area.y + 2, area.width.saturating_sub(2), 1),
@@ -450,6 +510,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             area.height,
             &mut modal_actions,
         ),
+        Modal::Activity(dialog) => activity::lines(app, dialog, area, &mut modal_actions),
         Modal::ReviewInfo { offset } => {
             let rows = app.comparison_info_rows();
             let visible = usize::from(area.height.saturating_sub(3));
@@ -1613,6 +1674,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let binding = matches!(
         modal,
         Modal::Handoff(_)
+            | Modal::Activity(_)
             | Modal::ReviewInfo { .. }
             | Modal::WorkspaceSession(_)
             | Modal::Checks

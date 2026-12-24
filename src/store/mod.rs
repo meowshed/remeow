@@ -12,6 +12,7 @@ mod handoff;
 mod history;
 mod location;
 pub(crate) use location::backend_approval_path;
+pub(crate) mod notifications;
 mod operations;
 mod references;
 mod threads;
@@ -64,7 +65,7 @@ pub(crate) use location::{
     daemon_directory, decode as decode_path, encode as encode_path, verify_private_file,
 };
 
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -522,6 +523,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 14 {
         tx.execute_batch("CREATE TABLE tui_named_navigation (name TEXT PRIMARY KEY, state BLOB NOT NULL CHECK (length(state) <= 524288)) STRICT")?;
+    }
+    if version < 15 {
+        tx.execute_batch(include_str!("notifications.sql"))?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

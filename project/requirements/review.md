@@ -180,3 +180,23 @@ view and suspend invisible actions until the terminal is resized.
 
 Verification and scope are specified in
 [#209](https://github.com/meowshed/remeow/issues/209).
+
+## REQ-0064
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#210](https://github.com/meowshed/remeow/issues/210)
+- tests: [src/ui/review.rs, src/app/activity.rs, src/store/notifications.rs, tests/store.rs, tests/pty.rs]
+
+ReMeow MUST expose review progress across the complete observed comparison,
+including filtered, unavailable and pending work; it MUST expose fresh or
+stale filesystem and binding-scoped delivery evidence alongside the current
+review position. ReMeow MUST distinguish native notification attempts from
+queue publication and receiver acknowledgement, retain failed or uncertain
+notification evidence across process restarts, and provide access to the
+associated receipts and recovery actions.
+
+Verification and scope are specified in
+[#210](https://github.com/meowshed/remeow/issues/210).

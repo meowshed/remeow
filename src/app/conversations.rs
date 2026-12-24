@@ -10,7 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Modal, Update};
 use crate::{
-    adapter::{HostRequest, notify_queued, wake_profile},
+    adapter::{HostRequest, notify_queued},
     config::{
         Command, Settings,
         invocation::{Argument, Invocation},
@@ -180,30 +180,21 @@ async fn retry(
     })
     .await??;
     let state = if receipt.acknowledged {
-        "Acknowledged"
+        "Acknowledged".to_owned()
     } else {
         let binding = binding
             .filter(|binding| binding.id == receipt.binding)
             .context("Original target unavailable; message remains queued for that binding")?;
-        if wake_profile(&settings, &binding.observation.adapter, true).is_some() {
-            let path = binding
-                .observation
-                .target
-                .fields
-                .get("observation_file")
-                .context("agent target needs an observation_file for wake")?;
-            HostRequest {
-                observation: workspace.root.join(path),
-                workspace,
-                binding: binding.id,
-                delivery: Some(receipt.delivery_id.clone()),
-            }
-            .run(settings, cancel)
-            .await?;
-            "Wake requested · waiting for acknowledgement"
-        } else {
-            "Queued for pickup · use the receiver to replay"
-        }
+        notify_queued(
+            workspace,
+            &binding,
+            receipt.delivery_id.clone(),
+            true,
+            settings,
+            cancel,
+        )
+        .await
+        .unwrap_or_else(|| "Queued for pickup · use the receiver to replay".into())
     };
     Ok(format!(
         "{} · {state} · binding #{}",

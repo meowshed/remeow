@@ -1,5 +1,5 @@
 ┌Main────────────────────────────────────────────────────┐
-│alpha.rs · /demo                                        │
+│alpha.rs · /demo · 0/2 files · 0/1 hunks                │
 │git · Base HEAD (0123456789ab) → current · file         │
 │ ▾ alpha.rs · modified +1 -2 · unstaged                 │
 │›▸ @@ -1,4 +1,3 @@                                      │

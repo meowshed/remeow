@@ -126,12 +126,24 @@ impl RiskFilter {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub files: usize,
+    pub reviewed_files: usize,
+    pub hunks: usize,
+    pub reviewed_hunks: usize,
+    pub unavailable_files: usize,
+    pub hidden_files: usize,
+    pub hidden_hunks: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct ReviewView {
     cursor: Cursor,
     top: usize,
     single_file: bool,
     marks: Vec<FileMarks>,
+    progress: Progress,
     projection: Projection,
     paired: bool,
     column: Side,
@@ -560,6 +572,10 @@ impl ReviewView {
         })
     }
 
+    pub(crate) fn progress(&self) -> Progress {
+        self.progress
+    }
+
     pub(crate) fn single_file(&self) -> bool {
         self.single_file
     }
@@ -902,7 +918,39 @@ impl ReviewView {
         }
     }
 
+    fn rebuild_progress(&mut self, review: &Review) {
+        let mut progress = Progress {
+            files: review.files.len(),
+            ..Progress::default()
+        };
+        for (index, (file, marks)) in review.files.iter().zip(&self.marks).enumerate() {
+            let available = !file.provenance.incomplete
+                && (!file.hunks.is_empty() || file.summary_identity.is_some());
+            progress.unavailable_files += usize::from(!available);
+            progress.reviewed_files += usize::from(available && marks.accepted());
+            progress.hunks += file.hunks.len();
+            progress.reviewed_hunks += marks
+                .hunks
+                .iter()
+                .filter(|mark| mark.accepted && available)
+                .count();
+            let included = (!self.single_file || self.cursor.file == index)
+                && self
+                    .risk_filter
+                    .as_ref()
+                    .is_none_or(|filter| filter.rows.contains_key(&index));
+            if !included {
+                progress.hidden_files += 1;
+                progress.hidden_hunks += file.hunks.len();
+            } else if let Some(filter) = &self.risk_filter {
+                progress.hidden_hunks += file.hunks.len().saturating_sub(filter.rows[&index].len());
+            }
+        }
+        self.progress = progress;
+    }
+
     fn rebuild(&mut self, review: &Review) {
+        self.rebuild_progress(review);
         let order = self
             .risk_filter
             .as_ref()

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+pub(crate) mod activity;
 pub(crate) mod artifacts;
 mod auxiliary;
 pub(crate) mod binding;
@@ -90,6 +91,7 @@ pub enum Modal {
         entries: Vec<String>,
     },
     Prompt(Prompt),
+    Activity(activity::Dialog),
     ReviewInfo {
         offset: usize,
     },
@@ -243,6 +245,7 @@ pub struct App {
     pub(crate) references: references::References,
     pub(crate) artifacts: artifacts::Artifacts,
     pub(crate) live_status: live_status::LiveStatus,
+    pub(crate) activity: activity::Log,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
@@ -306,6 +309,7 @@ impl App {
             references: references::References::default(),
             artifacts: artifacts::Artifacts::default(),
             live_status: live_status::LiveStatus::default(),
+            activity: activity::Log::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,
@@ -422,6 +426,7 @@ impl App {
                     if !resumed && !attaching {
                         self.remember_worktree();
                     }
+                    self.activity.clear_workspace();
                     self.explore = Explore::default();
                     self.carets = caret::State::default();
                     self.zoom = false;
@@ -491,6 +496,7 @@ impl App {
                 self.directives = directives::State::default();
                 self.reattach_directive = None;
                 self.draft_retry = None;
+                self.activity.clear_workspace();
                 self.repository_notice = Some("No Git or Jujutsu worktree found".into());
             }
             Err(error) => {

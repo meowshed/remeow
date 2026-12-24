@@ -2,8 +2,8 @@
 id: SPC-0039
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0044]
+revised: 2026-12-24
+states: [REQ-0044, REQ-0064]
 ---
 
 # Live worktree status
@@ -25,8 +25,12 @@ Leader `T` uses that command directly for the current agent.
   while the reviewer is in a different checkout.
 - Unread replies and delivery counts come from the worktree store. The
   pending total includes published chat messages and review packets awaiting
-  acknowledgement. Failed and interrupted handoffs use the latest recorded
-  delivery attempt for the current binding.
+  acknowledgement for the current binding. Failed handoffs and chat
+  notifications count unacknowledged deliveries with a failed latest
+  notification or applicable delivery attempt. A later successful
+  notification or acknowledgement removes the failure from the active
+  count. An interrupted native notification remains visible as an
+  uncertain outcome.
 - A filesystem monitor reports paths observed since it started or last
   confirmed a scan. The result can carry a count, last path and observation
   time. A file write establishes activity on disk. A successful repository
@@ -60,3 +64,38 @@ widget row when its identity still matches.
 
 CI results for explicit Git revisions are tracked in
 [#49](https://github.com/meowshed/remeow/issues/49).
+
+## Active review progress and activity
+
+The review header includes accepted files and hunks out of the complete
+comparison, even when accepted rows are folded or the view is filtered.
+Where space is limited the comparison details and activity view expose
+full identities and counts. Pending reviewable files, unavailable files,
+filtered files and hunks, open directives and stale anchors are distinct
+counts. A changed accepted hunk returns to the pending count. Neither
+acceptance nor filtering changes the Git index or resolves threads.
+
+Leader `d a` or `:activity` opens the activity view. The progress figures
+are also a pointer target. It lists complete comparison identity and
+progress, filesystem observation and last path, binding and observed
+activity, pending and failed deliveries, unread replies and the current
+filesystem and language-server service state. Notification evidence includes
+the exact delivery ID, result, detail and observation time. `j/k` selects
+a row, `Ctrl-d/u` scrolls its detail, Enter opens the indicated evidence or
+recovery command, Alt-`z` acknowledges a selected saved notice, and Escape
+returns to the original source. Opening the view does not acknowledge a
+receiver delivery or a thread.
+
+The TUI retains the most recent bounded notice per source in its local
+workspace navigation state. A notice remains accessible after another action
+clears the status line. Another notice from the same source replaces it;
+acknowledging a saved notice removes it without changing queue state.
+Bookmarks preserve these notices on a normal exit and restart, independently
+for each named view. Binding-scoped notifications and receipts are stored
+transactionally in the worktree database. A missing or stale observation
+is explicitly labelled; filesystem activity alone never assigns an agent
+permission or working state.
+
+Compact status feedback prioritizes failed delivery and stale disk evidence
+and displays unread replies when space permits. The activity view and review
+comparison details provide the full context of shorter status fields.

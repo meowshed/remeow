@@ -93,6 +93,7 @@ pub(crate) struct WorkspaceInbox {
     pub failed: usize,
     pub binding: Option<i64>,
     pub activity: Option<ObservedActivity>,
+    pub notifications: Vec<super::notifications::NotificationEvidence>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -199,20 +200,46 @@ impl Store {
                 SELECT count(*) FROM queued_handoff q JOIN outbox_binding b ON b.packet_id = q.packet_id
                 WHERE q.session_id = ?1 AND b.binding_id = ?2 AND q.acknowledged = 0
             ), (
-                SELECT count(*) FROM outbox_binding b JOIN delivery_attempt a ON a.packet_id = b.packet_id
-                WHERE b.session_id = ?1 AND b.binding_id = ?2
-                AND a.id = (SELECT max(id) FROM delivery_attempt WHERE packet_id = b.packet_id)
-                AND a.state IN ('failed', 'interrupted')
+                SELECT count(*) FROM queued_handoff q JOIN outbox_binding b ON b.packet_id = q.packet_id
+                WHERE q.acknowledged = 0 AND b.session_id = ?1 AND b.binding_id = ?2
+                AND (EXISTS (SELECT 1 FROM receiver_notification n WHERE n.packet_id = q.packet_id AND n.state = 'failed')
+                  OR (SELECT a.state FROM delivery_attempt a WHERE a.packet_id = q.packet_id ORDER BY a.id DESC LIMIT 1) IN ('failed', 'interrupted'))
+            ) + (
+                SELECT count(*) FROM conversation_delivery d JOIN receiver_notification n ON n.message_id = d.message_id
+                WHERE d.session_id = ?1 AND d.binding_id = ?2 AND d.acknowledged = 0 AND n.state = 'failed'
             )",
             params![session, binding_id],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )?;
+        let notifications = {
+            let mut query = tx.prepare(
+                "SELECT q.packet_id AS delivery, n.state, n.detail, n.observed_at
+                 FROM receiver_notification n JOIN queued_handoff q ON q.packet_id = n.packet_id JOIN outbox_binding b ON b.packet_id = q.packet_id
+                 WHERE q.session_id = ?1 AND b.binding_id = ?2 AND q.acknowledged = 0 AND n.state != 'requested'
+                 UNION ALL
+                 SELECT 'chat-' || d.message_id AS delivery, n.state, n.detail, n.observed_at
+                 FROM receiver_notification n JOIN conversation_delivery d ON d.message_id = n.message_id
+                 WHERE d.session_id = ?1 AND d.binding_id = ?2 AND d.acknowledged = 0 AND n.state != 'requested'
+                 ORDER BY observed_at DESC, delivery LIMIT 16"
+            )?;
+            query
+                .query_map(params![session, binding_id], |row| {
+                    Ok(super::notifications::NotificationEvidence {
+                        delivery: row.get(0)?,
+                        state: row.get(1)?,
+                        detail: row.get(2)?,
+                        observed_at: row.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
         Ok(WorkspaceInbox {
             unread,
             pending: usize::try_from(pending)?,
             failed: usize::try_from(failed)?,
             binding,
             activity,
+            notifications,
         })
     }
 

@@ -2,7 +2,7 @@
 id: SPC-0015
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-0010]
 ---
 
@@ -62,7 +62,13 @@ before publication leaves the queue and snapshot history intact. Reusing an
 approved token for an existing delivery returns its durable receipt.
 
 An undelivered external notification leaves the queue available to the
-verified receiver. Replacement affects future packets. The original
+verified receiver. Before invoking a configured native host wake, the
+worktree store records a notification generation for the original delivery
+and binding. Host completion records a requested or failed notification
+independently of publication and acknowledgement. An unfinished notification
+is visible as an uncertain outcome. A superseded notification completion
+cannot replace a newer result. The [activity view](SPC-0039-live-worktree-status.md)
+reports pending and failed notifications and exact delivery evidence. Replacement affects future packets. The original
 recipient can resume and acknowledge its queued delivery using matching
 target evidence. Restarting a receiver preserves its claims and
 acknowledgements in the same store.
