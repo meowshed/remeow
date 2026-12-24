@@ -4,7 +4,10 @@
 use ratatui::text::{Line, Span};
 
 use crate::{
-    app::{App, conversations::Dialog},
+    app::{
+        App,
+        conversations::{Dialog, ListScope},
+    },
     config::{
         Command,
         invocation::{Argument, Invocation},
@@ -26,7 +29,7 @@ pub(super) fn lines(
     let title = match dialog {
         Dialog::List { entries, selected } => {
             if let Some(entries) = entries {
-                let capacity = rows.saturating_sub(1);
+                let capacity = rows.saturating_sub(if compact { 1 } else { 3 });
                 let first = selected.saturating_sub(capacity.saturating_sub(1));
                 for (index, entry) in entries.iter().enumerate().skip(first).take(capacity) {
                     let marker = if index == *selected { ">" } else { " " };
@@ -44,11 +47,41 @@ pub(super) fn lines(
                         thread_label(app, &entry.thread)
                     )));
                 }
-                lines.push(Line::raw("Enter open · Esc return"));
+                let local = matches!(app.chat.scope, ListScope::AtSource(_));
+                if !compact {
+                    if local {
+                        actions.push((lines.len(), Invocation::plain(Command::ThreadNew)));
+                        lines.push(Line::raw("[New directive] · c"));
+                    } else {
+                        actions.push((lines.len(), Invocation::plain(Command::ThreadFilter)));
+                        lines.push(Line::raw(format!(
+                            "[Filter: {}] · Tab",
+                            app.chat.filter.label()
+                        )));
+                    }
+                    if entries
+                        .get(*selected)
+                        .is_some_and(|entry| entry.thread.id != GENERAL_THREAD)
+                    {
+                        actions.push((lines.len(), Invocation::plain(Command::ThreadAnchor)));
+                        lines.push(Line::raw(
+                            "[Anchor] · K · Alt-r resolve/reopen · Alt-t reattach",
+                        ));
+                    }
+                }
+                lines.push(Line::raw(if local {
+                    "Enter open · c new · Esc return"
+                } else {
+                    "Enter open · Esc return"
+                }));
             } else {
                 lines.push(Line::raw("Loading threads…"));
             }
-            "Worktree threads"
+            if matches!(app.chat.scope, ListScope::AtSource(_)) {
+                "Threads at caret"
+            } else {
+                "Worktree threads"
+            }
         }
         Dialog::Thread {
             id,
@@ -56,6 +89,14 @@ pub(super) fn lines(
             offset_from_bottom,
             draft,
         } => {
+            if app.chat.anchor_details {
+                if let Some(room) = room {
+                    anchor_lines(app, &room.thread, width, rows, &mut lines, actions);
+                } else {
+                    lines.push(Line::raw("Loading anchor…"));
+                }
+                return ("Thread anchor", lines);
+            }
             if let Some(room) = room {
                 lines.push(Line::raw(thread_label(app, &room.thread)));
             } else if app.chat.notice.is_none() {
@@ -110,6 +151,16 @@ pub(super) fn lines(
                         Some(Invocation::plain(Command::SendAgentTask)),
                     ));
                 }
+            }
+            if *id != GENERAL_THREAD && draft.is_none() && !compact {
+                footer.push((
+                    Line::raw("[Show source]"),
+                    Some(Invocation::plain(Command::ThreadSource)),
+                ));
+                footer.push((
+                    Line::raw("[Anchor] · K · Alt-r resolve/reopen · Alt-t reattach"),
+                    Some(Invocation::plain(Command::ThreadAnchor)),
+                ));
             }
             if let Some(notice) = &app.chat.notice {
                 footer.push((Line::raw(display_text(notice)), None));
@@ -237,6 +288,84 @@ pub(super) fn lines(
     (title, lines)
 }
 
+fn anchor_lines(
+    app: &App,
+    thread: &Thread,
+    width: u16,
+    rows: usize,
+    lines: &mut Vec<Line<'static>>,
+    actions: &mut Vec<(usize, Invocation)>,
+) {
+    lines.push(Line::raw(thread_label(app, thread)));
+    if let Some(original) = &thread.original_anchor {
+        let path = original
+            .location
+            .path
+            .to_native()
+            .ok()
+            .map(|path| display_path(&path))
+            .unwrap_or_default();
+        let range = original
+            .location
+            .range
+            .map(|range| format!(":{}–{}", range.start, range.end))
+            .unwrap_or_default();
+        lines.push(Line::raw(format!("Original: {path}{range}")));
+        if let Some(excerpt) = &original.location.excerpt {
+            lines.extend(
+                wrap(excerpt, width)
+                    .into_iter()
+                    .take(rows.saturating_sub(6).min(5)),
+            );
+        }
+    }
+    let capacity = rows.saturating_sub(lines.len() + 2);
+    if app.chat.candidates.is_empty() {
+        lines.push(Line::raw("No candidate locations"));
+    } else {
+        let first = app
+            .chat
+            .candidate
+            .saturating_sub(capacity.saturating_sub(1));
+        for (index, candidate) in app
+            .chat
+            .candidates
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(capacity)
+        {
+            let path = candidate
+                .path
+                .to_native()
+                .ok()
+                .map(|path| display_path(&path))
+                .unwrap_or_default();
+            let marker = if index == app.chat.candidate {
+                ">"
+            } else {
+                " "
+            };
+            actions.push((
+                lines.len(),
+                Invocation {
+                    command: Command::ThreadCandidate,
+                    argument: Argument::Number(index + 1),
+                },
+            ));
+            lines.push(Line::raw(format!(
+                "{marker} {path}:{}–{} · {}",
+                candidate.range.start, candidate.range.end, candidate.reason
+            )));
+        }
+    }
+    lines.push(Line::raw(format!(
+        "Enter inspect · :thread_reattach {}",
+        thread.id
+    )));
+    lines.push(Line::raw("Esc return to history"));
+}
+
 fn with_arg(command: Command, value: String) -> Invocation {
     Invocation {
         command,
@@ -258,9 +387,18 @@ fn thread_label(app: &App, thread: &Thread) -> String {
             .iter()
             .find(|entry| &entry.saved.directive.id == id)
     });
-    let stale = attached.is_some_and(|entry| entry.attached.is_none());
-    let location = attached
+    let projected = app
+        .chat
+        .source_threads
+        .iter()
+        .find(|entry| entry.preview.thread.id == thread.id);
+    let stale = projected.map_or_else(
+        || attached.is_some_and(|entry| entry.attached.is_none()),
+        |thread| thread.attached.is_none(),
+    );
+    let location = projected
         .and_then(|entry| entry.attached.as_ref())
+        .or_else(|| attached.and_then(|entry| entry.attached.as_ref()))
         .or_else(|| {
             thread
                 .confirmed_anchor

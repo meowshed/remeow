@@ -210,6 +210,22 @@ impl App {
         }
     }
 
+    pub(super) fn thread_site(&self) -> Option<(LineKey, blake3::Hash)> {
+        let address = self.current_address()?;
+        let identity = match address.row {
+            SourceRow::Explore(_) => self.explore.document.as_ref()?.identity(),
+            SourceRow::Context(_) => self.auxiliary.context.as_ref()?.identity()?,
+            SourceRow::Review(cursor) => self
+                .repository
+                .as_ref()?
+                .review
+                .files
+                .get(cursor.file)?
+                .source_identity(address.key.side)?,
+        };
+        Some((address.key, identity))
+    }
+
     pub(super) fn source_position(&self) -> Option<String> {
         let address = self.current_address()?;
         Some(format!("{}:{}", address.key.line + 1, address.column + 1))

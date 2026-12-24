@@ -1673,6 +1673,69 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     let after = terminal.output.len();
     terminal.send(format!(":thread {thread}\r").as_bytes())?;
     terminal.expect(b"INLINE_RESPONSE", after)?;
+    let last = store
+        .conversation("default", thread)
+        .map_err(io::Error::other)?
+        .lines
+        .last()
+        .unwrap()
+        .message
+        .id;
+    let deadline = Instant::now() + WAIT;
+    while store
+        .reviewer_read_position("default", thread)
+        .map_err(io::Error::other)?
+        .is_none_or(|position| position < last)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "source thread was not marked read"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"q:open design.md\r")?;
+    terminal.expect_visible("CONVERSATION_SOURCE")?;
+    terminal.expect_visible("○")?;
+    fs::write(
+        &reply,
+        serde_json::to_vec(&serde_json::json!({
+            "id": "code-followup", "target": {"kind": "thread", "thread": thread},
+            "body": "SOURCE_LOCAL_REPLY",
+        }))?,
+    )?;
+    run("post", &["--input", reply.to_str().unwrap()])?;
+    terminal.expect_visible("●")?;
+    terminal.expect_visible("CONVERSATION_SOURCE")?;
+    terminal.send(b"gc")?;
+    terminal.expect_visible("Threads at caret")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
+    let last = store
+        .conversation("default", thread)
+        .map_err(io::Error::other)?
+        .lines
+        .last()
+        .unwrap()
+        .message
+        .id;
+    let deadline = Instant::now() + WAIT;
+    while store
+        .reviewer_read_position("default", thread)
+        .map_err(io::Error::other)?
+        .is_none_or(|position| position < last)
+    {
+        assert!(
+            Instant::now() < deadline,
+            "source reply was not marked read"
+        );
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    terminal.send(b"\x1br")?;
+    terminal.expect_visible("Thread resolved")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("✓")?;
+    terminal.send(format!(":thread {thread}\r").as_bytes())?;
+    terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(io::Error::other)?

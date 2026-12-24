@@ -780,6 +780,9 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
         status: Status::default(),
         list: Some(ids.iter().map(|id| entry(*id)).collect()),
         room: None,
+        projected: None,
+        thread_generation: None,
+        candidates: None,
         error: None,
     };
     assert_eq!(named(&mut app, "thread invalid"), Update::Redraw);
@@ -824,6 +827,9 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
                 artifacts: Vec::new(),
             }],
         }),
+        projected: None,
+        thread_generation: None,
+        candidates: None,
         error: None,
     })));
     assert_eq!(
@@ -865,4 +871,121 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
         panic!("conversation remains open after cancelling a draft");
     };
     assert!(draft.is_none());
+}
+
+#[test]
+fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source() {
+    use super::directives::ProjectedThread;
+    use crate::{
+        packet::{LineRange, Location, RepoPath, Side as PacketSide},
+        review::{Cursor, Row, Side},
+        store::{ConversationPreview, Thread, ThreadState},
+    };
+
+    let mut app = review_app();
+    let review = Arc::clone(&app.repository.as_ref().unwrap().review);
+    let marker = |id, file: usize, side: Side, state, unread| {
+        let source = &review.files[file];
+        let identity = source.source_identity(side).unwrap();
+        let location = Location {
+            path: RepoPath::from_relative(&source.path).unwrap(),
+            range: Some(LineRange { start: 2, end: 2 }),
+            side: if side == Side::Current {
+                PacketSide::Current
+            } else {
+                PacketSide::Baseline
+            },
+            source_generation: format!("fixture:{identity}"),
+            symbol: None,
+            excerpt: None,
+            provenance: None,
+        };
+        ProjectedThread {
+            preview: ConversationPreview {
+                thread: Thread {
+                    id,
+                    session: Some("default".into()),
+                    directive_id: None,
+                    state,
+                    original_anchor: None,
+                    confirmed_anchor: None,
+                },
+                unread,
+            },
+            attached: Some(location),
+            path: Some(source.path.clone()),
+            identity: Some(identity),
+        }
+    };
+    app.chat.source_threads = vec![
+        marker(2, 0, Side::Base, ThreadState::Resolved, 0),
+        marker(3, 0, Side::Current, ThreadState::Open, 0),
+        marker(4, 0, Side::Current, ThreadState::Open, 1),
+        marker(5, 1, Side::Current, ThreadState::Open, 1),
+    ];
+    let file = &review.files[0];
+    assert_eq!(
+        app.thread_marker(&file.path, Side::Base, 1, file.source_identity(Side::Base)),
+        Some('✓')
+    );
+    assert_eq!(
+        app.thread_marker(
+            &file.path,
+            Side::Current,
+            1,
+            file.source_identity(Side::Current)
+        ),
+        Some('●')
+    );
+    assert_eq!(
+        app.thread_marker(
+            &file.path,
+            Side::Current,
+            0,
+            file.source_identity(Side::Current)
+        ),
+        None
+    );
+    assert_eq!(
+        app.thread_marker(
+            &file.path,
+            Side::Current,
+            1,
+            file.source_identity(Side::Base)
+        ),
+        None
+    );
+    let cursor = Cursor {
+        file: 0,
+        row: Row::File,
+    };
+    app.review.reveal(&review, cursor, Side::Current, 12);
+    named(&mut app, "review_toggle_fold");
+    assert!(app.review.folded(cursor));
+    assert_eq!(named(&mut app, "thread_source 3"), Update::Redraw);
+    assert!(!app.review.folded(cursor));
+    assert_eq!(app.source_position().as_deref(), Some("2:1"));
+    assert_eq!(
+        named(&mut app, "source_threads"),
+        Update::ConversationRefresh
+    );
+    let Some(Modal::Conversation(conversations::Dialog::List {
+        entries: Some(entries),
+        ..
+    })) = &app.modal
+    else {
+        panic!("expected overlapping threads")
+    };
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.thread.id)
+            .collect::<Vec<_>>(),
+        vec![3, 4]
+    );
+    press(&mut app, 'q');
+    assert_eq!(named(&mut app, "thread_next"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 0);
+    assert_eq!(named(&mut app, "thread_next"), Update::Redraw);
+    assert_eq!(app.review.cursor().file, 1);
 }

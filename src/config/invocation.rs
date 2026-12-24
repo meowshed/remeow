@@ -59,6 +59,10 @@ impl Command {
             | Self::LinkIssue
             | Self::SendAgentTask
             | Self::OpenAgentTerminal
+            | Self::ThreadSource
+            | Self::ThreadResolve
+            | Self::ThreadAnchor
+            | Self::ThreadReattach
             | Self::OpenThread
             | Self::DirectiveThread
             | Self::DashboardProfile
@@ -67,7 +71,8 @@ impl Command {
             | Self::SaveWorkspace
             | Self::ResumeWorkspace
             | Self::AgentConnect => ArgumentKind::OptionalText,
-            Self::ReviewRow
+            Self::ThreadCandidate
+            | Self::ReviewRow
             | Self::ResizeSidebar
             | Self::ResizeContext
             | Self::ResizeDrawer
@@ -139,6 +144,7 @@ impl Command {
             {
                 " ROW"
             }
+            ArgumentKind::Number if self == Self::ThreadCandidate => " INDEX",
             ArgumentKind::Number => " CELLS",
             ArgumentKind::Signed => " ROWS",
             ArgumentKind::Range => " START:END",

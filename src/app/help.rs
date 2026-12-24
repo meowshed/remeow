@@ -76,6 +76,7 @@ fn primary(command: Command) -> usize {
         Command::AgentConnect,
         Command::NewAgent,
         Command::OpenThread,
+        Command::SourceThreads,
         Command::Threads,
         Command::Send,
         Command::Activity,

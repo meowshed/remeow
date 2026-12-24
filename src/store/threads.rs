@@ -170,6 +170,62 @@ impl Store {
         Ok(id)
     }
 
+    pub fn set_code_thread_state(
+        &mut self,
+        session: &str,
+        id: i64,
+        expected: ThreadState,
+        resolve: bool,
+    ) -> Result<()> {
+        let tx = transaction(&mut self.connection)?;
+        let thread = read_thread(&tx, session, id)?;
+        ensure!(
+            thread.session.as_deref() == Some(session) && thread.directive_id.is_none(),
+            "use the directive resolution for linked or general threads"
+        );
+        ensure!(
+            thread.state == expected,
+            "thread status changed; reopen the conversation"
+        );
+        tx.execute(
+            "UPDATE review_thread SET state = ?1 WHERE id = ?2",
+            params![if resolve { "resolved" } else { "open" }, id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn reattach_code_thread(
+        &mut self,
+        session: &str,
+        id: i64,
+        expected: &ThreadAnchor,
+        anchor: &ThreadAnchor,
+    ) -> Result<()> {
+        let tx = transaction(&mut self.connection)?;
+        let thread = read_thread(&tx, session, id)?;
+        ensure!(
+            thread.session.as_deref() == Some(session) && thread.directive_id.is_none(),
+            "use directive reattachment for linked or general threads"
+        );
+        ensure!(
+            thread.confirmed_anchor.as_ref() == Some(expected),
+            "thread anchor changed; reopen the conversation"
+        );
+        ensure!(
+            anchor.location.range.is_some()
+                && anchor.location.excerpt.is_some()
+                && anchor.evidence.is_some(),
+            "reattachment requires a captured source range"
+        );
+        tx.execute(
+            "UPDATE review_thread SET confirmed_anchor = ?1 WHERE id = ?2",
+            params![serde_json::to_vec(anchor)?, id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn post_agent_message(
         &mut self,
         session: &str,

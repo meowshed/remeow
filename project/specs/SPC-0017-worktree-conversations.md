@@ -3,7 +3,7 @@ id: SPC-0017
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0029]
+states: [REQ-0029, REQ-0069]
 ---
 
 # Worktree conversations
@@ -25,6 +25,24 @@ iteration checkpoint intact. `S` opens the separate review handoff preview.
 [Thread artifacts](SPC-0042-thread-artifacts.md) provide screenshots and
 reports with optional checkpoint provenance. Replies appear while the TUI is open. The human read position and agent
 cursors are independent.
+
+## Source-local conversations
+
+Explore, Review and Context show `○` for an open thread, `●` for unread
+messages and `✓` for a resolved thread. The markers follow the verified
+source side and range. Press `gc` at the caret to choose among overlapping
+threads or create a directive. Enter opens the conversation. `]t` / `[t`
+visit open code threads and `]T` / `[T` visit unread code threads; traversal
+reveals folded source. General remains available through Leader `t`.
+Tab cycles All, Open, Unread and Unbound in the worktree thread list.
+
+`K` shows the selected thread's original excerpt and candidate locations.
+Enter inspects a current-source candidate, and `:thread_reattach ID` captures
+the selected source range for explicit confirmation. Alt-r in a code
+conversation resolves or reopens it. Alt-t reattaches to the source caret.
+The named commands `:thread_source ID`, `:thread_anchor ID`,
+`:thread_resolve ID` and `:thread_reattach ID` also accept the stable ID.
+Original evidence and message history remain available after reattachment.
 
 ## Boundary
 
