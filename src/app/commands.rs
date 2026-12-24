@@ -39,7 +39,10 @@ impl App {
             );
         }
         if matches!(self.modal, Some(Modal::DiscardDraft(_))) {
-            return matches!(command, Command::Choose | Command::Close);
+            return matches!(
+                command,
+                Command::Choose | Command::Close | Command::KeepDraft
+            );
         }
         if let Some(available) = self.activity_available(command) {
             return available;
@@ -341,11 +344,18 @@ impl App {
                     | Command::ReviewHalfDown
             );
         let had_modal = self.modal.is_some();
+        let previous_draft = self.draft_scope();
         let mut update = self.invoke_once(action.clone());
         if repeatable {
             for _ in 1..count.unwrap_or(1) {
                 update = self.invoke_once(action.clone());
             }
+        }
+        if self.draft_scope().is_some()
+            && self.draft_scope() != previous_draft
+            && !matches!(action.command, Command::KeepDraft | Command::Cancel)
+        {
+            self.recover_draft();
         }
         self.sync_selection();
         if self.modal.is_none()
@@ -368,7 +378,41 @@ impl App {
         }
         let command = action.command;
         if command == Command::Quit {
+            if matches!(self.modal, Some(Modal::Help(_)))
+                && let Some(Modal::Help(help)) = self.modal.take()
+            {
+                self.modal = help.previous.map(|previous| *previous);
+            }
+            if matches!(self.modal, Some(Modal::DiscardDraft(_)))
+                && let Some(Modal::DiscardDraft(previous)) = self.modal.take()
+            {
+                self.modal = Some(*previous);
+            }
+            if self.dirty_draft()
+                && let Err(error) = self.retain_current_draft()
+            {
+                self.composer_notice = Some(format!("Cannot keep draft: {error:#}"));
+                return Update::Redraw;
+            }
+            if self.external_draft.is_some() {
+                self.composer_notice =
+                    Some("Import or discard the external draft before quitting".into());
+                return Update::Redraw;
+            }
             return Update::Quit;
+        }
+        if command == Command::Choose && self.external_draft_pending() {
+            self.composer_notice =
+                Some("Import the external draft before saving or publishing".into());
+            return Update::Redraw;
+        }
+        if command == Command::Choose
+            && self.draft_scope().is_some()
+            && self.dirty_draft()
+            && let Err(error) = self.retain_current_draft()
+        {
+            self.composer_notice = Some(format!("Cannot keep draft: {error:#}"));
+            return Update::Redraw;
         }
         if let Some(update) = self.help_action(&action) {
             self.hits = HitMap::default();

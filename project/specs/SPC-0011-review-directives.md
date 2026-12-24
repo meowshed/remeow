@@ -2,8 +2,8 @@
 id: SPC-0011
 artifact: spec
 status: live
-revised: 2026-12-21
-states: [REQ-0008]
+revised: 2026-12-24
+states: [REQ-0008, REQ-0070]
 ---
 
 # Review directives and acceptance
@@ -32,7 +32,8 @@ source defers that retirement.
 
 - Press `c` on a line, hunk or linewise selection in Explore or Review.
   `Alt-k` cycles Fix, Design, Question and Constraint. Enter saves the
-  directive. Use `Alt-Enter` or paste for multiline text. When the selection
+  directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
+  multiline editing and external editor import. When the selection
   overlaps existing directives, choose one to edit or create a separate entry.
 - Leader `c` or `:directives` opens the checklist, including directives on
   unchanged files. Use Enter to edit and `Alt-r` to resolve or reopen.

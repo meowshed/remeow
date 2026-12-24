@@ -14,6 +14,8 @@ The TUI and CLI use the same local publication service. A queued handoff
 holds the approved packet, a file snapshot and the concrete agent binding.
 The receiver reads and acknowledges the delivery through a headless CLI.
 
+The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.
+
 ## Boundary
 
 Publication and acknowledgement are separate outcomes. Publication stores

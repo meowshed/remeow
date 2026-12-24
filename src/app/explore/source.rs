@@ -493,6 +493,7 @@ fn mutate(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EditorRequest {
+    pub(crate) draft: bool,
     pub byte: usize,
     pub(crate) workspace: Workspace,
     pub path: PathBuf,
@@ -500,6 +501,21 @@ pub struct EditorRequest {
 }
 
 impl EditorRequest {
+    pub(crate) fn validate(&self) -> io::Result<()> {
+        if self.draft {
+            if !self.path.is_absolute()
+                || self.path.starts_with(&self.workspace.root)
+                || !std::fs::symlink_metadata(&self.path)?.is_file()
+            {
+                return Err(io::Error::other(
+                    "draft editor requires a regular private file outside the worktree",
+                ));
+            }
+            Ok(())
+        } else {
+            self.workspace.source_text(&self.path).map(|_| ())
+        }
+    }
     pub(crate) fn observe(&self, limit: u64) -> io::Result<crate::vcs::snapshot::SnapshotFile> {
         crate::vcs::checkpoint::observe_file(&self.workspace, &self.path, limit)
     }
@@ -522,7 +538,7 @@ impl EditorRequest {
     }
 
     pub(crate) fn run(&self) -> io::Result<()> {
-        self.workspace.source_text(&self.path)?;
+        self.validate()?;
         let configured = ["VISUAL", "EDITOR"]
             .into_iter()
             .filter_map(std::env::var_os)

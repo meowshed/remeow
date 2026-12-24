@@ -29,15 +29,7 @@ use crate::{
 
 impl Draft {
     pub(crate) fn paste(&mut self, value: &str) {
-        for ch in value
-            .chars()
-            .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
-        {
-            if self.instruction.len() + ch.len_utf8() > crate::packet::MAX_INSTRUCTION_BYTES {
-                break;
-            }
-            self.instruction.push(ch);
-        }
+        self.editor.paste(&mut self.instruction, value);
     }
 }
 
@@ -296,21 +288,13 @@ impl App {
         let Some(Modal::DirectiveDraft(draft)) = &mut self.modal else {
             return None;
         };
-        if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::ALT {
-            draft.paste("\n");
-            return Some(Update::Redraw);
+        if key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::CONTROL {
+            return Some(self.invoke(Invocation::plain(Command::Choose)));
         }
-        if !matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
-            return None;
-        }
-        match key.code {
-            KeyCode::Char(ch) if !ch.is_control() => draft.paste(ch.encode_utf8(&mut [0; 4])),
-            KeyCode::Backspace => {
-                draft.instruction.pop();
-            }
-            _ => return None,
-        }
-        Some(Update::Redraw)
+        draft
+            .editor
+            .edit(&mut draft.instruction, key)
+            .then_some(Update::Redraw)
     }
 
     pub(super) fn directive_capture(&self) -> Result<Capture> {

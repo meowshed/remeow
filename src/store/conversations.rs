@@ -261,6 +261,17 @@ impl Store {
         thread: i64,
         draft: &MessageDraft,
     ) -> Result<ConversationReceipt> {
+        self.send_message_from_draft(session, binding, thread, draft, None)
+    }
+
+    pub(crate) fn send_message_from_draft(
+        &mut self,
+        session: &str,
+        binding: &AgentBinding,
+        thread: i64,
+        draft: &MessageDraft,
+        retained: Option<(&str, &str)>,
+    ) -> Result<ConversationReceipt> {
         let workspace_id = self.packet_workspace().workspace_id;
         let tx = transaction(&mut self.connection)?;
         let current = super::bindings::active(&tx, session, &workspace_id)?;
@@ -280,6 +291,9 @@ impl Store {
             params![message, session, binding.id],
         )?;
         threads::publish(&tx, session, binding.id, message)?;
+        if let Some((key, expected)) = retained {
+            super::drafts::discard(&tx, key, expected)?;
+        }
         tx.commit()?;
         Ok(ConversationReceipt {
             delivery_id: delivery,

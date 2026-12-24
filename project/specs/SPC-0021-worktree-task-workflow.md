@@ -19,6 +19,8 @@ starts a task in the current worktree. A worktree argument can be an
 available worktree's number or absolute path. Choose **New worktree from
 issue** for the separate [tracker workflow](SPC-0033-worktree-issues.md).
 
+The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.
+
 ## Boundary
 
 The form shows the new branch, checkout path and base revision. Set

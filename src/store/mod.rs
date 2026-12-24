@@ -8,6 +8,7 @@ mod bindings;
 mod checkpoints;
 mod comments;
 mod conversations;
+mod drafts;
 mod handoff;
 mod history;
 mod location;
@@ -65,7 +66,7 @@ pub(crate) use location::{
     daemon_directory, decode as decode_path, encode as encode_path, verify_private_file,
 };
 
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -194,6 +195,15 @@ impl Store {
         baseline: &Baseline,
         change: impl Fn(&mut Session) -> Result<T>,
     ) -> Result<(Session, T)> {
+        self.edit_default_retained(baseline, None, change)
+    }
+
+    pub(crate) fn edit_default_retained<T>(
+        &mut self,
+        baseline: &Baseline,
+        retained: Option<(&str, &str)>,
+        change: impl Fn(&mut Session) -> Result<T>,
+    ) -> Result<(Session, T)> {
         for _ in 0..3 {
             let mut session = if let Some(session) = self.session(DEFAULT_SESSION)? {
                 session
@@ -204,7 +214,7 @@ impl Store {
                 }
             };
             let result = change(&mut session)?;
-            match self.save_state(&session) {
+            match self.save_state_retained(&session, retained) {
                 Ok(version) => {
                     session.version = version;
                     return Ok((session, result));
@@ -350,6 +360,14 @@ impl Store {
 
     /// Optimistic write protects edits made by a second running instance.
     pub fn save_state(&mut self, session: &Session) -> Result<i64> {
+        self.save_state_retained(session, None)
+    }
+
+    fn save_state_retained(
+        &mut self,
+        session: &Session,
+        retained: Option<(&str, &str)>,
+    ) -> Result<i64> {
         ensure!(
             session.workspace == self.workspace.id,
             "session belongs to another workspace"
@@ -382,6 +400,9 @@ impl Store {
             "session is unavailable or changed in another process; reopen before writing"
         );
         threads::sync_directives(&transaction, &session.id, &session.state.directives)?;
+        if let Some((key, expected)) = retained {
+            drafts::discard(&transaction, key, expected)?;
+        }
         transaction.commit()?;
         Ok(version)
     }
@@ -526,6 +547,9 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 15 {
         tx.execute_batch(include_str!("notifications.sql"))?;
+    }
+    if version < 16 {
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS composer_draft (scope TEXT PRIMARY KEY, body TEXT NOT NULL CHECK (length(body) <= 131072)) STRICT")?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

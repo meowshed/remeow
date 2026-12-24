@@ -15,6 +15,8 @@ adapter is configured, the source pane also exposes **Edit**. From
 a historical position, the usual current-counterpart confirmation applies.
 Without an adapter, ReMeow uses `VISUAL`, `EDITOR` or vi.
 
+The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.
+
 ## Boundary
 
 Configure an `editor` with a Starlark module, an optional entry point and

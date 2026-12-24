@@ -166,13 +166,16 @@ pub(super) fn lines(
                 footer.push((Line::raw(display_text(notice)), None));
             }
             if let Some(draft) = draft {
-                let body = wrap(draft, width);
-                let capacity = rows.saturating_sub(lines.len() + footer.len() + 2).min(4);
+                if let Some(notice) = &app.composer_notice {
+                    footer.push((Line::raw(display_text(notice)), None));
+                }
+                if !compact {
+                    footer.push((Line::raw("Ctrl-e editor · Ctrl-r import"), None));
+                }
+                let capacity = rows.saturating_sub(lines.len() + footer.len() + 2).max(1);
                 footer.extend(
-                    body.into_iter()
-                        .rev()
-                        .take(capacity)
-                        .rev()
+                    super::composer::lines(&draft.editor, &draft.body, width, capacity)
+                        .into_iter()
                         .map(|line| (line, None)),
                 );
                 let (label, action) = if app.chat.effect.is_some() {
@@ -182,7 +185,7 @@ pub(super) fn lines(
                         if compact {
                             "[Send] · Esc cancel"
                         } else {
-                            "[Send] · Alt-Enter newline · Esc cancel"
+                            "[Send] · Ctrl-s · Alt-Enter newline · Esc cancel"
                         },
                         Some(Invocation::plain(Command::Choose)),
                     )

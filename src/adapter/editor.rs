@@ -19,6 +19,7 @@ pub(crate) enum Opened {
     Detached {
         destination: String,
         completed: bool,
+        draft: bool,
     },
 }
 
@@ -29,7 +30,7 @@ pub(crate) struct Foreground {
 
 impl Foreground {
     pub fn run(&self) -> io::Result<()> {
-        self.request.workspace.source_text(&self.request.path)?;
+        self.request.validate()?;
         self.profile
             .check_executable(&CancellationToken::new())
             .map_err(io::Error::other)?;
@@ -88,6 +89,7 @@ pub(crate) async fn open(
             Ok(Opened::Detached {
                 destination: recipe.destination,
                 completed: recipe.wait_for_editor,
+                draft: request.draft,
             })
         }
     }
@@ -99,7 +101,7 @@ fn prepare(
     editor: &Entry<EditorAdapter>,
     cancel: &CancellationToken,
 ) -> Result<(Recipe, Profile)> {
-    request.workspace.source_text(&request.path)?;
+    request.validate()?;
     let root = request
         .workspace
         .root

@@ -16,7 +16,6 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     domain::{Ticket, WorkspaceVersion},
-    packet::MAX_INSTRUCTION_BYTES,
     store::{
         Activity, AgentBinding, Conversation, ConversationPreview, DEFAULT_SESSION, GENERAL_THREAD,
         MessageDraft, Store,
@@ -34,7 +33,7 @@ pub enum Dialog {
         id: i64,
         room: Option<Box<Conversation>>,
         offset_from_bottom: usize,
-        draft: Option<String>,
+        draft: Option<super::composer::Text>,
     },
 }
 
@@ -121,6 +120,7 @@ pub enum Request {
         thread: i64,
         binding: Box<AgentBinding>,
         body: String,
+        retained: Option<super::composer::RetainedDraft>,
     },
     Retry {
         workspace: Workspace,
@@ -163,11 +163,13 @@ impl Request {
                 thread,
                 binding,
                 body,
+                retained,
             } => {
                 let sender_workspace = workspace.clone();
                 let recipient = binding.clone();
                 let receipt = tokio::task::spawn_blocking(move || {
-                    Store::open(&workspace)?.send_message(
+                    let mut store = Store::open(&workspace)?;
+                    store.send_message_from_draft(
                         DEFAULT_SESSION,
                         &binding,
                         thread,
@@ -176,6 +178,9 @@ impl Request {
                             reply_to: None,
                             delivery_id: None,
                         },
+                        retained
+                            .as_ref()
+                            .map(|draft| (draft.key.as_str(), draft.payload.as_str())),
                     )
                 })
                 .await??;
@@ -1227,7 +1232,7 @@ impl App {
                         return Some(Update::Redraw);
                     }
                     Command::Directive => {
-                        *draft = Some(String::new());
+                        *draft = Some(super::composer::Text::default());
                         self.chat.notice = None;
                         return Some(Update::Redraw);
                     }
@@ -1241,7 +1246,8 @@ impl App {
                             workspace: workspace.clone(),
                             thread: *id,
                             binding: Box::new(binding?),
-                            body: body.clone(),
+                            body: body.body.clone(),
+                            retained: body.editor.retained.clone(),
                         }
                     }
                     _ => return None,
@@ -1274,15 +1280,7 @@ impl App {
             return false;
         };
         if self.chat.effect.is_none() {
-            for ch in value
-                .chars()
-                .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
-            {
-                if draft.len() + ch.len_utf8() > MAX_INSTRUCTION_BYTES {
-                    break;
-                }
-                draft.push(ch);
-            }
+            draft.editor.paste(&mut draft.body, value);
         }
         true
     }
@@ -1297,24 +1295,13 @@ impl App {
         if self.chat.effect.is_some() {
             return Some(Update::Unchanged);
         }
-        match key.code {
-            KeyCode::Enter if key.modifiers == KeyModifiers::ALT => {
-                self.conversation_paste("\n");
-            }
-            KeyCode::Backspace => {
-                draft.pop();
-            }
-            KeyCode::Char(ch)
-                if !key
-                    .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-                    && !ch.is_control() =>
-            {
-                self.conversation_paste(ch.encode_utf8(&mut [0; 4]));
-            }
-            _ => return None,
+        if key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::CONTROL {
+            return Some(self.invoke(Invocation::plain(Command::Choose)));
         }
-        Some(Update::Redraw)
+        draft
+            .editor
+            .edit(&mut draft.body, key)
+            .then_some(Update::Redraw)
     }
 
     pub(super) fn cancel_conversation_draft(&mut self) -> bool {

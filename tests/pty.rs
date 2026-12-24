@@ -1585,7 +1585,15 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     terminal.expect_visible("[Send]")?;
     terminal.resize(45, 16)?;
     terminal.expect_visible("FIRST_")?;
-    terminal.send(b"QUESTION\r")?;
+    terminal.send(b"QUESTION\x1b[H\x1b[200~WRONG_\x1b[201~\x1a\x1b[F")?;
+    terminal.expect_visible("FIRST_QUESTION")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("keep draft locally")?;
+    terminal.send(b"\x13")?;
+    terminal.expect_hidden("Discard draft?")?;
+    terminal.send(b"c")?;
+    terminal.expect_visible("FIRST_QUESTION")?;
+    terminal.send(b"\x13")?;
     terminal.resize(PTY_COLUMNS, PTY_ROWS)?;
     let deadline = Instant::now() + WAIT;
     let delivery = loop {
@@ -2297,7 +2305,7 @@ settings = config(
     let after = terminal.output.len();
     terminal.send(b":new_task_worktree work/fixture\r")?;
     terminal.expect(b"Create worktree and send task", after)?;
-    terminal.send(b"Implement the synthetic task\r")?;
+    terminal.send(b"synthetic task\x1b[HImplement the \x13")?;
     terminal.expect(b"Verify worktree", after)?;
     assert!(!linked.exists(), "worktree preview created files");
     terminal.send(b"\r")?;
@@ -2372,7 +2380,7 @@ settings = config(
     let after = terminal.output.len();
     terminal.send(b":send_agent_task 2\r")?;
     terminal.expect(b"Goal", after)?;
-    terminal.send(b"Follow-up in existing checkout\r")?;
+    terminal.send(b"Follow-up in checkout\x1b[1;5Dexisting \x13")?;
     terminal.expect(b"publish", after)?;
     terminal.send(b"\r")?;
     let limit = Instant::now() + WAIT;
@@ -4977,4 +4985,80 @@ fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()
+}
+
+#[test]
+fn multiline_directive_keeps_restarts_and_imports_external_editor_text() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state_home = area.path().join("state");
+    let editor = area.path().join("editor.sh");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.md"), "# COMPOSER_SOURCE\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(
+        &editor,
+        "#!/bin/sh\nset -eu\nprintf 'External body\\nSecond line' > \"$2\"\n",
+    )?;
+    fs::set_permissions(&editor, fs::Permissions::from_mode(0o700))?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state_home)
+        .env_remove("VISUAL")
+        .env("EDITOR", &editor);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.send(b":open source.md\r")?;
+    terminal.expect_visible("COMPOSER_SOURCE")?;
+    terminal.send(b"cSUFFIX\x1b[H")?;
+    terminal.send("é\u{301}🙂 ".as_bytes())?;
+    terminal.send(b"\x1b[F\x1b\rSecond line")?;
+    terminal.expect_visible("Second line")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("keep draft locally")?;
+    terminal.send(b"\x13")?;
+    terminal.expect_hidden("Discard draft?")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    let mut restarted = Pty::spawn(&mut command, false)?;
+    restarted.expect_workspace_ready("No changed files")?;
+    restarted.send(b":open source.md\r")?;
+    restarted.expect_visible("COMPOSER_SOURCE")?;
+    restarted.send(b"c")?;
+    restarted.expect_visible("Second line")?;
+    restarted.expect_visible("SUFFIX")?;
+    fs::write(&editor, "#!/bin/sh\nexit 0\n")?;
+    restarted.send(b"\x05")?;
+    restarted.expect_visible("External draft unchanged")?;
+    restarted.expect_visible("SUFFIX")?;
+    fs::write(&editor, "#!/bin/sh\nexit 7\n")?;
+    restarted.send(b"\x05")?;
+    restarted.expect_visible("editor exited")?;
+    restarted.expect_visible("SUFFIX")?;
+    fs::write(
+        &editor,
+        "#!/bin/sh\nset -eu\nprintf 'External body\\nSecond line' > \"$2\"\n",
+    )?;
+    restarted.send(b"\x05")?;
+    restarted.expect_visible("External body")?;
+    restarted.expect_visible("Second line")?;
+    restarted.send(b"\x13")?;
+    restarted.expect_visible("○")?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state_home.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let saved = store.session("default").map_err(io::Error::other)?.unwrap();
+    assert_eq!(saved.state.directives.len(), 1);
+    assert_eq!(
+        saved.state.directives[0].directive.instruction,
+        "External body\nSecond line"
+    );
+    restarted.send(b"\x03")?;
+    restarted.finish(true)?;
+    restarted.restored()
 }

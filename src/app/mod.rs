@@ -10,6 +10,7 @@ pub(crate) mod checkpoints;
 pub(crate) mod checks;
 mod chord;
 mod commands;
+pub(crate) mod composer;
 pub(crate) mod conversations;
 pub(crate) mod dashboard;
 pub(crate) mod directives;
@@ -224,6 +225,8 @@ pub struct App {
     pub(crate) binding_ticket: Option<Ticket>,
     pub(crate) launch_ticket: Option<Ticket>,
     pub(crate) editor_ticket: Option<Ticket>,
+    pub(crate) external_draft: Option<composer::ExternalDraft>,
+    pub(crate) composer_notice: Option<String>,
     pub(crate) worktree_task_ticket: Option<Ticket>,
     pub(crate) worktree_task_notice: Option<String>,
     pub(crate) pending_task: Option<worktree_tasks::PendingTask>,
@@ -289,6 +292,8 @@ impl App {
             binding_ticket: None,
             launch_ticket: None,
             editor_ticket: None,
+            external_draft: None,
+            composer_notice: None,
             worktree_task_ticket: None,
             worktree_task_notice: None,
             tracker: tracker::State::default(),
