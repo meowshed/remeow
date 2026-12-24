@@ -741,3 +741,33 @@ settings = config(
     assert_eq!(path(&plain), plain_config);
     assert!(cli(&home, &first, &["config", "check"]).status.success());
 }
+
+#[test]
+fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
+    let temp = TempDir::new().unwrap();
+    let user = temp.path().join("theme.star");
+    let options = Options {
+        user_config: Some(user.clone()),
+        ..Options::default()
+    };
+    fs::write(&user, "settings = config(theme = theme(scheme = 'catppuccin-mocha', nerd_fonts = True, border_style = 'double'))").unwrap();
+    let source = Sources::new(options.clone(), temp.path()).unwrap();
+    let settings = source.load(temp.path(), &CancellationToken::new()).unwrap();
+    assert_eq!(settings.themes.len(), 29);
+    assert_eq!(settings.theme.scheme.as_deref(), Some("catppuccin-mocha"));
+    assert_eq!(settings.theme.background.color, Color::Rgb(30, 30, 46));
+    assert!(settings.theme.nerd_fonts);
+    assert!(settings.theme.syntax_keyword.is_some());
+    assert_eq!(settings.redacted()["theme"]["border_style"], "double");
+    fs::write(&user, r##"settings = config(themes = [theme_variant(id = "custom", family = "Local", name = "Custom", dark = False, palette = {"background": "#ffffff", "syntax_function": "blue"})], theme = theme(scheme = "custom"))"##).unwrap();
+    let settings = source.load(temp.path(), &CancellationToken::new()).unwrap();
+    assert_eq!(settings.themes.len(), 30);
+    assert_eq!(settings.theme.syntax_function.unwrap().color, Color::Blue);
+    assert_eq!(settings.theme.scheme.as_deref(), Some("custom"));
+    fs::write(
+        &user,
+        "settings = config(theme = theme(scheme = 'missing'))",
+    )
+    .unwrap();
+    assert!(source.load(temp.path(), &CancellationToken::new()).is_err());
+}

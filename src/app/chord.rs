@@ -35,6 +35,9 @@ impl App {
         if let Some(update) = self.help_key(key) {
             return update;
         }
+        if let Some(update) = self.theme_key(key) {
+            return update;
+        }
         if let Some(update) = self.caret_key(key) {
             return update;
         }

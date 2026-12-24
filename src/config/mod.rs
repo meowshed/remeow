@@ -29,7 +29,7 @@ pub use schema::{
     Adapter, AgentDefaults, AgentDefinition, Backend, BorderGlyphs, BorderPreset, BorderStyle,
     ColorDepth, ColorMode, CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse,
     Parameter, Purpose, ReadingPreferences, SCHEMA_VERSION, Storage, Theme, ThemeColor,
-    ThemePreset,
+    ThemePreset, ThemeVariant,
 };
 
 use schema::{Declaration, Layer};
@@ -96,6 +96,7 @@ pub struct Entry<T> {
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     pub theme: Theme,
+    pub themes: BTreeMap<String, Entry<ThemeVariant>>,
     pub keymap: Keymap,
     pub mouse: Mouse,
     pub storage: Storage,
@@ -296,6 +297,15 @@ impl Sources {
 
     fn user_layers(&self, cancel: &CancellationToken) -> Result<Builder> {
         let mut builder = Builder::default();
+        builder.apply(
+            load::builtin_themes(cancel)?,
+            Origin {
+                layer: "built-in",
+                source: None,
+                location: None,
+            },
+            None,
+        )?;
         if let Some(user) = &self.user {
             let resolved = match fs::canonicalize(user) {
                 Ok(path) => Some(path),
@@ -434,6 +444,9 @@ impl Default for Builder {
 }
 
 impl Builder {
+    fn reserved_theme(id: &str) -> bool {
+        Settings::preset(id).is_some()
+    }
     fn apply(
         &mut self,
         mut layer: Layer,
@@ -453,7 +466,19 @@ impl Builder {
                 }
             }
         }
+        for entry in &layer.themes {
+            anyhow::ensure!(
+                !Self::reserved_theme(&entry.id),
+                "theme ID {:?} is reserved",
+                entry.id
+            );
+        }
+        merge(&mut self.settings.themes, layer.themes, &origin);
         if let Some(theme) = layer.theme {
+            if let Some(scheme) = &theme.scheme {
+                self.settings.select_theme(scheme)?;
+                self.origin("theme.scheme", &origin);
+            }
             theme.apply(&mut self.settings.theme)?;
             if theme.nerd_fonts.is_some() {
                 self.origin("theme.nerd_fonts", &origin);
@@ -697,6 +722,30 @@ fn merge<T>(map: &mut BTreeMap<String, Entry<T>>, items: Vec<Declaration<T>>, or
 }
 
 impl Settings {
+    fn preset(id: &str) -> Option<ThemePreset> {
+        Some(match id {
+            "adaptive" => ThemePreset::Adaptive,
+            "dark" => ThemePreset::Dark,
+            "light" => ThemePreset::Light,
+            "high_contrast" => ThemePreset::HighContrast,
+            "monochrome" => ThemePreset::Monochrome,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn select_theme(&mut self, id: &str) -> Result<()> {
+        if let Some(preset) = Self::preset(id) {
+            self.theme.apply_preset(preset);
+        } else {
+            self.themes
+                .get(id)
+                .with_context(|| format!("unknown theme scheme {id:?}"))?
+                .value
+                .apply(&mut self.theme, id)?;
+        }
+        Ok(())
+    }
+
     fn check_profiles(&self) -> Result<()> {
         for (id, entry) in &self.adapters {
             self.check_profile_list(id, &entry.value.profiles, Purpose::Delivery, &entry.origin)?;
@@ -810,7 +859,22 @@ impl Settings {
         let colors = |value: ThemeColor| json!({"color": value.color.to_string(), "fallback": value.fallback.to_string()});
         json!({
             "schema_version": SCHEMA_VERSION,
+            "themes": self.themes.iter().map(|(id, entry)| (id, json!({"family": entry.value.family, "name": entry.value.name, "dark": entry.value.dark, "origin": entry.origin}))).collect::<BTreeMap<_,_>>(),
             "theme": {
+                "scheme": self.theme.scheme,
+                "syntax_keyword": self.theme.syntax_keyword.map(colors),
+                "syntax_string": self.theme.syntax_string.map(colors),
+                "syntax_comment": self.theme.syntax_comment.map(colors),
+                "syntax_constant": self.theme.syntax_constant.map(colors),
+                "syntax_type": self.theme.syntax_type.map(colors),
+                "syntax_function": self.theme.syntax_function.map(colors),
+                "syntax_heading": self.theme.syntax_heading.map(colors),
+                "syntax_variable": self.theme.syntax_variable.map(colors),
+                "syntax_parameter": self.theme.syntax_parameter.map(colors),
+                "syntax_property": self.theme.syntax_property.map(colors),
+                "syntax_namespace": self.theme.syntax_namespace.map(colors),
+                "syntax_operator": self.theme.syntax_operator.map(colors),
+                "syntax_macro": self.theme.syntax_macro.map(colors),
                 "nerd_fonts": self.theme.nerd_fonts,
                 "preset": self.theme.preset, "color_mode": self.theme.color_mode, "color_depth": self.theme.color_depth, "ascii_glyphs": self.theme.ascii_glyphs,
                 "background": colors(self.theme.background),

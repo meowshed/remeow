@@ -21,6 +21,7 @@ pub const SCHEMA_VERSION: i32 = 1;
 #[derive(Clone, Debug)]
 pub(super) struct Layer {
     pub theme: Option<ThemePatch>,
+    pub themes: Vec<Declaration<ThemeVariant>>,
     pub storage: Option<StoragePatch>,
     pub risk: Option<RiskPatch>,
     pub reading: Option<ReadingPatch>,
@@ -170,6 +171,7 @@ impl StoragePatch {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ThemePatch {
+    pub scheme: Option<String>,
     pub nerd_fonts: Option<bool>,
     pub border_style: Option<BorderStyle>,
     pub text: Option<ColorChoice>,
@@ -193,6 +195,19 @@ pub(super) struct ThemePatch {
     pub unread: Option<ColorChoice>,
     pub diagnostic: Option<ColorChoice>,
     pub disabled: Option<ColorChoice>,
+    pub syntax_keyword: Option<ColorChoice>,
+    pub syntax_string: Option<ColorChoice>,
+    pub syntax_comment: Option<ColorChoice>,
+    pub syntax_constant: Option<ColorChoice>,
+    pub syntax_type: Option<ColorChoice>,
+    pub syntax_function: Option<ColorChoice>,
+    pub syntax_heading: Option<ColorChoice>,
+    pub syntax_variable: Option<ColorChoice>,
+    pub syntax_parameter: Option<ColorChoice>,
+    pub syntax_property: Option<ColorChoice>,
+    pub syntax_namespace: Option<ColorChoice>,
+    pub syntax_operator: Option<ColorChoice>,
+    pub syntax_macro: Option<ColorChoice>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -382,6 +397,20 @@ pub enum ColorDepth {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Theme {
+    pub scheme: Option<String>,
+    pub syntax_keyword: Option<ThemeColor>,
+    pub syntax_string: Option<ThemeColor>,
+    pub syntax_comment: Option<ThemeColor>,
+    pub syntax_constant: Option<ThemeColor>,
+    pub syntax_type: Option<ThemeColor>,
+    pub syntax_function: Option<ThemeColor>,
+    pub syntax_heading: Option<ThemeColor>,
+    pub syntax_variable: Option<ThemeColor>,
+    pub syntax_parameter: Option<ThemeColor>,
+    pub syntax_property: Option<ThemeColor>,
+    pub syntax_namespace: Option<ThemeColor>,
+    pub syntax_operator: Option<ThemeColor>,
+    pub syntax_macro: Option<ThemeColor>,
     pub nerd_fonts: bool,
     pub border_style: BorderStyle,
     pub text: ThemeColor,
@@ -410,6 +439,20 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
+            scheme: None,
+            syntax_keyword: None,
+            syntax_string: None,
+            syntax_comment: None,
+            syntax_constant: None,
+            syntax_type: None,
+            syntax_function: None,
+            syntax_heading: None,
+            syntax_variable: None,
+            syntax_parameter: None,
+            syntax_property: None,
+            syntax_namespace: None,
+            syntax_operator: None,
+            syntax_macro: None,
             nerd_fonts: false,
             border_style: BorderStyle::default(),
             text: ThemeColor::plain(Color::Reset),
@@ -434,6 +477,54 @@ impl Default for Theme {
             diagnostic: ThemeColor::plain(Color::Yellow),
             disabled: ThemeColor::plain(Color::DarkGray),
         }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThemeVariant {
+    pub family: String,
+    pub name: String,
+    pub dark: bool,
+    palette: ThemePatch,
+}
+
+impl ThemeVariant {
+    pub(super) fn validate(&self) -> Result<()> {
+        ensure!(
+            [&self.family, &self.name]
+                .iter()
+                .all(|value| !value.trim().is_empty()
+                    && value.len() <= 100
+                    && !value.chars().any(char::is_control)),
+            "theme variant names must be printable and nonempty"
+        );
+        let palette = &self.palette;
+        ensure!(
+            palette.scheme.is_none()
+                && palette.preset.is_none()
+                && palette.nerd_fonts.is_none()
+                && palette.border_style.is_none()
+                && palette.color_mode.is_none()
+                && palette.color_depth.is_none()
+                && palette.ascii_glyphs.is_none(),
+            "theme variant palette accepts color roles only"
+        );
+        for (_, value) in palette.values() {
+            value?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn apply(&self, theme: &mut Theme, id: &str) -> Result<()> {
+        theme.apply_preset(if self.dark {
+            ThemePreset::Dark
+        } else {
+            ThemePreset::Light
+        });
+        self.palette.apply(theme)?;
+        theme.scheme = Some(id.to_owned());
+        Ok(())
     }
 }
 
@@ -513,6 +604,19 @@ impl ThemePatch {
             ("unread", &self.unread),
             ("diagnostic", &self.diagnostic),
             ("disabled", &self.disabled),
+            ("syntax_keyword", &self.syntax_keyword),
+            ("syntax_string", &self.syntax_string),
+            ("syntax_comment", &self.syntax_comment),
+            ("syntax_constant", &self.syntax_constant),
+            ("syntax_type", &self.syntax_type),
+            ("syntax_function", &self.syntax_function),
+            ("syntax_heading", &self.syntax_heading),
+            ("syntax_variable", &self.syntax_variable),
+            ("syntax_parameter", &self.syntax_parameter),
+            ("syntax_property", &self.syntax_property),
+            ("syntax_namespace", &self.syntax_namespace),
+            ("syntax_operator", &self.syntax_operator),
+            ("syntax_macro", &self.syntax_macro),
         ]
         .into_iter()
         .filter_map(|(name, choice)| choice.as_ref().map(|choice| (name, choice.resolve())))
@@ -560,6 +664,45 @@ impl ThemePatch {
             if let Some(value) = value {
                 *target = value.resolve()?;
             }
+        }
+        if let Some(value) = &self.syntax_keyword {
+            theme.syntax_keyword = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_string {
+            theme.syntax_string = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_comment {
+            theme.syntax_comment = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_constant {
+            theme.syntax_constant = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_type {
+            theme.syntax_type = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_function {
+            theme.syntax_function = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_heading {
+            theme.syntax_heading = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_variable {
+            theme.syntax_variable = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_parameter {
+            theme.syntax_parameter = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_property {
+            theme.syntax_property = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_namespace {
+            theme.syntax_namespace = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_operator {
+            theme.syntax_operator = Some(value.resolve()?);
+        }
+        if let Some(value) = &self.syntax_macro {
+            theme.syntax_macro = Some(value.resolve()?);
         }
         Ok(())
     }

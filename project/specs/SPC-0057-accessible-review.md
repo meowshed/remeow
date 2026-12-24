@@ -16,7 +16,8 @@ focus, caret and selection. The review remains usable in monochrome with
 reverse video or bold attributes. Nerd Font icons are optional. Choose ASCII
 markers and separators independently of the popup frame style.
 
-The shipped RGB palettes are tested against the WCAG relative-luminance
+The [named color schemes](SPC-0060-theme-catalog.md) provide additional
+readable palettes. The shipped RGB palettes are tested against the WCAG relative-luminance
 contrast calculation for a 4.5:1 text ratio against the intended background.
 The caret and Flash label select a contrasting foreground by default. ANSI
 palettes are controlled by the terminal and cannot be measured from the

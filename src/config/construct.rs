@@ -21,7 +21,8 @@ use super::{
     keys::KeymapPatch,
     schema::{
         Adapter, Backend, CommandProfile, Declaration, LanguageServer, Layer, SCHEMA_VERSION,
-        StoragePatch, ThemePatch, relative, split_declaration, unique, validate_module,
+        StoragePatch, ThemePatch, ThemeVariant, relative, split_declaration, unique,
+        validate_module,
     },
 };
 
@@ -43,6 +44,7 @@ struct Tagged {
 struct LayerFields {
     version: Option<i32>,
     theme: Option<Json>,
+    themes: Vec<Json>,
     storage: Option<Json>,
     risk: Option<super::schema::RiskPatch>,
     reading: Option<super::schema::ReadingPatch>,
@@ -75,6 +77,14 @@ pub(super) fn constructors(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         theme_patch(json_fields(&fields)?)?;
         Ok(tag(heap, "theme", fields))
+    }
+
+    fn theme_variant<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        declaration(json_fields(&fields)?, ThemeVariant::validate)?;
+        Ok(tag(heap, "theme_variant", fields))
     }
 
     fn storage<'v>(
@@ -162,6 +172,10 @@ fn tag<'v>(heap: Heap<'v>, kind: &str, fields: SmallMap<String, Value<'v>>) -> V
 
 fn theme_patch(value: Json) -> Result<ThemePatch> {
     let patch: ThemePatch = serde_json::from_value(value)?;
+    ensure!(
+        patch.scheme.is_none() || patch.preset.is_none(),
+        "theme scheme and preset are mutually exclusive"
+    );
     if let Some(style) = &patch.border_style {
         style.validate()?;
     }
@@ -382,6 +396,7 @@ fn decode_layer(value: Json) -> Result<Layer> {
         );
     }
     Ok(Layer {
+        themes: declarations(raw.themes, "theme_variant", ThemeVariant::validate)?,
         dashboard: raw.dashboard,
         dashboard_widgets,
         risk: raw.risk,

@@ -34,6 +34,36 @@ The popup `border_style` accepts `rounded`, `single`, `double`, `bold`, `ascii`,
 internal separators using the Unicode or ASCII marker preference. See the
 [theme schema](../project/specs/SPC-0003-starlark-configuration.md).
 
+## Choose a color scheme
+
+Run `:themes` to filter and preview the 29 bundled variants. Up and Down
+preview a row, Enter retains it for this run, and Escape restores your
+previous palette. `:theme catppuccin-mocha` selects it directly. To persist
+it, select the scheme in Starlark. `config show` lists every available ID.
+
+```python
+settings = config(theme = theme(scheme = "catppuccin-mocha"))
+```
+
+Add a custom variant in any configuration layer using the same color-role
+names accepted by `theme`.
+
+```python
+settings = config(
+    themes = [theme_variant(
+        id = "my-theme", family = "Local", name = "My theme", dark = True,
+        palette = {"background": "#182028", "syntax_function": "cyan"},
+    )],
+    theme = theme(scheme = "my-theme"),
+)
+```
+
+Independent syntax colors are `syntax_keyword`, `syntax_string`,
+`syntax_comment`, `syntax_constant`, `syntax_type`, `syntax_function`,
+`syntax_heading`, `syntax_variable`, `syntax_parameter`, `syntax_property`,
+`syntax_namespace`, `syntax_operator`, and `syntax_macro`. See the
+[full palette catalog](../themes/README.md) for all families and variants.
+
 ## Add a language server and editor
 
 Copy the relevant sections from [the complete example](../examples/config.star).

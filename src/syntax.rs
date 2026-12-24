@@ -37,6 +37,12 @@ pub(crate) enum Role {
     Type,
     Function,
     Heading,
+    Variable,
+    Parameter,
+    Property,
+    Namespace,
+    Operator,
+    Macro,
 }
 
 #[derive(Debug)]
@@ -342,7 +348,15 @@ fn role(capture: &str) -> Option<Role> {
         "comment" => Some(Role::Comment),
         "constant" | "number" | "boolean" => Some(Role::Constant),
         "type" | "constructor" => Some(Role::Type),
+        "function" if capture.ends_with("macro") => Some(Role::Macro),
         "function" => Some(Role::Function),
+        "variable" if capture.ends_with("parameter") => Some(Role::Parameter),
+        "variable" => Some(Role::Variable),
+        "parameter" => Some(Role::Parameter),
+        "property" | "field" => Some(Role::Property),
+        "namespace" | "module" => Some(Role::Namespace),
+        "operator" => Some(Role::Operator),
+        "macro" => Some(Role::Macro),
         "text" if capture == "text.title" => Some(Role::Heading),
         "text" if capture == "text.literal" => Some(Role::String),
         "markup" if capture.starts_with("markup.heading") => Some(Role::Heading),

@@ -602,6 +602,27 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let mut modal_actions = Vec::new();
     let mut workspace_title = None;
     let (title, mut lines) = match modal {
+        Modal::Themes(picker) => {
+            let visible = usize::from(area.height.saturating_sub(4)).max(1);
+            let mut lines = vec![Line::raw(format!("Filter: {}", picker.query))];
+            let start = picker.selected.saturating_sub(visible.saturating_sub(1));
+            for (index, row) in picker.rows.iter().enumerate().skip(start).take(visible) {
+                modal_actions.push((
+                    lines.len(),
+                    Invocation {
+                        command: Command::ThemeRow,
+                        argument: crate::config::invocation::Argument::Number(index),
+                    },
+                ));
+                lines.push(Line::raw(format!(
+                    "{} {}",
+                    if index == picker.selected { ">" } else { " " },
+                    row
+                )));
+            }
+            lines.push(Line::raw("↑/↓ preview · Enter choose · Esc restore"));
+            ("Color schemes", lines)
+        }
         Modal::Conversation(dialog) => conversations::lines(
             app,
             dialog,
