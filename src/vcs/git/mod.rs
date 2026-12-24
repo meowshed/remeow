@@ -378,6 +378,14 @@ impl GitBackend {
         Ok(paths)
     }
 
+    pub(crate) fn tracked_source_paths(&self, workspace: &Workspace) -> io::Result<Vec<PathBuf>> {
+        let bytes = checked(run(&workspace.root, ["ls-files", "--cached", "-z"])?)?;
+        let mut paths = plumbing::paths(&bytes)?;
+        paths.sort_unstable();
+        paths.dedup();
+        Ok(paths)
+    }
+
     pub(crate) fn common_dir(&self, workspace: &Workspace) -> io::Result<PathBuf> {
         path_result(
             &workspace.root,

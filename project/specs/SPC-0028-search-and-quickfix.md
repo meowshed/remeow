@@ -3,7 +3,7 @@ id: SPC-0028
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082, REQ-0083]
+states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082, REQ-0083, REQ-0088, REQ-0090]
 ---
 
 # Search and Quickfix
@@ -72,6 +72,23 @@ wraparound, `*` and `#` search the whole word under the caret, and
 `:nohlsearch` clears highlighting while retaining the last query. Character
 find motions have their own history. To search changed lines behind folds in
 Review, use the Diff only scope.
+
+### Additional source scopes
+
+Leader `N g` searches Git-tracked working source using the index catalog;
+the repository catalog is the fallback on non-Git workspaces, with a
+visible scope label. Leader `N b` searches the Main and open Context
+sources, deduplicating identical observations. It preserves the exact
+displayed snapshot and source identity, including historical source.
+Leader `N T` lists lines containing a configured TODO-style marker. The
+default set is TODO, FIXME, HACK, BUG and NOTE. The top-level Starlark
+`todo_markers` list replaces the defaults. An additional query filters
+marker lines. These scopes are also available in the live-grep cycle.
+Historical comparisons retain historical diff, directives and threads.
+
+Leader `N s` opens the focused source's document symbols through LSP or
+syntax fallback. The same preview, splitting, and current-source pinning
+and Quickfix rules apply to these results.
 
 ### Jump history
 

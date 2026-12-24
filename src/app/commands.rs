@@ -46,11 +46,15 @@ impl App {
                 Command::SwitchMode
                     | Command::FindFiles
                     | Command::FindSymbols
+                    | Command::SearchTracked
+                    | Command::SearchTodos
                     | Command::OpenSource
                     | Command::OpenContext
                     | Command::LanguageStart
                     | Command::LanguageReferences
                     | Command::LanguageImplementations
+                    | Command::LanguageDeclaration
+                    | Command::LanguageTypeDefinition
                     | Command::LanguageHover
                     | Command::DiagnosticNext
                     | Command::DiagnosticPrevious

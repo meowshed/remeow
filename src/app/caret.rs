@@ -971,6 +971,36 @@ impl App {
         self.set_caret_byte(address.byte);
     }
 
+    pub(super) fn jump_occurrence(&mut self, line: usize, byte: usize) -> Update {
+        let Some(mut address) = self.current_address() else {
+            return Update::Unchanged;
+        };
+        address.key.line = line;
+        address.byte = byte;
+        address.row = match address.row {
+            SourceRow::Explore(_) => SourceRow::Explore(line),
+            SourceRow::Context(_) => SourceRow::Context(line),
+            SourceRow::Review(cursor) => {
+                let Some(row) = self
+                    .repository
+                    .as_ref()
+                    .and_then(|view| view.review.files.get(cursor.file))
+                    .and_then(|file| {
+                        file.row_for_source(address.key.side, u32::try_from(line).ok()?)
+                    })
+                else {
+                    return Update::Unchanged;
+                };
+                SourceRow::Review(Cursor {
+                    file: cursor.file,
+                    row,
+                })
+            }
+        };
+        self.jump_address(&address);
+        Update::Redraw
+    }
+
     fn jump_address(&mut self, address: &Address) {
         use super::explore::{Navigation, Place};
         if self.focus == Pane::Main && address.key.pane == Pane::Main {
@@ -1101,7 +1131,7 @@ fn same_source(a: &LineKey, b: &LineKey) -> bool {
     a.pane == b.pane && a.path == b.path && a.side == b.side
 }
 
-fn keyword_range(text: &str, byte: usize) -> Option<Range<usize>> {
+pub(super) fn keyword_range(text: &str, byte: usize) -> Option<Range<usize>> {
     let keyword = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-');
     if !text.get(byte..)?.chars().next().is_some_and(keyword) {
         return None;

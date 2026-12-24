@@ -6204,3 +6204,146 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     third.finish(true)?;
     third.restored()
 }
+
+#[test]
+fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.c"), "first();\nfirst();\n")?;
+    fs::write(
+        root.join("lib.rs"),
+        "mod outer {\n    fn syntax_only() {}\n}\n",
+    )?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(
+        root.join("lib.rs"),
+        "mod outer {\n    fn historical_only() {}\n}\n",
+    )?;
+    fixture_git(&root, &["commit", "-am", "historical symbol"])?;
+    fs::write(
+        root.join("lib.rs"),
+        "mod outer {\n    fn syntax_only() {}\n}\n",
+    )?;
+    fixture_git(&root, &["commit", "-am", "restore live symbol"])?;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    let config = area.path().join("lsp.star");
+    let log = area.path().join("navigation.log");
+    fs::write(
+        &config,
+        format!(
+            r#"settings = config(language_servers = [language_server(id = "navigation", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["c"], workspace_opt_in = [{:?}], initialization_options = {{"testNavigation": True}})])"#,
+            fixture.to_str().unwrap(),
+            log.to_str().unwrap(),
+            root.to_str().unwrap()
+        ),
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.send(b":open source.c\r")?;
+    terminal.expect_visible("Executable")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("LSP ready")?;
+    terminal.send(b" ND")?;
+    terminal.expect_visible("Main 2:1")?;
+    terminal.send(b"[w")?;
+    terminal.expect_visible("Main 1:1")?;
+    terminal.send(b"]w")?;
+    terminal.expect_visible("Main 2:1")?;
+    assert!(fs::read_to_string(&log)?.contains("documentHighlight"));
+    terminal.send(b" Nt")?;
+    terminal.expect_visible("Quickfix")?;
+    terminal.send(b"q Ns")?;
+    terminal.expect_visible("Document symbols")?;
+    terminal.expect_visible("Outer::inner")?;
+    terminal.send(b"inner")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Main 2:1")?;
+    terminal.send(b":open lib.rs\r")?;
+    terminal.expect_visible("syntax_only")?;
+    terminal.send(b" Ns")?;
+    terminal.expect_visible("syntax fallback")?;
+    terminal.expect_visible("syntax_only")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("syntax fallback")?;
+    terminal.send(b" ssyntax_only")?;
+    terminal.expect_visible("Live grep · Repo")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Live grep · Repo")?;
+    terminal.send(b":compare_commit HEAD^\r")?;
+    terminal.expect_visible("historical_only")?;
+    terminal.send(b" Ns")?;
+    terminal.expect_visible("syntax fallback")?;
+    terminal.expect_visible("historical_only")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("syntax fallback")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn search_tracked_open_sources_and_configured_todo_markers() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(
+        root.join("source.rs"),
+        "// needle main\n// REVISIT tracked\n",
+    )?;
+    fs::write(
+        root.join("context.md"),
+        "needle context\nTODO ignored-marker\n",
+    )?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(root.join("untracked.txt"), "needle untracked\n")?;
+    let config = area.path().join("search.star");
+    fs::write(&config, r#"settings = config(todo_markers = ["REVISIT"])"#)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("untracked.txt")?;
+    terminal.send(b" Ngneedle")?;
+    terminal.expect_visible("Tracked source")?;
+    terminal.expect_visible("2 matches")?;
+    terminal.expect_hidden("untracked.txt:")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Tracked source")?;
+    terminal.send(b":open source.rs\r")?;
+    terminal.expect_visible("needle main")?;
+    terminal.send(b":context_file context.md\r")?;
+    terminal.expect_visible("needle context")?;
+    terminal.send(b" Nbneedle")?;
+    terminal.expect_visible("Open sources")?;
+    terminal.expect_visible("2 matches")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Open sources")?;
+    terminal.send(b" NT")?;
+    terminal.expect_visible("TODO markers")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("source.rs")?;
+    terminal.expect_hidden("context.md:")?;
+    terminal.send(b"tracked")?;
+    terminal.expect_visible("1 matches")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("TODO markers")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

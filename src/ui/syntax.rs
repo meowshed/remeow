@@ -141,6 +141,7 @@ pub(super) fn caret_spans(
     } else {
         &[]
     };
+    let occurrences = app.occurrence_ranges(&key, identity, offset, text.len());
     let width = usize::from(width);
     let limit = left.saturating_add(width);
     let fits = start_byte.is_some()
@@ -154,6 +155,7 @@ pub(super) fn caret_spans(
     if markdown.is_none()
         && search_matches.is_empty()
         && semantic.is_empty()
+        && occurrences.is_empty()
         && intraline.is_empty()
         && left == 0
         && fits
@@ -244,6 +246,17 @@ pub(super) fn caret_spans(
             }
             if token.deprecated {
                 cell_style = cell_style.add_modifier(Modifier::CROSSED_OUT);
+            }
+        }
+        if let Some(occurrence) = occurrences.iter().find(|item| {
+            item.bytes.start < offset + byte + cluster.len() && offset + byte < item.bytes.end
+        }) {
+            cell_style = cell_style.add_modifier(Modifier::UNDERLINED);
+            if occurrence.kind == 3 {
+                cell_style = cell_style.add_modifier(Modifier::BOLD);
+            }
+            if occurrence.kind == 1 {
+                cell_style = cell_style.add_modifier(Modifier::ITALIC);
             }
         }
         while search_matches

@@ -25,6 +25,7 @@ pub(super) struct Layer {
     pub storage: Option<StoragePatch>,
     pub risk: Option<RiskPatch>,
     pub reading: Option<ReadingPatch>,
+    pub todo_markers: Option<Vec<String>>,
     pub keymap: Option<KeymapPatch>,
     pub mouse_capture: Option<bool>,
     pub mouse_scroll_lines: Option<u8>,

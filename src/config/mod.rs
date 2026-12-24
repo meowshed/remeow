@@ -102,6 +102,7 @@ pub struct Settings {
     pub storage: Storage,
     pub risk: RiskPreferences,
     pub reading: ReadingPreferences,
+    pub todo_markers: Option<Vec<String>>,
     pub dashboard: dashboard::DashboardSettings,
     pub dashboard_widgets: BTreeMap<String, Entry<dashboard::Widget>>,
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
@@ -556,6 +557,10 @@ impl Builder {
             storage.apply(&mut self.settings.storage);
             self.origin("storage", &origin);
         }
+        if let Some(markers) = layer.todo_markers {
+            self.settings.todo_markers = Some(markers);
+            self.origin("todo_markers", &origin);
+        }
         if let Some(reading) = layer.reading {
             if let Some(value) = reading.semantic_tokens {
                 self.settings.reading.semantic_tokens = value;
@@ -916,6 +921,7 @@ impl Settings {
                 "bindings": self.keymap.invocations().map(|(key, command)| (key, command.to_string())).collect::<BTreeMap<_, _>>(),
             },
             "reading": self.reading,
+            "todo_markers": self.todo_markers.as_deref().map_or_else(|| vec!["TODO", "FIXME", "HACK", "BUG", "NOTE"].into_iter().map(str::to_owned).collect(), |markers| markers.to_vec()),
             "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
             "storage": {
                 "include": self.storage.scope.include, "exclude": self.storage.scope.exclude,

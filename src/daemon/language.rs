@@ -195,12 +195,14 @@ enum Answer {
     Locations { items: Vec<Location>, partial: bool },
     Hover(String),
     Hierarchy(lsp::hierarchy::ResultSet),
+    Highlights(Vec<lsp::Occurrence>),
 }
 
 impl From<lsp::Answer> for Answer {
     fn from(answer: lsp::Answer) -> Self {
         match answer {
             lsp::Answer::Hover(text) => Self::Hover(text),
+            lsp::Answer::Highlights(items) => Self::Highlights(items),
             lsp::Answer::Hierarchy(items) => Self::Hierarchy(items),
             lsp::Answer::Locations(locations) => Self::Locations {
                 partial: locations.partial,
@@ -224,6 +226,7 @@ impl Answer {
     fn into_native(self) -> Result<lsp::Answer> {
         Ok(match self {
             Self::Hover(text) => lsp::Answer::Hover(text),
+            Self::Highlights(items) => lsp::Answer::Highlights(items),
             Self::Hierarchy(items) => lsp::Answer::Hierarchy(items),
             Self::Locations { items, partial } => lsp::Answer::Locations(lsp::Locations {
                 partial,

@@ -194,9 +194,13 @@ impl App {
             return None;
         }
         match command {
-            Command::FindFiles | Command::SearchText | Command::FindSymbols => {
-                Some(self.repository.is_some())
-            }
+            Command::FindFiles
+            | Command::SearchText
+            | Command::FindSymbols
+            | Command::FindDocumentSymbols
+            | Command::SearchTracked
+            | Command::SearchOpen
+            | Command::SearchTodos => Some(self.repository.is_some()),
             Command::QuickfixNext | Command::QuickfixPrevious | Command::QuickfixClear => Some(
                 self.search
                     .quickfix
@@ -219,6 +223,22 @@ impl App {
                 }
             }
             Command::FindSymbols => Scope::Symbols,
+            Command::FindDocumentSymbols => Scope::DocumentSymbols,
+            Command::SearchTracked => {
+                if self.historical() {
+                    Scope::Diff
+                } else {
+                    Scope::Tracked
+                }
+            }
+            Command::SearchOpen => Scope::Open,
+            Command::SearchTodos => {
+                if self.historical() {
+                    Scope::Diff
+                } else {
+                    Scope::Todos
+                }
+            }
             Command::QuickfixClear => {
                 self.search.quickfix = None;
                 self.auxiliary.drawer = 0;
@@ -392,7 +412,10 @@ impl App {
                     .repository
                     .as_ref()
                     .is_some_and(|view| view.comparison.historical())
-                    && picker.scope == Scope::Repo
+                    && matches!(
+                        picker.scope,
+                        Scope::Repo | Scope::Tracked | Scope::Open | Scope::Todos | Scope::Changed
+                    )
                 {
                     picker.scope = Scope::Diff;
                 }
@@ -524,6 +547,23 @@ impl App {
         }
     }
 
+    pub(super) fn fallback_symbols(&mut self, id: u64) -> Update {
+        let Some(picker) = self.search.picker.as_mut().filter(|picker| picker.id == id) else {
+            return Update::Unchanged;
+        };
+        picker.scope = if picker.scope == Scope::DocumentSymbols {
+            Scope::SyntaxSymbols
+        } else {
+            Scope::Repo
+        };
+        picker.options.literal = true;
+        let update = self.restart_picker();
+        if let Some(picker) = self.search.picker.as_mut() {
+            picker.notice = Some("Language server unavailable · searching local source");
+        }
+        update
+    }
+
     pub(crate) fn picker_query(&self) -> Option<(Query, CancellationToken)> {
         let view = self.repository.as_ref()?;
         let picker = self.search.picker.as_ref()?;
@@ -574,6 +614,39 @@ impl App {
         } else {
             Vec::new()
         };
+        let sources = match picker.scope {
+            Scope::Open => {
+                let mut sources = Vec::new();
+                if let Some((main, _)) = self.initial_context() {
+                    sources.push(main);
+                }
+                if let Some(context) = self.auxiliary.context.as_ref().filter(|_| self.context)
+                    && !sources.iter().any(|source| {
+                        source.path() == context.path() && source.identity() == context.identity()
+                    })
+                {
+                    sources.push(context.clone());
+                }
+                sources
+            }
+            Scope::SyntaxSymbols => {
+                if self.focus == Pane::Context {
+                    self.auxiliary.context.clone().into_iter().collect()
+                } else {
+                    self.initial_context()
+                        .map(|(source, _)| source)
+                        .into_iter()
+                        .collect()
+                }
+            }
+            _ => Vec::new(),
+        };
+        let todo_markers = self.settings.todo_markers.clone().unwrap_or_else(|| {
+            ["TODO", "FIXME", "HACK", "BUG", "NOTE"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        });
         Some((
             Query {
                 id: picker.id,
@@ -588,6 +661,8 @@ impl App {
                     .single_file()
                     .then_some(self.review.cursor().file),
                 notes,
+                sources,
+                todo_markers,
             },
             picker.cancel.clone(),
         ))
