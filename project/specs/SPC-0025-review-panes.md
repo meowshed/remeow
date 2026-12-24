@@ -3,7 +3,7 @@ id: SPC-0025
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068]
+states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068, REQ-0076]
 ---
 
 # Review projections and panes
@@ -21,6 +21,30 @@ The paired projection lays out adjoining old and new lines in two
 columns. Each cell keeps its original source side and line number.
 The left column represents the comparison baseline. The right column
 represents current disk content.
+
+## Intra-line and structural evidence
+
+Paired changed lines with sufficient shared meaningful tokens have their
+changed original byte ranges underlined and emphasized in both projections.
+Use `Leader d w` or `:intraline` to toggle this overlay, or configure
+`reading = {"intraline": False}`. The source text, line signs, line numbering,
+caret, Flash, Visual selection, directives, patches and review marks retain
+the canonical line comparison. Token alignment is text-based and works with
+any supported text file. It is not a semantic correctness judgment.
+
+The structural summary and current-file evidence panel report aligned and
+unpaired/bounded line counts and whitespace-only pairs. Unique matching
+removed and added blocks of at least three nonblank lines are shown with
+both source locations. Ambiguous blocks stay visible as counts, without
+inferring a relocation. Enter opens the indicated destination in the full
+diff. Whitespace-only changes remain visible even in languages where
+whitespace is significant.
+
+Analysis is comparison-scoped and bounded to 4,096 pairs, two MiB of paired
+source and 256 tokens per line pair, with a separate 4,096-run/two MiB block
+budget and a 128-line, 16 KiB block limit. Oversized or uncertain pairs keep
+ordinary line emphasis. The full diff is available regardless of evidence
+coverage or projection.
 
 ## Workbench presentation
 

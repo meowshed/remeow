@@ -90,6 +90,7 @@ impl App {
         match command {
             Command::RiskSummary
             | Command::RiskDetails
+            | Command::InlineDiff
             | Command::RiskFilter
             | Command::RiskFull
             | Command::RiskResort
@@ -140,6 +141,17 @@ impl App {
         }
         match command {
             Command::RiskBlast => return Some(self.start_blast()),
+            Command::InlineDiff => {
+                self.settings.reading.intraline = !self.settings.reading.intraline;
+                self.explore.notice = Some(
+                    if self.settings.reading.intraline {
+                        "Intra-line emphasis enabled"
+                    } else {
+                        "Intra-line emphasis disabled"
+                    }
+                    .into(),
+                );
+            }
             Command::RiskFoldNoise => self.fold_risk_noise(),
             Command::RiskSummary => self.open_risk_panel(false),
             Command::RiskDetails => self.open_risk_panel(true),
@@ -441,7 +453,10 @@ impl App {
                 },
             ]
         };
-        for (rule, index, proof) in report.into_iter().take(SUMMARY_LIMIT) {
+        for (rule, index, proof) in report
+            .into_iter()
+            .take(SUMMARY_LIMIT.saturating_sub(rows.len()))
+        {
             let file = &view.review.files[index];
             let cursor = risk_cursor(index, file, proof);
             let location = if proof.lines.is_empty() {
@@ -583,6 +598,66 @@ impl App {
                     },
                 });
             }
+        }
+        let structural = &view.review.evidence;
+        let (aligned, skipped, whitespace) = if details {
+            let stats = structural.files.get(cursor.file);
+            stats.map_or((0, 0, 0), |stats| {
+                (stats.aligned, stats.skipped, stats.whitespace)
+            })
+        } else {
+            structural.files.iter().fold((0, 0, 0), |(a, s, w), stats| {
+                (a + stats.aligned, s + stats.skipped, w + stats.whitespace)
+            })
+        };
+        if aligned + skipped > 0 && rows.len() < SUMMARY_LIMIT {
+            rows.push(PanelRow { label: format!("Intra-line evidence · {aligned} aligned, {skipped} unpaired or bounded, {whitespace} whitespace-only pairs"), target: Target::Full });
+        }
+        for movement in structural
+            .moves
+            .iter()
+            .filter(|movement| {
+                !details
+                    || movement.before.file == cursor.file
+                    || movement.after.file == cursor.file
+            })
+            .take(SUMMARY_LIMIT.saturating_sub(rows.len()))
+        {
+            let before = &view.review.files[movement.before.file];
+            let after = &view.review.files[movement.after.file];
+            let row = after
+                .row_for_source(Side::Current, movement.after.lines.start)
+                .unwrap_or(Row::File);
+            rows.push(PanelRow {
+                label: format!(
+                    "[MATCHING BLOCK] {}:{}-{} → {}:{}-{}",
+                    display_path(before.renamed_from.as_deref().unwrap_or(&before.path)),
+                    movement.before.lines.start + 1,
+                    movement.before.lines.end,
+                    display_path(&after.path),
+                    movement.after.lines.start + 1,
+                    movement.after.lines.end
+                ),
+                target: Target::Source {
+                    cursor: Cursor {
+                        file: movement.after.file,
+                        row,
+                    },
+                    side: Side::Current,
+                },
+            });
+        }
+        if !details
+            && structural.ambiguous_moves + structural.skipped_moves > 0
+            && rows.len() < SUMMARY_LIMIT
+        {
+            rows.push(PanelRow {
+                label: format!(
+                    "Relocation evidence · {} ambiguous, {} outside budget",
+                    structural.ambiguous_moves, structural.skipped_moves
+                ),
+                target: Target::Full,
+            });
         }
         let coverage = coverage
             .into_iter()

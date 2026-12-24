@@ -204,6 +204,7 @@ pub enum Command {
     DiagnosticPrevious,
     RiskSummary,
     RiskDetails,
+    InlineDiff,
     RiskFilter,
     RiskFull,
     RiskResort,
@@ -311,6 +312,11 @@ impl Command {
         ),
         (Self::HistoryReturn, "compare_live", "Return to live review"),
         (Self::ReviewRound, "review_round", "Record review outcome"),
+        (
+            Self::InlineDiff,
+            "intraline",
+            "Toggle intra-line change emphasis",
+        ),
         (
             Self::ForgetLaunch,
             "forget_launch",
@@ -1252,6 +1258,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("<Leader> d v", Command::ReviewProjection),
     ("<Leader> d c", Command::ReviewPeekSource),
     ("<Leader> d i", Command::ReviewInfo),
+    ("<Leader> d w", Command::InlineDiff),
     ("<Leader> d a", Command::Activity),
     ("Alt-z", Command::ActivityAcknowledge),
     ("i w", Command::InnerWord),

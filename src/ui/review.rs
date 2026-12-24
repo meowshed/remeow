@@ -627,6 +627,17 @@ fn code_spans(
         file.syntax(side),
         style,
         super::syntax::SourceViewport {
+            intraline: if app.settings.reading.intraline {
+                app.repository
+                    .as_ref()
+                    .map_or(&[] as &[std::ops::Range<usize>], |view| {
+                        view.review
+                            .evidence
+                            .spans(visual.source.cursor.file, side, number)
+                    })
+            } else {
+                &[]
+            },
             width: code_width,
             left,
             start_byte: app.settings.reading.wrap.then_some(segment.byte),
@@ -833,6 +844,46 @@ mod tests {
 
     fn snapshot(actual: &str, expected: &str) {
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn unified_and_paired_views_mark_exact_changed_tokens_without_moving_source() {
+        let mut app = App::new("/demo", 100, 25);
+        load(
+            &mut app,
+            vec![change(
+                "code.rs",
+                "let value = old_name;\n",
+                "let value = new_name;\n",
+            )],
+        );
+        let mut terminal = Terminal::new(TestBackend::new(100, 25)).unwrap();
+        terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+        let underlined = |terminal: &Terminal<TestBackend>| {
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .filter(|cell| cell.modifier.contains(Modifier::UNDERLINED))
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+        let unified = underlined(&terminal);
+        assert!(unified.contains("old_name"));
+        assert!(unified.contains("new_name"));
+        let source = app.review.cursor();
+        named(&mut app, "intraline");
+        terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+        assert!(underlined(&terminal).is_empty());
+        assert_eq!(app.review.cursor(), source);
+        named(&mut app, "intraline");
+        keys(&mut app, " dv");
+        terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+        let paired = underlined(&terminal);
+        assert!(paired.contains("old_name"));
+        assert!(paired.contains("new_name"));
+        assert_eq!(app.review.cursor(), source);
     }
 
     #[test]

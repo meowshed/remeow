@@ -169,6 +169,7 @@ pub(super) fn lines(
             document.syntax.as_deref(),
             style,
             super::syntax::SourceViewport {
+                intraline: &[],
                 width: code_width,
                 left,
                 start_byte: segment.map(|segment| segment.byte),

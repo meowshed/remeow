@@ -365,3 +365,18 @@ ASCII controls. Shipped RGB presets MUST provide readable text and caret
 contrast. A headless review summary MUST expose comparison progress, pending
 directives, unread thread counts and exact anchor evidence without requiring
 a bound agent, terminal UI or implicit read acknowledgement.
+
+## REQ-0076
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#219](https://github.com/meowshed/remeow/issues/219)
+- tests: [src/review/structural.rs, src/ui/review.rs, tests/pty.rs]
+
+ReMeow MUST expose bounded intra-line change emphasis and inspectable
+matching-block evidence while retaining the complete canonical diff. Token
+emphasis MUST preserve source coordinates and review decisions in both
+projections. Uncertain pairs, ambiguous relocations and budget exclusions
+MUST remain visible in the evidence counts, including whitespace-only edits.
