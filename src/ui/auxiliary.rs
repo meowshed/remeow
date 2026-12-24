@@ -107,23 +107,36 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     ];
     let height = usize::from(area.height.saturating_sub(2));
     let code_width = area.width.saturating_sub(6);
-    let left = app
-        .carets
-        .context
-        .left(source.line(selected).unwrap_or_default(), code_width);
-    let first = selected
-        .saturating_sub(height / 2)
-        .min(source.len().saturating_sub(height));
-    for index in first..source.len().min(first + height) {
+    use crate::app::viewport::{Segment, segment_at, segments, visual_rows};
+    let first = app.context_top();
+    let groups = (first..source.len().min(first + height)).filter_map(|index| {
+        let text = source.line(index)?;
+        let starts = if app.settings.reading.wrap {
+            segments(text, code_width)
+        } else {
+            vec![Segment::default()]
+        };
+        let active = (index == selected)
+            .then(|| segment_at(&starts, app.caret_for(Pane::Context).actual_column(text)));
+        let len = starts.len();
+        Some((
+            (index, std::sync::Arc::<[Segment]>::from(starts)),
+            len,
+            active,
+        ))
+    });
+    for (row_index, visual) in visual_rows(groups, height).into_iter().enumerate() {
+        let (index, starts) = &visual.source;
+        let index = *index;
         if let Some(text) = source.line(index) {
+            let segment = app.settings.reading.wrap.then(|| starts[visual.segment]);
+            let left = segment.map_or_else(
+                || app.source_left(Pane::Context, source.side()),
+                |segment| segment.column,
+            );
             let code_start = area.x + 6;
             hits.insert(
-                Rect::new(
-                    code_start,
-                    area.y + 2 + (index - first) as u16,
-                    code_width,
-                    1,
-                ),
+                Rect::new(code_start, area.y + 2 + row_index as u16, code_width, 1),
                 Hit::Source {
                     row: crate::app::caret::SourceRow::Context(index),
                     side: None,
@@ -139,7 +152,19 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             } else {
                 ' '
             };
-            let line = format!(" {:>4}{marker}", index + 1);
+            let number = if visual.segment > 0 {
+                String::new()
+            } else {
+                app.source_number(index, selected)
+            };
+            let pointer = if visual.selected {
+                '›'
+            } else if visual.segment > 0 {
+                '↪'
+            } else {
+                ' '
+            };
+            let line = format!("{pointer}{number:>4}{marker}");
             let text = text.strip_suffix('\n').unwrap_or(text);
             let (syntax, start) = source.syntax_site(index);
             let style = Style::new();
@@ -153,7 +178,8 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 super::syntax::SourceViewport {
                     width: code_width,
                     left,
-                    caret: (index == selected && app.focus == Pane::Context && app.modal.is_none())
+                    start_byte: segment.map(|segment| segment.byte),
+                    caret: (visual.selected && app.focus == Pane::Context && app.modal.is_none())
                         .then(|| app.caret_byte(Pane::Context)),
                     key: crate::app::caret::LineKey {
                         pane: Pane::Context,

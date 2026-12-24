@@ -70,11 +70,35 @@ pub(super) fn lines(
     let range = source.selection_range();
     let number_width = document.len().to_string().len();
     let code_width = width.saturating_sub(number_width as u16 + 4);
-    let left = app
-        .carets
-        .explore
-        .left(document.line(source.line), code_width);
-    for (row_index, index) in source.visible_lines(rows).enumerate() {
+    use crate::app::viewport::{Segment, segment_at, segments, visual_rows};
+    let groups = source.visible_lines(rows).map(|index| {
+        let count = if app.settings.reading.wrap {
+            segments(document.line(index), code_width)
+        } else {
+            vec![Segment::default()]
+        };
+        let selected = (index == source.line).then(|| {
+            segment_at(
+                &count,
+                app.caret_for(Pane::Main)
+                    .actual_column(document.line(index)),
+            )
+        });
+        let len = count.len();
+        (
+            (index, std::sync::Arc::<[Segment]>::from(count)),
+            len,
+            selected,
+        )
+    });
+    for (row_index, visual) in visual_rows(groups, rows).into_iter().enumerate() {
+        let (index, starts) = &visual.source;
+        let index = *index;
+        let segment = app.settings.reading.wrap.then(|| starts[visual.segment]);
+        let left = segment.map_or_else(
+            || app.source_left(Pane::Main, crate::review::Side::Current),
+            |segment| segment.column,
+        );
         let code_start = area.x + number_width as u16 + 4;
         hits.insert(
             ratatui::layout::Rect::new(code_start, area.y + 2 + row_index as u16, code_width, 1),
@@ -85,7 +109,13 @@ pub(super) fn lines(
                 code_start,
             },
         );
-        let marker = if index == source.line { "›" } else { " " };
+        let marker = if visual.selected {
+            "›"
+        } else if visual.segment > 0 {
+            "↪"
+        } else {
+            " "
+        };
         let separator = if app
             .diagnostic_at(&document.path, document.identity(), index)
             .is_some()
@@ -94,7 +124,12 @@ pub(super) fn lines(
         } else {
             '│'
         };
-        let row = format!("{marker}{:>number_width$} {separator} ", index + 1);
+        let number = if visual.segment > 0 {
+            String::new()
+        } else {
+            app.source_number(index, source.line)
+        };
+        let row = format!("{marker}{number:>number_width$} {separator} ");
         let text = document
             .line(index)
             .strip_suffix('\n')
@@ -116,7 +151,8 @@ pub(super) fn lines(
             super::syntax::SourceViewport {
                 width: code_width,
                 left,
-                caret: (index == source.line && app.focus == Pane::Main && app.modal.is_none())
+                start_byte: segment.map(|segment| segment.byte),
+                caret: (visual.selected && app.focus == Pane::Main && app.modal.is_none())
                     .then(|| app.caret_byte(Pane::Main)),
                 key: crate::app::caret::LineKey {
                     pane: Pane::Main,
@@ -126,7 +162,9 @@ pub(super) fn lines(
                 },
             },
         ));
-        if let Some(count) = source.folded_lines(index) {
+        if visual.segment == 0
+            && let Some(count) = source.folded_lines(index)
+        {
             spans.push(Span::styled(format!(" · {count} lines folded"), style));
         }
         lines.push(Line::from(spans));

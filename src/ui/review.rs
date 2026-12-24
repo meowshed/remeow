@@ -185,18 +185,127 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         return lines;
     }
     let body = height.saturating_sub(lines.len());
-    lines.extend(app.review.rows(body).map(|(cursor, selected)| {
+    lines.extend(visual_rows(app, body, width).into_iter().map(|visual| {
+        let cursor = visual.source.cursor;
         let file = &review.files[cursor.file];
         if let Some(columns) = app.review.paired_cursors(cursor) {
-            paired_line(app, file, cursor, columns, selected, width)
+            paired_line(app, file, cursor, columns, visual.selected, width, &visual)
         } else {
-            row_line(app, cursor, file, selected, width)
+            row_line(app, cursor, file, visual.selected, width, &visual)
         }
     }));
     lines
 }
 
-fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) -> Line<'static> {
+#[derive(Clone)]
+pub(super) struct VisualReviewRow {
+    pub cursor: Cursor,
+    starts: [std::sync::Arc<[crate::app::viewport::Segment]>; 2],
+}
+
+impl VisualReviewRow {
+    pub(super) fn start(
+        &self,
+        app: &App,
+        side: Side,
+        segment: usize,
+    ) -> Option<crate::app::viewport::Segment> {
+        if app.settings.reading.wrap {
+            self.starts[side.index()].get(segment).copied()
+        } else {
+            Some(crate::app::viewport::Segment {
+                byte: 0,
+                column: app.source_left(Pane::Main, side),
+            })
+        }
+    }
+}
+
+pub(super) fn visual_rows(
+    app: &App,
+    height: usize,
+    width: u16,
+) -> Vec<crate::app::viewport::VisualRow<VisualReviewRow>> {
+    use crate::app::viewport::{segment_at, segments, visual_rows};
+    let Some(view) = &app.repository else {
+        return Vec::new();
+    };
+    let groups = app.review.rows(height).map(|(cursor, selected)| {
+        let mut visual = VisualReviewRow {
+            cursor,
+            starts: Default::default(),
+        };
+        if !app.settings.reading.wrap {
+            return (visual, 1, selected.then_some(0));
+        }
+        let file = &view.review.files[cursor.file];
+        let mut count = 1;
+        let mut active = 0;
+        let columns = app.review.paired_cursors(cursor);
+        let halves = width.saturating_sub(1) / 2;
+        for side in [Side::Base, Side::Current] {
+            let (source, code_width) = if let Some(columns) = columns {
+                let Some(source) = columns[side.index()] else {
+                    continue;
+                };
+                let column_width = if side == Side::Base {
+                    halves
+                } else {
+                    width.saturating_sub(halves + 1)
+                };
+                (
+                    source,
+                    column_width.saturating_sub(app.paired_prefix_width(source, side)),
+                )
+            } else {
+                let Row::Line(hunk, line) = cursor.row else {
+                    break;
+                };
+                let row = file.hunks[hunk].lines[line];
+                if app.review.line_side(row) != side {
+                    continue;
+                }
+                (
+                    cursor,
+                    width.saturating_sub(
+                        code_prefix(app, cursor.file, " ", ' ', row, width)
+                            .chars()
+                            .count() as u16,
+                    ),
+                )
+            };
+            let Row::Line(hunk, line) = source.row else {
+                continue;
+            };
+            let row = file.hunks[hunk].lines[line];
+            let number = if side == Side::Base {
+                row.base
+            } else {
+                row.current
+            };
+            let Some(text) = number.and_then(|number| file.source_line(side, number)) else {
+                continue;
+            };
+            let starts = segments(text, code_width);
+            count = count.max(starts.len());
+            if selected && cursor == source && app.review.line_side(row) == side {
+                active = segment_at(&starts, app.caret_for(Pane::Main).actual_column(text));
+            }
+            visual.starts[side.index()] = starts.into();
+        }
+        (visual, count, selected.then_some(active))
+    });
+    visual_rows(groups, height)
+}
+
+fn row_line(
+    app: &App,
+    cursor: Cursor,
+    file: &File,
+    selected: bool,
+    width: u16,
+    visual: &crate::app::viewport::VisualRow<VisualReviewRow>,
+) -> Line<'static> {
     let theme = &app.settings.theme;
     let pointer = if selected { "›" } else { " " };
     let accepted = app.review.accepted(cursor);
@@ -302,11 +411,11 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
             return Line::from(code_spans(
                 app,
                 file,
-                (line, app.review.line_side(line)),
-                code_prefix(pointer, marker, line, width),
+                (line, app.review.line_side(line), selected),
+                code_prefix(app, cursor.file, pointer, marker, line, width),
                 style,
                 width,
-                selected,
+                visual,
             ));
         }
     };
@@ -331,6 +440,7 @@ fn paired_line(
     cursors: [Option<Cursor>; 2],
     selected: bool,
     width: u16,
+    visual: &crate::app::viewport::VisualRow<VisualReviewRow>,
 ) -> Line<'static> {
     let theme = &app.settings.theme;
     let left = width.saturating_sub(1) / 2;
@@ -368,9 +478,12 @@ fn paired_line(
             style
         };
         let pointer = if active { '›' } else { ' ' };
-        let prefix = format!("{pointer}{marker} {:>4} ", number + 1);
+        let prefix = format!(
+            "{pointer}{marker} {:>4} ",
+            app.review_number(current.file, side, number)
+        );
         super::syntax::fit(
-            code_spans(app, file, (row, side), prefix, style, width, active),
+            code_spans(app, file, (row, side, active), prefix, style, width, visual),
             width,
             style,
         )
@@ -393,28 +506,41 @@ fn header(hunk: &Hunk) -> String {
     format!("@@ -{base},{removed} +{current},{added} @@")
 }
 
-pub(super) fn code_prefix(pointer: &str, marker: char, line: ReviewLine, width: u16) -> String {
-    let number = |value: Option<u32>| value.map_or_else(String::new, |line| (line + 1).to_string());
-    let before = number(line.base);
-    let current = number(line.current);
+pub(super) fn code_prefix(
+    app: &App,
+    file: usize,
+    pointer: &str,
+    marker: char,
+    line: ReviewLine,
+    width: u16,
+) -> String {
+    let number = |side: Side, value: Option<u32>| {
+        value.map_or_else(String::new, |line| app.review_number(file, side, line))
+    };
+    let before = number(Side::Base, line.base);
+    let current = number(Side::Current, line.current);
     if width >= 24 {
         format!("{pointer}{marker} {before:>4} {current:>4} │ ")
     } else {
-        let visible = line.current.or(line.base);
-        format!("{pointer}{marker} {} ", number(visible))
+        let visible = if line.current.is_some() {
+            current
+        } else {
+            before
+        };
+        format!("{pointer}{marker} {visible} ")
     }
 }
 
 fn code_spans(
     app: &App,
     file: &File,
-    source: (ReviewLine, Side),
+    source: (ReviewLine, Side, bool),
     mut prefix: String,
     style: Style,
     width: u16,
-    selected: bool,
+    visual: &crate::app::viewport::VisualRow<VisualReviewRow>,
 ) -> Vec<Span<'static>> {
-    let (row, side) = source;
+    let (row, side, selected) = source;
     let number = match side {
         Side::Base => row.base,
         Side::Current => row.current,
@@ -438,10 +564,17 @@ fn code_spans(
     let terminated = source.ends_with('\n');
     let text = source.strip_suffix('\n').unwrap_or(source);
     let code_width = width.saturating_sub(prefix.chars().count() as u16);
-    let left = app.carets.review.left(
-        app.source_line_in(Pane::Main).unwrap_or_default(),
-        code_width,
-    );
+    let Some(segment) = visual.source.start(app, side, visual.segment) else {
+        return Vec::new();
+    };
+    let left = segment.column;
+    if visual.segment > 0 {
+        prefix = format!(
+            "{}{}",
+            if selected { "›" } else { "↪" },
+            " ".repeat(prefix.chars().count().saturating_sub(1))
+        );
+    }
     let mut spans = vec![Span::styled(prefix, style)];
     spans.extend(super::syntax::caret_spans(
         app,
@@ -452,6 +585,7 @@ fn code_spans(
         super::syntax::SourceViewport {
             width: code_width,
             left,
+            start_byte: app.settings.reading.wrap.then_some(segment.byte),
             caret: (selected && app.focus == Pane::Main && app.modal.is_none())
                 .then(|| app.caret_byte(Pane::Main)),
             key: crate::app::caret::LineKey {
@@ -649,6 +783,66 @@ mod tests {
 
     fn snapshot(actual: &str, expected: &str) {
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn wrapped_review_preserves_source_selection_and_segment_hit_targets() {
+        let mut app = App::new("/demo", 40, 12);
+        let text = format!("{}界e\u{301} TAIL_MARKER", "segment ".repeat(12));
+        load(
+            &mut app,
+            vec![change("long.rs", "old\n", &format!("{text}\n"))],
+        );
+        keys(&mut app, "]cjj");
+        assert!(render(&app, 40, 12).contains("›"));
+        keys(&mut app, "$");
+        assert!(render(&app, 40, 12).contains("TAIL_MARKER"));
+        let left = app.source_left(Pane::Main, Side::Current);
+        keys(&mut app, "h");
+        assert_eq!(app.source_left(Pane::Main, Side::Current), left);
+        named(&mut app, "reading_wrap");
+        keys(&mut app, "$");
+        let wrapped = render(&app, 40, 12);
+        assert!(wrapped.contains("TAIL_MARKER"));
+        assert!(wrapped.contains("↪"));
+        keys(&mut app, "0v$");
+        let update = app.handle(Event::Key(KeyEvent::new(
+            KeyCode::Char('y'),
+            KeyModifiers::NONE,
+        )));
+        assert_eq!(update, crate::app::Update::Yank(text.clone()));
+        let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
+        terminal
+            .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, &app)))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let (x, y) = (0..12)
+            .find_map(|y| {
+                (15..40)
+                    .find(|&x| buffer[(x, y)].symbol() == "T")
+                    .map(|x| (x, y))
+            })
+            .unwrap();
+        named(&mut app, "mouse_toggle");
+        terminal
+            .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, &app)))
+            .unwrap();
+        app.handle(Event::Mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert_eq!(
+            app.caret_byte(Pane::Main),
+            text.find("TAIL_MARKER").unwrap()
+        );
+        app.handle(Event::Resize(98, 18));
+        named(&mut app, "review_projection");
+        assert_eq!(
+            app.caret_byte(Pane::Main),
+            text.find("TAIL_MARKER").unwrap()
+        );
     }
 
     #[test]

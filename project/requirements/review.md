@@ -219,3 +219,22 @@ explicit choice. Optional contextual hints MUST follow the layered keymap.
 
 Verification and scope are specified in
 [#217](https://github.com/meowshed/remeow/issues/217).
+
+## REQ-0067
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#214](https://github.com/meowshed/remeow/issues/214)
+- tests: [src/app/viewport.rs, src/ui/review.rs, tests/config.rs, tests/pty.rs]
+
+ReMeow MUST keep independent horizontal viewport positions for source panes
+and comparison sides, and provide configurable scroll margins, overflow
+indicators, relative numbering and soft wrap. Visual continuation rows MUST
+retain source byte coordinates for caret movement, selection, pointer
+interaction, semantic navigation and review decisions. Changing a reading
+preference MUST preserve the logical source position.
+
+Verification and scope are specified in
+[#214](https://github.com/meowshed/remeow/issues/214).

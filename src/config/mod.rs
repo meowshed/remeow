@@ -28,7 +28,7 @@ pub use keys::{Command, Keymap};
 pub use schema::{
     Adapter, AgentDefaults, AgentDefinition, Backend, BorderGlyphs, BorderPreset, BorderStyle,
     CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse, Parameter, Purpose,
-    SCHEMA_VERSION, Storage, Theme, ThemeColor,
+    ReadingPreferences, SCHEMA_VERSION, Storage, Theme, ThemeColor,
 };
 
 use schema::{Declaration, Layer};
@@ -99,6 +99,7 @@ pub struct Settings {
     pub mouse: Mouse,
     pub storage: Storage,
     pub risk: RiskPreferences,
+    pub reading: ReadingPreferences,
     pub dashboard: dashboard::DashboardSettings,
     pub dashboard_widgets: BTreeMap<String, Entry<dashboard::Widget>>,
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
@@ -387,6 +388,11 @@ impl Default for Builder {
     fn default() -> Self {
         let mut settings = Settings::default();
         for field in [
+            "reading.wrap",
+            "reading.relative_numbers",
+            "reading.position",
+            "reading.scrolloff",
+            "reading.sidescrolloff",
             "theme.nerd_fonts",
             "theme.border_style",
             "theme.text",
@@ -494,6 +500,28 @@ impl Builder {
         if let Some(storage) = layer.storage {
             storage.apply(&mut self.settings.storage);
             self.origin("storage", &origin);
+        }
+        if let Some(reading) = layer.reading {
+            if let Some(value) = reading.wrap {
+                self.settings.reading.wrap = value;
+                self.origin("reading.wrap", &origin);
+            }
+            if let Some(value) = reading.relative_numbers {
+                self.settings.reading.relative_numbers = value;
+                self.origin("reading.relative_numbers", &origin);
+            }
+            if let Some(value) = reading.position {
+                self.settings.reading.position = value;
+                self.origin("reading.position", &origin);
+            }
+            if let Some(value) = reading.scrolloff {
+                self.settings.reading.scrolloff = value;
+                self.origin("reading.scrolloff", &origin);
+            }
+            if let Some(value) = reading.sidescrolloff {
+                self.settings.reading.sidescrolloff = value;
+                self.origin("reading.sidescrolloff", &origin);
+            }
         }
         if let Some(risk) = layer.risk {
             if let Some(value) = risk.disabled {
@@ -779,6 +807,7 @@ impl Settings {
                 "chord_timeout_ms": self.keymap.chord_timeout_ms,
                 "bindings": self.keymap.invocations().map(|(key, command)| (key, command.to_string())).collect::<BTreeMap<_, _>>(),
             },
+            "reading": self.reading,
             "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
             "storage": {
                 "include": self.storage.scope.include, "exclude": self.storage.scope.exclude,

@@ -386,7 +386,11 @@ fn draw_pane(
             );
         }
         let rows = usize::from(content.height.saturating_sub(2));
-        for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {
+        for (offset, visual) in review::visual_rows(app, rows, content.width)
+            .into_iter()
+            .enumerate()
+        {
+            let cursor = visual.source.cursor;
             if let Some(number) = app.review.row_number(cursor) {
                 let y = content
                     .y
@@ -414,11 +418,13 @@ fn draw_pane(
                                     side: Some(side),
                                 },
                             );
-                            let code_start = rect.x + 8;
-                            let left = app.carets.review.left(
-                                app.source_line_in(Pane::Main).unwrap_or_default(),
-                                rect.width.saturating_sub(8),
-                            );
+                            let prefix = app.paired_prefix_width(source, side);
+                            let code_start = rect.x + prefix;
+                            let Some(segment) = visual.source.start(app, side, visual.segment)
+                            else {
+                                continue;
+                            };
+                            let left = segment.column;
                             hits.insert(
                                 rect,
                                 Hit::Source {
@@ -448,12 +454,15 @@ fn draw_pane(
                         .and_then(|view| view.review.files.get(cursor.file))
                 {
                     let entry = file.hunks[hunk].lines[line];
-                    let prefix = review::code_prefix(" ", ' ', entry, width).chars().count() as u16;
+                    let prefix = review::code_prefix(app, cursor.file, " ", ' ', entry, width)
+                        .chars()
+                        .count() as u16;
                     let code_start = x.saturating_add(prefix);
-                    let left = app.carets.review.left(
-                        app.source_line_in(Pane::Main).unwrap_or_default(),
-                        width.saturating_sub(prefix),
-                    );
+                    let side = app.review.line_side(entry);
+                    let Some(segment) = visual.source.start(app, side, visual.segment) else {
+                        continue;
+                    };
+                    let left = segment.column;
                     hits.insert(
                         Rect::new(x, y, width, 1),
                         Hit::Source {

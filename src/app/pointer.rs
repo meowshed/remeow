@@ -55,18 +55,25 @@ impl HitMap {
     }
 
     pub(super) fn visible_source(&self, row: SourceRow, side: Side, column: usize) -> Option<bool> {
-        self.targets.iter().find_map(|(rect, hit)| match hit {
-            Hit::Source {
+        let mut visible = None;
+        for (rect, hit) in &self.targets {
+            if let Hit::Source {
                 row: target,
                 side: target_side,
                 left,
                 code_start,
-            } if *target == row && target_side.is_none_or(|value| value == side) => {
-                let width = usize::from(rect.right().saturating_sub(*code_start));
-                Some((*left..left + width).contains(&column))
+            } = hit
+            {
+                visible = Some(false);
+                if *target == row && target_side.is_none_or(|value| value == side) {
+                    let width = usize::from(rect.right().saturating_sub(*code_start));
+                    if (*left..left + width).contains(&column) {
+                        return Some(true);
+                    }
+                }
             }
-            _ => None,
-        })
+        }
+        visible
     }
 
     pub(super) fn clear_review_rows(&mut self) {

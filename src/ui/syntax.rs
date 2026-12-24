@@ -68,22 +68,7 @@ fn highlighted_spans(
             spans.push(escaped(&slice[start..left], style, width));
         }
         if left < right {
-            let color = match highlight.role {
-                Role::Keyword | Role::Type | Role::Heading => {
-                    Some(app.settings.theme.active_border)
-                }
-                Role::String => Some(app.settings.theme.diff_added),
-                Role::Comment => Some(app.settings.theme.muted),
-                Role::Constant => Some(app.settings.theme.diff_removed),
-                Role::Function => None,
-            };
-            let mut styled = color.map_or(style, |color| style.fg(color.resolve(app.truecolor)));
-            if matches!(
-                highlight.role,
-                Role::Keyword | Role::Function | Role::Heading
-            ) {
-                styled = styled.add_modifier(Modifier::BOLD);
-            }
+            let styled = role_style(app, style, highlight.role);
             spans.push(escaped(&slice[left..right], styled, width));
         }
         start = right;
@@ -100,6 +85,7 @@ fn highlighted_spans(
 pub(super) struct SourceViewport {
     pub width: u16,
     pub left: usize,
+    pub start_byte: Option<usize>,
     pub caret: Option<usize>,
     pub key: crate::app::caret::LineKey,
 }
@@ -117,6 +103,7 @@ pub(super) fn caret_spans(
     let SourceViewport {
         width,
         left,
+        start_byte,
         caret,
         key,
     } = viewport;
@@ -125,84 +112,153 @@ pub(super) fn caret_spans(
 
     let text = line_text(text);
     let paint = app.visual_paint(&key, text);
-    if left == 0 && caret.is_none() && paint.selection.is_none() && !paint.backdrop {
-        return source_spans(app, text, offset, syntax, style, width);
+    let width = usize::from(width);
+    let limit = left.saturating_add(width);
+    let fits = start_byte.is_some()
+        || text
+            .graphemes(true)
+            .try_fold(0usize, |column, cluster| {
+                let next = column + cell_width(cluster);
+                (next <= limit).then_some(next)
+            })
+            .is_some();
+    if left == 0
+        && fits
+        && caret.is_none()
+        && paint.selection.is_none()
+        && !paint.backdrop
+        && !app.settings.reading.wrap
+    {
+        return source_spans(app, text, offset, syntax, style, width as u16);
     }
-    let mut column = 0;
-    let mut start = 0;
-    for (byte, cluster) in text.grapheme_indices(true) {
-        if column >= left {
-            start = byte;
+    if width == 0 {
+        return Vec::new();
+    }
+    let leading = !app.settings.reading.wrap && left > 0;
+    let trailing = !app.settings.reading.wrap && !fits;
+    let begin = left + usize::from(leading);
+    let end = left + width.saturating_sub(usize::from(trailing));
+    let caret_cell = caret.map(|byte| cell_column(text, byte));
+    let start_byte = start_byte.unwrap_or_default();
+    let highlights = syntax.map_or(&[][..], |tree| {
+        tree.highlights(offset + start_byte..offset + text.len())
+    });
+    let mut highlight_index = 0;
+    let mut current = if app.settings.reading.wrap { left } else { 0 };
+    let mut painted = begin;
+    let mut result = Vec::new();
+    let muted = style.fg(app.settings.theme.muted.resolve(app.truecolor));
+    if leading {
+        result.push(Span::styled("‹", muted));
+    }
+    for (relative, cluster) in text[start_byte..].grapheme_indices(true) {
+        let byte = start_byte + relative;
+        let size = cell_width(cluster);
+        let column = current;
+        current += size;
+        if current <= begin {
+            continue;
+        }
+        if column >= end {
             break;
         }
-        column += cell_width(cluster);
-        start = byte + cluster.len();
-    }
-    let spans = highlighted_spans(
-        app,
-        &text[start..],
-        offset + start,
-        syntax,
-        style,
-        width,
-        false,
-    );
-    let caret_cell = caret.map(|byte| cell_column(text, byte));
-    let mut current = column;
-    let mut result: Vec<Span<'static>> = Vec::new();
-    for span in spans {
-        for grapheme in span.styled_graphemes(Style::new()) {
-            let size = Span::raw(grapheme.symbol).width().max(1);
-            let mut symbol = grapheme.symbol.to_owned();
-            let mut style = span.style;
-            if paint.backdrop {
-                style = style.add_modifier(Modifier::DIM);
-            }
-            if paint
-                .selection
-                .as_ref()
-                .is_some_and(|range| current < range.end && current + size > range.start)
-            {
-                style = style.add_modifier(Modifier::REVERSED);
-            }
-            for (range, label) in &paint.matches {
-                if range.contains(&current) {
-                    style = style
-                        .remove_modifier(Modifier::DIM)
-                        .fg(app.settings.theme.diff_added.resolve(app.truecolor))
-                        .add_modifier(Modifier::BOLD);
-                    if *label != ' ' && current == range.start {
-                        symbol = label.to_string();
-                        symbol.push_str(&" ".repeat(size.saturating_sub(1)));
-                        style = style
-                            .bg(app.settings.theme.active_border.resolve(app.truecolor))
-                            .fg(ratatui::style::Color::Black);
-                    }
-                    break;
-                }
-            }
-            if caret_cell == Some(current) {
-                style = style
-                    .remove_modifier(Modifier::DIM | Modifier::REVERSED)
-                    .fg(ratatui::style::Color::Black)
-                    .bg(app.settings.theme.active_border.resolve(app.truecolor))
-                    .add_modifier(Modifier::BOLD);
-            }
-            if let Some(last) = result.last_mut().filter(|last| last.style == style) {
-                last.content.to_mut().push_str(&symbol);
-            } else {
-                result.push(Span::styled(symbol, style));
-            }
-            current += size;
+        if column < begin {
+            continue;
         }
+        if column + size > end {
+            if painted == begin && app.settings.reading.wrap {
+                result.push(Span::styled("…", muted));
+                painted += 1;
+            }
+            break;
+        }
+        if column > painted {
+            result.push(Span::styled(" ".repeat(column - painted), style));
+        }
+        while highlights
+            .get(highlight_index)
+            .is_some_and(|highlight| highlight.bytes.end <= offset + byte)
+        {
+            highlight_index += 1;
+        }
+        let mut cell_style = highlights
+            .get(highlight_index)
+            .filter(|highlight| highlight.bytes.start <= offset + byte)
+            .map_or(style, |highlight| role_style(app, style, highlight.role));
+        if paint.backdrop {
+            cell_style = cell_style.add_modifier(Modifier::DIM);
+        }
+        if paint
+            .selection
+            .as_ref()
+            .is_some_and(|range| column < range.end && current > range.start)
+        {
+            cell_style = cell_style.add_modifier(Modifier::REVERSED);
+        }
+        let mut symbol = String::new();
+        super::review::append_source(&mut symbol, cluster, size.max(1) as u16);
+        if symbol.is_empty() {
+            symbol.push(' ');
+        }
+        for (range, label) in &paint.matches {
+            if range.contains(&column) {
+                cell_style = cell_style
+                    .remove_modifier(Modifier::DIM)
+                    .fg(app.settings.theme.diff_added.resolve(app.truecolor))
+                    .add_modifier(Modifier::BOLD);
+                if *label != ' ' && column == range.start {
+                    symbol = label.to_string();
+                    symbol.push_str(&" ".repeat(size.saturating_sub(1)));
+                    cell_style = cell_style
+                        .bg(app.settings.theme.active_border.resolve(app.truecolor))
+                        .fg(ratatui::style::Color::Black);
+                }
+                break;
+            }
+        }
+        if caret_cell == Some(column) {
+            cell_style = cell_style
+                .remove_modifier(Modifier::DIM | Modifier::REVERSED)
+                .fg(ratatui::style::Color::Black)
+                .bg(app.settings.theme.active_border.resolve(app.truecolor))
+                .add_modifier(Modifier::BOLD);
+        }
+        if let Some(last) = result.last_mut().filter(|last| last.style == cell_style) {
+            last.content.to_mut().push_str(&symbol);
+        } else {
+            result.push(Span::styled(symbol, cell_style));
+        }
+        painted = current;
     }
-    if caret_cell == Some(current) {
+    if text.is_empty() && caret_cell == Some(0) {
         result.push(Span::styled(
             " ",
             style.bg(app.settings.theme.active_border.resolve(app.truecolor)),
         ));
     }
+    if trailing {
+        if painted < end {
+            result.push(Span::styled(" ".repeat(end - painted), style));
+        }
+        result.push(Span::styled("›", muted));
+    }
     result
+}
+
+fn role_style(app: &App, style: Style, role: Role) -> Style {
+    let color = match role {
+        Role::Keyword | Role::Type | Role::Heading => Some(app.settings.theme.active_border),
+        Role::String => Some(app.settings.theme.diff_added),
+        Role::Comment => Some(app.settings.theme.muted),
+        Role::Constant => Some(app.settings.theme.diff_removed),
+        Role::Function => None,
+    };
+    let style = color.map_or(style, |color| style.fg(color.resolve(app.truecolor)));
+    if matches!(role, Role::Keyword | Role::Function | Role::Heading) {
+        style.add_modifier(Modifier::BOLD)
+    } else {
+        style
+    }
 }
 
 fn escaped(text: &str, style: Style, width: u16) -> Span<'static> {

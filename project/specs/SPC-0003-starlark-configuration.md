@@ -3,7 +3,7 @@ id: SPC-0003
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0003, REQ-0030, REQ-0062, REQ-0066]
+states: [REQ-0003, REQ-0030, REQ-0062, REQ-0066, REQ-0067]
 ---
 
 # Starlark configuration
@@ -75,6 +75,12 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   reserve the same space so titles and pointer geometry remain stable. The
   setting replaces the earlier layer as a whole and is reported by
   `remeow config show` with its origin.
+- The `reading` dictionary controls source viewport preferences. Its default
+  values are `{"wrap": False, "relative_numbers": False, "position": True, "scrolloff": 2,
+"sidescrolloff": 4}`. Both margins accept integers from 0 to 100 and are
+  bounded by the actual viewport size. Values merge independently through
+  the same config layers and appear in `remeow config show` with their
+  origins. Runtime reading toggles apply to the current TUI.
 - The shell uses the configured colors and key bindings. Nerd Fonts
   expand the icon vocabulary when enabled; the default UI uses ordinary
   terminal glyphs and text. A Nerd Font Mono terminal font is needed for

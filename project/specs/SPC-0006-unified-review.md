@@ -3,7 +3,7 @@ id: SPC-0006
 artifact: spec
 status: live
 revised: 2026-12-21
-states: [REQ-0006]
+states: [REQ-0006, REQ-0067]
 ---
 
 # Unified review stream
@@ -31,6 +31,26 @@ The narrow gutter keeps the addition or deletion marker and one side's line
 number. The wider gutter shows both numbers when applicable. Tabs expand for
 display and control characters are escaped. Additions and deletions have
 Starlark theme roles `diff_added` and `diff_removed`.
+
+## Source viewport
+
+Each source pane keeps a horizontal scroll position, with separate positions
+for base and current review sides. Moving the caret within the configured
+margin preserves the offset; explicit `zh` and `zl` scroll one cell. The
+`‹` and `›` markers identify clipped source at either edge. `zw` toggles soft
+wrap, `zn` toggles relative line numbers, `zz` recenters the logical row,
+and `Ctrl-y` / `Ctrl-e` scroll the viewport vertically. The selected line
+keeps its absolute number in relative mode. Wide status bars show the current
+one-based line and terminal column; `reading.position` controls the indicator.
+
+Wrapped display rows share the original source row identity. Their starting
+terminal columns are calculated at grapheme boundaries with the same tab
+and escaped-control cell widths used by caret and selection. Hit testing
+uses the same continuation rows and coordinates as rendering. In paired
+review the two sides wrap independently and shorter segments leave empty
+space until the next logical row. Wrapper rows do not create additional
+hunks or change stored review decisions. A long selected line remains
+visible at the caret's segment. The default projection is unwrapped.
 
 ## Behaviour
 

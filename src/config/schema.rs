@@ -23,6 +23,7 @@ pub(super) struct Layer {
     pub theme: Option<ThemePatch>,
     pub storage: Option<StoragePatch>,
     pub risk: Option<RiskPatch>,
+    pub reading: Option<ReadingPatch>,
     pub keymap: Option<KeymapPatch>,
     pub mouse_capture: Option<bool>,
     pub mouse_scroll_lines: Option<u8>,
@@ -34,6 +35,51 @@ pub(super) struct Layer {
     pub backends: Vec<Declaration<Backend>>,
     pub dashboard: Option<super::dashboard::DashboardPatch>,
     pub dashboard_widgets: Vec<Declaration<super::dashboard::Widget>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct ReadingPatch {
+    pub wrap: Option<bool>,
+    pub relative_numbers: Option<bool>,
+    pub position: Option<bool>,
+    pub scrolloff: Option<u16>,
+    pub sidescrolloff: Option<u16>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ReadingPreferences {
+    pub wrap: bool,
+    pub relative_numbers: bool,
+    pub position: bool,
+    pub scrolloff: u16,
+    pub sidescrolloff: u16,
+}
+
+impl Default for ReadingPreferences {
+    fn default() -> Self {
+        Self {
+            wrap: false,
+            relative_numbers: false,
+            position: true,
+            scrolloff: 2,
+            sidescrolloff: 4,
+        }
+    }
+}
+
+impl ReadingPatch {
+    pub(super) fn validate(&self) -> Result<()> {
+        ensure!(
+            self.scrolloff.is_none_or(|value| value <= 100),
+            "reading scrolloff must be between 0 and 100"
+        );
+        ensure!(
+            self.sidescrolloff.is_none_or(|value| value <= 100),
+            "reading sidescrolloff must be between 0 and 100"
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

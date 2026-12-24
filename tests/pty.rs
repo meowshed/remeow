@@ -442,6 +442,41 @@ fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io:
 }
 
 #[test]
+fn reading_long_lines_wraps_without_losing_source_position() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let text = format!("{}界e\u{301} WRAPTAIL\n", "a".repeat(132));
+    fs::write(root.join("source.txt"), &text)?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.send(b":open source.txt\r")?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.resize(39, 12)?;
+    terminal.send(b"$")?;
+    terminal.expect_visible("WRAPTAIL")?;
+    terminal.expect_visible("‹")?;
+    terminal.send(b"zw")?;
+    terminal.expect_visible("↪")?;
+    terminal.expect_visible("WRAPTAIL")?;
+    terminal.send(b"0")?;
+    terminal.expect_visible("aaaaaaaa")?;
+    terminal.send(b"$")?;
+    terminal.expect_visible("WRAPTAIL")?;
+    terminal.send(b"zw")?;
+    terminal.expect_visible("‹")?;
+    terminal.expect_visible("WRAPTAIL")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn legacy_tab_and_alt_i_arrive_as_distinct_keys() -> io::Result<()> {
     let mut terminal = fixture("keys")?;
     terminal.expect(b"KEYS_READY", 0)?;
