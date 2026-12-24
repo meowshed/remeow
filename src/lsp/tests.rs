@@ -249,3 +249,91 @@ async fn implementations_return_verified_single_and_multiple_destinations() {
     }
     client.stop().await;
 }
+
+#[tokio::test]
+async fn server_refresh_retries_semantic_tokens_after_initial_empty_index() {
+    let (area, log, mut plan) = mock_plan("utf-16");
+    plan.declaration.value.initialization_options =
+        json!({"testSemantic": true, "testRefreshSemantic": true});
+    let text = "first();\n";
+    fs::write(area.path().join("source.c"), text).unwrap();
+    let (sender, mut receiver) = mpsc::channel(24);
+    let client = Client::start(9, plan, sender);
+    assert!(matches!(event(&mut receiver).await, Event::Ready(9)));
+    let mut source = document(text);
+    source.semantic_tokens = true;
+    client.send(Intent::Sync(source.clone())).unwrap();
+    let mut responses = 0;
+    loop {
+        if let Event::SemanticTokens {
+            identity, items, ..
+        } = event(&mut receiver).await
+        {
+            assert_eq!(identity, source.source.identity);
+            responses += 1;
+            if !items.is_empty() {
+                assert_eq!(items[0].bytes, 0..5);
+                break;
+            }
+        }
+    }
+    assert_eq!(responses, 2);
+    assert!(records(&log).contains(&json!({"refresh_ack":true})));
+    client.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a locally installed rust-analyzer and Rust toolchain"]
+async fn real_rust_analyzer_produces_semantic_parameter_tokens() {
+    let area = tempfile::tempdir().unwrap();
+    let root = area.path().canonicalize().unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"semantic-smoke\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let path = PathBuf::from("src/main.rs");
+    let text = "fn example(value: i32) -> i32 { value + 1 }\nfn main() { let _ = example(2); }\n";
+    fs::write(root.join(&path), text).unwrap();
+    let workspace = crate::vcs::discover_workspace(&root, Some(&root)).unwrap();
+    let entry = Entry { origin: crate::config::Origin { layer: "test", source: None, location: None }, value: serde_json::from_value::<LanguageServer>(json!({"argv":["rust-analyzer"],"filetypes":["rust"],"root_markers":["Cargo.toml"],"workspace_opt_in":[root],"env_allow":["PATH","HOME","RUSTUP_HOME","CARGO_HOME","RUSTUP_TOOLCHAIN"]})).unwrap() };
+    let plan = Plan::prepare(
+        workspace,
+        "rust-analyzer".into(),
+        entry,
+        &path,
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let (sender, mut receiver) = mpsc::channel(24);
+    let client = Client::start(10, plan, sender);
+    assert!(matches!(event(&mut receiver).await, Event::Ready(10)));
+    let source = Source::new(path, Arc::from(text));
+    client
+        .send(Intent::Sync(Document {
+            source,
+            language: "rust".into(),
+            semantic_tokens: true,
+        }))
+        .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(40), async {
+        loop {
+            match receiver.recv().await.expect("LSP client event") {
+                Event::SemanticTokens { items, .. }
+                    if items.iter().any(|token| {
+                        token.role == crate::syntax::Role::Parameter
+                            && &text[token.bytes.clone()] == "value"
+                    }) =>
+                {
+                    break;
+                }
+                Event::Error(_, error) => panic!("rust-analyzer: {error}"),
+                _ => {}
+            }
+        }
+    })
+    .await;
+    client.stop().await;
+    result.expect("rust-analyzer produces parameter tokens after indexing");
+}

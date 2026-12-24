@@ -519,7 +519,7 @@ async fn run(
     let (events, mut receive) = mpsc::channel(24);
     let server = lsp::Client::start(1, plan, events);
     let mut clients = HashMap::new();
-    let mut semantic_clients = std::collections::HashSet::new();
+    let mut semantic_clients = HashMap::new();
     let mut queue = Queue::default();
     let mut ready = false;
     let mut last_ack = None;
@@ -552,8 +552,9 @@ async fn run(
                         }
                         Intent::Sync(document) => if let Ok(document) = document.into_native()
                             && (queue.sync.len() < 32 || queue.sync.contains_key(&document.source.path)) {
-                            if document.semantic_tokens { semantic_clients.insert(client); } else { semantic_clients.remove(&client); }
+                            if document.semantic_tokens { semantic_clients.insert(client, document.source.path.clone()); } else { semantic_clients.remove(&client); }
                             let mut document = document;
+                            document.semantic_tokens |= semantic_clients.values().any(|path| path == &document.source.path);
                             if let Some(prior) = queue.sync.get(&document.source.path) && prior.source.identity == document.source.identity { document.semantic_tokens |= prior.semantic_tokens; }
                             queue.sync.insert(document.source.path.clone(), document);
                         },
@@ -580,7 +581,7 @@ async fn run(
                 }
                 Some(lsp::Event::SemanticTokens { path, identity, items, .. }) => {
                     for (client, sender) in &clients {
-                        if !semantic_clients.contains(client) { continue; }
+                        if !semantic_clients.contains_key(client) { continue; }
                         let _ = sender.try_send(Event::SemanticTokens { path: store::encode_path(path.as_os_str()), identity: *identity.as_bytes(), items: items.clone() });
                     }
                 }
