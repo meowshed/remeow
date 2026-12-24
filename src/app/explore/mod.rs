@@ -681,13 +681,14 @@ impl App {
     }
 
     pub(crate) fn explore_height(&self) -> usize {
-        let body = self.height.saturating_sub(1);
-        usize::from(body.saturating_sub(self.drawer_height(body) + 4))
+        self.review_height()
     }
 
     pub(super) fn fit_explore(&mut self) {
-        self.explore
-            .set_line(self.explore.line, self.explore_height());
+        if self.pane_visible(Pane::Main) {
+            self.explore
+                .set_line(self.explore.line, self.explore_height());
+        }
     }
 
     pub(super) fn explore_text(&mut self, key: KeyEvent) -> Option<Update> {

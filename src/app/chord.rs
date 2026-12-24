@@ -29,6 +29,9 @@ impl App {
         if stroke.interrupt() {
             return self.invoke(Invocation::plain(Command::Quit));
         }
+        if self.width < super::layout::MIN_WIDTH || self.height < super::layout::MIN_HEIGHT {
+            return Update::Unchanged;
+        }
         if let Some(update) = self.caret_key(key) {
             return update;
         }

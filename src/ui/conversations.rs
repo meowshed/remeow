@@ -21,6 +21,7 @@ pub(super) fn lines(
     actions: &mut Vec<(usize, Invocation)>,
 ) -> (&'static str, Vec<Line<'static>>) {
     let rows = usize::from(height.saturating_sub(2));
+    let compact = height <= 16 || width < 50;
     let mut lines = Vec::new();
     let title = match dialog {
         Dialog::List { entries, selected } => {
@@ -75,7 +76,7 @@ pub(super) fn lines(
                 lines.push(Line::raw("[Connect agent] · :agent_connect"));
             }
             let mut footer = Vec::new();
-            if app.current_agent().is_some() && draft.is_none() {
+            if app.current_agent().is_some() && draft.is_none() && !compact {
                 footer.push((
                     Line::raw("[Open agent terminal]"),
                     Some(Invocation::plain(Command::OpenAgentTerminal)),
@@ -93,20 +94,22 @@ pub(super) fn lines(
                     actions.push((lines.len(), Invocation::plain(Command::LinkIssue)));
                     lines.push(Line::raw("[Link issue to worktree] · :link_issue"));
                 }
-                if app.command_available(Command::NewIssueWorktree) {
+                if !compact && app.command_available(Command::NewIssueWorktree) {
                     footer.push((
                         Line::raw("[New worktree from issue]"),
                         Some(Invocation::plain(Command::NewIssueWorktree)),
                     ));
                 }
-                footer.push((
-                    Line::raw("[New agent session]"),
-                    Some(Invocation::plain(Command::NewAgent)),
-                ));
-                footer.push((
-                    Line::raw("[Send agent task]"),
-                    Some(Invocation::plain(Command::SendAgentTask)),
-                ));
+                if !compact {
+                    footer.push((
+                        Line::raw("[New agent session]"),
+                        Some(Invocation::plain(Command::NewAgent)),
+                    ));
+                    footer.push((
+                        Line::raw("[Send agent task]"),
+                        Some(Invocation::plain(Command::SendAgentTask)),
+                    ));
+                }
             }
             if let Some(notice) = &app.chat.notice {
                 footer.push((Line::raw(display_text(notice)), None));
@@ -125,7 +128,11 @@ pub(super) fn lines(
                     ("Queueing message…", None)
                 } else if app.current_agent().is_some() {
                     (
-                        "[Send] · Alt-Enter newline · Esc cancel",
+                        if compact {
+                            "[Send] · Esc cancel"
+                        } else {
+                            "[Send] · Alt-Enter newline · Esc cancel"
+                        },
                         Some(Invocation::plain(Command::Choose)),
                     )
                 } else {
@@ -148,7 +155,9 @@ pub(super) fn lines(
                         Some(with_arg(Command::RetryMessage, receipt.delivery_id.clone())),
                     ));
                 }
-                let hint = if room.lines.iter().any(|line| !line.artifacts.is_empty()) {
+                let hint = if compact {
+                    "c reply · j/k · Esc back"
+                } else if room.lines.iter().any(|line| !line.artifacts.is_empty()) {
                     "[Compose] · c · Alt-o artifacts · j/k history · Esc return"
                 } else {
                     "[Compose] · c · j/k history · Esc return"

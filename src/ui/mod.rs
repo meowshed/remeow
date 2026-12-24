@@ -39,12 +39,18 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let mut hits = HitMap::default();
     let area = frame.area();
-    let [body, status] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
-    if app.zoom {
-        draw_pane(frame, app, app.focus, body, &mut hits);
-    } else {
-        draw_panes(frame, app, body, &mut hits);
+    let layout = app.layout_for(area);
+    if area.width < crate::app::layout::MIN_WIDTH || area.height < crate::app::layout::MIN_HEIGHT {
+        frame.render_widget(
+            Paragraph::new("Terminal too small. Resize to 20×8 or larger. Ctrl-c exits.")
+                .wrap(Wrap { trim: true }),
+            area,
+        );
+        return hits;
     }
+    let body = layout.body;
+    let status = layout.status;
+    draw_panes(frame, app, &layout, &mut hits);
     let mode = match app.mode {
         Mode::Normal => "NORMAL",
         Mode::Visual => app.visual_mode_label(),
@@ -90,7 +96,11 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         Some(watch::Status::Manual) => Some("FS watcher unavailable · manual refresh".into()),
         _ => None,
     };
-    if fs.is_none() && selected_notice.is_none() && app.chord_label().is_none() && !hint.is_empty()
+    if !layout.compact
+        && fs.is_none()
+        && selected_notice.is_none()
+        && app.chord_label().is_none()
+        && !hint.is_empty()
     {
         let start = u16::try_from(Line::raw(format!("{mode}  {}  ", app.focus.label())).width())
             .unwrap_or(u16::MAX);
@@ -123,7 +133,11 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         _ => selected_notice.map_or(hint, display_text),
     };
     let style = Style::new().fg(app.settings.theme.status.resolve(app.truecolor));
-    let status_text = format!("{mode}  {}  {extra}", app.focus.label());
+    let status_text = if layout.compact {
+        format!("{mode}  {}  Esc back · {extra}", app.focus.label())
+    } else {
+        format!("{mode}  {}  {extra}", app.focus.label())
+    };
     frame.render_widget(Paragraph::new(status_text.as_str()).style(style), status);
     if app.repository.is_some() && app.chord_label().is_none() {
         let icons = icons::Icons::new(app);
@@ -201,46 +215,36 @@ fn agent_activity_label(app: &App, binding: i64) -> String {
         })
 }
 
-fn draw_panes(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
-    let drawer_height = app.drawer_height(body.height);
-    let [top, drawer] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(drawer_height)]).areas(body);
-    let sidebar_width = app.side_width(Pane::Sidebar, top.width);
-    let context_width = app.side_width(Pane::Context, top.width);
-    let [sidebar, main, context] = Layout::horizontal([
-        Constraint::Length(sidebar_width),
-        Constraint::Fill(1),
-        Constraint::Length(context_width),
-    ])
-    .areas(top);
-
-    for (pane, rect) in [
-        (Pane::Sidebar, sidebar),
-        (Pane::Main, main),
-        (Pane::Context, context),
-        (Pane::Drawer, drawer),
-    ] {
-        if rect.width != 0 && rect.height != 0 {
+fn draw_panes(
+    frame: &mut Frame<'_>,
+    app: &App,
+    layout: &crate::app::layout::PaneLayout,
+    hits: &mut HitMap,
+) {
+    for pane in [Pane::Sidebar, Pane::Main, Pane::Context, Pane::Drawer] {
+        let rect = layout.pane(pane);
+        if !rect.is_empty() {
             draw_pane(frame, app, pane, rect, hits);
         }
     }
-    if sidebar.width > 0 {
-        hits.insert(
-            Rect::new(sidebar.right() - 1, sidebar.y, 1, sidebar.height),
-            Hit::Divider(Pane::Sidebar, top),
-        );
+    if layout.compact || app.zoom {
+        return;
     }
-    if context.width > 0 {
-        hits.insert(
-            Rect::new(context.x, context.y, 1, context.height),
-            Hit::Divider(Pane::Context, top),
-        );
-    }
-    if drawer.height > 0 {
-        hits.insert(
-            Rect::new(drawer.x, drawer.y, drawer.width, 1),
-            Hit::Divider(Pane::Drawer, body),
-        );
+    for (pane, rect) in [
+        (Pane::Sidebar, layout.sidebar),
+        (Pane::Context, layout.context),
+        (Pane::Drawer, layout.drawer),
+    ] {
+        if rect.is_empty() {
+            continue;
+        }
+        let divider = match pane {
+            Pane::Sidebar => Rect::new(rect.right() - 1, rect.y, 1, rect.height),
+            Pane::Context => Rect::new(rect.x, rect.y, 1, rect.height),
+            Pane::Drawer => Rect::new(rect.x, rect.y, rect.width, 1),
+            Pane::Main => unreachable!(),
+        };
+        hits.insert(divider, Hit::Divider(pane, layout.body));
     }
 }
 
@@ -256,6 +260,13 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         .title(icons::Icons::new(app).pane(pane))
         .borders(Borders::ALL)
         .border_style(Style::new().fg(border.resolve(app.truecolor)));
+    if app.layout_for(frame.area()).compact && pane == app.focus && area.width >= 24 {
+        block = block.title(Line::raw("[Esc back]").right_aligned());
+        hits.insert(
+            Rect::new(area.right() - 11, area.y, 10, 1),
+            Hit::Action(Invocation::plain(Command::Cancel)),
+        );
+    }
     if pane == Pane::Main
         && app.settings.editor.is_some()
         && area.width >= 24
@@ -286,6 +297,12 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         );
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
+        if app.repository.is_some() && area.height > 3 {
+            hits.insert(
+                Rect::new(area.x + 1, area.y + 2, area.width.saturating_sub(2), 1),
+                Hit::Action(Invocation::plain(Command::ReviewInfo)),
+            );
+        }
         let rows = usize::from(area.height.saturating_sub(4));
         for (offset, (cursor, _)) in app.review.rows(rows).enumerate() {
             if let Some(number) = app.review.row_number(cursor) {
@@ -425,7 +442,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     }
     let mut modal_actions = Vec::new();
     let mut workspace_title = None;
-    let (title, lines) = match modal {
+    let (title, mut lines) = match modal {
         Modal::Conversation(dialog) => conversations::lines(
             app,
             dialog,
@@ -433,6 +450,19 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             area.height,
             &mut modal_actions,
         ),
+        Modal::ReviewInfo { offset } => {
+            let rows = app.comparison_info_rows();
+            let visible = usize::from(area.height.saturating_sub(3));
+            let start = (*offset).min(rows.len().saturating_sub(visible));
+            let mut lines: Vec<_> = rows
+                .into_iter()
+                .skip(start)
+                .take(visible)
+                .map(Line::raw)
+                .collect();
+            lines.push(Line::raw("j/k scroll · Esc back"));
+            ("Comparison details", lines)
+        }
         Modal::Help { offset, entries } => {
             let visible = usize::from(area.height.saturating_sub(2));
             let offset = (*offset).min(entries.len().saturating_sub(visible));
@@ -1583,6 +1613,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     let binding = matches!(
         modal,
         Modal::Handoff(_)
+            | Modal::ReviewInfo { .. }
             | Modal::WorkspaceSession(_)
             | Modal::Checks
             | Modal::References
@@ -1626,6 +1657,26 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         width,
         height,
     );
+    // Keep the final instruction/action visible even when static dialog content
+    // exceeds the window. Only draw hit targets for displayed rows.
+    let capacity = usize::from(height.saturating_sub(2));
+    if !diagnostic && lines.len() > capacity && capacity >= 3 {
+        let last = lines.len() - 1;
+        let retained = capacity - 2;
+        let footer = lines.pop().expect("dialog footer");
+        let omitted = lines.len() - retained;
+        lines.truncate(retained);
+        lines.push(Line::raw(format!("… {omitted} more rows")));
+        lines.push(footer);
+        modal_actions.retain_mut(|(row, _)| {
+            if *row == last {
+                *row = capacity - 1;
+                true
+            } else {
+                *row < retained
+            }
+        });
+    }
     for (offset, action) in modal_actions {
         let y = rect
             .y
@@ -1749,22 +1800,18 @@ fn draw_handoff_preview(
         Constraint::Length(1),
     ])
     .areas(inner);
-    let recipient = format!(
-        "{} · binding {} · local queue",
-        display_text(&plan.binding.observation.label),
-        plan.binding.id
-    );
-    let markdown = plan.packet.to_markdown();
+    let recipient = format!("Binding #{} · local queue", plan.binding.id);
+    let rows = crate::app::handoff::preview_rows(plan, inner.width);
+    let start = usize::from(offset).min(rows.len().saturating_sub(usize::from(body.height)));
     frame.render_widget(Paragraph::new(recipient), header);
     frame.render_widget(
         Paragraph::new(
-            markdown
-                .lines()
-                .map(|line| Line::raw(display_text(line)))
+            rows.into_iter()
+                .skip(start)
+                .take(usize::from(body.height))
+                .map(Line::raw)
                 .collect::<Vec<_>>(),
-        )
-        .wrap(Wrap { trim: false })
-        .scroll((offset, 0)),
+        ),
         body,
     );
     let publish =
@@ -1781,6 +1828,15 @@ fn draw_handoff_preview(
         } else {
             "Enter publish · j/k scroll · Esc cancel"
         };
+    let publish = if footer.width < 45 {
+        if publish.contains("notify") {
+            "Enter publish+notify · Esc"
+        } else {
+            "Enter publish · Esc cancel"
+        }
+    } else {
+        publish
+    };
     frame.render_widget(Paragraph::new(publish), footer);
     hits.insert(footer, Hit::Action(Invocation::plain(Command::Choose)));
 }
@@ -1892,4 +1948,27 @@ fn popup(frame: &mut Frame<'_>, app: &App, title: &str, rect: Rect, lines: Vec<L
             ),
         rect,
     );
+}
+
+/// Abbreviate paths from the left so the filename and useful suffix survive.
+pub(super) fn suffix(text: &str, width: u16) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    use unicode_width::UnicodeWidthStr;
+    let width = usize::from(width);
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let mut used = 1;
+    let mut start = text.len();
+    for (byte, cluster) in text.grapheme_indices(true).rev() {
+        if used + cluster.width() > width {
+            break;
+        }
+        used += cluster.width();
+        start = byte;
+    }
+    format!("…{}", &text[start..])
 }

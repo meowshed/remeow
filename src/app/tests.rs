@@ -383,7 +383,7 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
     assert_eq!(old, app.review.cursor());
 
     render(&mut app);
-    let sidebar = app.side_width(Pane::Sidebar, app.width);
+    let sidebar = app.layout().sidebar.width;
     mouse(
         &mut app,
         MouseEventKind::Down(MouseButton::Left),
@@ -391,14 +391,14 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
         6,
     );
     mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 6);
-    assert_eq!(app.side_width(Pane::Sidebar, app.width), app.width / 3);
+    assert_eq!(app.layout().sidebar.width, app.width / 3);
     render(&mut app);
     app.handle(Event::Resize(40, 10));
     assert_eq!(
         mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 30, 5),
         Update::Unchanged
     );
-    assert_eq!(app.focus, Pane::Main);
+    assert_eq!(app.focus, Pane::Sidebar);
 }
 
 #[test]

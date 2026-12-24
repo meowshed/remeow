@@ -99,6 +99,56 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
             Line::from("Directory · Create a checkpoint to review changes")
         },
     ];
+    if lines[0].width() > usize::from(width) {
+        let path = review.files.get(app.review.cursor().file).map_or_else(
+            || display_path(&app.workspace),
+            |file| super::icons::Icons::new(app).path(&file.path),
+        );
+        let workspace = display_path(&app.workspace);
+        let file_width = (width * 2 / 3).min(width.saturating_sub(4));
+        lines[0] = Line::raw(if review.files.is_empty() || width < 32 {
+            super::suffix(&path, width)
+        } else {
+            format!(
+                "{} · {}",
+                super::suffix(&path, file_width),
+                super::suffix(&workspace, width.saturating_sub(file_width + 3))
+            )
+        });
+    }
+    if lines[1].width() > usize::from(width) {
+        let endpoint =
+            if repository.comparison.workspace.is_directory() && repository.checkpoint.is_none() {
+                "Directory · checkpoint required".to_owned()
+            } else if let Some(checkpoint) = &repository.checkpoint {
+                format!("#{} → disk", checkpoint.id)
+            } else {
+                format!("{revision} → disk")
+            };
+        let compact = format!(
+            "{}{} · {scope}",
+            if app.paired_requested && !app.review.paired() {
+                "Unified · "
+            } else {
+                ""
+            },
+            endpoint
+        );
+        lines[1] = Line::raw(
+            if Line::raw(compact.as_str()).width() <= usize::from(width) {
+                compact
+            } else if Line::raw(endpoint.as_str()).width() <= usize::from(width) {
+                endpoint
+            } else {
+                if repository.comparison.workspace.is_directory() && repository.checkpoint.is_none()
+                {
+                    "Need checkpoint".into()
+                } else {
+                    format!("{revision} →")
+                }
+            },
+        );
+    }
     if review.files.is_empty() {
         if !repository.comparison.workspace.is_directory() || repository.checkpoint.is_some() {
             lines.push(Line::from("No changed files"));
@@ -739,8 +789,9 @@ mod tests {
             assert!(text.contains(value), "{value} missing in {text}");
         }
         let cursor = app.review.cursor();
-        app.handle(Event::Resize(40, 10));
-        assert_eq!(app.focus, Pane::Main);
+        app.handle(Event::Resize(40, 12));
+        assert_eq!(app.focus, Pane::Drawer);
+        assert!(render(&app, 40, 12).contains("Confirm the new name"));
         app.handle(Event::Resize(150, 25));
         assert_eq!(app.focus, Pane::Drawer);
         assert_eq!(app.review.cursor(), cursor);

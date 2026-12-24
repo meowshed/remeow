@@ -435,7 +435,7 @@ impl App {
         self.paired_requested = saved.paired;
         self.drawer = saved.drawer;
         self.context = saved.context;
-        self.focus = if self.pane_visible(saved.focus) {
+        self.focus = if self.pane_requested(saved.focus) {
             saved.focus
         } else {
             Pane::Main

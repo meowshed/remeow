@@ -87,6 +87,7 @@ pub enum Command {
     ReviewNextUnreviewed,
     ReviewFileScope,
     ReviewProjection,
+    ReviewInfo,
     InnerWord,
     OuterWord,
     InnerFunction,
@@ -404,6 +405,11 @@ impl Command {
             Self::ReviewProjection,
             "review_projection",
             "Switch unified and side-by-side review",
+        ),
+        (
+            Self::ReviewInfo,
+            "review_info",
+            "Inspect workspace and comparison endpoints",
         ),
         (
             Self::ReviewBaseColumn,
@@ -963,6 +969,7 @@ const DEFAULTS: &[(&str, Command)] = &[
     ("] u", Command::ReviewNextUnreviewed),
     ("<Leader> d f", Command::ReviewFileScope),
     ("<Leader> d v", Command::ReviewProjection),
+    ("<Leader> d i", Command::ReviewInfo),
     ("i w", Command::InnerWord),
     ("a w", Command::OuterWord),
     ("i f", Command::InnerFunction),

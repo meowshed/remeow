@@ -57,15 +57,15 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
 
     app.handle(Event::Resize(40, 10));
     let compact = render(&app, 40, 10);
-    assert!(compact.contains("NORMAL  Main"));
-    assert!(compact.contains("test-workspace"));
-    for label in ["Sidebar", "Context", "Drawer"] {
-        assert!(!compact.contains(label), "unexpected {label}");
-    }
+    assert!(compact.contains("NORMAL  Context"));
+    assert!(!compact.contains("Sidebar"));
+    assert!(!compact.contains("Drawer"));
+    window(&mut app, 'k');
+    assert!(render(&app, 40, 10).contains("test-workspace"));
     normal(&mut app, '?');
     let compact_help = render(&app, 40, 10);
     assert!(compact_help.contains("Command prompt"));
-    assert!(!compact_help.contains("Toggle sidebar"));
+    assert!(compact_help.contains("Toggle sidebar"));
 }
 
 #[test]

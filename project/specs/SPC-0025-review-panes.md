@@ -2,8 +2,8 @@
 id: SPC-0025
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0014]
+revised: 2026-12-24
+states: [REQ-0014, REQ-0063]
 ---
 
 # Review projections and panes
@@ -41,12 +41,37 @@ the external editor destination.
 - `Ctrl-w h/j/k/l` or `Ctrl-h/j/k/l` focus the visible sidebar, drawer,
   main pane and Context pane. `Ctrl-w z` zooms the focused pane.
   `q` or Esc returns from a focused auxiliary pane.
+- Leader `d i` or `:review_info` shows the exact workspace path, backend,
+  baseline revision or checkpoint, and current working-copy revision. The
+  detail wraps at the terminal width and scrolls with `j/k`. The comparison
+  header is also a pointer target for these details.
 
 ## Failure paths
 
 Side-by-side requires at least 72 cells in the main content area.
 If a resize or an auxiliary pane reduces that space, the header shows
 `Unified (narrow)`. ReMeow remembers the requested projection and
-restores it when enough space returns. If a pane collapses on resize,
-focus moves to Main. Focus returns to the restored pane unless the user
-explicitly focuses another region.
+restores it when enough space returns. The shared pane layout reserves at least 32 cells for the main pane when
+side panels fit beside it. Side splits require 80 columns, and the drawer
+split requires 14 rows. At smaller sizes a requested auxiliary pane remains
+reachable by its usual focus or open command. If the focused pane cannot
+fit alongside the main pane it fills the available body. Esc closes that
+pane, or a focus command switches to another requested pane; widening
+restores the split without changing the focused source or selected row.
+Manual zoom is independent of compact layout. A resize preserves the
+requested projection and auxiliary panes, as well as an open dialog and
+its draft. Rendering, viewport heights and pointer targets use the same
+pane geometry.
+
+Paths that cannot fit are abbreviated from the left. Compact comparison
+headers prioritize the short revision or checkpoint identity; the full
+endpoint and workspace remain available in comparison details. Pickers
+reserve space for actions, conversation views prioritize reading and reply,
+and the handoff recipient and packet scroll while the confirmation remains
+visible. A dialog with excess static rows shows an omission indicator and
+its final instruction. Hidden rows have no pointer targets.
+
+Below 20 columns or 8 rows, the shell displays a resize message and
+suspends input actions and paste until the terminal is large enough.
+Ctrl-c still exits. The requested panes, focus and open dialog stay intact
+through the temporary size limit.

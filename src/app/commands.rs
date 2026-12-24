@@ -3,10 +3,7 @@
 
 use std::path::Path;
 
-use super::{
-    App, HitMap, MIN_DRAWER_HEIGHT, MIN_SIDE_WIDTH, Modal, Mode, Pane, Prompt, RepositoryRequest,
-    Update,
-};
+use super::{App, HitMap, Modal, Mode, Pane, Prompt, RepositoryRequest, Update};
 use crate::{
     config::{
         Command,
@@ -69,7 +66,7 @@ impl App {
                         && available)
                     || (command == Command::Choose && available);
             }
-            Some(Modal::Integrations { .. } | Modal::Help { .. }) => {
+            Some(Modal::Integrations { .. } | Modal::Help { .. } | Modal::ReviewInfo { .. }) => {
                 return dialog_motion || matches!(command, Command::Close | Command::Help);
             }
             Some(Modal::ConfigError { .. }) => {
@@ -167,7 +164,8 @@ impl App {
                         self.review.cursor().row.hunk().is_some()
                     }
             }
-            Command::FocusMain => self.pane_visible(Pane::Main),
+            Command::FocusMain => true,
+            Command::ReviewInfo => self.repository.is_some(),
             Command::ReviewProjection => {
                 self.repository.is_some() && self.explore.mode == super::explore::MajorMode::Review
             }
@@ -176,14 +174,19 @@ impl App {
                     && self.focus == Pane::Main
                     && self.review.paired()
             }
-            Command::FocusSidebar => self.pane_visible(Pane::Sidebar),
-            Command::FocusContext => self.pane_visible(Pane::Context),
-            Command::FocusDrawer => self.pane_visible(Pane::Drawer),
-            Command::ToggleSidebar | Command::ToggleContext => self.width >= MIN_SIDE_WIDTH,
-            Command::ToggleDrawer => self.height >= MIN_DRAWER_HEIGHT,
-            Command::ResizeSidebar => !self.zoom && self.pane_visible(Pane::Sidebar),
-            Command::ResizeContext => !self.zoom && self.pane_visible(Pane::Context),
-            Command::ResizeDrawer => !self.zoom && self.pane_visible(Pane::Drawer),
+            Command::FocusSidebar => self.pane_requested(Pane::Sidebar),
+            Command::FocusContext => self.pane_requested(Pane::Context),
+            Command::FocusDrawer => self.pane_requested(Pane::Drawer),
+            Command::ToggleSidebar | Command::ToggleContext | Command::ToggleDrawer => true,
+            Command::ResizeSidebar => {
+                !self.zoom && !self.layout().compact && self.pane_visible(Pane::Sidebar)
+            }
+            Command::ResizeContext => {
+                !self.zoom && !self.layout().compact && self.pane_visible(Pane::Context)
+            }
+            Command::ResizeDrawer => {
+                !self.zoom && !self.layout().compact && self.pane_visible(Pane::Drawer)
+            }
             Command::Choose
             | Command::Compare
             | Command::JumpForward
@@ -390,6 +393,11 @@ impl App {
             _ => None,
         };
         if let Some(step) = step {
+            let info_max = matches!(self.modal, Some(Modal::ReviewInfo { .. })).then(|| {
+                self.comparison_info_rows()
+                    .len()
+                    .saturating_sub(usize::from(self.height.saturating_sub(3)))
+            });
             match &mut self.modal {
                 Some(Modal::Help { offset, entries }) => {
                     *offset = offset.saturating_add_signed(step).min(
@@ -397,6 +405,12 @@ impl App {
                             .len()
                             .saturating_sub(usize::from(self.height.saturating_sub(2))),
                     );
+                    return Update::Redraw;
+                }
+                Some(Modal::ReviewInfo { offset }) => {
+                    *offset = offset
+                        .saturating_add_signed(step)
+                        .min(info_max.unwrap_or_default());
                     return Update::Redraw;
                 }
                 Some(Modal::Integrations { offset }) => {
@@ -521,6 +535,7 @@ impl App {
                     entries: self.binding_help(query),
                 });
             }
+            (Command::ReviewInfo, _) => self.modal = Some(Modal::ReviewInfo { offset: 0 }),
             (Command::Integrations, _) => self.modal = Some(Modal::Integrations { offset: 0 }),
             (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
             (Command::Worktrees, _) => self.open_worktree_picker(),
@@ -607,13 +622,16 @@ impl App {
                 | Command::FocusDrawer,
                 _,
             ) => {
-                self.auxiliary.restore_focus = None;
-                self.focus = match command {
+                let focus = match command {
                     Command::FocusSidebar => Pane::Sidebar,
                     Command::FocusContext => Pane::Context,
                     Command::FocusDrawer => Pane::Drawer,
                     _ => Pane::Main,
                 };
+                if focus != self.focus {
+                    self.zoom = false;
+                    self.focus = focus;
+                }
             }
             (Command::Refresh, _) => return Update::Repository(RepositoryRequest::Refresh),
             (Command::MouseToggle, _) => {
@@ -719,6 +737,7 @@ impl App {
         self.hits = HitMap::default();
         self.drag = None;
         self.fit_review();
+        self.fit_explore();
         Update::Redraw
     }
 
@@ -744,7 +763,8 @@ impl App {
         if self.focus == pane && !opened {
             self.focus = Pane::Main;
             self.zoom = false;
-        } else if opened && self.pane_visible(pane) {
+        } else if opened {
+            self.zoom = false;
             self.focus = pane;
         }
     }
