@@ -43,6 +43,7 @@ pub(super) struct Layer {
 pub(super) struct ReadingPatch {
     pub wrap: Option<bool>,
     pub intraline: Option<bool>,
+    pub semantic_tokens: Option<bool>,
     pub relative_numbers: Option<bool>,
     pub position: Option<bool>,
     pub scrolloff: Option<u16>,
@@ -53,6 +54,7 @@ pub(super) struct ReadingPatch {
 pub struct ReadingPreferences {
     pub wrap: bool,
     pub intraline: bool,
+    pub semantic_tokens: bool,
     pub relative_numbers: bool,
     pub position: bool,
     pub scrolloff: u16,
@@ -64,6 +66,7 @@ impl Default for ReadingPreferences {
         Self {
             wrap: false,
             intraline: true,
+            semantic_tokens: true,
             relative_numbers: false,
             position: true,
             scrolloff: 2,

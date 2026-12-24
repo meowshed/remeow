@@ -198,6 +198,7 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 syntax,
                 style,
                 super::syntax::SourceViewport {
+                    identity: source.current_identity(),
                     intraline: &[],
                     width: code_width,
                     left,

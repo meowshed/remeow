@@ -150,3 +150,19 @@ within the named view's worktree. Unavailable or changed locations MUST be
 reported explicitly.
 
 Verification and scope are specified in [#220](https://github.com/meowshed/remeow/issues/220).
+
+## REQ-0081
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#247](https://github.com/meowshed/remeow/issues/247)
+- tests: [src/lsp/semantic.rs, src/lsp/tests.rs, src/app/language.rs, tests/pty.rs]
+
+ReMeow MUST highlight semantic tokens from a configured and active language
+server on the exact current source version, interpret the negotiated legend
+and position encoding, retain syntax highlighting for uncovered text, and
+fall back safely when the server does not supply usable tokens. The user MUST
+be able to disable semantic tokens in Starlark. Historical or stale bytes
+MUST retain their own syntax presentation.

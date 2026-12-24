@@ -401,6 +401,7 @@ impl Default for Builder {
         for field in [
             "reading.wrap",
             "reading.intraline",
+            "reading.semantic_tokens",
             "reading.relative_numbers",
             "reading.position",
             "reading.scrolloff",
@@ -556,6 +557,10 @@ impl Builder {
             self.origin("storage", &origin);
         }
         if let Some(reading) = layer.reading {
+            if let Some(value) = reading.semantic_tokens {
+                self.settings.reading.semantic_tokens = value;
+                self.origin("reading.semantic_tokens", &origin);
+            }
             if let Some(value) = reading.intraline {
                 self.settings.reading.intraline = value;
                 self.origin("reading.intraline", &origin);

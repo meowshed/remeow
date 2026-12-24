@@ -5913,3 +5913,75 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.c"), "first();\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(root.join("source.c"), "other();\n")?;
+    let config = area.path().join("lsp.star");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    fs::write(
+        &config,
+        format!(
+            r##"settings = config(theme = theme(color_mode = "always", color_depth = "truecolor", syntax_parameter = "#123456"), language_servers = [language_server(id = "semantic", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["c"], workspace_opt_in = [{:?}], initialization_options = {{"testSemantic": True}})])"##,
+            fixture.to_str().unwrap(),
+            area.path().join("lsp.log").to_str().unwrap(),
+            root.to_str().unwrap()
+        ),
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--config")
+        .arg(&config);
+    let mut terminal = Pty::spawn_with_color(&mut command, false, Some("truecolor"))?;
+    terminal.expect_visible("source.c")?;
+    terminal.send(b":open source.c\r")?;
+    terminal.expect_visible("other();")?;
+    terminal.send(b":lsp_start\r")?;
+    terminal.expect_visible("Executable")?;
+    terminal.send(b"\r")?;
+    terminal.expect(b"38;2;18;52;86", 0)?;
+    let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
+    parser.process(&terminal.output);
+    assert!((0..PTY_ROWS).any(|row| (0..PTY_COLUMNS).any(|column| {
+        parser
+            .screen()
+            .cell(row, column)
+            .is_some_and(|cell| cell.fgcolor() == vt100::Color::Rgb(18, 52, 86))
+    })));
+    terminal.send(b"R")?;
+    terminal.expect_visible("first();")?;
+    terminal.expect_visible("other();")?;
+    let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
+    parser.process(&terminal.output);
+    let screen = parser.screen();
+    let contents = screen.contents();
+    let base_row = contents
+        .lines()
+        .position(|line| line.contains("first();"))
+        .unwrap() as u16;
+    let head_row = contents
+        .lines()
+        .position(|line| line.contains("other();"))
+        .unwrap() as u16;
+    let has_token = |row| {
+        (0..PTY_COLUMNS).any(|column| {
+            screen
+                .cell(row, column)
+                .is_some_and(|cell| cell.fgcolor() == vt100::Color::Rgb(18, 52, 86))
+        })
+    };
+    assert!(!has_token(base_row));
+    assert!(has_token(head_row));
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
