@@ -862,8 +862,16 @@ mod tests {
         app.review.select_file(&review, 1, 25);
         app.review
             .apply(&review, crate::review::Motion::AcceptFile, 25);
+        app.review.select_file(&review, 2, 25);
+        app.review
+            .apply(&review, crate::review::Motion::ToggleFold, 25);
         app.review.select_file(&review, 0, 25);
         keys(&mut app, "]f");
+        assert_eq!(app.review.cursor().file, 2);
+        assert!(app.review.folded(app.review.cursor()));
+        key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
+        assert_eq!(app.review.cursor().file, 0);
+        key(&mut app, KeyCode::Char('i'), KeyModifiers::ALT);
         assert_eq!(app.review.cursor().file, 2);
         keys(&mut app, "[f");
         assert_eq!(app.review.cursor().file, 0);
