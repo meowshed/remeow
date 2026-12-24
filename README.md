@@ -4,8 +4,9 @@ A local Vim-like terminal workbench for verifying changes made by coding agents.
 Read source, review worktree changes and send precise feedback through tools you
 choose.
 
-Follow the [first review walkthrough](GETTING_STARTED.md) for installation
-and a native agent handoff.
+Read the [user manual](docs/README.md) for installation, the first review,
+daily workflows, configuration, troubleshooting, and offline CLI/man reference.
+The [native OpenCode walkthrough](GETTING_STARTED.md) covers a first agent handoff.
 
 Run `cargo run --locked` in an interactive terminal to open the shell.
 To use the checked-in Rust language-server profile when reviewing this project,

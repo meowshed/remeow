@@ -1,0 +1,86 @@
+.\" SPDX-FileCopyrightText: 2026 ReMeow contributors
+.\" SPDX-License-Identifier: Apache-2.0
+.TH "REMEOW-VCS" "1" "2026-12-24" "ReMeow 0.1.0-alpha" "User Commands"
+.SH NAME
+remeow-vcs \- Inspect or approve a configured repository backend
+.SH SYNOPSIS
+.nf
+remeow vcs [OPTIONS] <COMMAND>
+.fi
+.SH DESCRIPTION
+ReMeow provides a local workbench for reviewing source and corresponding with
+a bound interactive coding agent.
+.SH OPTIONS
+.nf
+Inspect or approve a configured repository backend
+
+Usage: remeow vcs [OPTIONS] <COMMAND>
+
+Commands:
+  doctor  Validate the provider and inspect its workspace\-scoped read profiles
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SH COMMANDS
+.SS "remeow vcs doctor"
+.nf
+Validate the provider and inspect its workspace\-scoped read profiles
+
+Usage: remeow vcs doctor [OPTIONS] <BACKEND>
+
+Arguments:
+  <BACKEND>
+
+Options:
+      \-\-approve <APPROVE>       Apply the approval token printed by a previous inspection
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/remeow/config.star
+User configuration; defaults to ~/.config/remeow/config.star.
+.TP
+.I .remeow/config.star
+Repository configuration, loaded with explicit workspace trust.
+.TP
+.I $XDG_CONFIG_HOME/remeow/projects/
+User-owned project overlays. Use remeow config project-path.
+.TP
+.I $XDG_STATE_HOME/remeow/
+Private review state and shared services. See the offline user manual for
+platform fallbacks.
+.SH ENVIRONMENT
+REMEOW_VCS selects the backend. XDG_CONFIG_HOME and XDG_STATE_HOME override
+configuration and state locations. NO_COLOR and COLORTERM control automatic
+terminal styling. VISUAL and EDITOR select the default external editor.
+.SH EXIT STATUS
+0 indicates success; 1 reports an operation failure; 2 reports CLI syntax
+errors. Versioned comment cursor failures may return 3 and require a new
+cursor.
+.SH EXAMPLES
+.nf
+remeow \-\-workspace /path/to/checkout
+remeow config check
+remeow state review \-\-json
+.fi
+.SH SEE ALSO
+.BR remeow (1),
+.BR git (1)
+The offline docs/README.md indexes workflows and configuration.

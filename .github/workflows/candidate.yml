@@ -7,18 +7,20 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - '.github/workflows/candidate.yml'
-      - 'tools/package-candidate.sh'
-      - 'tools/candidate-notices.py'
-      - 'tools/release-sbom.py'
-      - 'tools/notice-sources/**'
-      - 'third-party/starlark/**'
-      - 'src/vcs/**'
-      - 'src/lsp/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'mise.toml'
-      - 'LICENSE'
+      - ".github/workflows/candidate.yml"
+      - "tools/package-candidate.sh"
+      - "tools/candidate-notices.py"
+      - "tools/user-reference.py"
+      - "docs/**"
+      - "tools/release-sbom.py"
+      - "tools/notice-sources/**"
+      - "third-party/starlark/**"
+      - "src/vcs/**"
+      - "src/lsp/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - "LICENSE"
   workflow_dispatch:
   workflow_call:
 
@@ -26,7 +28,7 @@ permissions:
   contents: read
 
 env:
-  MISE_TASK_RUN_AUTO_INSTALL: 'false'
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 concurrency:
   group: candidate-${{ github.ref }}
@@ -128,7 +130,7 @@ jobs:
       - name: Build and verify the macOS candidate
         if: runner.os == 'macOS'
         env:
-          MACOSX_DEPLOYMENT_TARGET: '11.0'
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: mise run package-candidate "$RUNNER_TEMP/candidate"
       - name: Install native rustup if missing
         if: runner.os == 'Windows'

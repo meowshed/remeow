@@ -115,7 +115,9 @@ bundle="$stage/$name"
 mkdir -p "$bundle/bin" "$bundle/third-party"
 "$python" tools/candidate-notices.py "$stage/metadata.json" "$stage/build.jsonl" "$target" "$bundle/third-party"
 cp -p "$binary" "$bundle/bin/$executable"
-cp -Rp examples project "$bundle/"
+cp -Rp examples project docs "$bundle/"
+mkdir -p "$bundle/share/man/man1"
+cp -p docs/man/man1/*.1 "$bundle/share/man/man1/"
 cp -p Cargo.lock README.md GETTING_STARTED.md RELEASE_NOTES.md roadmap.md WORKFLOW.md TESTING_GUIDELINES.md "$bundle/"
 for notice in LICENSE LICENSE.md LICENSE.txt NOTICE NOTICE.md NOTICE.txt; do
     if [[ -f "$notice" ]]; then
@@ -164,6 +166,14 @@ test -f "$installed/examples/agents/copilot-plugin/plugin.json"
 test -f "$installed/examples/agents/opencode-plugin/index.js"
 test -s "$installed/GETTING_STARTED.md"
 test -s "$installed/RELEASE_NOTES.md"
+"$python" "$source/tools/user-reference.py" "$app" --check --output "$installed/docs"
+for page in "$installed/docs/man/man1/"*.1; do
+    cmp "$page" "$installed/share/man/man1/$(basename "$page")"
+done
+if [[ "$extension" != zip ]] && command -v man >/dev/null; then
+    MANPAGER=cat PAGER=cat man -M "$installed/share/man" remeow > "$stage/man-smoke.txt"
+    test -s "$stage/man-smoke.txt"
+fi
 "$python" - "$installed/third-party" "$target" <<'PYTHON'
 import json
 from pathlib import Path
@@ -235,4 +245,12 @@ test -z "$(git -C "$workspace" status --porcelain)"
 "$app" --workspace "$workspace" state diff "$checkpoint" --json |
     "$python" -c 'import json, sys; assert [change["path"][0]["value"] for change in json.load(sys.stdin)["data"]["changes"]] == ["review.txt"]'
 
+if [[ "$extension" != zip ]]; then
+    (
+        cd "$source"
+        REMEOW_MANUAL_BINARY="$app" cargo test --locked --release --test pty \
+            --target "$target" --target-dir "$build_dir" \
+            user_manual_first_review_walkthrough -- --nocapture
+    )
+fi
 mv "$archive" "$archive.sha256" "$sbom" "$output/"

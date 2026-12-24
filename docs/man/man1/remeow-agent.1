@@ -1,0 +1,192 @@
+.\" SPDX-FileCopyrightText: 2026 ReMeow contributors
+.\" SPDX-License-Identifier: Apache-2.0
+.TH "REMEOW-AGENT" "1" "2026-12-24" "ReMeow 0.1.0-alpha" "User Commands"
+.SH NAME
+remeow-agent \- Inspect or connect a concrete agent instance
+.SH SYNOPSIS
+.nf
+remeow agent [OPTIONS] <COMMAND>
+.fi
+.SH DESCRIPTION
+ReMeow provides a local workbench for reviewing source and corresponding with
+a bound interactive coding agent.
+.SH OPTIONS
+.nf
+Inspect or connect a concrete agent instance
+
+Usage: remeow agent [OPTIONS] <COMMAND>
+
+Commands:
+  connect     Connect a concrete running agent from a target document (or \- for stdin)
+  status      Print the saved agent identity and availability
+  verify      Compare a fresh provider observation with the active binding
+  activity    Record a fresh activity observation for the explicitly bound instance
+  disconnect  Disconnect a binding after verifying its ID is still active
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+      \-\-session <SESSION>       Select a review session in this worktree [default: default]
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-worktree <WORKTREE>     Select an existing worktree of the current repository
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-json                    Print machine\-readable results
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SH COMMANDS
+.SS "remeow agent connect"
+.nf
+Connect a concrete running agent from a target document (or \- for stdin)
+
+Usage: remeow agent connect [OPTIONS] <TARGET>
+
+Arguments:
+  <TARGET>
+
+Options:
+      \-\-session <SESSION>       Select a review session in this worktree [default: default]
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-worktree <WORKTREE>     Select an existing worktree of the current repository
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-json                    Print machine\-readable results
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SS "remeow agent status"
+.nf
+Print the saved agent identity and availability
+
+Usage: remeow agent status [OPTIONS]
+
+Options:
+      \-\-session <SESSION>       Select a review session in this worktree [default: default]
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-worktree <WORKTREE>     Select an existing worktree of the current repository
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-json                    Print machine\-readable results
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SS "remeow agent verify"
+.nf
+Compare a fresh provider observation with the active binding
+
+Usage: remeow agent verify [OPTIONS] \-\-observed <OBSERVED> <BINDING>
+
+Arguments:
+  <BINDING>
+
+Options:
+      \-\-observed <OBSERVED>
+      \-\-session <SESSION>       Select a review session in this worktree [default: default]
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-worktree <WORKTREE>     Select an existing worktree of the current repository
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-json                    Print machine\-readable results
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SS "remeow agent activity"
+.nf
+Record a fresh activity observation for the explicitly bound instance
+
+Usage: remeow agent activity [OPTIONS] \-\-observed <OBSERVED> \-\-state <STATE> \-\-sequence <SEQUENCE> \-\-observed\-at <OBSERVED_AT> <BINDING>
+
+Arguments:
+  <BINDING>
+
+Options:
+      \-\-observed <OBSERVED>
+      \-\-session <SESSION>          Select a review session in this worktree [default: default]
+      \-\-view <VIEW>                Name an independent persistent reviewer view
+      \-\-config <CONFIG>            Path to a user config.star file
+      \-\-state <STATE>
+      \-\-worktree <WORKTREE>        Select an existing worktree of the current repository
+      \-\-directory <DIRECTORY>      Open PATH explicitly as a filesystem review workspace
+      \-\-json                       Print machine\-readable results
+      \-\-sequence <SEQUENCE>
+      \-\-observed\-at <OBSERVED_AT>  Unix seconds at which the provider observed the state
+      \-\-workspace <WORKSPACE>      Select a Git worktree explicitly for this invocation
+      \-\-ttl <TTL>                  [default: 10]
+      \-\-vcs <BACKEND>              Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-detail <DETAIL>            Provider\-observed tool activity or a reason for needing attention
+      \-\-trust\-workspace\-config     Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>            Override the configured Leader key
+      \-\-no\-mouse                   Keep terminal mouse capture disabled
+  \-h, \-\-help                       Print help
+.fi
+.SS "remeow agent disconnect"
+.nf
+Disconnect a binding after verifying its ID is still active
+
+Usage: remeow agent disconnect [OPTIONS] <BINDING>
+
+Arguments:
+  <BINDING>
+
+Options:
+      \-\-session <SESSION>       Select a review session in this worktree [default: default]
+      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-config <CONFIG>         Path to a user config.star file
+      \-\-worktree <WORKTREE>     Select an existing worktree of the current repository
+      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
+      \-\-json                    Print machine\-readable results
+      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
+      \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
+      \-\-leader <LEADER>         Override the configured Leader key
+      \-\-no\-mouse                Keep terminal mouse capture disabled
+  \-h, \-\-help                    Print help
+.fi
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/remeow/config.star
+User configuration; defaults to ~/.config/remeow/config.star.
+.TP
+.I .remeow/config.star
+Repository configuration, loaded with explicit workspace trust.
+.TP
+.I $XDG_CONFIG_HOME/remeow/projects/
+User-owned project overlays. Use remeow config project-path.
+.TP
+.I $XDG_STATE_HOME/remeow/
+Private review state and shared services. See the offline user manual for
+platform fallbacks.
+.SH ENVIRONMENT
+REMEOW_VCS selects the backend. XDG_CONFIG_HOME and XDG_STATE_HOME override
+configuration and state locations. NO_COLOR and COLORTERM control automatic
+terminal styling. VISUAL and EDITOR select the default external editor.
+.SH EXIT STATUS
+0 indicates success; 1 reports an operation failure; 2 reports CLI syntax
+errors. Versioned comment cursor failures may return 3 and require a new
+cursor.
+.SH EXAMPLES
+.nf
+remeow \-\-workspace /path/to/checkout
+remeow config check
+remeow state review \-\-json
+.fi
+.SH SEE ALSO
+.BR remeow (1),
+.BR git (1)
+The offline docs/README.md indexes workflows and configuration.

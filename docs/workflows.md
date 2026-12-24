@@ -1,0 +1,127 @@
+# Daily workflows
+
+Open a specific checkout with `remeow --workspace PATH`; choose a named view
+with `--view NAME`. The default Leader key is Space. `?` or F1 shows actions
+that are available in your current context, including overridden bindings.
+The command prompt starts with `:` and completes named operations. Escape
+closes a popup and returns to the preceding source pane.
+
+## Read and navigate the workspace
+
+1. Use `R` to toggle Explore and Review. `Space f` searches file names;
+   `Space /` starts live grep; `Space s` searches workspace symbols when the
+   configured language server provides them. Use Enter to open a result or
+   Ctrl-v to inspect it in Context.
+2. Move using Vim motions, including `w/b/e`, `f/F/t/T`, `gg/G`, `0/^/$`,
+   and counts. Use `Space Space` for labelled visible-source jumps, or
+   `Space j a` to jump across panes. Use `v`, `V`, and Ctrl-v for character,
+   line, and rectangular selection. Press `y` to copy through the terminal.
+3. Use `gd` for the symbol under the caret, `gD` for Context, `gr` for
+   references, `gi` for implementations when supported, `K` for hover.
+   Use Ctrl-o and the configured forward alias (Alt-i on legacy terminals)
+   to return. `:jumps` or `Space j h` opens recent locations and named marks.
+   Set `:mark parser` and use `:jump_mark parser` to return to the exact
+   source address. A changed location reports an error.
+4. In a picker, use Ctrl-x to mark selected rows and Ctrl-q to send results
+   to Quickfix. `]q` and `[q` visit results. Ctrl-p pins current source when
+   its identity still matches. Ctrl-s cycles grep scopes; Alt-c changes case
+   matching and Alt-r toggles literal/regex matching. Tab toggles preview.
+5. Press `Space E` to open the focused live source in your configured editor.
+   The external editor gets the exact line and byte column. ReMeow refreshes
+   when a foreground editor returns, or observes subsequent disk changes.
+
+## Compare revisions and iterations
+
+| Intent                                      | Action                                                                                                           |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Review working changes                      | `:base HEAD` or `Space b` and select a base. The resolved revision remains pinned.                               |
+| Inspect a standalone commit                 | `:compare_commit` and select the commit and parent.                                                              |
+| Inspect exact revisions                     | `:compare_range BASE TARGET`.                                                                                    |
+| Inspect branch changes from common ancestor | `:compare_merge_base` and choose the reference and target.                                                       |
+| Return to prior live review                 | `:compare_live` or Tab in historical Review.                                                                     |
+| Review subsequent disk edits                | `Space C` captures a named checkpoint. `Space b` selects it; Tab toggles the live comparison and iteration lens. |
+| Review outside Git                          | `remeow --directory PATH`; capture an initial checkpoint and compare later filesystem changes.                   |
+
+Historical comparisons use immutable source sides. The live working copy
+and index remain separate. Use `Space d i` for endpoint and comparison details.
+For Jujutsu use `--vcs jj`; for Sapling use `--vcs sapling` with its configured
+backend profile. The [VCS specifications](../project/specs/SPC-0043-jujutsu-review.md)
+and [Sapling setup](../project/specs/SPC-0045-sapling-review.md) describe their
+revision syntax and capability boundaries.
+
+## Read large changes and specifications
+
+Review opens a full-width unified stream. `Space d v` toggles side-by-side;
+`Space d f` limits the stream to the current file. Toggle the sidebar
+with `Space e`. Context and the lower drawer use shared separators between
+panes; use Ctrl-h/j/k/l to change focus and `Ctrl-w z` to zoom a pane.
+`za`, `zm`, and `zR` control folds. Expand hidden source context from the
+omission row, or open the full source in Context. Use `:intraline` to toggle
+changed-token emphasis. The evidence view explains risk and exact moved
+blocks, with counts of incomplete analysis.
+
+Use `Space M` to toggle raw Markdown display, `:outline` to inspect
+headings, and `gd` or `gD` on a link to navigate. Select text or sections and
+leave a directive with `c`. Pin agreed design context with `p`; open it
+alongside the implementation with `:context_file`. The raw source address
+stays stable across presentation changes. The
+[Markdown workflow](../project/specs/SPC-0031-markdown-review.md) describes
+section acceptance and link handling.
+
+## Send work and discuss changes
+
+1. In Explore or Review, pin useful source and write directives using `c`.
+   The multiline composer supports Shift-selection, Ctrl-z to undo, Alt-Enter
+   for a new line, Ctrl-e for an external editor and Ctrl-s to save or preview.
+2. Bind an agent with `:agent_connect` or launch one with `:new_agent`.
+   Choose the exact workspace, host target and model in its preview. ReMeow
+   uses that agent's ordinary interactive session.
+3. Press `S` to preview a task or accumulated review. Confirm the recipient,
+   included directives, context and checkpoint. After publication inspect
+   the receipt with `Space h`. A queued or notified item still awaits
+   receiver acknowledgement.
+4. Press `Space t` for General and code threads. `gc` opens threads at the
+   source caret, `]t` and `[t` navigate open threads, `]T` and `[T` unread
+   threads. Use `c` to reply. Agents can open a comment at any code location
+   or General through the [comments CLI](../project/specs/SPC-0014-comments-cli.md).
+5. On each new round, refresh with `r`, inspect the checkpoint or live diff,
+   and resolve each directive after verifying its result. If the source has
+   drifted, inspect the original excerpt, select the intended new range,
+   and use the thread's reattach action. Agent messages never close your
+   review decision automatically.
+6. Use `:review_round` to record a reviewed or request-changes outcome for
+   the exact comparison. `:activity` shows outstanding hunks, open threads,
+   freshness and delivery evidence. `:checks` shows the exact checked
+   revision or checkpoint. View related files or attachments from their
+   thread; use the configured external viewer when necessary.
+
+## Review decisions and direct changes
+
+`a` marks a hunk reviewed and folds it; `A` marks a file. Accepted content
+that changes requires fresh inspection. Stage an exact accepted tracked Git
+hunk using `Alt-s` or `:stage_accepted`; confirm the displayed index patch.
+An index conflict or changed source requires a new preview. Use `x` to inspect
+a reverse patch and `:undo_reject` to inspect retained recovery evidence.
+The current read-only workspaces require verified writer coordination before
+ReMeow can reverse source bytes. You can apply an inspected correction with
+your editor or Git. See the [reverse-patch boundary](../project/specs/SPC-0023-reverse-patch.md).
+Optional Protect is an explicit advanced action with separate verification;
+ordinary acceptance does not require it.
+
+## Organize multiple tasks
+
+- `:new_worktree` creates a checkout from a selected base and branch. Use
+  `:new_issue_worktree` with the configured GitHub tracker to create one from
+  an issue. `:link_issue` and `:worktree_issue` connect or inspect an existing
+  checkout's task. Issue metadata is retained for offline review.
+- `:worktrees` switches among existing worktrees; `:previous_worktree` returns
+  to a recent one. Configure GitHub access in the tracker profile. ReMeow
+  shows the target and proposed operation before creating the checkout.
+- `:dashboard` opens tasks and workspaces, `:save_workspace NAME` saves a
+  layout and worktree membership, and `:resume_workspace NAME` reopens it.
+  Use `:workspace_attach PATH` to add another project to a saved session.
+- Run two `remeow --workspace PATH --view NAME` instances simultaneously.
+  Each maintains its own layout, caret, marks and history. Review decisions
+  and conversations are shared within the worktree. The automatically
+  started daemon shares watches and approved language-server connections.
+  See [shared services](../project/specs/SPC-0055-shared-services.md).

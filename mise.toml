@@ -27,7 +27,7 @@ run = [{ task = "verify-fast" }, { task = "check" }, { task = "test" }]
 
 [tasks.verify-push]
 description = "Run the full merge-group checks locally"
-run = [{ task = "verify" }, { task = "doc" }, { task = "build" }, { task = "deny" }]
+run = [{ task = "verify" }, { task = "doc" }, { task = "build" }, { task = "docs-check" }, { task = "deny" }]
 
 [tasks.gate]
 description = "Check the change before opening a PR"
@@ -128,3 +128,11 @@ if command -v cygpath >/dev/null; then PYTHON=$(cygpath -u "$PYTHON"); fi
 bash tools/package-candidate.sh "$usage_output"
 """
 description = "Build and verify a local native alpha candidate"
+
+[tasks.docs-reference]
+description = "Generate CLI and man page references after building ReMeow"
+run = "python3 tools/user-reference.py"
+
+[tasks.docs-check]
+description = "Verify the built CLI, offline manual, configuration examples and man pages"
+run = "python3 tools/user-reference.py --check"

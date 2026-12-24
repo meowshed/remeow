@@ -13,7 +13,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '0 2 * * *'
+    - cron: "0 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  MISE_TASK_RUN_AUTO_INSTALL: 'false'
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
   scope:
@@ -107,11 +107,12 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - *mise
-      - run: mise install github:nextest-rs/nextest
+      - run: mise install python github:nextest-rs/nextest
       - run: mise run check
       - run: mise run test
       - run: mise run doc
       - run: mise run build
+      - run: mise run docs-check
 
   dependencies:
     name: Dependency policy
