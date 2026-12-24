@@ -348,12 +348,21 @@ fn relative_luminance(rgb: [u8; 3]) -> f64 {
 }
 
 fn role_style(app: &App, style: Style, role: Role) -> Style {
+    let theme = &app.settings.theme;
     let color = match role {
-        Role::Keyword | Role::Type | Role::Heading => Some(app.settings.theme.active_border),
-        Role::String => Some(app.settings.theme.diff_added),
-        Role::Comment => Some(app.settings.theme.muted),
-        Role::Constant => Some(app.settings.theme.diff_removed),
-        Role::Function => None,
+        Role::Keyword => theme.syntax_keyword.or(Some(theme.active_border)),
+        Role::String => theme.syntax_string.or(Some(theme.diff_added)),
+        Role::Comment => theme.syntax_comment.or(Some(theme.muted)),
+        Role::Constant => theme.syntax_constant.or(Some(theme.diff_removed)),
+        Role::Type => theme.syntax_type.or(Some(theme.active_border)),
+        Role::Function => theme.syntax_function.or(None),
+        Role::Heading => theme.syntax_heading.or(Some(theme.active_border)),
+        Role::Variable => theme.syntax_variable.or(None),
+        Role::Parameter => theme.syntax_parameter.or(None),
+        Role::Property => theme.syntax_property.or(None),
+        Role::Namespace => theme.syntax_namespace.or(None),
+        Role::Operator => theme.syntax_operator.or(None),
+        Role::Macro => theme.syntax_macro.or(None),
     };
     let style = color.map_or(style, |color| style.fg(color.resolve(app.truecolor)));
     if matches!(role, Role::Keyword | Role::Function | Role::Heading) {
@@ -448,6 +457,42 @@ mod tests {
             }
             let caret = theme.active_border.color;
             assert!(contrast(contrast_text(caret), caret) >= 4.5);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let source =
+            crate::config::Sources::new(crate::config::Options::default(), dir.path()).unwrap();
+        let mut settings = source
+            .load(dir.path(), &tokio_util::sync::CancellationToken::new())
+            .unwrap();
+        let ids = settings.themes.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(ids.len(), 29);
+        for id in ids {
+            settings.select_theme(&id).unwrap();
+            let theme = &settings.theme;
+            for color in [
+                theme.text,
+                theme.muted,
+                theme.active_border,
+                theme.diff_added,
+                theme.diff_removed,
+                theme.risk,
+                theme.unread,
+                theme.diagnostic,
+                theme.disabled,
+                theme.syntax_keyword.unwrap(),
+                theme.syntax_string.unwrap(),
+                theme.syntax_comment.unwrap(),
+                theme.syntax_constant.unwrap(),
+                theme.syntax_type.unwrap(),
+                theme.syntax_function.unwrap(),
+                theme.syntax_heading.unwrap(),
+            ] {
+                assert!(
+                    contrast(color.color, theme.background.color) >= 4.5,
+                    "{id} {:?}",
+                    color.color
+                );
+            }
         }
         for background in [Color::Rgb(0, 0, 0), Color::Rgb(250, 250, 250)] {
             assert!(contrast(contrast_text(background), background) >= 4.5);

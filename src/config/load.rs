@@ -51,6 +51,30 @@ pub(super) fn evaluate(
     construct::decode_settings(settings.value()).map(Some)
 }
 
+pub(super) fn builtin_themes(cancel: &CancellationToken) -> Result<Layer> {
+    static CATALOG: std::sync::OnceLock<Layer> = std::sync::OnceLock::new();
+    ensure!(!cancel.is_cancelled(), "configuration loading cancelled");
+    if let Some(layer) = CATALOG.get() {
+        return Ok(layer.clone());
+    }
+    let globals = GlobalsBuilder::standard()
+        .with(construct::constructors)
+        .build();
+    let loader = Loader::new(Path::new("."), cancel, globals, false);
+    let module = loader.evaluate(
+        Path::new("embedded-themes.star"),
+        include_str!("../../themes/catalog.star").to_owned(),
+    )?;
+    let layer = construct::decode_settings(
+        module
+            .get("settings")
+            .context("embedded theme catalog")?
+            .value(),
+    )?;
+    let _ = CATALOG.set(layer.clone());
+    Ok(layer)
+}
+
 pub(crate) fn prepare_adapter(
     source: &Path,
     entry: &Path,

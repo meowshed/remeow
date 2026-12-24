@@ -35,6 +35,7 @@ pub(crate) mod risk;
 pub(crate) mod rounds;
 pub mod runtime;
 pub(crate) mod search;
+pub(crate) mod theme_picker;
 pub(crate) mod tracker;
 pub(crate) mod viewport;
 pub(crate) mod watch;
@@ -93,6 +94,7 @@ pub enum Mode {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Modal {
+    Themes(Box<theme_picker::Picker>),
     Help(help::Dialog),
     DiscardDraft(Box<Modal>),
     Prompt(Prompt),
@@ -276,6 +278,8 @@ pub struct App {
     pub(crate) settings: Settings,
     pub(crate) truecolor: bool,
     pub(crate) colors_enabled: bool,
+    terminal_no_color: bool,
+    terminal_dumb: bool,
     pub(crate) indexed_colors: bool,
     pub(crate) config_notice: Option<String>,
     sidebar: bool,
@@ -350,6 +354,8 @@ impl App {
             settings: Settings::default(),
             truecolor: false,
             colors_enabled: true,
+            terminal_no_color: false,
+            terminal_dumb: false,
             indexed_colors: false,
             config_notice: None,
             sidebar: false,
@@ -376,6 +382,11 @@ impl App {
             self.chord = None;
         }
         self.settings = settings;
+        if matches!(self.modal, Some(Modal::Themes(_))) {
+            self.modal = None;
+        }
+        self.terminal_no_color = no_color;
+        self.terminal_dumb = dumb;
         use crate::config::ColorDepth;
         let depth = self.settings.theme.color_depth;
         self.truecolor = match depth {

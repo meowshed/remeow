@@ -380,3 +380,19 @@ matching-block evidence while retaining the complete canonical diff. Token
 emphasis MUST preserve source coordinates and review decisions in both
 projections. Uncertain pairs, ambiguous relocations and budget exclusions
 MUST remain visible in the evidence counts, including whitespace-only edits.
+
+## REQ-0080
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#246](https://github.com/meowshed/remeow/issues/246)
+- tests: [tests/config.rs, src/ui/syntax.rs, src/app/theme_picker.rs]
+
+ReMeow MUST embed an attributed catalog of named color schemes and variants,
+allow Starlark layers to declare and select additional palettes, and provide
+an interactive preview and selection that preserves independent terminal,
+glyph and popup-frame preferences. Preview cancellation MUST restore the
+previous effective palette. Syntax and review colors MUST be independently
+configurable. The release archive MUST retain applicable palette notices.

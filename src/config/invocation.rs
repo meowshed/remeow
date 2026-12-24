@@ -35,7 +35,8 @@ pub(crate) enum ArgumentKind {
 impl Command {
     pub(crate) fn argument(self) -> ArgumentKind {
         match self {
-            Self::Base
+            Self::ThemeSelect
+            | Self::Base
             | Self::Worktree
             | Self::WorkspaceAttach
             | Self::OpenSource
@@ -77,7 +78,8 @@ impl Command {
             | Self::ResumeWorkspace
             | Self::AgentConnect
             | Self::ForgetLaunch => ArgumentKind::OptionalText,
-            Self::HistoryRow
+            Self::ThemeRow
+            | Self::HistoryRow
             | Self::HistoryField
             | Self::PickerRow
             | Self::PickerMarkRow
