@@ -58,7 +58,8 @@ enum ReadResult {
     Picker,
     PickerPreview(Box<search::Preview>),
     SymbolQuery(u64),
-    LanguagePlan(Box<lsp::Plan>),
+    LanguagePlan(Box<lsp::Plan>, Option<bool>),
+    LanguageChoice(io::Result<(Box<lsp::Plan>, Option<bool>)>),
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
     AgentLaunch(Box<app::launch::Response>),
@@ -535,6 +536,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             },
             Ok(RuntimeEvent::Render) => {
                 language_clients.sync(&mut app);
+                if let Some(work) = app.offer_language() {
+                    language_clients.request(&mut app, &mut runtime, work, &language_sender);
+                }
                 app.capture_activity();
                 if let Err(error) =
                     terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
@@ -952,12 +956,31 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     },
                     (Lane::Read(ReadKind::LanguagePlan), result) => {
                         let outcome = result.and_then(|result| match result {
-                            ReadResult::LanguagePlan(plan) => Ok(*plan),
+                            ReadResult::LanguagePlan(plan, choice) => Ok((plan, choice)),
                             _ => Err(io::Error::other(
                                 "unexpected language-server plan completion",
                             )),
                         });
-                        app.prepared_language(completion.ticket, outcome);
+                        match app.prepared_language(completion.ticket, outcome) {
+                            Update::Language(work) => language_clients.request(
+                                &mut app,
+                                &mut runtime,
+                                work,
+                                &language_sender,
+                            ),
+                            update => apply_search_result(&mut app, &mut runtime, update),
+                        }
+                    }
+                    (Lane::Effect, Ok(ReadResult::LanguageChoice(outcome))) => {
+                        match app.prepared_language(completion.ticket, outcome) {
+                            Update::Language(work) => language_clients.request(
+                                &mut app,
+                                &mut runtime,
+                                work,
+                                &language_sender,
+                            ),
+                            update => apply_search_result(&mut app, &mut runtime, update),
+                        }
                     }
                     (Lane::Read(ReadKind::PickerPreview), result) => {
                         let preview = result.and_then(|result| match result {
@@ -1173,17 +1196,53 @@ impl LanguageClients {
                     app.language.ticket = Some(runtime.workers.read_blocking(
                         ReadKind::LanguagePlan,
                         move |cancel| {
-                            lsp::Plan::prepare(
+                            let plan = lsp::Plan::prepare(
                                 plan.workspace,
                                 plan.id,
                                 plan.entry,
                                 &plan.path,
                                 &cancel,
                             )
-                            .map(|plan| ReadResult::LanguagePlan(Box::new(plan)))
-                            .map_err(io::Error::other)
+                            .map_err(io::Error::other)?;
+                            let choice = store::Store::open(&plan.workspace)
+                                .and_then(|store| {
+                                    store.language_choice(
+                                        &plan.key.root,
+                                        &plan.key.id,
+                                        &plan.approval_digest()?,
+                                    )
+                                })
+                                .map_err(io::Error::other)?;
+                            Ok(ReadResult::LanguagePlan(Box::new(plan), choice))
                         },
                     ));
+                }
+            }
+            language::Work::Remember => {
+                if let Some((plan, choice)) = app.language.remember.take() {
+                    let result = runtime.workers.effect(move |_| async move {
+                        let outcome = tokio::task::spawn_blocking(move || {
+                            store::Store::open(&plan.workspace)
+                                .and_then(|store| {
+                                    store.remember_language_choice(
+                                        &plan.key.root,
+                                        &plan.key.id,
+                                        &plan.approval_digest()?,
+                                        choice,
+                                    )
+                                })
+                                .map_err(io::Error::other)?;
+                            Ok((plan, Some(choice)))
+                        })
+                        .await
+                        .map_err(io::Error::other)
+                        .and_then(|result| result);
+                        Ok(ReadResult::LanguageChoice(outcome))
+                    });
+                    match result {
+                        Ok(ticket) => app.language.ticket = Some(ticket),
+                        Err(error) => app.language_choice_failed(error),
+                    }
                 }
             }
             language::Work::Start => {

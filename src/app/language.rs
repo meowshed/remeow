@@ -26,16 +26,27 @@ use crate::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Work {
     Prepare,
+    Remember,
     Start,
     Send,
     Stop,
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct Preparation {
     pub workspace: Workspace,
     pub id: String,
     pub entry: Entry<LanguageServer>,
     pub path: PathBuf,
+}
+
+impl Preparation {
+    fn same_scope(&self, other: &Self) -> bool {
+        self.workspace == other.workspace
+            && self.id == other.id
+            && self.entry == other.entry
+            && self.path.parent() == other.path.parent()
+    }
 }
 
 struct Active {
@@ -83,6 +94,11 @@ pub(crate) struct State {
     pub preview: Option<Box<lsp::Plan>>,
     pub preparation: Option<Preparation>,
     pub launch: Option<(u64, lsp::Plan)>,
+    pub remember: Option<(Box<lsp::Plan>, bool)>,
+    automatic: bool,
+    remembering: bool,
+    last_offer: Option<Preparation>,
+    stopped_workspace: Option<Workspace>,
     pub send: Option<(u64, lsp::Intent)>,
     active: BTreeMap<u64, Active>,
     failed: BTreeMap<lsp::Key, std::time::Instant>,
@@ -288,14 +304,21 @@ impl App {
         let action = match command {
             Command::LanguageStart => return Some(self.prepare_language()),
             Command::LanguageStop => {
-                self.language.active.clear();
+                self.language.stopped_workspace = self
+                    .repository
+                    .as_ref()
+                    .map(|view| view.comparison.workspace.clone());
+                let active: Vec<_> = self.language.active.keys().copied().collect();
+                for id in active {
+                    self.forget_language(id);
+                }
                 self.language.diagnostics.clear();
                 self.language.pending = None;
                 self.language.notice = Some("Language servers stopped".into());
                 return Some(Update::Language(Work::Stop));
             }
             Command::Choose if matches!(self.modal, Some(Modal::LanguagePreview { .. })) => {
-                return Some(self.start_language());
+                return Some(self.remember_language(true));
             }
             Command::LanguageDefinition => Action::Definition,
             Command::LanguageContext => Action::ContextDefinition,
@@ -328,57 +351,174 @@ impl App {
         Update::Redraw
     }
 
-    fn prepare_language(&mut self) -> Update {
-        let site = match self.language_site() {
-            Ok(site) => site,
-            Err(message) => return self.language_notice(message),
-        };
-        let Some((id, entry, _)) = lsp::matching_server(&self.settings.language_servers, site.path)
-        else {
-            return self.language_notice("No language server configured for this source");
-        };
-        let Some(view) = &self.repository else {
-            return Update::Unchanged;
-        };
-        self.language.preparation = Some(Preparation {
+    fn language_preparation(&self) -> Result<Preparation, &'static str> {
+        let site = self.language_site()?;
+        let (id, entry, _) = lsp::matching_server(&self.settings.language_servers, site.path)
+            .ok_or("No language server configured for this source")?;
+        let view = self
+            .repository
+            .as_ref()
+            .ok_or("Open a current source file first")?;
+        Ok(Preparation {
             workspace: view.comparison.workspace.clone(),
             id: id.into(),
             entry: entry.clone(),
             path: site.path.to_owned(),
-        });
+        })
+    }
+
+    pub(crate) fn offer_language(&mut self) -> Option<Work> {
+        if self.modal.is_some()
+            || self.mode != super::Mode::Normal
+            || self.chord.is_some()
+            || self.language.ticket.is_some()
+            || self
+                .repository
+                .as_ref()
+                .is_none_or(|view| view.review.generation != self.repository_version)
+            || self.language.active.len() >= lsp::MAX_SERVERS
+        {
+            return None;
+        }
+        let preparation = self.language_preparation().ok()?;
+        if !preparation
+            .entry
+            .value
+            .workspace_enabled(&preparation.workspace.root)
+            || self.language.stopped_workspace.as_ref() == Some(&preparation.workspace)
+            || self
+                .language
+                .last_offer
+                .as_ref()
+                .is_some_and(|last| last.same_scope(&preparation))
+            || (preparation.entry.value.root_markers.is_empty()
+                && self.language_client(&preparation.path).is_some())
+        {
+            return None;
+        }
+        self.language.last_offer = Some(preparation.clone());
+        self.language.preparation = Some(preparation);
+        self.language.automatic = true;
+        self.language.remembering = false;
+        Some(Work::Prepare)
+    }
+
+    fn prepare_language(&mut self) -> Update {
+        let preparation = match self.language_preparation() {
+            Ok(preparation) => preparation,
+            Err(message) => return self.language_notice(message),
+        };
+        self.language.preparation = Some(preparation);
+        self.language.automatic = false;
+        self.language.remembering = false;
+        self.language.stopped_workspace = None;
         self.modal = Some(Modal::LanguageLoading);
         self.language.notice = None;
         Update::Language(Work::Prepare)
     }
 
-    pub(crate) fn prepared_language(&mut self, ticket: Ticket, outcome: io::Result<lsp::Plan>) {
-        if self.language.ticket != Some(ticket)
-            || !matches!(self.modal, Some(Modal::LanguageLoading))
-        {
-            return;
+    pub(crate) fn prepared_language(
+        &mut self,
+        ticket: Ticket,
+        outcome: io::Result<(Box<lsp::Plan>, Option<bool>)>,
+    ) -> Update {
+        if self.language.ticket != Some(ticket) {
+            return Update::Unchanged;
         }
         self.language.ticket = None;
-        match outcome {
-            Ok(plan) if self.plan_current(&plan) => {
-                self.language.preview = Some(Box::new(plan));
-                self.modal = Some(Modal::LanguagePreview { offset: 0 });
+        let automatic = std::mem::take(&mut self.language.automatic);
+        let remembering = std::mem::take(&mut self.language.remembering);
+        if automatic {
+            if self.modal.is_some()
+                || self.mode != super::Mode::Normal
+                || self.chord.is_some()
+                || !self
+                    .language_preparation()
+                    .ok()
+                    .zip(self.language.last_offer.as_ref())
+                    .is_some_and(|(current, last)| current.same_scope(last))
+                || self.repository.as_ref().is_some_and(|view| {
+                    self.language.stopped_workspace.as_ref() == Some(&view.comparison.workspace)
+                })
+            {
+                self.language.last_offer = None;
+                return Update::Unchanged;
             }
+        } else if !matches!(self.modal, Some(Modal::LanguageLoading)) {
+            return Update::Unchanged;
+        }
+        self.modal = None;
+        let (plan, choice) = match outcome {
+            Ok((plan, choice)) if self.plan_current(&plan) => (plan, choice),
             Ok(_) => {
-                self.modal = None;
-                self.language_notice("Language-server configuration changed; prepare a new launch");
+                return self.language_notice(
+                    "Language-server configuration changed; prepare a new launch",
+                );
             }
-            Err(error) => {
-                self.modal = None;
-                self.language_notice(error.to_string());
+            Err(error) => return self.language_notice(error.to_string()),
+        };
+        if remembering {
+            if choice == Some(true) {
+                return self.start_language(plan);
+            }
+            self.language.notice = Some("Language server declined · :lsp_start to change".into());
+            if let Some(id) = self
+                .language
+                .active
+                .iter()
+                .find_map(|(&id, active)| (active.plan.key == plan.key).then_some(id))
+            {
+                self.forget_language(id);
+                return Update::Language(Work::Stop);
+            }
+            return Update::Redraw;
+        }
+        if automatic {
+            if self
+                .language
+                .active
+                .values()
+                .any(|entry| entry.plan.key == plan.key)
+                || self.language.failed.contains_key(&plan.key)
+            {
+                return Update::Unchanged;
+            }
+            match choice {
+                Some(true) => return self.start_language(plan),
+                Some(false) => return Update::Unchanged,
+                None => {}
             }
         }
+        self.language.preview = Some(plan);
+        self.modal = Some(Modal::LanguagePreview { offset: 0 });
+        Update::Redraw
     }
 
-    fn start_language(&mut self) -> Update {
-        self.modal = None;
+    pub(super) fn remember_language(&mut self, allow: bool) -> Update {
         let Some(plan) = self.language.preview.take() else {
-            return Update::Redraw;
+            return Update::Unchanged;
         };
+        if !self.plan_current(&plan) {
+            self.modal = None;
+            return self
+                .language_notice("Language-server configuration changed; prepare a new launch");
+        }
+        self.language.remember = Some((plan, allow));
+        self.language.remembering = true;
+        self.modal = Some(Modal::LanguageLoading);
+        Update::Language(Work::Remember)
+    }
+
+    pub(crate) fn language_choice_failed(&mut self, error: io::Error) {
+        self.language.remembering = false;
+        self.modal = None;
+        self.language_notice(format!(
+            "Could not remember language-server choice · {error}"
+        ));
+    }
+
+    fn start_language(&mut self, plan: Box<lsp::Plan>) -> Update {
+        self.modal = None;
         if !self.plan_current(&plan) {
             return self
                 .language_notice("Language-server configuration changed; prepare a new launch");
@@ -391,9 +531,9 @@ impl App {
         {
             return self.language_notice("Language server is already started for this root");
         }
-        if self.language.active.len() >= 4 {
+        if self.language.active.len() >= lsp::MAX_SERVERS {
             return self
-                .language_notice("Four language servers are active · :lsp_stop to free a slot");
+                .language_notice("64 language servers are active · :lsp_stop to free slots");
         }
         if self
             .language
@@ -428,6 +568,19 @@ impl App {
     }
 
     pub(crate) fn forget_stale_language_clients(&mut self) {
+        if !self.language.remembering
+            && self
+                .language
+                .ticket
+                .is_some_and(|ticket| ticket.workspace != self.repository_version)
+        {
+            self.language.ticket = None;
+            self.language.automatic = false;
+            self.language.last_offer = None;
+            if matches!(self.modal, Some(Modal::LanguageLoading)) {
+                self.modal = None;
+            }
+        }
         let ids: Vec<_> = self
             .language
             .active

@@ -70,9 +70,14 @@ Copy the relevant sections from [the complete example](../examples/config.star).
 Configure the executable argv, filetypes and absolute workspace opt-in.
 A trusted workspace config can use `workspace_opt_in = ["."]`. For Rust,
 use the installed `rust-analyzer` and `filetypes = ["rust"]` as in the
-example. Open a Rust file, run `:lsp_start`, inspect and approve the launch.
-The daemon shares approved server connections for the same workspace and
-configuration. `gd`, `gD`, `gr`, `gi`, `K`, workspace symbols and diagnostics
+example. On first opening a matching current source file, inspect the launch
+preview. Enter connects and remembers the approval. Escape declines and
+remembers that choice. ReMeow remembers each exact server profile and root
+in the private worktree database; an approved unchanged profile reconnects
+automatically. Use `:lsp_start` to change the decision and `:lsp_stop` to
+stop the active servers for the current run. The daemon shares approved
+server connections for the same worktree, root and configuration. Configure
+additional servers in the same list for other languages and roots. `gd`, `gD`, `gr`, `gi`, `K`, workspace symbols and diagnostics
 become available according to server capabilities. See
 [language-server configuration](../project/specs/SPC-0029-language-server.md).
 

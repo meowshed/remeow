@@ -3,7 +3,7 @@ id: SPC-0029
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0017, REQ-0081]
+states: [REQ-0017, REQ-0081, REQ-0086]
 ---
 
 # Language servers
@@ -23,17 +23,29 @@ allow-list. The exact canonical worktree root must appear in
 `workspace_opt_in`. The value `"."` in a trusted checked-in
 configuration resolves to the current canonical worktree root. Loading
 configuration registers settings as data. The
-reviewer uses `:lsp_start` on a current source file to preview and approve
-launch. The preview identifies the configuration origin, resolved executable,
+first opening of a matching current source file schedules a background
+launch preparation. The preview appears when the same source remains focused
+and no other interaction is active. The reviewer may also use `:lsp_start`
+to request a new preview explicitly. The preview identifies the configuration origin, resolved executable,
 arguments, launch root and permitted environment names. Before spawn,
 Remeow rechecks the approved executable and workspace. Launch uses a direct
 argument vector with only the declared variables in the child environment.
 Remeow uses the nearest matching root marker within the workspace or the
 workspace root when no marker matches.
 
+Enter approves the launch and Escape declines it. Both choices are committed
+to the private per-worktree database, scoped to the exact profile, root,
+configuration, executable fingerprint and declared environment. Only a
+digest of launch evidence and the decision are persisted. An unchanged
+approval reconnects automatically; an unchanged refusal remains silent.
+Changes to the launch evidence require a fresh decision. Manual
+`:lsp_start` overrides an earlier choice. Closing, explicit stop and a
+failed launch do not trigger immediate automatic retries. Historical bytes
+and workspaces without an exact opt-in do not trigger offers.
+
 Each exact approved profile and root has one shared stdio connection in the
-local daemon. A reviewer allows up to four active attachments and each
-server keeps up to eight documents open. The daemon multiplexes requests
+local daemon. Each reviewer and the daemon allow up to 64 active server
+connections. Each server keeps up to eight documents open. The daemon multiplexes requests
 and cancellation through a bounded queue. A workspace switch or a change
 to the server declaration detaches that reviewer; other attachments
 remain active. See [shared local services](SPC-0055-shared-services.md). The client negotiates UTF-8, UTF-16 or UTF-32 positions, defaults

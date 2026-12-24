@@ -582,6 +582,11 @@ impl App {
             self.hits = HitMap::default();
             return Update::Redraw;
         }
+        if matches!(self.modal, Some(Modal::LanguagePreview { .. }))
+            && matches!(command, Command::Cancel | Command::Close)
+        {
+            return self.remember_language(false);
+        }
         if self.modal.is_some()
             && matches!(command, Command::Cancel | Command::Close | Command::Help)
         {
