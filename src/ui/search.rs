@@ -54,7 +54,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             scan_limit,
             skipped,
         } => {
-            let mut status = if picker.scope != Scope::Files && picker.query.is_empty() {
+            let mut status = if !matches!(picker.scope, Scope::Files | Scope::Jumps)
+                && picker.query.is_empty()
+            {
                 if picker.scope == Scope::Symbols || picker.options.literal {
                     "Type search text".into()
                 } else {
@@ -93,7 +95,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
                 "Ignore case"
             }
         )
-    } else if picker.scope == Scope::Files {
+    } else if matches!(picker.scope, Scope::Files | Scope::Jumps) {
         "Fuzzy · ignore case".to_owned()
     } else {
         "LSP symbols".to_owned()
@@ -119,7 +121,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     );
     let compact = inner.width < 65;
     let threads = matches!(picker.scope, Scope::Directives | Scope::Threads);
-    let mut footer = if compact {
+    let jumps = picker.scope == Scope::Jumps;
+    let mut footer = if jumps {
+        vec![
+            "Enter jump · Ctrl-v split · Esc back",
+            "Ctrl-x mark · Ctrl-q quickfix · Tab preview",
+        ]
+    } else if compact {
         if threads {
             vec![
                 "Enter thread · Tab preview · Esc back",

@@ -3,7 +3,7 @@ id: SPC-0028
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0016, REQ-0071]
+states: [REQ-0016, REQ-0071, REQ-0077]
 ---
 
 # Search and Quickfix
@@ -61,6 +61,24 @@ when changing worktrees.
 `/` searches literally in the focused source, context pane or Review
 projection. `n` and `N` repeat with wraparound. To search changed lines behind
 folds in Review, use the Diff only scope.
+
+### Jump history
+
+Leader `j h` or `:jumps` opens the same picker with recent significant source
+visits and named marks. Fuzzy search matches the displayed path, line, column,
+revision side and saved excerpt. Enter jumps to the exact source location;
+Ctrl-v opens it in Context. A changed or unavailable source produces an explicit
+notice. Previous immutable Git comparisons and retained checkpoints can be
+reopened from a saved location. Ordinary character and line movement does not
+add history entries.
+
+Use `:mark NAME` to save a location at the current source caret and
+`:jump_mark NAME` to return to it. Reusing the name replaces its address.
+Up to 32 recent locations and 12 marks are retained per worktree and named
+view. The latest back and forward history is restored with the named view.
+An 8 KiB persistence budget prunes older visits and traversal records; named
+marks have a separate 4 KiB budget and are preserved or explicitly refused.
+Source identity and comparison endpoint checks apply to restored locations.
 
 ## Boundary
 

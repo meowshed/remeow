@@ -145,6 +145,9 @@ impl PreviewRequest {
                     pin,
                 })
             }
+            Location::Jump { .. } => Err(io::Error::other(
+                "Saved jump source is outside the current comparison or changed; Enter reopens its comparison",
+            )),
             Location::Directive { .. } | Location::Thread { .. } => {
                 Err(io::Error::other("Enter opens the saved conversation"))
             }
@@ -164,7 +167,10 @@ impl App {
                 Command::PickerSplit => !matches!(picker.scope, Scope::Directives | Scope::Threads),
                 Command::PickerPin => {
                     !self.historical()
-                        && !matches!(picker.scope, Scope::Directives | Scope::Threads)
+                        && !matches!(
+                            picker.scope,
+                            Scope::Directives | Scope::Threads | Scope::Jumps
+                        )
                 }
                 Command::PickerMove
                 | Command::PickerRow
@@ -201,6 +207,7 @@ impl App {
     pub(super) fn search_command(&mut self, command: Command) -> Option<Update> {
         let scope = match command {
             Command::FindFiles => Scope::Files,
+            Command::JumpHistory => Scope::Jumps,
             Command::SearchText => {
                 if self.historical() {
                     Scope::Diff
@@ -531,6 +538,29 @@ impl App {
                     ))
                 })
                 .collect()
+        } else if picker.scope == Scope::Jumps {
+            self.jumps
+                .marks
+                .iter()
+                .map(|(name, record)| {
+                    (
+                        Location::Jump {
+                            record: record.clone(),
+                            mark: Some(name.clone()),
+                        },
+                        record.snippet.clone(),
+                    )
+                })
+                .chain(self.jumps.entries.iter().rev().map(|record| {
+                    (
+                        Location::Jump {
+                            record: record.clone(),
+                            mark: None,
+                        },
+                        record.snippet.clone(),
+                    )
+                }))
+                .collect()
         } else {
             Vec::new()
         };
@@ -604,7 +634,12 @@ impl App {
         Some(PreviewRequest {
             workspace: view.comparison.workspace.clone(),
             revision: view.comparison.head.clone(),
-            location: picker.rows.get(picker.selected)?.location.clone(),
+            location: match &picker.rows.get(picker.selected)?.location {
+                Location::Jump { record, .. } => record
+                    .resolve(self)
+                    .unwrap_or_else(|| picker.rows[picker.selected].location.clone()),
+                other => other.clone(),
+            },
         })
     }
 
@@ -750,8 +785,9 @@ impl App {
                 if context {
                     self.install_context(ContextSource::Review { file, side }, line);
                     self.set_caret_byte(byte);
+                    self.remember_jump(Pane::Context);
                 } else {
-                    self.remember_search_jump(cursor, byte);
+                    self.remember_search_jump(cursor, side, byte);
                     self.focus = Pane::Main;
                     self.zoom = false;
                     self.mode = super::Mode::Normal;
@@ -760,10 +796,12 @@ impl App {
                     self.review
                         .reveal(&review, cursor, side, self.review_height());
                     self.set_caret_byte(byte);
+                    self.remember_jump(Pane::Main);
                     self.fit_review();
                 }
                 Update::Redraw
             }
+            Location::Jump { record, .. } => self.open_jump(record, context),
             Location::Thread { id, .. } => self.open_conversation(id),
             Location::Directive { id, .. } => self.invoke(Invocation {
                 command: Command::DirectiveThread,

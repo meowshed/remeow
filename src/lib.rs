@@ -672,6 +672,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         }
                         let found = view.is_some();
                         app.scanned(Ok(view.map(|view| *view)));
+                        if let Some(Update::Explore(request)) = app.finish_pending_jump() {
+                            request_explore(&mut app, &mut runtime, request);
+                        }
                         let arrival = app.dashboard_arrived(found);
                         if matches!(arrival, Some(Update::ConversationRefresh)) {
                             request_conversation(&mut app, &mut runtime);

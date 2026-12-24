@@ -335,6 +335,7 @@ impl App {
                         path: origin.path.clone(),
                         line: heading.line,
                         byte: 0,
+                        identity: None,
                     },
                     Navigation::New,
                 );
@@ -387,10 +388,11 @@ impl App {
                         row,
                     };
                     let review = Arc::clone(&view.review);
-                    self.remember_search_jump(cursor, 0);
+                    self.remember_search_jump(cursor, side, 0);
                     self.review
                         .reveal(&review, cursor, side, self.review_height());
                     self.set_caret_byte(0);
+                    self.remember_jump(Pane::Main);
                     return Update::Redraw;
                 }
             }

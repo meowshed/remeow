@@ -975,17 +975,17 @@ impl App {
                     path: address.key.path.clone(),
                     line,
                     byte: address.byte,
+                    identity: self.explore.document.as_ref().map(|doc| doc.identity()),
                 },
-                SourceRow::Review(cursor) => Place::Review {
-                    cursor,
-                    generation: self.repository_version,
-                    byte: address.byte,
-                },
+                SourceRow::Review(cursor) => {
+                    self.make_review_place(cursor, address.key.side, address.byte)
+                }
                 SourceRow::Context(_) => unreachable!(),
             };
             self.record_navigation(Navigation::New, from, &target);
         }
         self.go_address(address);
+        self.remember_jump(address.key.pane);
     }
 
     fn move_previous_end(&mut self, big: bool) -> bool {

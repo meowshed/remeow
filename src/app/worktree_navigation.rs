@@ -114,6 +114,8 @@ pub(super) struct Bookmark {
     pub(super) context_label: String,
     #[serde(default)]
     activity: Vec<super::activity::Notice>,
+    #[serde(default)]
+    jumps: super::jumps::History,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -338,6 +340,20 @@ impl App {
 
     pub(crate) fn remember_worktree(&mut self) {
         if self.historical() {
+            if let Some(view) = &self.repository
+                && let Some(mut saved) = self
+                    .navigation
+                    .entries
+                    .iter()
+                    .find(|saved| saved.matches(&view.comparison.workspace))
+                    .cloned()
+            {
+                saved.jumps.entries = self.jumps.entries.clone();
+                saved.jumps.marks = self.jumps.marks.clone();
+                saved.jumps = saved.jumps.bounded();
+                self.sessions.visit(&saved);
+                self.navigation.remember(saved);
+            }
             return;
         }
         self.capture_activity();
@@ -414,6 +430,7 @@ impl App {
             context: self.context,
             context_label: self.worktree_context(),
             activity: self.activity.saved(),
+            jumps: self.saved_jump_history(),
             thread: match &self.modal {
                 Some(Modal::Conversation(conversations::Dialog::Thread { id, .. })) => Some(*id),
                 _ => None,
@@ -438,6 +455,7 @@ impl App {
         };
         self.navigation.remember(saved.clone());
         self.activity.restore(saved.activity.clone());
+        self.jumps = saved.jumps.clone();
         self.sidebar = saved.sidebar;
         self.paired_requested = saved.paired;
         self.drawer = saved.drawer;
@@ -513,6 +531,7 @@ impl App {
                 draft: None,
             }));
         }
+        self.restore_jump_history();
     }
 
     pub(crate) fn worktree_source(&mut self) -> Option<Request> {

@@ -42,7 +42,9 @@ impl Command {
             | Self::OpenContext
             | Self::UseCheckpoint
             | Self::RetryMessage
-            | Self::ExportReject => ArgumentKind::Text,
+            | Self::ExportReject
+            | Self::SetJumpMark
+            | Self::JumpMark => ArgumentKind::Text,
             Self::HistoryCommit
             | Self::HistoryRange
             | Self::HistoryMergeBase
@@ -106,6 +108,7 @@ impl Command {
         let suffix = match self.argument() {
             ArgumentKind::None => "",
             ArgumentKind::Text if self == Self::Base => " REV",
+            ArgumentKind::Text if matches!(self, Self::SetJumpMark | Self::JumpMark) => " NAME",
             ArgumentKind::Text
                 if matches!(
                     self,

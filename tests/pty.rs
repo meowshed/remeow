@@ -5484,3 +5484,142 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn jump_history_and_named_marks_restore_exact_source_in_independent_views() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("alpha.txt"), "first line\nsource MARK_TARGET\n")?;
+    fs::write(root.join("beta.txt"), "SECOND_SOURCE\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "sources"])?;
+    let open = |name| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .args(["--view", name]);
+        Pty::spawn(&mut command, false)
+    };
+    let mut first = open("first")?;
+    first.expect_workspace_ready("No changed files")?;
+    first.send(b":open alpha.txt\r")?;
+    first.expect_visible("MARK_TARGET")?;
+    first.send(b"jw:mark entry\r")?;
+    first.expect_visible("Saved mark entry")?;
+    first.send(b":open beta.txt\r")?;
+    first.expect_visible("SECOND_SOURCE")?;
+    first.send(b":jumps\rentry")?;
+    first.expect_visible("[entry] alpha.txt:2:8")?;
+    first.expect_visible("1 matches")?;
+    first.send(b"\r")?;
+    first.expect_hidden("Jump history and marks")?;
+    first.expect_visible("MARK_TARGET")?;
+    first.send(b"\x0f")?;
+    first.expect_visible("SECOND_SOURCE")?;
+    first.send(b"\x03")?;
+    first.finish(true)?;
+
+    let mut second = open("second")?;
+    second.expect_workspace_ready("No changed files")?;
+    second.send(b":jump_mark entry\r")?;
+    second.expect_visible("Unknown mark entry")?;
+    second.send(b"\x03")?;
+    second.finish(true)?;
+
+    let mut first = open("first")?;
+    first.expect_workspace_ready("SECOND_SOURCE")?;
+    first.send(b":jump_mark entry\r")?;
+    first.expect_visible("MARK_TARGET")?;
+    first.send(b"\x0f")?;
+    first.expect_visible("SECOND_SOURCE")?;
+    fs::write(root.join("alpha.txt"), "replacement\n")?;
+    first.send(b":jump_mark entry\r")?;
+    first.expect_visible("changed")?;
+    first.expect_visible("SECOND_SOURCE")?;
+    first.send(b"\x03")?;
+    first.finish(true)?;
+    first.restored()
+}
+
+#[test]
+fn jump_marks_reopen_the_exact_historical_comparison_and_side() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.txt"), "OLD_SOURCE\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "old"])?;
+    let base = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(root.join("source.txt"), "HISTORICAL_SOURCE\n")?;
+    fixture_git(&root, &["commit", "-am", "historical"])?;
+    let target = fixture_git(&root, &["rev-parse", "HEAD"])?;
+    fs::write(root.join("source.txt"), "LIVE_SOURCE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("LIVE_SOURCE")?;
+    terminal.send(format!(":compare_range {base} {target}\r").as_bytes())?;
+    terminal.expect_visible("OLD_SOURCE")?;
+    terminal.send(b"/OLD_SOURCE\r")?;
+    terminal.expect_hidden("Search in view")?;
+    terminal.send(b":mark older\r")?;
+    terminal.expect_visible("Saved mark older")?;
+    terminal.send(b"/HISTORICAL_SOURCE\r")?;
+    terminal.expect_hidden("Search in view")?;
+    terminal.send(b":mark newer\r")?;
+    terminal.expect_visible("Saved mark newer")?;
+    terminal.send(b"\t")?;
+    terminal.expect_visible("LIVE_SOURCE")?;
+    terminal.send(b":jump_mark older\r")?;
+    terminal.expect_visible("OLD_SOURCE")?;
+    terminal.expect_hidden("LIVE_SOURCE")?;
+    terminal.send(b"cOLD_MARK_TARGET\r")?;
+    terminal.expect_visible("Directive saved")?;
+    terminal.send(b":jump_mark newer\r")?;
+    terminal.send(b"cNEW_MARK_TARGET\r")?;
+    terminal.expect_visible("Directive saved")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+    let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let saved = store.session("default").map_err(io::Error::other)?.unwrap();
+    for (instruction, expected, revision, excerpt) in [
+        (
+            "OLD_MARK_TARGET",
+            remeow::packet::Side::Baseline,
+            base,
+            "OLD_SOURCE\n",
+        ),
+        (
+            "NEW_MARK_TARGET",
+            remeow::packet::Side::Revision,
+            target,
+            "HISTORICAL_SOURCE\n",
+        ),
+    ] {
+        let entry = saved
+            .state
+            .directives
+            .iter()
+            .find(|entry| entry.directive.instruction == instruction)
+            .unwrap();
+        assert_eq!(entry.directive.location.side, expected);
+        assert!(
+            entry
+                .directive
+                .location
+                .source_generation
+                .starts_with(&revision)
+        );
+        assert_eq!(entry.directive.location.excerpt.as_deref(), Some(excerpt));
+    }
+    Ok(())
+}
