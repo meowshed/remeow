@@ -36,6 +36,9 @@ use crate::{
 };
 
 const VERSION: u32 = 1;
+// Multiple TUI readers and their watchers can share each of the 64 servers.
+const MAX_SUBSCRIPTIONS: usize = 256;
+const MAX_CONNECTIONS: usize = MAX_SUBSCRIPTIONS + 32;
 const HANDSHAKE: Duration = Duration::from_secs(3);
 const IDLE: Duration = Duration::from_secs(5);
 static ENABLED: OnceLock<()> = OnceLock::new();
@@ -131,7 +134,7 @@ impl Shared {
         Arc::new(Self {
             watches: Mutex::new(HashMap::new()),
             language: language::Pool::default(),
-            subscriptions: Arc::new(Semaphore::new(64)),
+            subscriptions: Arc::new(Semaphore::new(MAX_SUBSCRIPTIONS)),
             stop: CancellationToken::new(),
             persistent: AtomicBool::new(!idle),
         })
@@ -153,7 +156,7 @@ impl Shared {
     async fn status(&self) -> Response {
         Response::Status {
             pid: std::process::id(),
-            subscriptions: 64 - self.subscriptions.available_permits(),
+            subscriptions: MAX_SUBSCRIPTIONS - self.subscriptions.available_permits(),
             workspaces: self
                 .watches
                 .lock()
@@ -339,7 +342,7 @@ pub async fn serve(idle: bool) -> Result<()> {
         tokio::select! {
             _ = shared.stop.cancelled() => break,
             _ = &mut stopping => break,
-            result = listener.accept(), if connections.len() < 96 => {
+            result = listener.accept(), if connections.len() < MAX_CONNECTIONS => {
                 let (stream, _) = result?;
                 let shared = shared.clone();
                 let token = endpoint.token.clone();
@@ -348,7 +351,7 @@ pub async fn serve(idle: bool) -> Result<()> {
             _ = connections.join_next(), if !connections.is_empty() => {}
             _ = tokio::time::sleep(Duration::from_millis(250)) => {
                 if !published.exists() { break; }
-                if shared.subscriptions.available_permits() != 64 { last_busy = Instant::now(); }
+                if shared.subscriptions.available_permits() != MAX_SUBSCRIPTIONS { last_busy = Instant::now(); }
                 else if !shared.persistent.load(Ordering::Acquire) && last_busy.elapsed() >= IDLE { break; }
             }
         }
