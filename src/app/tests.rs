@@ -776,6 +776,7 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
         unread: 1,
     };
     let list = |ids: &[i64]| Reading {
+        review: None,
         status: Status::default(),
         list: Some(ids.iter().map(|id| entry(*id)).collect()),
         room: None,
@@ -803,6 +804,7 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
     );
 
     assert!(app.conversation_read(Ok(Reading {
+        review: None,
         status: Status::default(),
         list: None,
         room: Some(Conversation {

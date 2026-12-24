@@ -37,6 +37,8 @@ const OVERLAY: &str = ".remeow/config.star";
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
+    pub view: Option<String>,
+    pub explicit_workspace: bool,
     pub user_config: Option<PathBuf>,
     pub directory: Option<PathBuf>,
     pub backend: crate::vcs::BackendChoice,

@@ -252,3 +252,17 @@ mod tests {
         drop(inherited);
     }
 }
+
+pub(crate) fn daemon_directory() -> Result<PathBuf> {
+    let path = resolve_missing(&default_home()?.join("daemon"))?;
+    create_private(&path, false)?;
+    Ok(path)
+}
+
+pub(crate) fn verify_private_file(file: &fs::File) -> Result<()> {
+    let metadata = file.metadata()?;
+    ensure!(metadata.is_file(), "Daemon state must be a regular file");
+    #[cfg(unix)]
+    check_private(&metadata)?;
+    Ok(())
+}

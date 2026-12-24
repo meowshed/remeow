@@ -4430,3 +4430,183 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     );
     Ok(())
 }
+
+#[test]
+fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let other = area.path().join("other");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("one.c"), "one_source();\n")?;
+    fs::write(root.join("two.c"), "two_source();\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fixture_git(
+        &root,
+        &["worktree", "add", "-b", "other", other.to_str().unwrap()],
+    )?;
+    let other = other.canonicalize()?;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    let log = area.path().join("shared-lsp.jsonl");
+    let config = area.path().join("lsp.star");
+    fs::write(
+        &config,
+        format!(
+            "settings = config(language_servers = [language_server(id = \"shared\", argv = [\"python3\", {:?}, {:?}, \"utf-16\"], filetypes = [\"c\"], workspace_opt_in = [{:?}, {:?}])])",
+            fixture.to_str().unwrap(),
+            log.to_str().unwrap(),
+            root.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ),
+    )?;
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .env("XDG_STATE_HOME", &state)
+            .args(args)
+            .output()
+    };
+    struct StopDaemon<'a>(&'a Path);
+    impl Drop for StopDaemon<'_> {
+        fn drop(&mut self) {
+            let _ = Command::new(env!("CARGO_BIN_EXE_remeow"))
+                .env("XDG_STATE_HOME", self.0)
+                .args(["daemon", "stop"])
+                .output();
+        }
+    }
+    let started = cli(&["daemon", "start"])?;
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
+    let _stop = StopDaemon(&state);
+    let status = |expected: &str| -> io::Result<()> {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let result = cli(&["daemon", "status"])?;
+            let value = String::from_utf8_lossy(&result.stdout);
+            if value.contains(expected) {
+                return Ok(());
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Expected {expected}; daemon status was {value}"
+            );
+            thread::sleep(Duration::from_millis(30));
+        }
+    };
+    let open = |workspace: &Path, name: &str| -> io::Result<Pty> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command.env("XDG_STATE_HOME", &state).args([
+            "--workspace",
+            workspace.to_str().unwrap(),
+            "--view",
+            name,
+            "--config",
+            config.to_str().unwrap(),
+        ]);
+        Pty::spawn(&mut command, false)
+    };
+    let mut first = open(&root, "first")?;
+    first.expect_workspace_ready("No changed files")?;
+    first.send(b":open one.c\r")?;
+    first.expect_visible("one_source")?;
+    first.send(b":lsp_start\r")?;
+    first.expect_visible("Executable")?;
+    first.send(b"\r")?;
+    first.expect_visible("LSP ready")?;
+
+    let mut second = open(&root, "second")?;
+    second.expect_workspace_ready("No changed files")?;
+    second.send(b":open two.c\r")?;
+    second.expect_visible("two_source")?;
+    second.send(b":lsp_start\r")?;
+    second.expect_visible("Executable")?;
+    second.send(b"\r")?;
+    second.expect_visible("LSP ready")?;
+    status("1 watched workspaces · 1 language servers")?;
+    assert_eq!(
+        fs::read_to_string(&log)?
+            .matches("\"initialize\": true")
+            .count(),
+        1
+    );
+    first.expect_visible("one_source")?;
+    second.expect_visible("two_source")?;
+
+    // Hold a request in the first reader. Its cancellation must release the
+    // broker for the second reader without stopping that reader's server.
+    first.send(b" shold")?;
+    let deadline = Instant::now() + WAIT;
+    while !fs::read_to_string(&log)?.contains("\"held\"") {
+        assert!(
+            Instant::now() < deadline,
+            "Shared server did not receive held query"
+        );
+        first.receive(Duration::from_millis(20))?;
+    }
+    second.send(b"K")?;
+    first.send(b"\x1b")?;
+    second.expect_visible("MOCK_HOVER")?;
+    second.send(b"\x1b")?;
+    first.send(b"cSHARED_REVIEW_DIRECTIVE\r")?;
+    first.expect_visible("saved")?;
+    second.send(b":directives\r")?;
+    second.expect_visible("SHARED_REVIEW_DIRECTIVE")?;
+    second.send(b"q")?;
+
+    let mut foreign = open(&other, "isolated")?;
+    foreign.expect_workspace_ready("No changed files")?;
+    status("2 watched workspaces · 1 language servers")?;
+    foreign.send(b":directives\r")?;
+    foreign.expect_hidden("SHARED_REVIEW_DIRECTIVE")?;
+    foreign.send(b"q:open one.c\r")?;
+    foreign.expect_visible("one_source")?;
+    foreign.send(b":lsp_start\r")?;
+    foreign.expect_visible("Executable")?;
+    foreign.send(b"\r")?;
+    foreign.expect_visible("LSP ready")?;
+    status("2 watched workspaces · 2 language servers")?;
+
+    fs::write(root.join("one.c"), "one_changed();\n")?;
+    first.expect_visible("FS changed")?;
+    second.expect_visible("FS changed")?;
+    foreign.expect_hidden("FS changed")?;
+
+    first.send(b"\x03")?;
+    first.finish(true)?;
+    status("2 watched workspaces · 2 language servers")?;
+    second.send(b"K")?;
+    second.expect_visible("MOCK_HOVER")?;
+    second.send(b"\x1b")?;
+    second.expect_hidden("MOCK_HOVER")?;
+    second.send(b"\x03")?;
+    second.finish(true)?;
+    foreign.send(b"K")?;
+    foreign.expect_visible("MOCK_HOVER")?;
+    foreign.send(b"\x1b")?;
+    foreign.expect_hidden("MOCK_HOVER")?;
+    foreign.send(b"\x03")?;
+    foreign.finish(true)?;
+    status("0 watched workspaces · 0 language servers")?;
+    assert_eq!(
+        fs::read_to_string(&log)?
+            .matches("\"shutdown\": true")
+            .count(),
+        2
+    );
+
+    // Independent named view bookmarks survive both clients closing.
+    let mut first = open(&root, "first")?;
+    first.expect_workspace_ready("one_changed")?;
+    first.send(b"\x03")?;
+    first.finish(true)?;
+    let mut second = open(&root, "second")?;
+    second.expect_workspace_ready("two_source")?;
+    second.send(b"\x03")?;
+    second.finish(true)?;
+    Ok(())
+}

@@ -91,6 +91,10 @@ General and anchored threads carry messages, advancing cursors expose new
 changes, and structured handoffs refer to disk snapshots and review decisions.
 Each tool can operate on those records through its own interface.
 The CLI is the integration contract for agents, wrappers and hooks.
+A user-local service shares filesystem observations and approved language
+servers across simultaneously running TUI clients. Each reviewer retains its
+own caret, layout, navigation and request state. Named views preserve
+independent reading positions across restarts.
 
 Starlark selects recipients, formats payloads, and plans routing and launch for
 Rex, tmux and other hosts. Rust executes typed plans and owns asynchronous state,

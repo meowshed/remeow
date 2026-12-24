@@ -266,7 +266,7 @@ impl Default for Mouse {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LanguageServer {
     pub argv: Vec<String>,
@@ -294,7 +294,7 @@ impl LanguageServer {
         self.workspace_opt_in.iter().any(|entry| entry == root)
     }
 
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         validate_argv(&self.argv)?;
         ensure!(
             !self.filetypes.is_empty() || !self.globs.is_empty(),

@@ -31,10 +31,12 @@ argument vector with only the declared variables in the child environment.
 Remeow uses the nearest matching root marker within the workspace or the
 workspace root when no marker matches.
 
-Each approved profile and root has one stdio connection. Remeow allows up
-to four active connections and keeps up to eight documents open per server.
-A workspace switch or a change to the server declaration closes its
-connection. The client negotiates UTF-8, UTF-16 or UTF-32 positions, defaults
+Each exact approved profile and root has one shared stdio connection in the
+local daemon. A reviewer allows up to four active attachments and each
+server keeps up to eight documents open. The daemon multiplexes requests
+and cancellation through a bounded queue. A workspace switch or a change
+to the server declaration detaches that reviewer; other attachments
+remain active. See [shared local services](SPC-0055-shared-services.md). The client negotiates UTF-8, UTF-16 or UTF-32 positions, defaults
 to UTF-16 when the server omits its choice, and uses the server's declared
 text synchronization mode. Capabilities and framing follow the
 [LSP 3.17 specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/).

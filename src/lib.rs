@@ -8,6 +8,7 @@ pub mod agent;
 pub mod app;
 mod checks;
 pub mod config;
+pub mod daemon;
 pub mod domain;
 pub mod handoff;
 mod lsp;
@@ -103,6 +104,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             let backend_choice = backend_choice.clone();
             move || {
                 let directory_mode = options.directory.is_some();
+                let view_name = options.view.clone();
+                let explicit_workspace = options.explicit_workspace;
+                if view_name.as_ref().is_some_and(|name| {
+                    name.is_empty()
+                        || name.len() > 64
+                        || !name
+                            .bytes()
+                            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_'))
+                }) {
+                    return Err(io::Error::other(
+                        "View name must contain 1–64 letters, digits, hyphens or underscores",
+                    ));
+                }
                 let root = if let Some(directory) = &options.directory {
                     directory.canonicalize()?
                 } else {
@@ -120,6 +134,8 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         &root,
                         backend_choice,
                         &loaded.effective,
+                        view_name,
+                        !explicit_workspace,
                     )
                 };
                 let loaded = if target == root {
@@ -134,6 +150,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
         })
         .await
         .map_err(io::Error::other)??;
+    daemon::enable();
     let stop = stop_signal()?;
     pin_mut!(stop);
     let mut terminal = TerminalSession::enter()?;
@@ -536,6 +553,14 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         let reading = completion.result.and_then(|result| match result {
                             ReadResult::ConversationRead(reading) => Ok(*reading),
                             _ => Err(io::Error::other("unexpected conversation read")),
+                        });
+                        let reading = reading.map(|mut reading| {
+                            if let Some(state) = reading.review.take()
+                                && app.install_shared_review(completion.ticket, state)
+                            {
+                                runtime.invalidate();
+                            }
+                            reading
                         });
                         if app.conversation_read(reading) {
                             runtime.invalidate();
@@ -1031,9 +1056,35 @@ fn apply_search_result(app: &mut App, runtime: &mut Runtime<ReadResult>, update:
     }
 }
 
+enum ServiceClient {
+    Local(lsp::Client),
+    Shared(daemon::language::Client),
+}
+
+impl ServiceClient {
+    fn send(&self, intent: lsp::Intent) -> io::Result<()> {
+        match self {
+            Self::Local(client) => client.send(intent),
+            Self::Shared(client) => client.send(intent),
+        }
+    }
+    fn cancel(&self) {
+        match self {
+            Self::Local(client) => client.cancel(),
+            Self::Shared(client) => client.cancel(),
+        }
+    }
+    async fn stop(self) {
+        match self {
+            Self::Local(client) => client.stop().await,
+            Self::Shared(client) => client.stop().await,
+        }
+    }
+}
+
 #[derive(Default)]
 struct LanguageClients {
-    clients: BTreeMap<u64, lsp::Client>,
+    clients: BTreeMap<u64, ServiceClient>,
     reaping: tokio::task::JoinSet<()>,
 }
 
@@ -1066,8 +1117,16 @@ impl LanguageClients {
             }
             language::Work::Start => {
                 if let Some((id, plan)) = app.language.launch.take() {
-                    self.clients
-                        .insert(id, lsp::Client::start(id, plan, events.clone()));
+                    let client = if plan.workspace.script.is_none() {
+                        ServiceClient::Shared(daemon::language::Client::start(
+                            id,
+                            plan,
+                            events.clone(),
+                        ))
+                    } else {
+                        ServiceClient::Local(lsp::Client::start(id, plan, events.clone()))
+                    };
+                    self.clients.insert(id, client);
                 }
             }
             language::Work::Send => {
@@ -1137,13 +1196,29 @@ fn request_picker_preview(app: &mut App, runtime: &mut Runtime<ReadResult>) {
 }
 
 fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
-    if let Some((workspace, view)) = app.conversation_poll() {
+    if let Some((workspace, view)) = app.conversation_poll()
+        && let Some(repository) = &app.repository
+    {
+        let comparison = std::sync::Arc::clone(&repository.comparison);
+        let version = app.directives.version;
         let ticket = runtime
             .workers
-            .read_blocking(ReadKind::Conversation, move |_| {
-                conversations::read(&workspace, view)
-                    .map(|reading| ReadResult::ConversationRead(Box::new(reading)))
-                    .map_err(io::Error::other)
+            .read_blocking(ReadKind::Conversation, move |cancel| {
+                let mut reading =
+                    conversations::read(&workspace, view).map_err(io::Error::other)?;
+                if let Some(store) = store::Store::existing(&workspace).map_err(io::Error::other)?
+                    && let Some(session) = store
+                        .session(store::DEFAULT_SESSION)
+                        .map_err(io::Error::other)?
+                    && Some(session.version) != version
+                {
+                    reading.review = Some(directives::State::from_session(
+                        &comparison,
+                        session,
+                        &cancel,
+                    ));
+                }
+                Ok(ReadResult::ConversationRead(Box::new(reading)))
             });
         app.chat.poll = Some(ticket);
     }

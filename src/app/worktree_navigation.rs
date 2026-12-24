@@ -79,6 +79,8 @@ pub(crate) struct History {
     #[serde(skip)]
     origin: Option<Workspace>,
     #[serde(skip)]
+    view: Option<String>,
+    #[serde(skip)]
     pub(crate) source: Option<SourceRequest>,
 }
 
@@ -149,6 +151,8 @@ impl History {
         root: &Path,
         choice: BackendChoice,
         settings: &crate::config::Settings,
+        view: Option<String>,
+        restore_target: bool,
     ) -> (Self, PathBuf) {
         let Some(origin) = configured_repository(root, choice, settings).ok().flatten() else {
             return (Self::default(), root.to_owned());
@@ -156,7 +160,7 @@ impl History {
         let mut history: Self = Store::existing(&origin)
             .ok()
             .flatten()
-            .and_then(|store| store.navigation().ok().flatten())
+            .and_then(|store| store.navigation(view.as_deref()).ok().flatten())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         history.entries.truncate(HISTORY_LIMIT);
@@ -165,24 +169,27 @@ impl History {
             .first()
             .and_then(|saved| decode_path(saved.root.clone()).ok().map(PathBuf::from))
             .filter(|target| {
-                origin.backend().workspaces(&origin).is_ok_and(|trees| {
-                    trees
-                        .iter()
-                        .any(|tree| tree.available && tree.root == *target)
-                }) && origin
-                    .backend()
-                    .discover(target)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|workspace| {
-                        history
-                            .entries
-                            .first()
-                            .is_some_and(|saved| saved.matches(&workspace))
+                restore_target
+                    && origin.backend().workspaces(&origin).is_ok_and(|trees| {
+                        trees
+                            .iter()
+                            .any(|tree| tree.available && tree.root == *target)
                     })
+                    && origin
+                        .backend()
+                        .discover(target)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|workspace| {
+                            history
+                                .entries
+                                .first()
+                                .is_some_and(|saved| saved.matches(&workspace))
+                        })
             })
             .unwrap_or_else(|| origin.root.clone());
         history.origin = Some(origin);
+        history.view = view;
         (history, restored)
     }
 
@@ -206,7 +213,8 @@ impl History {
         if let Some(origin) = &self.origin
             && !self.entries.is_empty()
         {
-            Store::open(origin)?.save_navigation(&serde_json::to_vec(&self)?)?;
+            Store::open(origin)?
+                .save_navigation(self.view.as_deref(), &serde_json::to_vec(&self)?)?;
         }
         Ok(())
     }
