@@ -32,6 +32,7 @@ pub(crate) struct Heading {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Link {
+    pub bytes: Range<usize>,
     pub title: String,
     pub destination: String,
     pub lines: Range<usize>,
@@ -204,6 +205,7 @@ impl Metadata {
                         .saturating_sub(1)
                 };
                 links.push(Link {
+                    bytes: absolute_start..absolute_end + 1,
                     title: title.into(),
                     destination: destination.into(),
                     lines: row(absolute_start)..row(absolute_end) + 1,

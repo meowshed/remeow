@@ -109,6 +109,7 @@ impl App {
                     let source = SourceRequest {
                         path,
                         line: 0,
+                        byte: 0,
                         navigation: Navigation::New,
                         expected: None,
                         selection_end: None,

@@ -115,7 +115,12 @@ pub(super) struct Bookmark {
 #[derive(Clone, Deserialize, Serialize)]
 enum Place {
     Review(Option<ReviewLocation>),
-    Source { path: Vec<u8>, line: usize },
+    Source {
+        path: Vec<u8>,
+        line: usize,
+        #[serde(default)]
+        byte: usize,
+    },
     Explore,
 }
 
@@ -123,6 +128,8 @@ enum Place {
 struct ReviewLocation {
     path: Vec<u8>,
     line: Option<usize>,
+    #[serde(default)]
+    byte: usize,
     base: bool,
 }
 
@@ -337,6 +344,7 @@ impl App {
                 Some(document) => Place::Source {
                     path: encode_path(document.path.as_os_str()),
                     line: self.explore.line,
+                    byte: self.caret_byte(Pane::Main),
                 },
                 None => Place::Explore,
             }
@@ -356,6 +364,7 @@ impl App {
                 ReviewLocation {
                     path: encode_path(file.path.as_os_str()),
                     line: line.map(|line| line as usize),
+                    byte: self.caret_byte(Pane::Main),
                     base,
                 }
             }))
@@ -460,14 +469,20 @@ impl App {
                         side,
                         self.review_height(),
                     );
+                    let text = saved
+                        .line
+                        .and_then(|number| view.review.files[file].source_line(side, number as u32))
+                        .unwrap_or_default();
+                    self.carets.review.set_byte(text, saved.byte);
                 }
             }
             Place::Review(None) => {}
-            Place::Source { path, line } => {
+            Place::Source { path, line, byte } => {
                 if let Ok(path) = decode_path(path) {
                     self.navigation.source = Some(SourceRequest {
                         path: path.into(),
                         line,
+                        byte,
                         navigation: Navigation::Restore,
                         expected: None,
                         selection_end: None,

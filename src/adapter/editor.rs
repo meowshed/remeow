@@ -113,7 +113,7 @@ fn prepare(
     let location = json!({
         "version": super::API_VERSION, "worktree": root,
         "path": absolute, "relative_path": request.path,
-        "line": line, "column": Value::Null,
+        "line": line, "column": request.byte + 1,
     });
     let target = Target {
         id: "current-source".into(),

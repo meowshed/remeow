@@ -29,7 +29,7 @@ separate evidence about the writer.
 
 Leader `P` or `:protections` lists protections with observed changes
 first. Enter shows the saved and current text where the current range is
-known. Use `o` to open source and `Ctrl-x` to remove the selected protection.
+known. Use `Leader d o` to open source and `Ctrl-x` to remove the selected protection.
 The command prompt accepts an ID in `:protection ID`, `:unprotect ID`
 and `:restore_region ID`.
 

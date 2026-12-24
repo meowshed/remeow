@@ -32,6 +32,12 @@ pub(crate) enum ContextSource {
 }
 
 impl ContextSource {
+    pub(crate) fn side(&self) -> Side {
+        match self {
+            Self::Review { side, .. } => *side,
+            Self::Explore(_) => Side::Current,
+        }
+    }
     pub fn current_identity(&self) -> Option<blake3::Hash> {
         match self {
             Self::Review {
@@ -120,6 +126,7 @@ impl App {
 
     pub(super) fn install_context(&mut self, source: ContextSource, line: usize) {
         self.auxiliary.context_line = line.min(source.len().saturating_sub(1));
+        self.carets.context = super::caret::Caret::default();
         self.auxiliary.context = Some(source);
         self.context = true;
         self.zoom = false;

@@ -8,5 +8,5 @@ def open_editor(location, context):
         "mode": "detached",
         "profile": "rex-editor-tab",
         "destination": "Rex tab Editor",
-        "args": {"position": "+{}".format(location["line"])},
+        "args": {"position": "+call cursor({},{})".format(location["line"], location["column"])},
     }

@@ -15,14 +15,14 @@ confirm the preview.
 Press `?` for key help and `q` to exit from the main pane.
 In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
 comparison, and `:worktrees` to switch between existing worktrees.
-In the unified review stream, use `]c` / `[c` to move between hunks, `f` to
+In the unified review stream, use `]c` / `[c` to move between hunks, `Leader d f` to
 focus the current file, and `za` to fold or unfold. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
 Use Leader `z` for the structural summary, Leader `Z` for evidence at
 the cursor and `]r` / `[r` to visit findings. See
 [risk-focused review](project/specs/SPC-0030-risk-evidence.md).
-Press `v` to switch to [side-by-side](project/specs/SPC-0025-review-panes.md)
-at the same source location. Use `e` for the file list and
+Press `Leader d v` to switch to [side-by-side](project/specs/SPC-0025-review-panes.md)
+at the same source location. Use `Leader e` for the file list and
 `:context_file PATH` to read another file beside the review.
 Press `x` on a text hunk to preview its reverse patch. Use
 `:reject_patch PATH` to save it to a new file, or `u` to inspect recovery
@@ -73,7 +73,7 @@ Use Leader `n` or `:new_agent` to select an agent and model, approve the
 launch and confirm the new binding. See
 [New agent session](project/specs/SPC-0019-agent-launch-picker.md).
 
-Press `E` to open the current source location in your editor. You can route
+Press `Leader E` to open the current source location in your editor. You can route
 it to a separate Rex tab or another host. See
 [external editor destinations](project/specs/SPC-0020-editor-destinations.md).
 

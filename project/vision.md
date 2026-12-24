@@ -113,8 +113,10 @@ views keep the same logical source position. On larger diffs, a summary of
 changed contracts and risks links back to the evidence and the full diff.
 An explicit Protect action adds a preservation instruction to later handoffs
 and flags verified changes to the selected region for the reviewer.
-Explore stays read-only and uses LSP navigation when a configured server is
-available. The external editor opens the precise working source location in
+Explore stays read-only. Source panes share a Vim-style block caret,
+character, line and rectangular Visual selections, and labelled Flash jumps.
+LSP navigation targets the symbol beneath the caret when a configured server
+is available. The external editor opens the precise working source location in
 the foreground or in the configured tab or pane.
 
 Specifications and ADRs use the same review loop. Read Markdown sections,

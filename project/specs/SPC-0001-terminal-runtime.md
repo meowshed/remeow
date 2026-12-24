@@ -28,7 +28,7 @@ through its typed result interface.
   bottom drawer occupy fixed regions when opened. Narrow terminals collapse the
   side panes and short terminals collapse the drawer. Focus returns to Main
   when the focused region collapses.
-- `?` opens key help. `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
+- `?` opens key help. `Leader e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
   toggle the context pane and drawer. `Ctrl-w h/j/k/l` focuses a visible
   region and `Ctrl-w z` zooms it. `V` enters Visual mode. `:` opens the
   command prompt and accepts `help`, `quit`, the repository commands in

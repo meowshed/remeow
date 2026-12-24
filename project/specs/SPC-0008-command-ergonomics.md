@@ -53,7 +53,7 @@ defaults to 300 milliseconds and can be set to zero.
   `j/k` and `Ctrl-d/u` scroll help. The default Leader is Space.
   Leader `f`, `/` and `s` are reserved for files, grep and symbols and
   appear when their command providers are available. The same availability
-  rule applies to `c`, `p`, `R`, `E` and `S`. `Ctrl-w z` zooms
+  rule applies to `c`, `p`, `R`, `Leader E` and `S`. `Ctrl-w z` zooms
   the focused pane. Use `Ctrl-w h` for leftward focus where `Ctrl-h`
   is encoded as Backspace and `Ctrl-w j` for the drawer where `Ctrl-j`
   becomes Enter. Jump-forward retains enhanced `Ctrl-i` and

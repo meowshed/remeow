@@ -257,7 +257,11 @@ impl App {
             _ => return None,
         }
         match command {
-            Command::Directive => Some(self.repository.is_some() && self.focus == Pane::Main),
+            Command::Directive => Some(
+                self.repository.is_some()
+                    && (self.focus == Pane::Main
+                        || (self.focus == Pane::Context && self.auxiliary.context.is_some())),
+            ),
             Command::Directives => Some(self.repository.is_some()),
             Command::DirectiveResolve | Command::DirectiveReattach | Command::DirectiveThread => {
                 Some(!self.directives.entries.is_empty())
@@ -296,6 +300,57 @@ impl App {
 
     pub(super) fn directive_capture(&self) -> Result<Capture> {
         let view = self.repository.as_ref().context("Open a worktree first")?;
+        if self.focus == Pane::Context {
+            use super::auxiliary::ContextSource;
+            let source = self
+                .auxiliary
+                .context
+                .as_ref()
+                .context("Open a context source")?;
+            let (first, last) = self
+                .exact_line_selection()
+                .unwrap_or((self.auxiliary.context_line, self.auxiliary.context_line));
+            let range = crate::packet::LineRange {
+                start: u32::try_from(first + 1)?,
+                end: u32::try_from(last + 1)?,
+            };
+            let (text, syntax, side, revision) = match source {
+                ContextSource::Explore(doc) => (
+                    doc.text(),
+                    doc.syntax.as_deref(),
+                    Side::Current,
+                    &view.comparison.head,
+                ),
+                ContextSource::Review { file, side } => {
+                    let (packet_side, revision) = match side {
+                        ReviewSide::Current => (Side::Current, &view.comparison.head),
+                        ReviewSide::Base => (
+                            if view.checkpoint.is_some() {
+                                Side::PreviousSnapshot
+                            } else {
+                                Side::Baseline
+                            },
+                            &view.comparison.base.revision,
+                        ),
+                    };
+                    (
+                        file.source_text(*side)
+                            .context("Context source unavailable")?,
+                        file.syntax(*side),
+                        packet_side,
+                        revision,
+                    )
+                }
+            };
+            return Capture::new(
+                source.path(),
+                side,
+                revision.as_ref().map_or("empty", |rev| &rev.id),
+                text,
+                range,
+            )
+            .map(|capture| capture.with_syntax(text, syntax));
+        }
         if self.explore.mode == MajorMode::Explore {
             let (path, text, range) = self
                 .explore_directive_source()

@@ -9,6 +9,13 @@ being implemented.
 
 ## Current priorities
 
+The source-interaction redesign begins with the caret and contextual
+navigation [#199](https://github.com/meowshed/remeow/issues/199), Visual
+selection [#201](https://github.com/meowshed/remeow/issues/201), and Flash
+motions [#202](https://github.com/meowshed/remeow/issues/202). Shared local
+services for simultaneous reviewer instances follow in
+[#200](https://github.com/meowshed/remeow/issues/200).
+
 Use the maintained interactive agent sessions to validate review and workspace
 improvements. Schedule additional agent presets after the product backlog.
 

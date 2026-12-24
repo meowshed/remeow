@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::App,
+    app::{App, Pane},
     review::{Cursor, File, Hunk, ReviewLine, Row, Side},
     vcs::{ChangeKind, display_path, display_text},
 };
@@ -218,17 +218,17 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
                 }
                 _ => ' ',
             };
-            if selected || app.review.in_selection(cursor, file) {
+            if !app.exact_visual() && app.review.in_selection(cursor, file) {
                 style = style.add_modifier(Modifier::REVERSED);
             }
             return Line::from(code_spans(
                 app,
                 file,
-                line,
-                app.review.line_side(line),
+                (line, app.review.line_side(line)),
                 code_prefix(pointer, marker, line, width),
                 style,
                 width,
+                selected,
             ));
         }
     };
@@ -284,7 +284,7 @@ fn paired_line(
             ),
             _ => (' ', Style::new()),
         };
-        let style = if active || app.review.selected_in_column(cursor, file, side) {
+        let style = if !app.exact_visual() && app.review.selected_in_column(cursor, file, side) {
             style.add_modifier(Modifier::REVERSED)
         } else {
             style
@@ -292,7 +292,7 @@ fn paired_line(
         let pointer = if active { '›' } else { ' ' };
         let prefix = format!("{pointer}{marker} {:>4} ", number + 1);
         super::syntax::fit(
-            code_spans(app, file, row, side, prefix, style, width),
+            code_spans(app, file, (row, side), prefix, style, width, active),
             width,
             style,
         )
@@ -315,7 +315,7 @@ fn header(hunk: &Hunk) -> String {
     format!("@@ -{base},{removed} +{current},{added} @@")
 }
 
-fn code_prefix(pointer: &str, marker: char, line: ReviewLine, width: u16) -> String {
+pub(super) fn code_prefix(pointer: &str, marker: char, line: ReviewLine, width: u16) -> String {
     let number = |value: Option<u32>| value.map_or_else(String::new, |line| (line + 1).to_string());
     let before = number(line.base);
     let current = number(line.current);
@@ -330,12 +330,13 @@ fn code_prefix(pointer: &str, marker: char, line: ReviewLine, width: u16) -> Str
 fn code_spans(
     app: &App,
     file: &File,
-    row: ReviewLine,
-    side: Side,
+    source: (ReviewLine, Side),
     mut prefix: String,
     style: Style,
     width: u16,
+    selected: bool,
 ) -> Vec<Span<'static>> {
+    let (row, side) = source;
     let number = match side {
         Side::Base => row.base,
         Side::Current => row.current,
@@ -358,14 +359,34 @@ fn code_spans(
         .map_or(0, |bytes| bytes.start);
     let terminated = source.ends_with('\n');
     let text = source.strip_suffix('\n').unwrap_or(source);
+    let code_width = width.saturating_sub(prefix.chars().count() as u16);
+    let left = app.carets.review.left(
+        app.source_line_in(Pane::Main).unwrap_or_default(),
+        code_width,
+    );
     let mut spans = vec![Span::styled(prefix, style)];
-    spans.extend(super::syntax::source_spans(
+    spans.extend(super::syntax::caret_spans(
         app,
         text,
         start,
         file.syntax(side),
         style,
-        width,
+        super::syntax::SourceViewport {
+            width: code_width,
+            left,
+            caret: (selected && app.focus == Pane::Main && app.modal.is_none())
+                .then(|| app.caret_byte(Pane::Main)),
+            key: crate::app::caret::LineKey {
+                pane: Pane::Main,
+                path: if side == Side::Base {
+                    file.renamed_from.as_ref().unwrap_or(&file.path).clone()
+                } else {
+                    file.path.clone()
+                },
+                side,
+                line: number as usize,
+            },
+        },
     ));
     if !terminated && text.char_indices().nth(usize::from(width) * 2).is_none() {
         spans.push(Span::styled(" [no newline]", style));
@@ -553,13 +574,48 @@ mod tests {
     }
 
     #[test]
+    fn source_caret_flash_and_visual_yank_are_character_exact() {
+        let mut app = App::new("/demo", 94, 14);
+        load(
+            &mut app,
+            vec![change("source.rs", "old\n", "alpha beta beta 東京\n")],
+        );
+        keys(&mut app, "]cjj");
+        assert_eq!(selected(&app), Some("alpha beta beta 東京\n"));
+        keys(&mut app, "w");
+        assert_eq!(app.caret_byte(Pane::Main), 6);
+        keys(&mut app, "v2l");
+        assert!(app.exact_visual());
+        let update = app.handle(Event::Key(KeyEvent::new(
+            KeyCode::Char('y'),
+            KeyModifiers::NONE,
+        )));
+        assert_eq!(update, crate::app::Update::Yank("bet".into()));
+        keys(&mut app, "0fb");
+        assert_eq!(app.caret_byte(Pane::Main), 6);
+        assert!(render(&app, 94, 14).contains("Flash"));
+        keys(&mut app, "a");
+        assert_eq!(app.caret_byte(Pane::Main), 11);
+        keys(&mut app, "w");
+        assert_eq!(app.caret_byte(Pane::Main), 16);
+        keys(&mut app, "l");
+        assert_eq!(app.caret_byte(Pane::Main), 19);
+        keys(&mut app, "0  beta");
+        assert!(render(&app, 94, 14).contains("Flash"));
+        keys(&mut app, "a");
+        assert_eq!(app.caret_byte(Pane::Main), 6);
+        keys(&mut app, " dv");
+        assert_eq!(app.caret_byte(Pane::Main), 6);
+    }
+
+    #[test]
     fn paired_projection_keeps_the_source_side_through_switches_and_resize() {
         let mut app = App::new("/demo", 94, 14);
         load(&mut app, sample());
         keys(&mut app, "]cjj");
         let historical = app.review.cursor();
         assert_eq!(selected(&app), Some("old λ\n"));
-        keys(&mut app, "v");
+        keys(&mut app, " dv");
         assert!(app.review.paired());
         assert_eq!(app.review.cursor(), historical);
         let paired = render(&app, 94, 14);
@@ -567,7 +623,7 @@ mod tests {
             &paired,
             include_str!("../../tests/fixtures/review/paired.txt"),
         );
-        keys(&mut app, "l");
+        keys(&mut app, "gl");
         let current = app.review.cursor();
         assert_eq!(selected(&app), Some("новая 東京\n"));
         assert_ne!(historical, current);
@@ -576,17 +632,17 @@ mod tests {
             app.review.source_range(&view.review).unwrap().1,
             Side::Current
         );
-        keys(&mut app, "v");
+        keys(&mut app, " dv");
         assert!(!app.review.paired());
         assert_eq!(app.review.cursor(), current);
-        keys(&mut app, "v");
+        keys(&mut app, " dv");
         app.handle(Event::Resize(52, 14));
         assert!(render(&app, 52, 14).contains("Unified"));
         assert_eq!(app.review.cursor(), current);
         app.handle(Event::Resize(94, 14));
         assert!(app.review.paired());
         assert_eq!(app.review.cursor(), current);
-        keys(&mut app, "h");
+        keys(&mut app, "gh");
         assert_eq!(app.review.cursor(), historical);
     }
 
@@ -623,7 +679,7 @@ mod tests {
             },
             attached: Some(location),
         });
-        keys(&mut app, "]cjjve");
+        keys(&mut app, "]cjj dv e");
         assert_eq!(app.focus, Pane::Sidebar);
         named(&mut app, "toggle_context");
         named(&mut app, "toggle_drawer");
@@ -699,7 +755,7 @@ mod tests {
         assert!(!screen.contains("doc-000"));
         named(&mut app, "risk_resort");
         assert_eq!(app.review.cursor(), cursor);
-        keys(&mut app, "v");
+        keys(&mut app, " dv");
         assert_eq!(app.review.cursor(), cursor);
         named(&mut app, "review_all");
         assert_eq!(app.review.cursor(), cursor);
@@ -719,7 +775,7 @@ mod tests {
         );
         keys(&mut app, "]cjj");
         assert_eq!(selected(&app), Some("old λ\n"));
-        keys(&mut app, "fza");
+        keys(&mut app, " dfza");
         assert_eq!(selected(&app), Some("old λ\n"));
         snapshot(
             &render(&app, 58, 14),
@@ -732,7 +788,7 @@ mod tests {
             &render(&app, 20, 10),
             include_str!("../../tests/fixtures/review/narrow.txt"),
         );
-        keys(&mut app, "fzm");
+        keys(&mut app, " dfzm");
         let folded = render(&app, 20, 10);
         assert!(folded.contains("beta.bin"));
         assert!(!folded.contains("old λ"));
@@ -764,7 +820,7 @@ mod tests {
         assert!(app.review.in_selection(cursor, &original_file));
         app.review.restore_cursor(cursor, 7);
         app.review.clear_selection();
-        keys(&mut app, "e");
+        keys(&mut app, " e");
         assert_eq!(selected(&app), Some("selected λ\n"));
         key(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
         let shifted = format!("intro a\nintro b\n{after}");

@@ -110,6 +110,11 @@ impl Source {
         Some(self.starts[line] + text.len())
     }
 
+    pub(super) fn line_byte(&self, position: Position, encoding: Encoding) -> Option<usize> {
+        self.byte_offset(position, encoding)?
+            .checked_sub(*self.starts.get(position.line as usize)?)
+    }
+
     pub(super) fn valid_range(&self, range: Range, encoding: Encoding) -> bool {
         self.byte_offset(range.start, encoding)
             .zip(self.byte_offset(range.end, encoding))

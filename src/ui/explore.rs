@@ -6,9 +6,18 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::{app::App, vcs::display_path};
+use crate::{
+    app::{App, Hit, HitMap, Pane},
+    vcs::display_path,
+};
 
-pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> {
+pub(super) fn lines(
+    app: &App,
+    width: u16,
+    height: usize,
+    area: ratatui::layout::Rect,
+    hits: &mut HitMap,
+) -> Vec<Line<'static>> {
     let source = &app.explore;
     let Some(document) = &source.document else {
         return vec![
@@ -44,7 +53,22 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     let rows = height.saturating_sub(2);
     let range = source.selection_range();
     let number_width = document.len().to_string().len();
-    for index in source.visible_lines(rows) {
+    let code_width = width.saturating_sub(number_width as u16 + 4);
+    let left = app
+        .carets
+        .explore
+        .left(document.line(source.line), code_width);
+    for (row_index, index) in source.visible_lines(rows).enumerate() {
+        let code_start = area.x + 1 + number_width as u16 + 4;
+        hits.insert(
+            ratatui::layout::Rect::new(code_start, area.y + 3 + row_index as u16, code_width, 1),
+            Hit::Source {
+                row: crate::app::caret::SourceRow::Explore(index),
+                side: None,
+                left,
+                code_start,
+            },
+        );
         let marker = if index == source.line { "›" } else { " " };
         let separator = if app
             .diagnostic_at(&document.path, document.identity(), index)
@@ -59,21 +83,32 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
             .line(index)
             .strip_suffix('\n')
             .unwrap_or_else(|| document.line(index));
-        let style = if index == source.line
-            || range.is_some_and(|(first, last)| (first..=last).contains(&index))
+        let style = if !app.exact_visual()
+            && range.is_some_and(|(first, last)| (first..=last).contains(&index))
         {
             Style::new().add_modifier(Modifier::REVERSED)
         } else {
             Style::new()
         };
         let mut spans = vec![Span::styled(row, style)];
-        spans.extend(super::syntax::source_spans(
+        spans.extend(super::syntax::caret_spans(
             app,
             text,
             document.line_start(index),
             document.syntax.as_deref(),
             style,
-            width,
+            super::syntax::SourceViewport {
+                width: code_width,
+                left,
+                caret: (index == source.line && app.focus == Pane::Main && app.modal.is_none())
+                    .then(|| app.caret_byte(Pane::Main)),
+                key: crate::app::caret::LineKey {
+                    pane: Pane::Main,
+                    path: document.path.clone(),
+                    side: crate::review::Side::Current,
+                    line: index,
+                },
+            },
         ));
         if let Some(count) = source.folded_lines(index) {
             spans.push(Span::styled(format!(" · {count} lines folded"), style));

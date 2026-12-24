@@ -338,7 +338,7 @@ fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
             .local_flags
             .contains(LocalFlags::ICANON)
     );
-    terminal.send(b"e")?;
+    terminal.send(b" e")?;
     terminal.expect(b"Sidebar", 0)?;
     let after = terminal.output.len();
     terminal.resize(42, 10)?;
@@ -978,8 +978,8 @@ fn foreground_editor_records_observed_changes_with_a_concurrent_writer() -> io::
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(&head.as_bytes()[..12], 0)?;
     terminal.send(b":open design.md\r")?;
-    terminal.expect(b"EDITOR_WINDOW_START", 0)?;
-    terminal.send(b"E")?;
+    terminal.expect_visible("EDITOR_WINDOW_START")?;
+    terminal.send(b" E")?;
     let deadline = Instant::now() + WAIT;
     while !ready.exists() {
         assert!(
@@ -1050,7 +1050,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"implementation_fixture", 0)?;
     terminal.send(b":open design.md\r")?;
-    terminal.expect(b"ORIGINAL_SECTION", 0)?;
+    terminal.expect_visible("ORIGINAL_SECTION")?;
     let after = terminal.output.len();
     terminal.send(b"cCHECK_DIRECTIVE\r")?;
     terminal.expect(b"saved", after)?;
@@ -1093,7 +1093,8 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.send(b"\x1br")?;
     terminal.expect(b"Resolved", after)?;
     terminal.send(b"q:open design.md\r")?;
-    terminal.expect(b"REWRITTEN_SECTION", after)?;
+    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("REWRITTEN_SECTION")?;
     let after = terminal.output.len();
     terminal.send(format!(":directive_reattach {id}\r").as_bytes())?;
     terminal.expect(b"attached", after)?;
@@ -1101,7 +1102,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     fs::write(root.join("implementation.rs"), "NEW_IMPLEMENTATION\n")?;
     terminal.expect(b"FS", after)?;
     terminal.send(b"Rr")?;
-    terminal.expect(b"NEW_IMPLEMENTATION", after)?;
+    terminal.expect_visible("NEW_IMPLEMENTATION")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
@@ -1158,7 +1159,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     terminal.resize(68, 25)?;
     terminal.expect(b"changed", 0)?;
     terminal.send(b"R fnotes\r")?;
-    terminal.expect(b"PIN_SOURCE_FIRST", 0)?;
+    terminal.expect_visible("PIN_SOURCE_FIRST")?;
 
     let after = terminal.output.len();
     terminal.send(b"Vjp:basket\r")?;
@@ -1167,11 +1168,10 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     let after = terminal.output.len();
     terminal.send(b"R")?;
     terminal.expect(b"changed", after)?;
-    let after = terminal.output.len();
     terminal.send(b"\x0f")?;
-    terminal.expect(b"PIN_SOURCE_SECOND", after)?;
+    terminal.expect_visible("PIN_SOURCE_SECOND")?;
     let after = terminal.output.len();
-    terminal.send(b"E")?;
+    terminal.send(b" E")?;
     terminal.expect(b"exited", after)?;
     assert_eq!(
         fs::read_to_string(&editor_args)?
@@ -1206,7 +1206,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     terminal.send(b":basket\r")?;
     terminal.expect("draft.txt:1–2".as_bytes(), 0)?;
     terminal.send(b"\r")?;
-    terminal.expect(b"PIN_SOURCE_FIRST", 0)?;
+    terminal.expect_visible("PIN_SOURCE_FIRST")?;
     fs::remove_file(&path)?;
     let after = terminal.output.len();
     terminal.send(b"r")?;
@@ -1819,7 +1819,7 @@ settings = config(editor = editor(module = "editor.star", profiles = ["terminal-
                 r#"
 api_version = 1
 def open_editor(location, context):
-    if location["relative_path"] != "file name.rs" or location["line"] != 2 or location["column"] != None:
+    if location["relative_path"] != "file name.rs" or location["line"] != 2 or location["column"] != 1:
         fail("wrong editor location")
     return {{"mode": "{mode}", "profile": "terminal-editor", "destination": "{destination}",
         "args": {{"behavior": "{behavior}"}}}}
@@ -1840,7 +1840,7 @@ def open_editor(location, context):
     terminal.send(b":open \"file name.rs\"\r")?;
     terminal.expect(b"editor_line", 0)?;
     let after = terminal.output.len();
-    terminal.send(b"jE")?;
+    terminal.send(b"j E")?;
     let deadline = Instant::now() + WAIT;
     while !ready.exists() {
         assert!(Instant::now() < deadline, "editor profile did not start");
@@ -1859,20 +1859,20 @@ def open_editor(location, context):
 
     recipe("foreground", "foreground", "Foreground fixture")?;
     let after = terminal.output.len();
-    terminal.send(b"E")?;
+    terminal.send(b" E")?;
     terminal.expect(LEAVE_SCREEN, after)?;
     terminal.expect(ENTER_SCREEN, after)?;
     assert_eq!(fs::read_to_string(&log)?.lines().count(), 6);
 
     recipe("foreground", "fail", "Foreground fixture")?;
     let after = terminal.output.len();
-    terminal.send(b"E")?;
+    terminal.send(b" E")?;
     terminal.expect(b"exited", after)?;
     assert_eq!(fs::read_to_string(&log)?.lines().count(), 9);
 
     recipe("detached", "fail", "")?;
     let after = terminal.output.len();
-    terminal.send(b"E")?;
+    terminal.send(b" E")?;
     terminal.expect(b"Invalid", after)?;
     assert_eq!(fs::read_to_string(&log)?.lines().count(), 9);
     terminal.send(b"\x03")?;
@@ -1964,9 +1964,8 @@ settings = config(
         assert!(Instant::now() < deadline, "source pin was not saved");
         terminal.receive(Duration::from_millis(20))?;
     }
-    let after = terminal.output.len();
     terminal.send(b":open later\r")?;
-    terminal.expect(b"absent at selected base", after)?;
+    terminal.expect_visible("absent at selected base")?;
     terminal.send(b"p")?;
     let deadline = Instant::now() + WAIT;
     while !original
@@ -2148,7 +2147,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     terminal.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
     terminal.send(b":open pin.txt\r")?;
-    terminal.expect(b"DIRECTORY_PIN", 0)?;
+    terminal.expect_visible("DIRECTORY_PIN")?;
     terminal.send(b"p")?;
     let deadline = Instant::now() + WAIT;
     while !store
@@ -2204,7 +2203,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     terminal.send(format!(":open_folder \"{}\"\r", other.display()).as_bytes())?;
     terminal.expect(b"Create a checkpoint", after)?;
     terminal.send(b":open other.txt\r")?;
-    terminal.expect(b"OTHER_FOLDER_FILE", after)?;
+    terminal.expect_visible("OTHER_FOLDER_FILE")?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
     let mut terminal = Pty::spawn(&mut command, false)?;
@@ -2519,7 +2518,7 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
     command.current_dir(&root).env("XDG_STATE_HOME", &state);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CURRENT_SOURCE", 0)?;
-    terminal.send(b"]cjv:context_file design.md\r")?;
+    terminal.send(b"]cj dv:context_file design.md\r")?;
     terminal.expect(b"ADJACENT_DESIGN", 0)?;
     terminal.send(b"qcCHECK_HISTORICAL_LINE\r")?;
     let deadline = Instant::now() + WAIT;
@@ -2639,11 +2638,10 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
         .remove(0);
     assert_eq!(pin.location.range, Some(LineRange { start: 3, end: 16 }));
     terminal.send(b"zaza")?;
-    let after = terminal.output.len();
     terminal.send(b":open references.md\r")?;
-    terminal.expect(b"REFERENCES", after)?;
+    terminal.expect_visible("REFERENCES")?;
     let after = terminal.output.len();
-    terminal.send(b"Ggd")?;
+    terminal.send(b"G0wgd")?;
     terminal.expect(b"VISU", after)?;
     terminal.send(b" McSPEC_KEEP_CONTRACT\r")?;
     let deadline = Instant::now() + WAIT;
@@ -2697,7 +2695,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     let after = terminal.output.len();
     terminal.send(b"R\t")?;
     terminal.expect(b"Checkpoint", after)?;
-    terminal.expect(b"AGENT_REVISED_CONTRACT", after)?;
+    terminal.expect_visible("AGENT_REVISED_CONTRACT")?;
     let checkpoint = after + position(&terminal.output[after..], b"Checkpoint").unwrap();
     assert!(position(&terminal.output[checkpoint..], b"OTHER_NEW_RULE").is_none());
     let after = terminal.output.len();
@@ -2989,7 +2987,7 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     let state = area.path().join("state");
     fs::create_dir(&root)?;
     fixture_git(&root, &["init", "--initial-branch=main"])?;
-    fs::write(root.join("source.c"), "first();\nsecond();\n")?;
+    fs::write(root.join("source.c"), "first();\nfirst(); second();\n")?;
     fixture_git(&root, &["add", "source.c"])?;
     fixture_git(&root, &["commit", "-m", "source"])?;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
@@ -3029,7 +3027,7 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     terminal.send(b"\r")?;
     terminal.expect(b"ready", before)?;
     let before = terminal.output.len();
-    terminal.send(b"jK")?;
+    terminal.send(b"j2wK")?;
     terminal.expect(b"MOCK_HOVER", before)?;
     terminal.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
@@ -3055,7 +3053,15 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     }
     terminal.send(b"\x03")?;
     terminal.finish(true)?;
-    assert!(fs::read_to_string(log)?.contains("shutdown"));
+    let records = fs::read_to_string(log)?;
+    assert!(records.contains("shutdown"));
+    assert!(
+        records
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .any(|record| record["definition"] == serde_json::json!({"line": 1, "character": 9})),
+        "{records}"
+    );
     terminal.restored()
 }
 

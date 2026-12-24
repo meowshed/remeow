@@ -17,6 +17,12 @@ use crate::{
 
 impl App {
     pub(crate) fn command_available(&self, command: Command) -> bool {
+        if super::caret::is_motion(command) {
+            return self.caret_context()
+                && (!matches!(command, Command::VisualSwap | Command::VisualYank)
+                    || self.exact_visual());
+        }
+
         if command == Command::Quit || command == Command::Cancel {
             return true;
         }
@@ -145,6 +151,9 @@ impl App {
                     || self.review.can_accept(&view.review, action));
         }
         match command {
+            Command::InnerWord | Command::OuterWord => {
+                self.mode == Mode::Visual && self.source_line_in(self.focus).is_some()
+            }
             Command::InnerFunction
             | Command::OuterFunction
             | Command::InnerHunk
@@ -264,6 +273,50 @@ impl App {
     }
 
     pub(super) fn invoke(&mut self, action: Invocation) -> Update {
+        let count = self.carets.count.take();
+        if self.action_available(&action)
+            && let Some(update) = self.caret_action(action.command, count)
+        {
+            self.sync_selection();
+            if action.command == Command::VisualYank
+                && let Some(origin) = self.carets.remote.take()
+            {
+                self.go_address(&origin);
+            }
+            self.hits = HitMap::default();
+            return update;
+        }
+        let repeatable = self.caret_context()
+            && matches!(
+                action.command,
+                Command::ReviewUp
+                    | Command::ReviewDown
+                    | Command::ReviewHalfUp
+                    | Command::ReviewHalfDown
+            );
+        let had_modal = self.modal.is_some();
+        let mut update = self.invoke_once(action.clone());
+        if repeatable {
+            for _ in 1..count.unwrap_or(1) {
+                update = self.invoke_once(action.clone());
+            }
+        }
+        self.sync_selection();
+        if self.modal.is_none()
+            && (had_modal
+                || matches!(
+                    action.command,
+                    Command::Directive | Command::Pin | Command::Cancel
+                ))
+            && let Some(origin) = self.carets.remote.take()
+        {
+            self.clear_exact_selection();
+            self.go_address(&origin);
+        }
+        update
+    }
+
+    pub(super) fn invoke_once(&mut self, action: Invocation) -> Update {
         if !self.action_available(&action) {
             return Update::Unchanged;
         }
@@ -501,6 +554,7 @@ impl App {
                 return Update::Repository(RepositoryRequest::Base(value));
             }
             (Command::Visual, _) => {
+                self.carets.selection = None;
                 self.mode = match self.mode {
                     Mode::Normal => Mode::Visual,
                     Mode::Visual => Mode::Normal,
@@ -508,6 +562,9 @@ impl App {
                 self.review.clear_selection();
             }
             (Command::Zoom, _) => self.zoom = !self.zoom,
+            (Command::InnerWord | Command::OuterWord, _) => {
+                self.select_word(command == Command::OuterWord);
+            }
             (
                 Command::InnerFunction
                 | Command::OuterFunction
@@ -516,12 +573,18 @@ impl App {
                 _,
             ) => {
                 let around = matches!(command, Command::OuterFunction | Command::OuterHunk);
+                self.carets.selection = None;
                 if self.explore.mode == super::explore::MajorMode::Explore {
                     self.select_explore_object(around);
                 } else if let Some(view) = &self.repository {
                     let function =
                         matches!(command, Command::InnerFunction | Command::OuterFunction);
-                    self.review.select_object(&view.review, function, around);
+                    self.review.select_object(
+                        &view.review,
+                        function,
+                        around,
+                        self.caret_byte(Pane::Main),
+                    );
                 }
             }
             (Command::ReviewProjection, _) => self.paired_requested = !self.paired_requested,
@@ -641,9 +704,7 @@ impl App {
 
     fn close(&mut self, quit: bool) -> Update {
         if self.mode == Mode::Visual {
-            self.mode = Mode::Normal;
-            self.review.clear_selection();
-            self.explore.selection = None;
+            self.clear_exact_selection();
         } else if self.focus != Pane::Main {
             self.toggle(self.focus);
         } else if self.zoom {

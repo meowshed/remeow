@@ -45,11 +45,11 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
   selection and `p` toggles a pin for those lines. Leader `p` or `:basket`
   opens the saved basket. Use `j/k` to select, Enter to open an active pin,
   and `x` to remove it. Pins survive a restart and stay isolated by worktree.
-- `E` opens the current source location in `VISUAL`, `EDITOR`, or `vi`
-  in that order. The editor receives the configured arguments, a `+LINE`
+- `Leader E` opens the current source location in `VISUAL`, `EDITOR`, or `vi`
+  in that order. The editor receives the configured arguments, a source-position
   argument and the absolute file path. The TUI resumes and rereads the
   working source or comparison when the editor exits. From a historical
-  review line, `E` asks to open the corresponding current source first.
+  review line, `Leader E` asks to open the corresponding current source first.
 
 ## Failure paths
 

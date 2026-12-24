@@ -34,7 +34,7 @@ Raw and formatted views preserve line breaks and source numbering.
 | Preview acceptance of changes in the current Review section | Leader `A` or `:accept_section`          |
 | Follow a reference on the current line                      | `gd` for the main pane, `gD` for Context |
 
-Use `c` to annotate a source line or selection, and `E` to open the
+Use `c` to annotate a source line or selection, and `Leader E` to open the
 source in the external editor. Open a spec beside a code diff with
 `:context_file PATH`. Use `S` to preview and publish the task or review,
 then `Tab` to inspect the filesystem changes since that handoff.

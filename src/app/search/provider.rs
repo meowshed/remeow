@@ -66,12 +66,14 @@ pub(crate) enum Location {
     Live {
         path: PathBuf,
         line: Option<usize>,
+        byte: usize,
         identity: Option<blake3::Hash>,
     },
     Diff {
         file: Arc<File>,
         side: Side,
         line: usize,
+        byte: usize,
         cursor: Cursor,
         version: WorkspaceVersion,
     },
@@ -274,6 +276,7 @@ impl Query {
                 Location::Live {
                     path: self.files[index].clone(),
                     line: None,
+                    byte: 0,
                     identity: None,
                 },
                 "",
@@ -338,12 +341,13 @@ impl Query {
                 if cancel.is_cancelled() {
                     return Ok(());
                 }
-                if pattern.is_match(content) {
+                if let Some(found) = pattern.find(content) {
                     let identity = *identity.get_or_insert_with(|| blake3::hash(&raw));
                     if !output.push(
                         Location::Live {
                             path: path.clone(),
                             line: Some(line),
+                            byte: found.start(),
                             identity: Some(identity),
                         },
                         content,
@@ -380,12 +384,13 @@ impl Query {
                         .source_line(side, line)
                         .unwrap_or_default()
                         .trim_end_matches(['\r', '\n']);
-                    if pattern.is_match(content)
+                    if let Some(found) = pattern.find(content)
                         && !output.push(
                             Location::Diff {
                                 file: Arc::clone(file),
                                 side,
                                 line: line as usize,
+                                byte: found.start(),
                                 cursor: Cursor {
                                     file: index,
                                     row: Row::Line(hunk_index, line_index),
@@ -519,7 +524,7 @@ mod tests {
             ]
         );
         assert!(
-            matches!(&rows[0].location, Location::Live { path, line: Some(0), identity: Some(_) } if *path == unusual)
+            matches!(&rows[0].location, Location::Live { path, line: Some(0), identity: Some(_), .. } if *path == unusual)
         );
 
         let (_temp, mut query, _) = fixture();

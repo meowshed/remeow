@@ -10,9 +10,9 @@ states: [REQ-0014]
 
 ## Scope
 
-Review opens as a continuous unified stream. Press `v` to see the same
+Review opens as a continuous unified stream. Press `Leader d v` to see the same
 comparison side by side. The selected path, hunk and source line survive
-the switch. `f` restricts either projection to the current file.
+the switch. `Leader d f` restricts either projection to the current file.
 
 ## Boundary
 
@@ -24,13 +24,13 @@ represents current disk content.
 
 ## Behaviour
 
-In the split projection, move up and down by visual row. Use `h` and
-`l` to select the historical or current column. Mouse clicks choose
+In the split projection, move up and down by visual row. Use `gh` and
+`gl` to select the historical or current column. Mouse clicks choose
 a source cell. A drag across one column selects a range on that side.
 The selected source side is used for directive capture, context and
 the external editor destination.
 
-- `e` opens the file sidebar in review order. It shows review status
+- `Leader e` opens the file sidebar in review order. It shows review status
   and available risk information, with a shortcut to the context basket.
 - `Ctrl-w v` opens the current source location in the Context pane.
   `:context_file PATH` opens another file there without moving the main

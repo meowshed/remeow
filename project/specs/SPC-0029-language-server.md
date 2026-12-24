@@ -52,8 +52,9 @@ requests to edit the workspace or execute a command.
 | `]d` / `[d` | Jump to the next or previous diagnostic in the active source, with wraparound.              |
 | `:lsp_stop` | Stop the active connections and clear their diagnostics.                                    |
 
-When a row has several identifier tokens, a picker chooses the occurrence to
-send. Definitions and symbol results reuse source navigation and its jump
+The request uses the exact byte position under the focused source caret,
+converted to the negotiated encoding. Definitions and symbol results reuse
+source navigation and its jump
 history. Search results retain verified workspace paths and source
 fingerprints. Diagnostics appear as `!` in the current source gutter. A
 focused diagnostic is available in the status line. Reports require the

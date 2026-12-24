@@ -4,7 +4,10 @@
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
-use super::{App, Pane, Update};
+use super::{
+    App, Pane, Update,
+    caret::{Address, SourceRow},
+};
 use crate::config::{
     Command,
     invocation::{Argument, Invocation},
@@ -20,6 +23,12 @@ pub(crate) enum Hit {
         is_code: bool,
         fold: bool,
         side: Option<Side>,
+    },
+    Source {
+        row: SourceRow,
+        side: Option<Side>,
+        left: usize,
+        code_start: u16,
     },
     Action(Invocation),
     Occluded,
@@ -45,14 +54,38 @@ impl HitMap {
             .find_map(|(area, hit)| area.contains(point).then(|| hit.clone()))
     }
 
+    pub(super) fn visible_source(&self, row: SourceRow, side: Side, column: usize) -> Option<bool> {
+        self.targets.iter().find_map(|(rect, hit)| match hit {
+            Hit::Source {
+                row: target,
+                side: target_side,
+                left,
+                code_start,
+            } if *target == row && target_side.is_none_or(|value| value == side) => {
+                let width = usize::from(rect.right().saturating_sub(*code_start));
+                Some((*left..left + width).contains(&column))
+            }
+            _ => None,
+        })
+    }
+
     pub(super) fn clear_review_rows(&mut self) {
-        self.targets
-            .retain(|(_, hit)| !matches!(hit, Hit::Review { .. }));
+        self.targets.retain(|(_, hit)| {
+            !matches!(
+                hit,
+                Hit::Review { .. }
+                    | Hit::Source {
+                        row: SourceRow::Review(_),
+                        ..
+                    }
+            )
+        });
     }
 }
 
 pub(super) enum Drag {
     Source(usize, Option<Side>),
+    Text(Address),
     Divider(Pane, Rect),
 }
 
@@ -75,7 +108,7 @@ impl App {
                 self.drag = None;
                 Update::Unchanged
             }
-            MouseEventKind::Drag(MouseButton::Left) => match self.drag {
+            MouseEventKind::Drag(MouseButton::Left) => match &self.drag {
                 Some(Drag::Source(start, side)) => {
                     if let Some(Hit::Review {
                         row: end,
@@ -83,12 +116,32 @@ impl App {
                         side: target,
                         ..
                     }) = hit
-                        && target == side
+                        && target == *side
                     {
                         self.invoke(Invocation {
                             command: Command::ReviewRange,
-                            argument: Argument::Range(start, end),
+                            argument: Argument::Range(*start, end),
                         })
+                    } else {
+                        Update::Unchanged
+                    }
+                }
+                Some(Drag::Text(anchor)) => {
+                    let anchor = anchor.clone();
+                    if let Some(Hit::Source {
+                        row,
+                        side,
+                        left,
+                        code_start,
+                    }) = hit
+                        && let Some(address) = self.mouse_address(
+                            row,
+                            side,
+                            left + usize::from(column.saturating_sub(code_start)),
+                        )
+                        && self.mouse_select(anchor, &address)
+                    {
+                        Update::Redraw
                     } else {
                         Update::Unchanged
                     }
@@ -125,6 +178,25 @@ impl App {
                         self.drag = Some(Drag::Divider(pane, area));
                         Update::Unchanged
                     }
+                    Some(Hit::Source {
+                        row,
+                        side,
+                        left,
+                        code_start,
+                    }) => {
+                        if let Some(address) = self.mouse_address(
+                            row,
+                            side,
+                            left + usize::from(column.saturating_sub(code_start)),
+                        ) {
+                            self.clear_exact_selection();
+                            self.go_address(&address);
+                            self.drag = Some(Drag::Text(address));
+                            Update::Redraw
+                        } else {
+                            Update::Unchanged
+                        }
+                    }
                     Some(Hit::Review {
                         row,
                         is_code,
@@ -156,7 +228,17 @@ impl App {
                 }
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-                if matches!(hit, Some(Hit::Review { .. } | Hit::Pane(Pane::Main))) =>
+                if matches!(
+                    hit,
+                    Some(
+                        Hit::Review { .. }
+                            | Hit::Source {
+                                row: SourceRow::Review(_),
+                                ..
+                            }
+                            | Hit::Pane(Pane::Main)
+                    )
+                ) =>
             {
                 let direction = if kind == MouseEventKind::ScrollUp {
                     -1
