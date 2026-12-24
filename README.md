@@ -15,7 +15,10 @@ confirm the preview. The checked-in configuration also enables Nerd Fonts
 icons. With a Nerd Font Mono selected in your terminal, set
 `theme = theme(nerd_fonts = True)` in a Starlark `config()` to enable icons
 in other projects. The built-in setting is `False`.
-Press `?` for key help and `q` to exit from the main pane.
+Press `?` or F1 for the searchable action palette and `q` to exit from
+the main pane. Type `/` in the palette to search; Enter runs an action or
+opens its argument prompt. Optional extra hints can be disabled with
+`keymap(context_hints = False)`.
 In a Git worktree, use `:base REV` to pick a base, `:refresh` to update the
 comparison, and `:worktrees` to switch between existing worktrees.
 In the unified review stream, use `]c` / `[c` to move between hunks, `Leader d f` to

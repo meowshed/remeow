@@ -378,6 +378,7 @@ struct Builder {
     settings: Settings,
     leader: String,
     hint_delay_ms: u16,
+    context_hints: bool,
     chord_timeout_ms: Option<u16>,
     bindings: BTreeMap<String, Option<String>>,
 }
@@ -397,6 +398,7 @@ impl Default for Builder {
             "theme.diff_removed",
             "keymap.leader",
             "keymap.hint_delay_ms",
+            "keymap.context_hints",
             "keymap.chord_timeout_ms",
             "mouse.capture",
             "mouse.scroll_lines",
@@ -414,6 +416,7 @@ impl Default for Builder {
         Self {
             leader: settings.keymap.leader.clone(),
             hint_delay_ms: settings.keymap.hint_delay_ms,
+            context_hints: settings.keymap.context_hints,
             chord_timeout_ms: settings.keymap.chord_timeout_ms,
             settings,
             bindings: BTreeMap::new(),
@@ -462,6 +465,10 @@ impl Builder {
             if let Some(delay) = keymap.hint_delay_ms {
                 self.hint_delay_ms = delay;
                 self.origin("keymap.hint_delay_ms", &key_origin);
+            }
+            if let Some(hints) = keymap.context_hints {
+                self.context_hints = hints;
+                self.origin("keymap.context_hints", &key_origin);
             }
             if let Some(timeout) = keymap.chord_timeout_ms {
                 self.chord_timeout_ms = Some(timeout);
@@ -618,6 +625,7 @@ impl Builder {
             }
         })?;
         self.settings.check_profiles()?;
+        self.settings.keymap.context_hints = self.context_hints;
         Ok(self.settings)
     }
 }
@@ -762,6 +770,7 @@ impl Settings {
             "keymap": {
                 "leader": self.keymap.leader,
                 "hint_delay_ms": self.keymap.hint_delay_ms,
+                "context_hints": self.keymap.context_hints,
                 "chord_timeout_ms": self.keymap.chord_timeout_ms,
                 "bindings": self.keymap.invocations().map(|(key, command)| (key, command.to_string())).collect::<BTreeMap<_, _>>(),
             },

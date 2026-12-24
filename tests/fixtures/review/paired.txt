@@ -11,4 +11,4 @@
 │   Base: absent · Current: binary (3 bytes)                                                 │
 │                                                                                            │
 └────────────────────────────────────────────────────────────────────────────────────────────┘
-NORMAL  Main  ? help                                                           [Connect agent]
+NORMAL  Main:base  ? help                                                      [Connect agent]

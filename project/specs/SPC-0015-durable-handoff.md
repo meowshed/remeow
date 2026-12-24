@@ -30,8 +30,7 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
 
 - Press `S` from Explore or Review. Add a goal and select context pins
   and directives. Enter previews the queue recipient and packet.
-  Press Enter or Ctrl-`s` again to publish. Escape closes the draft or
-  preview. The packet gets its snapshot ID during publication. With a
+  Press Enter or Ctrl-`s` again to publish. Escape from preview returns to the draft; closing a modified draft requires confirmation. The packet gets its snapshot ID during publication. With a
   configured lifecycle `review_wake_profile`, the TUI can request a
   notification for the recorded binding after publication. The preview
   identifies this action when the binding has a saved observation.

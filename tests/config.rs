@@ -45,6 +45,7 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
     fs::create_dir_all(workspace.join(".remeow")).unwrap();
     let defaults = json(&cli(&user, &workspace, &["config", "show"]));
     assert_eq!(defaults["keymap"]["leader"], "Space");
+    assert_eq!(defaults["keymap"]["context_hints"], true);
     assert_eq!(defaults["theme"]["nerd_fonts"], false);
     assert_eq!(
         defaults["provenance"]["theme.active_border"]["layer"],
@@ -55,7 +56,7 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
         r##"
 settings = config(
     theme = theme(active_border = ["#AABBCC", "blue"], nerd_fonts = True),
-    keymap = keymap(leader = ";", bindings = {"<Leader> h": "help"}),
+    keymap = keymap(leader = ";", context_hints = False, bindings = {"<Leader> h": "help"}),
     mouse_capture = True,
     language_servers = [language_server(
         id = "sample", argv = ["sh", "-c", "touch never-run"],
@@ -85,6 +86,11 @@ settings = config(
     let output = cli(&user, &workspace, &["config", "show"]);
     let regular = json(&output);
     assert_eq!(regular["keymap"]["bindings"]["; h"], "help");
+    assert_eq!(regular["keymap"]["context_hints"], false);
+    assert_eq!(
+        regular["provenance"]["keymap.context_hints"]["layer"],
+        "user"
+    );
     assert_eq!(regular["theme"]["active_border"]["color"], "#AABBCC");
     assert_eq!(regular["theme"]["nerd_fonts"], true);
     assert_eq!(regular["language_servers"]["sample"]["layer"], "user");

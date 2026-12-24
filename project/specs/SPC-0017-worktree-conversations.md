@@ -15,7 +15,7 @@ session's code threads. The list identifies each thread and shows unread
 agent messages. The status bar opens the same list. Enter opens a thread.
 `:thread general` and `:thread ID` open one directly. Press Enter in a
 directive's history to open its conversation. Esc returns to the current
-code view. Each worktree has its own General thread and review history.
+code view. Closing an unsent reply requires a discard decision and keeps the conversation accessible. Each worktree has its own General thread and review history.
 
 Press `c` in a conversation to compose, Alt-Enter to insert a newline and
 Enter to queue the message. The sender sees the active recipient before

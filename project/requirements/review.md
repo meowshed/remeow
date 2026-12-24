@@ -200,3 +200,22 @@ associated receipts and recovery actions.
 
 Verification and scope are specified in
 [#210](https://github.com/meowshed/remeow/issues/210).
+
+## REQ-0065
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#217](https://github.com/meowshed/remeow/issues/217)
+- tests: [src/app/tests.rs, tests/shell.rs, tests/config.rs, tests/pty.rs]
+
+ReMeow MUST expose searchable, executable contextual actions with effective
+key bindings, argument entry, and capability explanations. First-use actions
+MUST be reachable from empty workspace views through keyboard and pointer
+input. The current interaction and source side MUST be identifiable. Escape
+MUST restore the previous temporary view and protect unsaved drafts with an
+explicit choice. Optional contextual hints MUST follow the layered keymap.
+
+Verification and scope are specified in
+[#217](https://github.com/meowshed/remeow/issues/217).

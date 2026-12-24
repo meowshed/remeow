@@ -7,6 +7,7 @@ mod auxiliary;
 mod conversations;
 mod dashboard;
 mod explore;
+mod help;
 mod icons;
 mod protections;
 mod review;
@@ -24,7 +25,7 @@ use ratatui::{
 };
 
 use crate::app::{
-    App, Hit, HitMap, Modal, Mode, Pane, Prompt, explore::MajorMode, handoff::Dialog, watch,
+    App, Hit, HitMap, Modal, Pane, Prompt, explore::MajorMode, handoff::Dialog, watch,
 };
 use crate::config::{
     Command,
@@ -52,19 +53,23 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let body = layout.body;
     let status = layout.status;
     draw_panes(frame, app, &layout, &mut hits);
-    let mode = match app.mode {
-        Mode::Normal => "NORMAL",
-        Mode::Visual => app.visual_mode_label(),
-    };
+    let mode = app.interaction_mode_label();
+    let focus_label = app.reading_focus_label();
+    let mut hints = vec![(
+        Command::Help,
+        format!("{} help", app.key_hint(Command::Help)),
+    )];
+    if status.width >= 100 {
+        hints.extend(app.reading_hints());
+    }
     let hint = if let Some(prefix) = app.chord_label() {
         format!("{prefix} … · Esc cancel")
     } else {
-        app.settings
-            .keymap
-            .bindings()
-            .filter(|(_, command)| *command == Command::Help)
-            .min_by_key(|(key, _)| key.len())
-            .map_or_else(String::new, |(key, _)| format!("{key} help"))
+        hints
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ")
     };
     let notice = app.notice_sources().next().map(|(_, text)| text);
     let protection = protections::activity(app);
@@ -85,27 +90,15 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         Some(watch::Status::Manual) => Some("FS watcher unavailable · manual refresh".into()),
         _ => None,
     };
-    if !layout.compact
+    // Hints use the same commands as the keyboard and only become pointer
+    // targets on an idle status line, without competing with live notices.
+    let show_hints = !layout.compact
         && fs.is_none()
         && selected_notice.is_none()
         && app.chord_label().is_none()
-        && !hint.is_empty()
-    {
-        let start = u16::try_from(Line::raw(format!("{mode}  {}  ", app.focus.label())).width())
-            .unwrap_or(u16::MAX);
-        hits.insert(
-            Rect::new(
-                status.x.saturating_add(start),
-                status.y,
-                status
-                    .width
-                    .saturating_sub(start)
-                    .min(u16::try_from(Line::raw(hint.as_str()).width()).unwrap_or(u16::MAX)),
-                status.height,
-            ),
-            Hit::Action(Invocation::plain(Command::Help)),
-        );
-    }
+        && app
+            .delivery_counts()
+            .is_none_or(|(_, failed, _)| failed == 0);
     let failure = app.delivery_counts().and_then(|(_, failed, stale)| {
         (failed > 0).then(|| format!("{}!{failed} failed", if stale { "stale " } else { "" }))
     });
@@ -149,15 +142,16 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         };
         format!(
             "{mode}  {}  {}!{failed} {fs}",
-            app.focus.label(),
+            focus_label,
             if stale { "~" } else { "" }
         )
     } else if layout.compact {
-        format!("{mode}  {}  Esc back · {extra}", app.focus.label())
+        format!("{mode}  {}  Esc back · {extra}", focus_label)
     } else {
-        format!("{mode}  {}  {extra}", app.focus.label())
+        format!("{mode}  {}  {extra}", focus_label)
     };
     frame.render_widget(Paragraph::new(status_text.as_str()).style(style), status);
+    let mut hint_width = status.width;
     if app.repository.is_some() && app.chord_label().is_none() {
         let icons = icons::Icons::new(app);
         let label = app.current_agent().map_or_else(
@@ -187,6 +181,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             chat_width.min(status.width),
             status.height,
         );
+        hint_width = hint_width.saturating_sub(chat_width);
         hits.insert(chat_rect, Hit::Action(Invocation::plain(Command::Threads)));
         if usize::from(status.width.saturating_sub(chat_width + gap)) >= usize::from(width) + 18 {
             let rect = Rect::new(chat_rect.x - width - gap, status.y, width, status.height);
@@ -196,6 +191,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
                 rect.x.saturating_sub(status.x + 1),
                 status.height,
             );
+            hint_width = clipped.width;
             frame.render_widget(Clear, status);
             frame.render_widget(Paragraph::new(status_text).style(style), clipped);
             frame.render_widget(Paragraph::new(label).style(style), rect);
@@ -210,6 +206,21 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             frame.render_widget(Paragraph::new(chat).style(style), chat_rect);
         }
     }
+    if show_hints {
+        let mut start = u16::try_from(Line::raw(format!("{mode}  {}  ", focus_label)).width())
+            .unwrap_or(u16::MAX);
+        for (command, label) in &hints {
+            let width = u16::try_from(Line::raw(label.as_str()).width()).unwrap_or(u16::MAX);
+            if start.saturating_add(width) > hint_width {
+                break;
+            }
+            hits.insert(
+                Rect::new(status.x + start, status.y, width, 1),
+                Hit::Action(Invocation::plain(*command)),
+            );
+            start = start.saturating_add(width + 3);
+        }
+    }
     if app.repository.is_some() && app.chord_label().is_none() && status.width >= 32 {
         // The progress header and explicit activity command provide a stable route
         // to all sources, including notices that cannot fit on the status line.
@@ -217,9 +228,8 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             .delivery_counts()
             .is_some_and(|(_, failed, _)| failed > 0)
         {
-            let start =
-                u16::try_from(Line::raw(format!("{mode}  {}  ", app.focus.label())).width())
-                    .unwrap_or(u16::MAX);
+            let start = u16::try_from(Line::raw(format!("{mode}  {}  ", focus_label)).width())
+                .unwrap_or(u16::MAX);
             hits.insert(
                 Rect::new(
                     status.x + start,
@@ -337,6 +347,27 @@ fn draw_pane(frame: &mut Frame<'_>, app: &App, pane: Pane, area: Rect, hits: &mu
         );
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
+        if app.repository.as_ref().is_some_and(|view| {
+            view.review.files.is_empty()
+                && (!view.comparison.workspace.is_directory() || view.checkpoint.is_some())
+        }) {
+            for (offset, (action, _)) in app
+                .starter_actions()
+                .into_iter()
+                .take(usize::from(area.height.saturating_sub(5)))
+                .enumerate()
+            {
+                hits.insert(
+                    Rect::new(
+                        area.x + 1,
+                        area.y + 4 + offset as u16,
+                        area.width.saturating_sub(2),
+                        1,
+                    ),
+                    Hit::Action(action),
+                );
+            }
+        }
         if app.repository.is_some() && area.width >= 34 && area.height > 2 {
             let progress = app.review_progress_label();
             let count_width =
@@ -488,6 +519,10 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         search::draw(frame, app, area);
         return;
     }
+    if let Modal::Help(dialog) = modal {
+        help::draw(frame, app, dialog, area, hits);
+        return;
+    }
     if let Modal::Prompt(prompt) = modal {
         draw_prompt(frame, app, prompt, area);
         return;
@@ -524,16 +559,18 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.push(Line::raw("j/k scroll · Esc back"));
             ("Comparison details", lines)
         }
-        Modal::Help { offset, entries } => {
-            let visible = usize::from(area.height.saturating_sub(2));
-            let offset = (*offset).min(entries.len().saturating_sub(visible));
-            let lines = entries
-                .iter()
-                .skip(offset)
-                .take(visible)
-                .map(|entry| Line::from(entry.as_str()))
-                .collect();
-            ("Keys", lines)
+        Modal::Help(_) => unreachable!("help rendered above"),
+        Modal::DiscardDraft(_) => {
+            modal_actions.push((1, Invocation::plain(Command::Cancel)));
+            modal_actions.push((2, Invocation::plain(Command::Choose)));
+            (
+                "Discard draft?",
+                vec![
+                    Line::raw("The draft has unsaved changes."),
+                    Line::raw("[Esc keep editing]"),
+                    Line::raw("[Enter discard draft]"),
+                ],
+            )
         }
         Modal::ConfigError { message } => {
             let mut lines = message

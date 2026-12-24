@@ -13,6 +13,7 @@ use super::invocation::Invocation;
 pub enum Command {
     Close,
     Help,
+    HelpSelect,
     Prompt,
     Visual,
     FocusMain,
@@ -217,7 +218,12 @@ pub enum Command {
 impl Command {
     const ALL: &[(Self, &str, &str)] = &[
         (Self::Close, "close", "Close pane or quit"),
-        (Self::Help, "help", "Open key help"),
+        (Self::Help, "help", "Search actions and key bindings"),
+        (
+            Self::HelpSelect,
+            "help_select",
+            "Select action in contextual help",
+        ),
         (Self::Prompt, "prompt", "Command prompt"),
         (Self::Visual, "visual", "Toggle Visual mode"),
         (Self::FocusMain, "focus_main", "Focus main pane"),
@@ -884,6 +890,7 @@ impl Command {
 const DEFAULTS: &[(&str, Command)] = &[
     ("q", Command::Close),
     ("?", Command::Help),
+    ("F1", Command::Help),
     ("<Leader> ?", Command::Help),
     ("<Leader> f", Command::FindFiles),
     ("<Leader> /", Command::SearchText),
@@ -1060,6 +1067,7 @@ const DEFAULTS: &[(&str, Command)] = &[
 pub(super) struct KeymapPatch {
     pub leader: Option<String>,
     pub hint_delay_ms: Option<u16>,
+    pub context_hints: Option<bool>,
     pub chord_timeout_ms: Option<u16>,
     pub bindings: BTreeMap<String, Option<String>>,
     #[serde(skip)]
@@ -1149,6 +1157,7 @@ struct Binding {
 pub struct Keymap {
     pub leader: String,
     pub hint_delay_ms: u16,
+    pub context_hints: bool,
     pub chord_timeout_ms: Option<u16>,
     bindings: Vec<Binding>,
     trie: Vec<Node>,
@@ -1240,6 +1249,7 @@ impl Keymap {
         Ok(Self {
             leader,
             hint_delay_ms,
+            context_hints: true,
             chord_timeout_ms,
             bindings: resolved,
             trie,

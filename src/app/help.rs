@@ -1,0 +1,526 @@
+// SPDX-FileCopyrightText: 2026 ReMeow contributors
+// SPDX-License-Identifier: Apache-2.0
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use super::{App, Modal, Prompt, Update, search::fuzzy_score};
+use crate::config::{
+    Command,
+    invocation::{Argument, ArgumentKind, Invocation},
+};
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Entry {
+    pub action: Invocation,
+    pub label: String,
+    pub keys: Vec<String>,
+    pub reason: Option<&'static str>,
+    pub needs_argument: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct Dialog {
+    pub(crate) previous: Option<Box<Modal>>,
+    pub(crate) query: Prompt,
+    pub(crate) editing: bool,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) results: Vec<usize>,
+    pub(crate) selected: usize,
+    pub(crate) error: Option<String>,
+}
+
+impl Dialog {
+    fn filter(&mut self) {
+        let query = self.query.text.trim().to_lowercase();
+        let mut results = Vec::new();
+        for (index, row) in self.entries.iter().enumerate() {
+            let haystack = format!(
+                "{} {} {} {}",
+                row.label,
+                row.action.command.name(),
+                row.action.command.usage(),
+                row.keys.join(" ")
+            )
+            .to_lowercase();
+            // Every word must match. Exact subsequences and the original
+            // contextual order break ties, so a live query stays predictable.
+            let mut score = (0, 0, 0);
+            let mut matched = true;
+            for term in query.split_whitespace() {
+                if let Some((fuzzy, gap, start)) = fuzzy_score(&haystack, term) {
+                    score.0 += usize::from(fuzzy);
+                    score.1 += gap;
+                    score.2 += start;
+                } else {
+                    matched = false;
+                    break;
+                }
+            }
+            if matched && (row.reason.is_none() || !query.is_empty()) {
+                results.push((score, index));
+            }
+        }
+        results.sort_unstable();
+        self.results = results.into_iter().map(|(_, index)| index).collect();
+        self.selected = 0;
+        self.error = None;
+    }
+}
+
+fn primary(command: Command) -> usize {
+    [
+        Command::FindFiles,
+        Command::SearchText,
+        Command::SwitchMode,
+        Command::CompareAgainst,
+        Command::AgentConnect,
+        Command::NewAgent,
+        Command::OpenThread,
+        Command::Threads,
+        Command::Send,
+        Command::Activity,
+        Command::ReviewInfo,
+        Command::Directive,
+        Command::OpenEditor,
+        Command::ReviewAcceptHunk,
+        Command::Prompt,
+        Command::ToggleSidebar,
+    ]
+    .iter()
+    .position(|item| *item == command)
+    .unwrap_or(100)
+}
+
+fn requires_argument(command: Command) -> bool {
+    !matches!(
+        command.argument(),
+        ArgumentKind::None | ArgumentKind::OptionalText
+    )
+}
+
+fn noteworthy_unavailable(command: Command) -> bool {
+    primary(command) < 100
+        || matches!(
+            command,
+            Command::LanguageDefinition
+                | Command::LanguageContext
+                | Command::LanguageReferences
+                | Command::LanguageImplementations
+                | Command::LanguageHover
+                | Command::ReviewAcceptFile
+                | Command::StageAccepted
+                | Command::Base
+                | Command::Worktrees
+                | Command::CreateCheckpoint
+                | Command::FindSymbols
+                | Command::Reject
+        )
+}
+
+impl App {
+    pub(super) fn help_can_open(&self) -> bool {
+        matches!(self.modal, Some(Modal::Help(_)))
+            || (!matches!(
+                self.modal,
+                Some(
+                    Modal::Picker
+                        | Modal::AgentPending
+                        | Modal::LanguageLoading
+                        | Modal::Handoff(super::handoff::Dialog::Waiting)
+                )
+            ) && self.binding_ticket.is_none()
+                && self.launch_ticket.is_none()
+                && self.handoff_ticket.is_none()
+                && self.worktree_task_ticket.is_none()
+                && self.reject_ticket.is_none()
+                && self.checkpoint_ticket.is_none()
+                && self.chat.effect.is_none()
+                && self.language.ticket.is_none())
+    }
+
+    fn action_reason(&self, command: Command) -> Option<&'static str> {
+        if matches!(
+            command,
+            Command::LanguageDefinition
+                | Command::LanguageContext
+                | Command::LanguageReferences
+                | Command::LanguageImplementations
+                | Command::LanguageHover
+                | Command::FindSymbols
+        ) && self.settings.language_servers.is_empty()
+        {
+            return Some("Configure a language server for semantic navigation");
+        }
+        if command == Command::Send && self.current_agent().is_none() {
+            return Some("Connect or launch an agent before sending review");
+        }
+        if command == Command::OpenEditor && self.settings.editor.is_none() {
+            return Some("Configure an external editor");
+        }
+        if self.command_available(command) {
+            return None;
+        }
+        Some(if self.repository.is_none() {
+            "Open a workspace first"
+        } else {
+            "Unavailable in the current mode, pane or comparison"
+        })
+    }
+
+    pub(crate) fn key_hint(&self, command: Command) -> String {
+        self.settings
+            .keymap
+            .bindings()
+            .filter(|(_, candidate)| *candidate == command)
+            .min_by_key(|(key, _)| key.len())
+            .map_or_else(|| format!(":{}", command.name()), |(key, _)| key)
+    }
+
+    fn help_entries(&self) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = Vec::new();
+        for (key, action) in self.settings.keymap.invocations() {
+            if matches!(action.command, Command::Help | Command::HelpSelect) {
+                continue;
+            }
+            let reason = self.action_reason(action.command).or_else(|| {
+                (!self.action_available(action)).then_some("Unavailable at the current location")
+            });
+            if reason.is_some() && !noteworthy_unavailable(action.command) {
+                continue;
+            }
+            if let Some(entry) = entries.iter_mut().find(|entry| entry.action == *action) {
+                entry.keys.push(key);
+                continue;
+            }
+            entries.push(Entry {
+                action: action.clone(),
+                label: if action.argument == Argument::None {
+                    action.command.label().into()
+                } else {
+                    action.to_string()
+                },
+                keys: vec![key],
+                reason,
+                needs_argument: action.argument == Argument::None
+                    && requires_argument(action.command),
+            });
+        }
+        for command in Command::all() {
+            if matches!(
+                command,
+                Command::Help
+                    | Command::HelpSelect
+                    | Command::Close
+                    | Command::Cancel
+                    | Command::Quit
+            ) {
+                continue;
+            }
+            if matches!(
+                command.argument(),
+                ArgumentKind::Number | ArgumentKind::Signed | ArgumentKind::Range
+            ) {
+                continue;
+            }
+            let reason = self.action_reason(command);
+            if reason.is_some() && !noteworthy_unavailable(command) {
+                continue;
+            }
+            let action = Invocation::plain(command);
+            if entries.iter().any(|entry| entry.action == action) {
+                continue;
+            }
+            entries.push(Entry {
+                action,
+                label: command.label().into(),
+                keys: Vec::new(),
+                reason,
+                needs_argument: requires_argument(command),
+            });
+        }
+        entries.push(Entry {
+            action: Invocation {
+                command: Command::OpenThread,
+                argument: Argument::Text("general".into()),
+            },
+            label: "Open General worktree thread".into(),
+            keys: Vec::new(),
+            reason: self.action_reason(Command::OpenThread),
+            needs_argument: false,
+        });
+        entries.sort_by_key(|entry| (entry.reason.is_some(), primary(entry.action.command)));
+        entries
+    }
+
+    pub(super) fn open_help(&mut self, query: &str) -> Update {
+        let entries = if let Some(Modal::Prompt(mut prompt)) = self
+            .modal
+            .take_if(|modal| matches!(modal, Modal::Prompt(_)))
+        {
+            self.modal = prompt.return_to.take().map(|previous| *previous);
+            let entries = self.help_entries();
+            prompt.return_to = self.modal.take().map(Box::new);
+            self.modal = Some(Modal::Prompt(prompt));
+            entries
+        } else {
+            self.help_entries()
+        };
+        let previous = self.modal.take().map(Box::new);
+        let mut dialog = Dialog {
+            previous,
+            query: Prompt::default(),
+            editing: false,
+            entries,
+            results: Vec::new(),
+            selected: 0,
+            error: None,
+        };
+        dialog.query.paste(query);
+        dialog.filter();
+        self.modal = Some(Modal::Help(dialog));
+        self.hits = Default::default();
+        Update::Redraw
+    }
+
+    pub(super) fn help_paste(&mut self, value: &str) -> bool {
+        let Some(Modal::Help(dialog)) = &mut self.modal else {
+            return false;
+        };
+        dialog.editing = true;
+        dialog.query.paste(value);
+        dialog.filter();
+        true
+    }
+
+    pub(super) fn help_key(&mut self, key: KeyEvent) -> Option<Update> {
+        let Some(Modal::Help(dialog)) = &mut self.modal else {
+            return None;
+        };
+        let command = match key.code {
+            KeyCode::Esc => Some(Command::Cancel),
+            KeyCode::Enter => Some(Command::Choose),
+            KeyCode::Up => Some(Command::ReviewUp),
+            KeyCode::Down => Some(Command::ReviewDown),
+            KeyCode::PageUp => Some(Command::ReviewHalfUp),
+            KeyCode::PageDown => Some(Command::ReviewHalfDown),
+            KeyCode::Char('n') if key.modifiers == KeyModifiers::CONTROL => {
+                Some(Command::ReviewDown)
+            }
+            KeyCode::Char('p') if key.modifiers == KeyModifiers::CONTROL => Some(Command::ReviewUp),
+            KeyCode::Char('j') if !dialog.editing => Some(Command::ReviewDown),
+            KeyCode::Char('k') if !dialog.editing => Some(Command::ReviewUp),
+            KeyCode::Char('q' | '?') if !dialog.editing => Some(Command::Close),
+            KeyCode::Char('/') if !dialog.editing => {
+                dialog.editing = true;
+                None
+            }
+            _ => {
+                let before = dialog.query.text.clone();
+                if dialog.query.edit(key) {
+                    dialog.editing = true;
+                }
+                if dialog.query.text != before {
+                    dialog.filter();
+                }
+                None
+            }
+        };
+        Some(command.map_or(Update::Redraw, |command| {
+            self.invoke(Invocation::plain(command))
+        }))
+    }
+
+    pub(super) fn help_action(&mut self, action: &Invocation) -> Option<Update> {
+        let Some(Modal::Help(dialog)) = &mut self.modal else {
+            return None;
+        };
+        match action.command {
+            Command::Cancel if dialog.editing => {
+                dialog.editing = false;
+            }
+            Command::Cancel | Command::Close | Command::Help => {
+                self.modal = dialog.previous.take().map(|previous| *previous);
+            }
+            Command::ReviewUp
+            | Command::ReviewDown
+            | Command::ReviewHalfUp
+            | Command::ReviewHalfDown => {
+                let delta = match action.command {
+                    Command::ReviewUp => -1,
+                    Command::ReviewDown => 1,
+                    Command::ReviewHalfUp => -5,
+                    _ => 5,
+                };
+                dialog.selected = dialog
+                    .selected
+                    .saturating_add_signed(delta)
+                    .min(dialog.results.len().saturating_sub(1));
+                dialog.error = None;
+            }
+            Command::HelpSelect => {
+                if let Argument::Number(row) = action.argument {
+                    dialog.selected = row
+                        .saturating_sub(1)
+                        .min(dialog.results.len().saturating_sub(1));
+                    dialog.error = None;
+                }
+            }
+            Command::Choose => {
+                let Some(row) = dialog
+                    .results
+                    .get(dialog.selected)
+                    .and_then(|index| dialog.entries.get(*index))
+                else {
+                    return Some(Update::Unchanged);
+                };
+                if let Some(reason) = row.reason {
+                    dialog.error = Some(reason.into());
+                    return Some(Update::Redraw);
+                }
+                let action = row.action.clone();
+                let needs_argument = row.needs_argument;
+                let Some(Modal::Help(mut dialog)) = self.modal.take() else {
+                    unreachable!()
+                };
+                self.modal = dialog.previous.take().map(|previous| *previous);
+                let mut replaced_prompt = None;
+                if let Some(Modal::Prompt(mut prompt)) = self
+                    .modal
+                    .take_if(|modal| matches!(modal, Modal::Prompt(_)))
+                {
+                    self.modal = prompt.return_to.take().map(|previous| *previous);
+                    replaced_prompt = Some(prompt);
+                }
+                if needs_argument && self.command_available(action.command) {
+                    let mut prompt = Prompt::default();
+                    prompt.paste(&format!("{} ", action.command.name()));
+                    prompt.return_to = self.modal.take().map(Box::new);
+                    self.modal = Some(Modal::Prompt(prompt));
+                } else if self.action_available(&action) {
+                    return Some(self.invoke(action));
+                } else {
+                    if let Some(mut prompt) = replaced_prompt {
+                        prompt.return_to = self.modal.take().map(Box::new);
+                        self.modal = Some(Modal::Prompt(prompt));
+                    }
+                    dialog.previous = self.modal.take().map(Box::new);
+                    dialog.error = Some("Action is no longer available".into());
+                    self.modal = Some(Modal::Help(dialog));
+                }
+            }
+            _ => return None,
+        }
+        Some(Update::Redraw)
+    }
+}
+
+impl App {
+    pub(crate) fn starter_actions(&self) -> Vec<(Invocation, String)> {
+        if !self.settings.keymap.context_hints {
+            return Vec::new();
+        }
+        let mut actions = Vec::new();
+        for (command, label) in [
+            (Command::FindFiles, "Find files"),
+            (Command::SearchText, "Search source"),
+            (Command::SwitchMode, "Switch Explore / Review"),
+            (Command::CompareAgainst, "Choose comparison"),
+            (Command::AgentConnect, "Connect agent"),
+            (Command::NewAgent, "Start agent"),
+        ] {
+            let action = Invocation::plain(command);
+            if self.action_available(&action) {
+                actions.push((action, format!("[{}] {label}", self.key_hint(command))));
+            }
+        }
+        let general = Invocation {
+            command: Command::OpenThread,
+            argument: Argument::Text("general".into()),
+        };
+        if self.action_available(&general) {
+            actions.push((general, "[:thread general] General thread".into()));
+        }
+        actions
+    }
+
+    pub(crate) fn reading_hints(&self) -> Vec<(Command, String)> {
+        use super::{Mode, Pane, explore::MajorMode};
+        if !self.settings.keymap.context_hints || self.modal.is_some() {
+            return Vec::new();
+        }
+        let commands = match (self.focus, self.mode, self.explore.mode) {
+            (Pane::Main | Pane::Context, Mode::Visual, _) => [
+                (Command::Directive, "thread"),
+                (Command::VisualYank, "copy"),
+            ],
+            (Pane::Main, _, MajorMode::Review) if !self.review.is_empty() => [
+                (Command::ReviewAcceptHunk, "accept"),
+                (Command::Directive, "thread"),
+            ],
+            (Pane::Main, _, _) => [(Command::FindFiles, "files"), (Command::SwitchMode, "mode")],
+            (Pane::Context, _, _) => [
+                (Command::LanguageDefinition, "definition"),
+                (Command::Close, "back"),
+            ],
+            (Pane::Sidebar | Pane::Drawer, _, _) => {
+                [(Command::Choose, "open"), (Command::Close, "back")]
+            }
+        };
+        commands
+            .into_iter()
+            .filter(|(command, _)| self.command_available(*command))
+            .map(|(command, label)| (command, format!("{} {label}", self.key_hint(command))))
+            .collect()
+    }
+}
+
+impl App {
+    pub(crate) fn reading_focus_label(&self) -> String {
+        use super::{Pane, explore::MajorMode};
+        use crate::review::{Row, Side};
+        let side = match self.focus {
+            Pane::Context => self.auxiliary.context.as_ref().map(|source| source.side()),
+            Pane::Main
+                if self.explore.mode == MajorMode::Review
+                    && matches!(self.review.cursor().row, Row::Line(_, _)) =>
+            {
+                self.repository.as_ref().and_then(|view| {
+                    self.review
+                        .source_range(&view.review)
+                        .map(|(_, side, _)| side)
+                })
+            }
+            _ => None,
+        };
+        if self.width >= 32
+            && let Some(side) = side
+        {
+            return format!(
+                "{}:{}",
+                self.focus.label(),
+                if side == Side::Base { "base" } else { "disk" }
+            );
+        }
+        self.focus.label().into()
+    }
+
+    pub(crate) fn interaction_mode_label(&self) -> &'static str {
+        match &self.modal {
+            Some(Modal::Prompt(_)) => "COMMAND",
+            Some(Modal::Help(_)) => "ACTIONS",
+            Some(Modal::DiscardDraft(_)) => "CONFIRM",
+            Some(
+                Modal::DirectiveDraft(_)
+                | Modal::Handoff(super::handoff::Dialog::Draft(_))
+                | Modal::WorktreeTask(super::worktree_tasks::Dialog::Draft(_))
+                | Modal::Conversation(super::conversations::Dialog::Thread {
+                    draft: Some(_), ..
+                }),
+            ) => "DRAFT",
+            _ => match self.mode {
+                super::Mode::Normal => "NORMAL",
+                super::Mode::Visual => self.visual_mode_label(),
+            },
+        }
+    }
+}

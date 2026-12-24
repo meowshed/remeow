@@ -169,6 +169,12 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     if review.files.is_empty() {
         if !repository.comparison.workspace.is_directory() || repository.checkpoint.is_some() {
             lines.push(Line::from("No changed files"));
+            lines.extend(
+                app.starter_actions()
+                    .into_iter()
+                    .take(height.saturating_sub(lines.len()))
+                    .map(|(_, label)| Line::raw(label)),
+            );
         }
         return lines;
     }

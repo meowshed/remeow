@@ -60,3 +60,5 @@ the durable revision, retains the draft and reports that the directive
 needs refreshing.
 When the accepted content changes, a refreshed view reopens that review
 decision without assigning an author or changing files or the index.
+
+Closing a modified directive draft requires an explicit discard decision. Escape from the confirmation returns to editing.

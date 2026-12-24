@@ -13,8 +13,10 @@ mod commands;
 pub(crate) mod conversations;
 pub(crate) mod dashboard;
 pub(crate) mod directives;
+mod discard;
 pub(crate) mod explore;
 pub(crate) mod handoff;
+pub(crate) mod help;
 pub(crate) mod language;
 pub(crate) mod launch;
 pub(crate) mod layout;
@@ -86,10 +88,8 @@ pub enum Mode {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Modal {
-    Help {
-        offset: usize,
-        entries: Vec<String>,
-    },
+    Help(help::Dialog),
+    DiscardDraft(Box<Modal>),
     Prompt(Prompt),
     Activity(activity::Dialog),
     ReviewInfo {
@@ -577,6 +577,9 @@ impl App {
             Event::Paste(value) => {
                 if self.width < layout::MIN_WIDTH || self.height < layout::MIN_HEIGHT {
                     return Update::Unchanged;
+                }
+                if self.help_paste(&value) {
+                    return Update::Redraw;
                 }
                 if let Some(update) = self.dashboard_paste(&value) {
                     return update;

@@ -61,7 +61,7 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   overlay applies even when the checked-in overlay is untrusted. Theme roles replace
   individual colors. The optional `theme(nerd_fonts = True)` setting follows
   the same per-field precedence. Keymap bindings use one to eight strokes and can use
-  `<Leader>`. Risk settings control which [review evidence](SPC-0030-risk-evidence.md)
+  `<Leader>`. `keymap(context_hints = False)` hides additional first-use and idle action hints while retaining key help and chord discovery. Risk settings control which [review evidence](SPC-0030-risk-evidence.md)
   appears and when to offer the structural summary. The mapped invocation can include typed command arguments. Set a mapping to `None` to remove it. ID-based declarations
   replace the entire lower-layer value. A declaration with `enabled = False`
   and an ID removes that value.

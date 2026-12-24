@@ -33,6 +33,7 @@ pub struct Form {
     pub fields: [String; 4],
     pub selected: usize,
     pub with_task: bool,
+    pub(crate) dirty: bool,
     pub(crate) issue: Option<Box<LinkedTask>>,
 }
 
@@ -65,6 +66,7 @@ impl Form {
             fields: [branch, path.to_string_lossy().into(), base, String::new()],
             selected: usize::from(with_task) * 3,
             with_task,
+            dirty: false,
             issue: None,
         }
     }
@@ -80,6 +82,7 @@ impl Form {
                 break;
             }
             field.push(ch);
+            self.dirty = true;
         }
     }
 }
@@ -452,7 +455,7 @@ impl App {
                 form.fields[form.selected].clear()
             }
             KeyCode::Backspace => {
-                form.fields[form.selected].pop();
+                form.dirty |= form.fields[form.selected].pop().is_some();
             }
             KeyCode::Char(ch)
                 if !key
