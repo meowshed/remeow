@@ -183,7 +183,8 @@ impl App {
                 can_start
                     && self.repository.is_some()
                     && self.explore.mode == MajorMode::Review
-                    && self.focus == Pane::Main,
+                    && self.focus == Pane::Main
+                    && self.review.cursor().row.gap().is_none(),
             ),
             Command::UndoReject => Some(can_start && self.repository.is_some()),
             Command::ExportReject => Some(!pending && self.reject_preview.is_some()),

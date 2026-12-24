@@ -121,9 +121,8 @@ impl App {
                 let view = self.repository.as_ref()?;
                 let cursor = self.review.cursor();
                 let file = view.review.files.get(cursor.file)?;
-                let (side, line) = if let Row::Line(hunk, line) = cursor.row {
-                    let line = file.hunks.get(hunk)?.lines.get(line)?;
-                    let side = self.review.line_side(*line);
+                let (side, line) = if let Some(line) = file.row_line(cursor.row) {
+                    let side = self.review.line_side(line);
                     let number = if side == Side::Base {
                         line.base
                     } else {
@@ -369,15 +368,14 @@ impl App {
             if !context && self.explore.mode == MajorMode::Review && self.focus == Pane::Main {
                 let view = self.repository.as_ref().expect("historical review");
                 let file_index = self.review.cursor().file;
-                if let Some(cursor) = file.hunks.iter().enumerate().find_map(|(hunk, item)| {
-                    item.lines
-                        .iter()
-                        .position(|row| row.base.is_some_and(|number| number as usize == line))
-                        .map(|index| Cursor {
-                            file: file_index,
-                            row: Row::Line(hunk, index),
-                        })
-                }) {
+                if let Some(row) = u32::try_from(line)
+                    .ok()
+                    .and_then(|line| file.row_for_source(Side::Base, line))
+                {
+                    let cursor = Cursor {
+                        file: file_index,
+                        row,
+                    };
                     let review = Arc::clone(&view.review);
                     self.remember_search_jump(cursor, 0);
                     self.review

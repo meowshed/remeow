@@ -477,6 +477,49 @@ fn reading_long_lines_wraps_without_losing_source_position() -> io::Result<()> {
 }
 
 #[test]
+fn review_hidden_context_can_be_expanded_and_collapsed_without_mutating_the_patch() -> io::Result<()>
+{
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let original = (0..100)
+        .map(|i| format!("SOURCE_{i:03} 界\n"))
+        .collect::<String>();
+    fs::write(root.join("source.txt"), &original)?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let current = original
+        .replace("SOURCE_020", "CHANGE_020")
+        .replace("SOURCE_080", "CHANGE_080");
+    fs::write(root.join("source.txt"), &current)?;
+    let patch = fixture_git(&root, &["diff", "--", "source.txt"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("17 unchanged lines hidden")?;
+    terminal.send(b"jzo")?;
+    terminal.expect_visible("Unchanged context expanded")?;
+    terminal.expect_visible("SOURCE_000")?;
+    terminal.send(b"j:review_source\r")?;
+    terminal.expect_visible("Context")?;
+    terminal.expect_visible("SOURCE_000")?;
+    terminal.send(b"q")?;
+    terminal.expect_visible("NORMAL  Main")?;
+    terminal.send(b"]ca")?;
+    terminal.expect_visible("[accepted]")?;
+    terminal.send(b"jzo")?;
+    terminal.expect_visible("33 unchanged lines hidden")?;
+    terminal.send(b"zc")?;
+    terminal.expect_visible("53 unchanged lines hidden")?;
+    assert_eq!(fixture_git(&root, &["diff", "--", "source.txt"])?, patch);
+    assert_eq!(fs::read_to_string(root.join("source.txt"))?, current);
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn legacy_tab_and_alt_i_arrive_as_distinct_keys() -> io::Result<()> {
     let mut terminal = fixture("keys")?;
     terminal.expect(b"KEYS_READY", 0)?;
@@ -2905,11 +2948,12 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
             .map_err(io::Error::other)?,
         messages
     );
-    let after = terminal.output.len();
     terminal.send(b"\t")?;
-    terminal.expect("engine.rs · modified".as_bytes(), after)?;
+    terminal.expect_visible("Base HEAD")?;
+    terminal.send(b"/RUST_CHANGES_MARKER\r")?;
+    terminal.expect_visible("RUST_CHANGES_MARKER")?;
     let after = terminal.output.len();
-    terminal.send(b"/RUST_CHANGES_MARKER\r:context_file design.md\r")?;
+    terminal.send(b":context_file design.md\r")?;
     terminal.expect(b"DESIGN_SPEC", after)?;
     terminal.send(b"\x03")?;
     terminal.finish(true)?;

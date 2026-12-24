@@ -214,15 +214,10 @@ impl App {
             SourceRow::Context(_) => SourceRow::Context(line),
             SourceRow::Review(cursor) => {
                 let file = self.repository.as_ref()?.review.files.get(cursor.file)?;
-                let (hunk, row) = file.hunks.iter().enumerate().find_map(|(hunk, item)| {
-                    item.lines.iter().position(|entry| match origin.key.side {
-                    Side::Base => entry.base,
-                    Side::Current => entry.current,
-                } == u32::try_from(line).ok()).map(|row| (hunk,row))
-                })?;
+                let row = file.row_for_source(origin.key.side, u32::try_from(line).ok()?)?;
                 SourceRow::Review(Cursor {
                     file: cursor.file,
-                    row: Row::Line(hunk, row),
+                    row,
                 })
             }
         };

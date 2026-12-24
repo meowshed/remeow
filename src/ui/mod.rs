@@ -442,18 +442,17 @@ fn draw_pane(
                     Rect::new(x, y, width, 1),
                     Hit::Review {
                         row: number,
-                        is_code: matches!(cursor.row, Row::Line(_, _)),
+                        is_code: cursor.row.is_source(),
                         fold: false,
                         side: None,
                     },
                 );
-                if let Row::Line(hunk, line) = cursor.row
-                    && let Some(file) = app
-                        .repository
-                        .as_ref()
-                        .and_then(|view| view.review.files.get(cursor.file))
+                if let Some(file) = app
+                    .repository
+                    .as_ref()
+                    .and_then(|view| view.review.files.get(cursor.file))
+                    && let Some(entry) = file.row_line(cursor.row)
                 {
-                    let entry = file.hunks[hunk].lines[line];
                     let prefix = review::code_prefix(app, cursor.file, " ", ' ', entry, width)
                         .chars()
                         .count() as u16;
@@ -473,7 +472,9 @@ fn draw_pane(
                         },
                     );
                 }
-                if content.width >= 2 && matches!(cursor.row, Row::File | Row::Hunk(_)) {
+                if content.width >= 2
+                    && matches!(cursor.row, Row::File | Row::Hunk(_) | Row::Gap(_))
+                {
                     hits.insert(
                         Rect::new(x + 1, y, 1, 1),
                         Hit::Review {

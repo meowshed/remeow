@@ -67,6 +67,30 @@ pub(crate) struct Hunk {
     pub(super) paired: Arc<PairedLines>,
 }
 
+/// Omitted unchanged source between immutable diff hunks. These ranges are
+/// presentation data and never participate in a patch or mark identity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ContextGap {
+    pub base: Range<u32>,
+    pub current: Range<u32>,
+}
+
+impl ContextGap {
+    pub(crate) fn len(&self) -> usize {
+        self.base.len()
+    }
+
+    pub(crate) fn line(&self, offset: usize) -> Option<ReviewLine> {
+        if offset >= self.len() {
+            return None;
+        }
+        Some(ReviewLine {
+            base: Some(self.base.start + offset as u32),
+            current: Some(self.current.start + offset as u32),
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct PairedLines {
     rows: Vec<[Option<usize>; 2]>,
@@ -417,6 +441,25 @@ impl File {
             file.summary_identity = Some(summary_identity(change));
         }
         file
+    }
+
+    pub(crate) fn gap(&self, index: usize) -> Option<ContextGap> {
+        if self.budget_limited || self.hunks.is_empty() || index > self.hunks.len() {
+            return None;
+        }
+        self.base.as_ref()?;
+        self.current.as_ref()?;
+        let previous = index.checked_sub(1).and_then(|index| self.hunks.get(index));
+        let next = self.hunks.get(index);
+        let base = previous.map_or(0, |hunk| hunk.base.end)
+            ..next.map_or(self.source_line_count(Side::Base) as u32, |hunk| {
+                hunk.base.start
+            });
+        let current = previous.map_or(0, |hunk| hunk.current.end)
+            ..next.map_or(self.source_line_count(Side::Current) as u32, |hunk| {
+                hunk.current.start
+            });
+        (!base.is_empty() && base.len() == current.len()).then_some(ContextGap { base, current })
     }
 
     pub(crate) fn text(&self, line: ReviewLine) -> &str {

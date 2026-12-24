@@ -238,3 +238,22 @@ preference MUST preserve the logical source position.
 
 Verification and scope are specified in
 [#214](https://github.com/meowshed/remeow/issues/214).
+
+## REQ-0068
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#213](https://github.com/meowshed/remeow/issues/213)
+- tests: [src/review/view.rs, src/ui/review.rs, tests/pty.rs]
+
+ReMeow MUST expose omitted unchanged ranges as countable, expandable gap
+rows and allow inspecting complete source at the selected comparison
+coordinate. Expanded rows MUST keep exact source side and line identity
+without changing the original hunks, review decisions, reverse patches or
+staging. The projection MUST represent unexpanded ranges without allocating
+a row for each omitted line.
+
+Verification and scope are specified in
+[#213](https://github.com/meowshed/remeow/issues/213).

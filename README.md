@@ -28,7 +28,9 @@ comparison, and `:worktrees` to switch between existing worktrees.
 In the unified review stream, use `]c` / `[c` to move between hunks, `Leader d f` to
 focus the current file, and `za` to fold or unfold. Use `zw` for soft wrap,
 `zn` for relative line numbers, `zh` / `zl` for horizontal scrolling and
-`zz` to recenter the source. Reading margins are configurable in Starlark. See the
+`zz` to recenter the source. Use `zo` / `zc` on a hidden-context gap to
+expand or collapse it, `zO` to reveal the whole gap and `Leader d c` to
+inspect the full source at the caret. Reading margins are configurable in Starlark. See the
 [review keymap](project/specs/SPC-0006-unified-review.md).
 Use Leader `z` for the structural summary, Leader `Z` for evidence at
 the cursor and `]r` / `[r` to visit findings. See

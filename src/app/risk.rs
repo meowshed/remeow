@@ -274,7 +274,7 @@ impl App {
     }
 
     pub(crate) fn risk_labels(&self, file: &File, row: Row) -> Vec<&'static str> {
-        if row == Row::Detail {
+        if row == Row::Detail || row.gap().is_some() {
             return Vec::new();
         }
         evidence(file, &self.settings.risk)

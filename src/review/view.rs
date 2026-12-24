@@ -26,6 +26,8 @@ pub(crate) enum Row {
     Detail,
     Hunk(usize),
     Line(usize, usize),
+    Gap(usize),
+    Context(usize, usize),
 }
 
 impl Row {
@@ -34,6 +36,45 @@ impl Row {
             Self::Hunk(hunk) | Self::Line(hunk, _) => Some(hunk),
             _ => None,
         }
+    }
+
+    pub(crate) fn gap(self) -> Option<usize> {
+        match self {
+            Self::Gap(gap) | Self::Context(gap, _) => Some(gap),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_source(self) -> bool {
+        matches!(self, Self::Line(_, _) | Self::Context(_, _))
+    }
+}
+
+impl File {
+    pub(crate) fn row_line(&self, row: Row) -> Option<ReviewLine> {
+        match row {
+            Row::Line(hunk, line) => self.hunks.get(hunk)?.lines.get(line).copied(),
+            Row::Context(gap, offset) => self.gap(gap)?.line(offset),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn row_for_source(&self, side: Side, number: u32) -> Option<Row> {
+        let line = self.hunks.iter().enumerate().find_map(|(hunk, item)| {
+            item.lines.iter().position(|row| match side { Side::Base => row.base, Side::Current => row.current } == Some(number)).map(|line| Row::Line(hunk, line))
+        });
+        line.or_else(|| {
+            (0..=self.hunks.len()).find_map(|index| {
+                let gap = self.gap(index)?;
+                let range = match side {
+                    Side::Base => gap.base,
+                    Side::Current => gap.current,
+                };
+                range
+                    .contains(&number)
+                    .then(|| Row::Context(index, (number - range.start) as usize))
+            })
+        })
     }
 }
 
@@ -152,6 +193,21 @@ pub(crate) struct ReviewView {
     object: Option<SourceObject>,
     risk_filter: Option<RiskFilter>,
     risk_fallback: Option<(Cursor, Cursor)>,
+    expanded_gaps: HashMap<(usize, usize), GapExpansion>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GapAction {
+    Toggle,
+    Expand,
+    Collapse,
+    All,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct GapExpansion {
+    leading: usize,
+    trailing: usize,
 }
 
 impl ReviewView {
@@ -162,10 +218,20 @@ impl ReviewView {
         let previous_selection = self.selection.take();
         self.risk_filter = None;
         self.risk_fallback = None;
+        let old_gaps = std::mem::take(&mut self.expanded_gaps);
         let object = self.object.take();
         let mut mapped_range = None;
         if let Some(old) = old {
             let paths = FilePaths::new(old, next);
+            for ((file, gap), expansion) in old_gaps {
+                if let Some(previous) = old.files.get(file)
+                    && let Some(mapped) = paths.find(previous)
+                    && same_sources(previous, &next.files[mapped])
+                    && previous.gap(gap) == next.files[mapped].gap(gap)
+                {
+                    self.expanded_gaps.insert((mapped, gap), expansion);
+                }
+            }
             self.object = object.and_then(|mut object| {
                 let file = old.files.get(object.file)?;
                 let index = paths.find(file)?;
@@ -263,9 +329,9 @@ impl ReviewView {
             self.column = side;
         } else if paired
             && let Some(file) = review.files.get(self.cursor.file)
-            && let Row::Line(hunk, line) = self.cursor.row
+            && let Some(line) = file.row_line(self.cursor.row)
         {
-            self.column = self.line_side(file.hunks[hunk].lines[line]);
+            self.column = self.line_side(line);
         }
         self.paired = paired;
         self.rebuild(review);
@@ -304,7 +370,9 @@ impl ReviewView {
     }
 
     pub(crate) fn paired_cursors(&self, cursor: Cursor) -> Option<[Option<Cursor>; 2]> {
-        self.projection.paired_cursors(cursor)
+        self.paired
+            .then(|| self.projection.paired_cursors(cursor))
+            .flatten()
     }
 
     pub(crate) fn row_number(&self, cursor: Cursor) -> Option<usize> {
@@ -328,12 +396,9 @@ impl ReviewView {
         if start.file != end.file {
             return None;
         }
-        let (Row::Line(left, a), Row::Line(right, b)) = (start.row, end.row) else {
-            return None;
-        };
         let file = &review.files[start.file];
-        let first = file.hunks[left].lines[a];
-        let last = file.hunks[right].lines[b];
+        let first = file.row_line(start.row)?;
+        let last = file.row_line(end.row)?;
         if self.paired {
             return match self.column {
                 Side::Base => (first.base.is_some() && last.base.is_some()).then_some(Side::Base),
@@ -376,10 +441,9 @@ impl ReviewView {
             if cursor.file != object.file {
                 return false;
             }
-            let Row::Line(hunk, line) = cursor.row else {
+            let Some(line) = file.row_line(cursor.row) else {
                 return false;
             };
-            let line = file.hunks[hunk].lines[line];
             let number = match object.side {
                 Side::Base => line.base,
                 Side::Current => line.current,
@@ -387,10 +451,9 @@ impl ReviewView {
             return number
                 .is_some_and(|line| (object.range.start..=object.range.end).contains(&(line + 1)));
         }
-        let (Some(selection), Row::Line(hunk, line)) = (&self.selection, cursor.row) else {
+        let (Some(selection), Some(line)) = (&self.selection, file.row_line(cursor.row)) else {
             return false;
         };
-        let line = file.hunks[hunk].lines[line];
         let matches_side = match selection.side {
             Side::Base => line.base.is_some(),
             Side::Current => line.current.is_some(),
@@ -451,7 +514,7 @@ impl ReviewView {
         if self
             .risk_filter
             .as_ref()
-            .is_some_and(|filter| !filter.contains(cursor))
+            .is_some_and(|filter| cursor.row.gap().is_some() || !filter.contains(cursor))
         {
             self.risk_filter = None;
             self.risk_fallback = None;
@@ -460,6 +523,16 @@ impl ReviewView {
         marks.file.folded = false;
         if let Some(hunk) = cursor.row.hunk() {
             marks.hunks[hunk].folded = false;
+        }
+        if let Row::Context(gap, offset) = cursor.row
+            && let Some(range) = review.files[cursor.file].gap(gap)
+        {
+            let expansion = self.expanded_gaps.entry((cursor.file, gap)).or_default();
+            if offset < range.len() / 2 {
+                expansion.leading = expansion.leading.max((offset + 1).min(range.len()));
+            } else {
+                expansion.trailing = expansion.trailing.max(range.len().saturating_sub(offset));
+            }
         }
         self.clear_selection();
         self.cursor = cursor;
@@ -493,11 +566,10 @@ impl ReviewView {
             };
             let alternate = self.projection.at(position, alternate_side);
             for cursor in [preferred, alternate] {
-                let Row::Line(hunk, line) = cursor.row else {
+                let file = &review.files[cursor.file];
+                let Some(line) = file.row_line(cursor.row) else {
                     continue;
                 };
-                let file = &review.files[cursor.file];
-                let line = file.hunks[hunk].lines[line];
                 let side = self.line_side(line);
                 let number = match side {
                     Side::Base => line.base,
@@ -581,6 +653,9 @@ impl ReviewView {
     }
 
     pub(crate) fn accepted(&self, cursor: Cursor) -> bool {
+        if cursor.row.gap().is_some() {
+            return false;
+        }
         let file = &self.marks[cursor.file];
         cursor
             .row
@@ -589,11 +664,79 @@ impl ReviewView {
     }
 
     pub(crate) fn folded(&self, cursor: Cursor) -> bool {
+        if let Some(gap) = cursor.row.gap() {
+            return !self.expanded_gaps.contains_key(&(cursor.file, gap));
+        }
         let file = &self.marks[cursor.file];
         cursor
             .row
             .hunk()
             .map_or(file.file.folded, |hunk| file.hunks[hunk].folded)
+    }
+
+    pub(crate) fn gap_hidden(&self, cursor: Cursor, file: &File) -> Option<usize> {
+        let gap = cursor.row.gap()?;
+        let total = file.gap(gap)?.len();
+        let expansion = self
+            .expanded_gaps
+            .get(&(cursor.file, gap))
+            .copied()
+            .unwrap_or_default();
+        Some(total.saturating_sub(expansion.leading + expansion.trailing))
+    }
+
+    pub(crate) fn change_gap(&mut self, review: &Review, action: GapAction, height: usize) {
+        let Some(gap) = self.cursor.row.gap() else {
+            return;
+        };
+        let file = &review.files[self.cursor.file];
+        let Some(range) = file.gap(gap) else { return };
+        let key = (self.cursor.file, gap);
+        let action = if action == GapAction::Toggle {
+            if self.expanded_gaps.contains_key(&key) {
+                GapAction::Collapse
+            } else {
+                GapAction::Expand
+            }
+        } else {
+            action
+        };
+        let position = self.position().unwrap_or_default().saturating_sub(self.top);
+        match action {
+            GapAction::Collapse => {
+                self.expanded_gaps.remove(&key);
+                self.cursor.row = Row::Gap(gap);
+                self.clear_selection();
+            }
+            GapAction::Expand | GapAction::All => {
+                let expansion = self.expanded_gaps.entry(key).or_default();
+                let count = if action == GapAction::All {
+                    range.len()
+                } else {
+                    20
+                };
+                if gap == 0 {
+                    expansion.trailing = expansion.trailing.saturating_add(count).min(range.len());
+                } else if gap == file.hunks.len() {
+                    expansion.leading = expansion.leading.saturating_add(count).min(range.len());
+                } else if action == GapAction::All {
+                    expansion.leading = range.len().saturating_sub(expansion.trailing);
+                } else {
+                    expansion.leading = expansion
+                        .leading
+                        .saturating_add(count / 2)
+                        .min(range.len().saturating_sub(expansion.trailing));
+                    expansion.trailing = expansion
+                        .trailing
+                        .saturating_add(count - count / 2)
+                        .min(range.len().saturating_sub(expansion.leading));
+                }
+            }
+            GapAction::Toggle => unreachable!(),
+        }
+        self.rebuild(review);
+        self.top = self.position().unwrap_or_default().saturating_sub(position);
+        self.fit(height);
     }
 
     pub(crate) fn can_accept(&self, review: &Review, action: Motion) -> bool {
@@ -685,12 +828,7 @@ impl ReviewView {
             return Some((review.files.get(object.file)?, object.side, object.range));
         }
         let file = review.files.get(self.cursor.file)?;
-        let projected_line = |cursor: Cursor| {
-            let Row::Line(hunk, line) = cursor.row else {
-                return None;
-            };
-            file.hunks.get(hunk)?.lines.get(line).copied()
-        };
+        let projected_line = |cursor: Cursor| file.row_line(cursor.row);
         let (side, range) = if let Some(selected) = &self.selection {
             let first = projected_line(self.projection.at(selected.start - 1, selected.side))?;
             let last = projected_line(self.projection.at(selected.end - 1, selected.side))?;
@@ -800,6 +938,13 @@ impl ReviewView {
     }
 
     pub(crate) fn apply(&mut self, review: &Review, action: Motion, height: usize) {
+        if action == Motion::ToggleFold && self.cursor.row.gap().is_some() {
+            self.change_gap(review, GapAction::Toggle, height);
+            return;
+        }
+        if action == Motion::FoldAll {
+            self.expanded_gaps.clear();
+        }
         let Some(position) = self.position() else {
             return;
         };
@@ -834,9 +979,9 @@ impl ReviewView {
     pub(crate) fn apply_visual(&mut self, review: &Review, action: Motion, height: usize) {
         if self.paired
             && self.selection.is_none()
-            && let Row::Line(hunk, line) = self.cursor.row
+            && let Some(line) = review.files[self.cursor.file].row_line(self.cursor.row)
         {
-            self.column = self.line_side(review.files[self.cursor.file].hunks[hunk].lines[line]);
+            self.column = self.line_side(line);
         }
         let origin = self
             .selection
@@ -970,6 +1115,7 @@ impl ReviewView {
             files,
             self.paired,
             self.risk_filter.as_ref(),
+            &self.expanded_gaps,
         );
     }
 
@@ -1075,6 +1221,7 @@ struct ProjectedFile {
     start: usize,
     detail: bool,
     hunks: Vec<ProjectedHunk>,
+    gaps: Vec<ProjectedGap>,
 }
 
 struct ProjectedHunk {
@@ -1084,6 +1231,48 @@ struct ProjectedHunk {
     paired: Option<Arc<PairedLines>>,
 }
 
+struct ProjectedGap {
+    index: usize,
+    start: usize,
+    total: usize,
+    leading: usize,
+    trailing: usize,
+}
+
+impl ProjectedGap {
+    fn header(&self) -> usize {
+        self.start + self.leading
+    }
+    fn end(&self) -> usize {
+        self.start + self.leading + 1 + self.trailing
+    }
+
+    fn at(&self, row: usize) -> Row {
+        if row < self.header() {
+            Row::Context(self.index, row - self.start)
+        } else if row == self.header() {
+            Row::Gap(self.index)
+        } else {
+            Row::Context(
+                self.index,
+                self.total - self.trailing + row - self.header() - 1,
+            )
+        }
+    }
+
+    fn position(&self, row: Row) -> usize {
+        match row {
+            Row::Context(_, offset) if offset < self.leading => self.start + offset,
+            Row::Context(_, offset)
+                if offset >= self.total - self.trailing && offset < self.total =>
+            {
+                self.header() + 1 + offset - (self.total - self.trailing)
+            }
+            _ => self.header(),
+        }
+    }
+}
+
 impl Projection {
     fn build(
         review: &Review,
@@ -1091,6 +1280,7 @@ impl Projection {
         files: impl Iterator<Item = usize>,
         paired: bool,
         filter: Option<&RiskFilter>,
+        expanded: &HashMap<(usize, usize), GapExpansion>,
     ) -> Self {
         let mut projection = Self::default();
         for index in files {
@@ -1109,6 +1299,7 @@ impl Projection {
                 start,
                 detail,
                 hunks: Vec::new(),
+                gaps: Vec::new(),
             };
             if state.file.folded
                 || file.hunks.is_empty()
@@ -1123,6 +1314,9 @@ impl Projection {
                 ));
             } else {
                 for (hunk, item) in file.hunks.iter().enumerate() {
+                    if filter.is_none() {
+                        projection.push_gap(file, &mut projected, hunk, expanded);
+                    }
                     if included.is_some_and(|hunks| !hunks.contains(&hunk)) {
                         continue;
                     }
@@ -1151,6 +1345,9 @@ impl Projection {
                     });
                     projection.len += 1 + lines;
                 }
+                if filter.is_none() {
+                    projection.push_gap(file, &mut projected, file.hunks.len(), expanded);
+                }
             }
             projection
                 .file_positions
@@ -1160,6 +1357,31 @@ impl Projection {
         projection
     }
 
+    fn push_gap(
+        &mut self,
+        file: &File,
+        projected: &mut ProjectedFile,
+        index: usize,
+        expanded: &HashMap<(usize, usize), GapExpansion>,
+    ) {
+        let Some(gap) = file.gap(index) else { return };
+        let expansion = expanded
+            .get(&(projected.index, index))
+            .copied()
+            .unwrap_or_default();
+        let leading = expansion.leading.min(gap.len());
+        let trailing = expansion.trailing.min(gap.len() - leading);
+        let row = ProjectedGap {
+            index,
+            start: self.len,
+            total: gap.len(),
+            leading,
+            trailing,
+        };
+        self.len = row.end();
+        projected.gaps.push(row);
+    }
+
     fn at(&self, row: usize, side: Side) -> Cursor {
         let index = self.files.partition_point(|file| file.start <= row) - 1;
         let file = &self.files[index];
@@ -1167,6 +1389,16 @@ impl Projection {
             Row::File
         } else if file.detail && row == file.start + 1 {
             Row::Detail
+        } else if let Some(gap) = file
+            .gaps
+            .get(
+                file.gaps
+                    .partition_point(|gap| gap.start <= row)
+                    .saturating_sub(1),
+            )
+            .filter(|gap| gap.start <= row && row < gap.end())
+        {
+            gap.at(row)
         } else {
             let hunk = file.hunks.partition_point(|hunk| hunk.start <= row) - 1;
             let hunk = &file.hunks[hunk];
@@ -1196,6 +1428,9 @@ impl Projection {
     }
 
     fn paired_cursors(&self, cursor: Cursor) -> Option<[Option<Cursor>; 2]> {
+        if matches!(cursor.row, Row::Context(_, _)) {
+            return Some([Some(cursor), Some(cursor)]);
+        }
         let Row::Line(hunk, line) = cursor.row else {
             return None;
         };
@@ -1214,6 +1449,11 @@ impl Projection {
         let file = &self.files[index];
         let row = match cursor.row {
             Row::Detail if file.detail => file.start + 1,
+            Row::Gap(gap) | Row::Context(gap, _) => file
+                .gaps
+                .iter()
+                .find(|item| item.index == gap)
+                .map_or(file.start, |gap| gap.position(cursor.row)),
             Row::Hunk(hunk) | Row::Line(hunk, _) => {
                 let Some(projection) = file.hunk(hunk) else {
                     return Some(file.start);
@@ -1394,6 +1634,12 @@ fn remap(
         Row::File => (Row::File, None),
         Row::Detail if now.description.is_some() => (Row::Detail, None),
         Row::Detail => (Row::File, Some("Details changed · file header")),
+        Row::Gap(gap) | Row::Context(gap, _)
+            if same_sources(previous, now) && previous.gap(gap) == now.gap(gap) =>
+        {
+            (cursor.row, None)
+        }
+        Row::Gap(_) | Row::Context(_, _) => (Row::File, Some("Context changed · file header")),
         Row::Hunk(hunk) => {
             if let Some(index) = locate_hunk(previous, now, hunk) {
                 (Row::Hunk(index), None)

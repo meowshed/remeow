@@ -963,10 +963,10 @@ impl App {
                     let cursor = self.review.cursor();
                     let file = view.review.files.get(cursor.file)?;
                     let (line, historical) = match cursor.row {
-                        Row::Line(hunk, line) => {
-                            let entry = file.hunks.get(hunk)?.lines.get(line)?;
+                        Row::Line(_, _) | Row::Context(_, _) => {
+                            let entry = file.row_line(cursor.row)?;
                             let historical =
-                                self.review.line_side(*entry) == crate::review::Side::Base;
+                                self.review.line_side(entry) == crate::review::Side::Base;
                             let line = if historical {
                                 entry.base
                             } else {

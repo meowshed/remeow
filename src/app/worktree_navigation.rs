@@ -362,8 +362,7 @@ impl App {
         } else {
             let cursor = self.review.cursor();
             Place::Review(view.review.files.get(cursor.file).map(|file| {
-                let (line, base) = if let Row::Line(hunk, index) = cursor.row {
-                    let row = file.hunks[hunk].lines[index];
+                let (line, base) = if let Some(row) = file.row_line(cursor.row) {
                     if self.review.line_side(row) == Side::Base {
                         (row.base, true)
                     } else {
@@ -462,18 +461,8 @@ impl App {
                     let row = saved
                         .line
                         .and_then(|number| {
-                            view.review.files[file].hunks.iter().enumerate().find_map(
-                                |(hunk, item)| {
-                                    item.lines
-                                        .iter()
-                                        .position(|line| {
-                                            let line =
-                                                if saved.base { line.base } else { line.current };
-                                            line.map(|line| line as usize) == Some(number)
-                                        })
-                                        .map(|line| Row::Line(hunk, line))
-                                },
-                            )
+                            view.review.files[file]
+                                .row_for_source(side, u32::try_from(number).ok()?)
                         })
                         .unwrap_or(Row::File);
                     self.review.reveal(
