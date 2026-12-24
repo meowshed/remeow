@@ -79,6 +79,7 @@ enum ReadResult {
     Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
+    Round(i64),
     Reject(Box<app::reject::Response>),
     ConversationRead(Box<conversations::Reading>),
     ConversationWrite(conversations::Response),
@@ -401,6 +402,20 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }) {
                         Ok(ticket) => app.reject_ticket = Some(ticket),
                         Err(error) => app.reject_failed(error),
+                    }
+                    runtime.invalidate();
+                }
+                Update::Round(request) => {
+                    let storage = app.settings.storage.clone();
+                    match runtime.workers.effect(move |cancel| async move {
+                        tokio::task::spawn_blocking(move || request.run(storage, &cancel))
+                            .await
+                            .map_err(io::Error::other)?
+                            .map(ReadResult::Round)
+                            .map_err(io::Error::other)
+                    }) {
+                        Ok(ticket) => app.round_ticket = Some(ticket),
+                        Err(error) => app.round_notice = Some(error.to_string()),
                     }
                     runtime.invalidate();
                 }
@@ -819,7 +834,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             ReadResult::AgentLaunch(response) => Ok(*response),
                             _ => Err(io::Error::other("unexpected agent launch completion")),
                         });
+                        let refresh = !matches!(&outcome, Ok(app::launch::Response::Preview(_)));
                         app.finish_launch(completion.ticket, outcome);
+                        if refresh {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        }
                     }
                     (Lane::Effect, result) if app.binding_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {
@@ -855,6 +874,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                                     RepositoryRequest::Refresh,
                                 );
                             }
+                        }
+                    }
+                    (Lane::Effect, result) if app.round_ticket == Some(completion.ticket) => {
+                        let outcome = result.and_then(|result| match result {
+                            ReadResult::Round(id) => Ok(id),
+                            _ => Err(io::Error::other("unexpected round completion")),
+                        });
+                        if app.finish_round(completion.ticket, outcome) {
+                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
                     }
                     (Lane::Effect, result) if app.checkpoint_ticket == Some(completion.ticket) => {

@@ -107,6 +107,9 @@ pub enum Command {
     ReadingScrollUp,
     ReadingScrollDown,
     ReviewInfo,
+    ReviewRound,
+    ForgetLaunch,
+    RoundVerdict,
     Activity,
     ActivitySelect,
     ActivityAcknowledge,
@@ -307,6 +310,13 @@ impl Command {
             "Compare merge base to a target revision",
         ),
         (Self::HistoryReturn, "compare_live", "Return to live review"),
+        (Self::ReviewRound, "review_round", "Record review outcome"),
+        (
+            Self::ForgetLaunch,
+            "forget_launch",
+            "Clear inspected interrupted launch",
+        ),
+        (Self::RoundVerdict, "round_verdict", "Choose review outcome"),
         (
             Self::HistoryRow,
             "history_row",

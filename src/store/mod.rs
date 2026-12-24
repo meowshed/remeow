@@ -11,11 +11,15 @@ mod conversations;
 mod drafts;
 mod handoff;
 mod history;
+mod launches;
 mod location;
+pub(crate) use launches::PendingLaunch;
 pub(crate) use location::backend_approval_path;
 pub(crate) mod notifications;
 mod operations;
 mod references;
+mod rounds;
+pub use rounds::{RoundOutcome, Verdict};
 mod threads;
 mod tracker;
 mod workspace_sessions;
@@ -66,7 +70,7 @@ pub(crate) use location::{
     daemon_directory, decode as decode_path, encode as encode_path, verify_private_file,
 };
 
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -550,6 +554,23 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
     }
     if version < 16 {
         tx.execute_batch("CREATE TABLE IF NOT EXISTS composer_draft (scope TEXT PRIMARY KEY, body TEXT NOT NULL CHECK (length(body) <= 131072)) STRICT")?;
+    }
+    if version < 17 {
+        tx.execute_batch(
+            "CREATE TABLE review_round (
+            id INTEGER PRIMARY KEY,
+            session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+            identity TEXT NOT NULL,
+            payload TEXT NOT NULL CHECK (length(payload) <= 524288),
+            UNIQUE(session_id, identity)
+        ) STRICT;
+        CREATE TABLE pending_launch (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            token TEXT NOT NULL,
+            previous_binding INTEGER,
+            target BLOB
+        ) STRICT",
+        )?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

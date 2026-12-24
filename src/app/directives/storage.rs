@@ -468,29 +468,30 @@ fn candidate_ranges(
         });
     }
     if let Some(evidence) = evidence
+        && !cancel.is_cancelled()
+        && let Some((_, bytes)) = source.bracket(evidence)
+        && let Some(range) = source.line_range(bytes)
+    {
+        ranked.push((1, range, "Rewritten text between saved boundaries"));
+    }
+    if let Some(evidence) = evidence
         && let Some(markdown) = syntax.and_then(|syntax| syntax.markdown.as_ref())
         && !cancel.is_cancelled()
+        && let Some(key) = evidence.syntax_key.as_deref()
     {
-        if let Some((_, bytes)) = source.bracket(evidence)
-            && let Some(range) = source.line_range(bytes)
+        for heading in markdown
+            .headings
+            .iter()
+            .filter(|heading| {
+                heading.key == key
+                    || key
+                        .strip_prefix("section:")
+                        .is_some_and(|title| title.trim_start_matches('#').trim() == heading.title)
+            })
+            .take(16)
         {
-            ranked.push((1, range, "Rewritten text between saved boundaries"));
-        }
-        if let Some(key) = evidence.syntax_key.as_deref() {
-            for heading in markdown
-                .headings
-                .iter()
-                .filter(|heading| {
-                    heading.key == key
-                        || key.strip_prefix("section:").is_some_and(|title| {
-                            title.trim_start_matches('#').trim() == heading.title
-                        })
-                })
-                .take(16)
-            {
-                if let Some(range) = source.line_range(heading.bytes.clone()) {
-                    ranked.push((3, range, "Same heading; select its line"));
-                }
+            if let Some(range) = source.line_range(heading.bytes.clone()) {
+                ranked.push((3, range, "Same heading; select its line"));
             }
         }
     }
@@ -980,6 +981,9 @@ mod syntax_tests {
                 let (range, reason) = candidates[0];
                 assert_eq!(range, LineRange { start: 5, end: 6 });
                 assert_eq!(reason, "Rewritten text between saved boundaries");
+                let fallback =
+                    candidate_ranges(&source, excerpt, Some(&captured.evidence), None, &cancel);
+                assert_eq!(fallback[0], (range, reason));
             }
         }
         assert_eq!(

@@ -2,8 +2,8 @@
 id: SPC-0038
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0043]
+revised: 2026-12-24
+states: [REQ-0043, REQ-0073]
 ---
 
 # Workspace dashboard
@@ -93,6 +93,30 @@ def render(data, context):
   widget ID to refresh one. Leader `R` reloads Starlark configuration
   and refreshes the open dashboard. The focused row stays selected
   when the widget and row IDs still match.
+
+## Workspace and review rounds
+
+The default dashboard includes the `workflow` widget, showing the linked
+issue, review progress, bound agent and observed activity, latest delivery,
+last recorded outcome and valid actions for creating a worktree, starting or
+resuming a task, opening the agent and capturing a checkpoint. The clean
+review's starter actions include checkpoint creation and the workspace dashboard.
+The workflow widget is independently configurable in dashboard profiles.
+
+`:review_round` opens an explicit outcome form in live Review. It identifies
+the comparison, checkpoint when selected, latest published iteration,
+reviewed and unavailable changes, open directives and check coverage label.
+Tab changes the outcome between **Reviewed** and **Request changes**. Enter
+records the selected verdict with an optional summary. Reviewed requires all
+visible comparison changes to be accepted, no unavailable changes and no open
+directives. The record includes a digest of the complete compared change set,
+base and observed revision, selected checkpoint, persisted accepted IDs, counts,
+summary and current iteration. ReMeow rescans the exact comparison and checks
+that the persisted decisions and iteration are unchanged before committing the
+record. Identical retries return the existing outcome. A changed comparison
+requires refresh and another explicit decision. Recording does not publish an
+agent message, stage, commit or resolve a thread. Continue feedback through the
+existing Send workflow.
 
 ## Failure paths
 

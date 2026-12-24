@@ -315,3 +315,21 @@ preserve the previous review position and prevent working-copy mutations.
 Historical target annotations MUST retain the exact revision and source
 identity across comparison switches. Missing or ambiguous revisions MUST
 preserve the prior usable comparison.
+
+## REQ-0073
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#218](https://github.com/meowshed/remeow/issues/218)
+- tests: [tests/pty.rs, src/store/rounds.rs, src/store/launches.rs]
+
+ReMeow MUST expose task entry and review-round actions from the workspace
+view, identify the exact comparison and latest delivery, and record a
+reviewer-selected outcome with the reviewed source identity and decisions.
+Recording MUST revalidate the comparison and durable decision version,
+retain the review history, and leave open threads and Git state intact.
+Interrupted agent launches MUST preserve a recovery record before the external
+operation, resume the observed binding when available, and require explicit
+reconciliation before repeating an uncertain launch.

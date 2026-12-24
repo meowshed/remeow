@@ -724,6 +724,65 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             "Protection evidence",
             protections::evidence(app, *selected, *offset, area.height, &mut modal_actions),
         ),
+        Modal::Round(dialog) => {
+            let mut rows = vec![Line::raw(app.review_progress_label())];
+            if let Some(view) = &app.repository {
+                rows.push(Line::raw(format!(
+                    "Workspace {}",
+                    crate::vcs::display_path(&view.comparison.workspace.root)
+                )));
+                rows.push(Line::raw(format!(
+                    "Base {}",
+                    display_text(&view.comparison.base.label)
+                )));
+                if let Some(checkpoint) = &view.checkpoint {
+                    rows.push(Line::raw(format!("Checkpoint #{} → disk", checkpoint.id)));
+                }
+                if let Some(delivery) = &view.latest_delivery {
+                    rows.push(Line::raw(format!(
+                        "Round {} · delivery {}",
+                        delivery.iteration,
+                        if delivery.acknowledged {
+                            "acknowledged"
+                        } else {
+                            "pending"
+                        }
+                    )));
+                }
+            }
+            // Keep the outcome control and summary reachable at compact heights.
+            let available = usize::from(area.height.saturating_sub(9));
+            rows.truncate(available);
+            let progress = app.review.progress();
+            rows.push(Line::raw(format!(
+                "{} unavailable · {} open directives",
+                progress.unavailable_files,
+                app.directives
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.actionable())
+                    .count()
+            )));
+            rows.push(Line::raw(app.checks_coverage_label()));
+            modal_actions.push((rows.len(), Invocation::plain(Command::RoundVerdict)));
+            rows.push(Line::raw(format!(
+                "Outcome: {} · Tab change",
+                dialog.verdict.label()
+            )));
+            rows.push(Line::raw("Summary (optional)"));
+            rows.extend(composer::lines(
+                &dialog.summary.editor,
+                &dialog.summary.text,
+                area.width.saturating_sub(2),
+                1,
+            ));
+            if let Some(notice) = &app.round_notice {
+                rows.push(Line::raw(display_text(notice)));
+            }
+            modal_actions.push((rows.len(), Invocation::plain(Command::Choose)));
+            rows.push(Line::raw("Enter record · Esc back"));
+            ("Review round", rows)
+        }
         Modal::CheckpointName(name) => {
             modal_actions.push((1, Invocation::plain(Command::Choose)));
             (

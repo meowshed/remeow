@@ -84,6 +84,7 @@ struct Data {
     attention: Vec<Item>,
     review: Value,
     review_label: String,
+    workflow: Vec<Item>,
     task: Value,
     agent: Value,
     status: Value,
@@ -175,6 +176,7 @@ impl Job {
                 "sessions" => "Saved sessions",
                 "review" => "Resume review",
                 "attention" => "Needs attention",
+                "workflow" => "Workspace and task",
                 id => self
                     .widgets
                     .get(id)
@@ -266,6 +268,7 @@ impl Job {
                 )
             }
             "attention" => Some(self.data.attention.clone()),
+            "workflow" => Some(self.data.workflow.clone()),
             "review" => Some(vec![Item {
                 id: "current".into(),
                 text: self.data.review_label.clone(),
@@ -735,6 +738,125 @@ impl App {
                 )
             },
         );
+        let mut workflow = Vec::new();
+        let mut add = |id: &str, text: String, command: Command| {
+            workflow.push(Item {
+                id: id.into(),
+                text,
+                action: Some(Action::Invoke(Invocation::plain(command))),
+            });
+        };
+        if let Some(task) = &view.linked_task {
+            add(
+                "task",
+                format!(
+                    "Issue #{} · {}",
+                    task.task.key.issue,
+                    display_text(&task.task.title)
+                ),
+                Command::WorktreeIssue,
+            );
+        }
+        add(
+            "review",
+            format!("Review · {}", self.review_progress_label()),
+            Command::ReviewInfo,
+        );
+        if let Some(binding) = &view.binding {
+            add(
+                "agent",
+                format!(
+                    "Agent · {} · {}",
+                    display_text(&binding.observation.label),
+                    self.live_status
+                        .active_activity(&view.comparison.workspace, binding.id)
+                        .unwrap_or_else(|| "unknown".into())
+                ),
+                Command::AgentStatus,
+            );
+        } else {
+            add(
+                "connect",
+                "Bind existing agent".into(),
+                Command::AgentConnect,
+            );
+            add(
+                "launch",
+                "Start interactive agent".into(),
+                Command::NewAgent,
+            );
+        }
+        if let Some(attempt) = &view.pending_launch {
+            add(
+                "pending-launch",
+                if attempt.target.is_some() {
+                    "Resume previous agent binding".into()
+                } else {
+                    "Interrupted launch · inspect or bind existing agent".into()
+                },
+                if attempt.target.is_some() {
+                    Command::NewAgent
+                } else {
+                    Command::AgentConnect
+                },
+            );
+        }
+        if let Some(delivery) = &view.latest_delivery {
+            add(
+                "delivery",
+                format!(
+                    "Round {} · {}",
+                    delivery.iteration,
+                    if delivery.acknowledged {
+                        "acknowledged"
+                    } else {
+                        "awaiting acknowledgement"
+                    }
+                ),
+                Command::Handoffs,
+            );
+        }
+        add(
+            "send",
+            "Start or resume task".into(),
+            Command::SendAgentTask,
+        );
+        if view.comparison.workspace.is_git() {
+            add("worktree", "Create worktree".into(), Command::NewWorktree);
+            add(
+                "task-worktree",
+                "Create worktree and task".into(),
+                Command::NewTaskWorktree,
+            );
+            add(
+                "issue-worktree",
+                "Create worktree from issue".into(),
+                Command::NewIssueWorktree,
+            );
+        }
+        add(
+            "checkpoint",
+            "Create checkpoint".into(),
+            Command::CreateCheckpoint,
+        );
+        if self.explore.mode == MajorMode::Review && !self.historical() {
+            add(
+                "outcome",
+                "Record review outcome".into(),
+                Command::ReviewRound,
+            );
+        }
+        if let Some((id, outcome)) = &view.latest_round {
+            workflow.push(Item {
+                id: "last-outcome".into(),
+                text: format!(
+                    "Last outcome #{id} · {} · {}",
+                    outcome.verdict.label(),
+                    display_text(&outcome.summary)
+                ),
+                action: None,
+            });
+        }
         self.dashboard.notice = Some("Refreshing dashboard…".into());
         Some(Job {
             profile: self.dashboard.profile.clone(),
@@ -756,6 +878,7 @@ impl App {
                     .collect(),
                 review: json!({"label": review_label, "base": view.git_base.label}),
                 review_label,
+                workflow,
                 status: self
                     .live_status
                     .json(&view.comparison.workspace, &attached, &self.checks),

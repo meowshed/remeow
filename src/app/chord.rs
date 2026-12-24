@@ -86,6 +86,9 @@ impl App {
         if let Some(update) = self.handoff_text(key) {
             return update;
         }
+        if let Some(update) = self.round_key(key) {
+            return update;
+        }
         if let Some(update) = self.checkpoint_text(key) {
             return update;
         }

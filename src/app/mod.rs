@@ -31,6 +31,7 @@ pub(crate) mod references;
 pub(crate) mod reject;
 pub(crate) mod repository;
 pub(crate) mod risk;
+pub(crate) mod rounds;
 pub mod runtime;
 pub(crate) mod search;
 pub(crate) mod tracker;
@@ -101,6 +102,7 @@ pub enum Modal {
     Worktrees(worktree_navigation::Picker),
     WorkspaceSession(workspace_sessions::Dialog),
     Dashboard,
+    Round(Box<rounds::Dialog>),
     Checks,
     References,
     Artifacts(artifacts::Dialog),
@@ -193,6 +195,7 @@ pub enum Update {
     Agent(Box<binding::Request>),
     Handoff(Box<handoff::Request>),
     Checkpoint(Box<checkpoints::Request>),
+    Round(Box<rounds::Request>),
     Reject(Box<reject::Request>),
     Conversation(Box<conversations::Request>),
     ConversationRefresh,
@@ -240,6 +243,8 @@ pub struct App {
     pub(crate) handoff_ticket: Option<Ticket>,
     pub(crate) handoff_notice: Option<String>,
     pub(crate) checkpoint_ticket: Option<Ticket>,
+    pub(crate) round_ticket: Option<Ticket>,
+    pub(crate) round_notice: Option<String>,
     pub(crate) checkpoint_notice: Option<String>,
     pub(crate) reject_ticket: Option<Ticket>,
     pub(crate) reject_preview: Option<std::sync::Arc<crate::review::reject::Plan>>,
@@ -308,6 +313,8 @@ impl App {
             chat: conversations::State::default(),
             handoff_notice: None,
             checkpoint_ticket: None,
+            round_ticket: None,
+            round_notice: None,
             checkpoint_notice: None,
             reject_ticket: None,
             reject_preview: None,
@@ -639,6 +646,12 @@ impl App {
                     return Update::Redraw;
                 }
                 if self.conversation_paste(&value) {
+                    return Update::Redraw;
+                }
+                if let Some(Modal::Round(dialog)) = &mut self.modal {
+                    if self.round_ticket.is_none() {
+                        dialog.summary.paste(&value);
+                    }
                     return Update::Redraw;
                 }
                 if let Some(Modal::CheckpointName(name)) = &mut self.modal {

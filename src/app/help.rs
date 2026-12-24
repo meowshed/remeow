@@ -428,6 +428,9 @@ impl App {
             (Command::CompareAgainst, "Choose comparison"),
             (Command::AgentConnect, "Connect agent"),
             (Command::NewAgent, "Start agent"),
+            (Command::CreateCheckpoint, "Create checkpoint"),
+            (Command::Dashboard, "Workspace and task actions"),
+            (Command::ReviewRound, "Record review outcome"),
         ] {
             let action = Invocation::plain(command);
             if self.action_available(&action) {

@@ -14,7 +14,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     domain::Ticket,
-    store::AgentBinding,
+    store::{AgentBinding, Store},
     vcs::{Baseline, Workspace},
 };
 
@@ -53,11 +53,16 @@ pub enum Request {
         selection: Box<Choice>,
     },
     Start(Box<Plan>),
+    Forget {
+        workspace: Workspace,
+        token: String,
+    },
 }
 
 pub(crate) enum Response {
     Preview(Box<Plan>),
     Ready(Box<binding::Preview>),
+    Forgotten,
 }
 
 fn launch_request(workspace: Workspace, selection: &Choice, sources: Sources) -> LifecycleRequest {
@@ -80,9 +85,14 @@ impl Request {
                 selection,
             } => {
                 tokio::task::spawn_blocking(move || {
+                    let previous = binding::saved_agent(&workspace)?;
+                    if let Some(attempt) = Store::existing(&workspace)?.map(|store| store.pending_launch()).transpose()?.flatten() {
+                        ensure!(previous.as_ref().map(|binding| binding.id) == attempt.previous, "Binding changed; inspect existing agent before a new launch");
+                        let observation = attempt.target.context("Launch outcome unknown. Inspect or bind the existing agent, or :forget_launch confirm after checking the terminal")?;
+                        return Ok(Response::Ready(Box::new(binding::Preview { workspace, base, observation, previous })));
+                    }
                     let preview =
                         launch_request(workspace.clone(), &selection, sources).preview(&cancel)?;
-                    let previous = binding::saved_agent(&workspace)?;
                     Ok(Response::Preview(Box::new(Plan {
                         workspace,
                         base,
@@ -102,6 +112,11 @@ impl Request {
                     "the current binding changed; preview the launch again"
                 );
                 let request = launch_request(plan.workspace.clone(), &plan.selection, sources);
+                let token = format!("{}-{}", plan.preview.approval, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+                let workspace = plan.workspace.clone();
+                let expected = plan.previous.as_ref().map(|binding| binding.id);
+                let launch_token = token.clone();
+                tokio::task::spawn_blocking(move || Store::open(&workspace)?.begin_launch(&launch_token, expected)).await??;
                 let mut receipt = request.execute(&plan.preview.approval, &cancel).await?;
                 let observation = receipt
                     .observations
@@ -113,12 +128,19 @@ impl Request {
                         .is_none_or(|binding| !binding.observation.same_instance(&observation)),
                     "the launch returned the already bound instance"
                 );
+                let workspace = plan.workspace.clone();
+                let target = observation.clone();
+                tokio::task::spawn_blocking(move || Store::open(&workspace)?.observe_launch(&token, &target)).await??;
                 Ok(Response::Ready(Box::new(binding::Preview {
                     workspace: plan.workspace,
                     base: plan.base,
                     observation,
                     previous: plan.previous,
                 })))
+            }
+            Self::Forget { workspace, token } => {
+                tokio::task::spawn_blocking(move || Store::open(&workspace)?.forget_launch(&token)).await??;
+                Ok(Response::Forgotten)
             }
         }
     }
@@ -209,6 +231,14 @@ impl App {
                             )
                         ),
                 ),
+                Command::ForgetLaunch => Some(
+                    !pending
+                        && self
+                            .repository
+                            .as_ref()
+                            .is_some_and(|view| view.pending_launch.is_some())
+                        && matches!(self.modal, None | Some(Modal::Prompt(_))),
+                ),
                 Command::ChooseAgent => Some(false),
                 _ => None,
             },
@@ -219,6 +249,16 @@ impl App {
         let view = self.repository.as_ref()?;
         let command = action.command;
         let request = match command {
+            Command::ForgetLaunch => {
+                if !matches!(&action.argument, Argument::Text(text) if text == "confirm") {
+                    self.launch_notice = Some("Inspect the agent terminal, then use :forget_launch confirm to permit a new launch".into());
+                    return Some(Update::Redraw);
+                }
+                Request::Forget {
+                    workspace: view.comparison.workspace.clone(),
+                    token: view.pending_launch.as_ref()?.token.clone(),
+                }
+            }
             Command::NewAgent => {
                 self.open_launch(None);
                 return Some(Update::Redraw);
@@ -267,12 +307,26 @@ impl App {
     }
 
     pub(super) fn open_launch(&mut self, choice: Option<&Choice>) {
+        if let Some(view) = &self.repository
+            && let Some(attempt) = &view.pending_launch
+            && let Some(observation) = &attempt.target
+            && view.binding.as_ref().map(|binding| binding.id) == attempt.previous
+        {
+            self.modal = Some(Modal::AgentPreview(Box::new(binding::Preview {
+                workspace: view.comparison.workspace.clone(),
+                base: view.git_base.clone(),
+                observation: observation.clone(),
+                previous: view.binding.clone(),
+            })));
+            self.launch_notice = Some("Resume previously launched agent".into());
+            return;
+        }
         let choices = self.launch_choices();
         let selected = choice
             .and_then(|choice| choices.iter().position(|candidate| candidate == choice))
             .unwrap_or(0);
         self.modal = Some(Modal::Launch(Dialog::Select { choices, selected }));
-        self.launch_notice = None;
+        self.launch_notice = self.repository.as_ref().and_then(|view| view.pending_launch.as_ref()).map(|_| "Launch outcome unknown. Inspect or bind the existing agent, or :forget_launch confirm after checking the terminal".into());
     }
 
     pub(super) fn cancel_launch(&mut self) -> bool {
@@ -300,14 +354,26 @@ impl App {
 
     pub(crate) fn finish_launch(&mut self, ticket: Ticket, outcome: io::Result<Response>) {
         self.launch_ticket = None;
-        if ticket.workspace.session != self.repository_version.session
-            || !matches!(self.modal, Some(Modal::Launch(_)))
-        {
+        if ticket.workspace.session != self.repository_version.session {
+            return;
+        }
+        if !matches!(self.modal, Some(Modal::Launch(_))) {
+            match outcome {
+                Ok(Response::Forgotten) => {
+                    self.launch_notice = Some("Previous launch recovery cleared".into())
+                }
+                Err(error) if self.modal.is_none() => self.launch_notice = Some(error.to_string()),
+                _ => {}
+            }
             return;
         }
         match outcome {
             Ok(Response::Preview(plan)) => self.modal = Some(Modal::Launch(Dialog::Preview(plan))),
             Ok(Response::Ready(receipt)) => self.modal = Some(Modal::AgentPreview(receipt)),
+            Ok(Response::Forgotten) => {
+                self.modal = None;
+                self.launch_notice = Some("Previous launch recovery cleared".into());
+            }
             Err(error) => self.launch_error(error),
         }
     }
