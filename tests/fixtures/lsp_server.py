@@ -12,6 +12,7 @@ stdout = sys.stdout.buffer
 held = None
 uri = None
 previous = None
+semantic_calls = 0
 
 
 def send(message):
@@ -76,6 +77,9 @@ while message := receive():
             "hoverProvider": True,
             "workspaceSymbolProvider": True,
         }
+        refresh_semantic = (message["params"].get("initializationOptions") or {}).get("testRefreshSemantic", False)
+        if refresh_semantic:
+            assert message["params"]["capabilities"]["workspace"]["semanticTokens"]["refreshSupport"]
         if semantic:
             assert message["params"]["capabilities"]["textDocument"]["semanticTokens"]["requests"]["full"]
             capabilities["semanticTokensProvider"] = {"full": True, "legend": {"tokenTypes": ["parameter"], "tokenModifiers": ["declaration"]}}
@@ -98,7 +102,14 @@ while message := receive():
         previous = version
     elif method == "textDocument/semanticTokens/full":
         record({"semantic": message["params"]["textDocument"]["uri"]})
-        reply(message, {"data": [0, 0, 5, 0, 1]})
+        semantic_calls += 1
+        if refresh_semantic and semantic_calls == 1:
+            reply(message, None)
+            send({"id": "refresh-test", "method": "workspace/semanticTokens/refresh", "params": None})
+        else:
+            reply(message, {"data": [0, 0, 5, 0, 1]})
+    elif message.get("id") == "refresh-test":
+        record({"refresh_ack": "result" in message and message["result"] is None})
     elif method == "textDocument/definition":
         uri = message["params"]["textDocument"]["uri"]
         record({"definition": message["params"]["position"]})

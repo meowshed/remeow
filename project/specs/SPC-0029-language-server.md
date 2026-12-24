@@ -83,7 +83,10 @@ The client declares full-document relative semantic token support with the
 standard token types and modifiers. An active approved server advertising a
 full provider receives a background request for each synchronized focused
 current document. A change supersedes pending requests for that document.
-Navigation retains its independent in-flight request. The server legend and
+Navigation retains its independent in-flight request. Standard server
+refresh requests are acknowledged and coalesced in the background. After
+interactive requests complete, opted-in open documents with still-current
+content receive refreshed full tokens. The server legend and
 negotiated UTF-8/16/32 position encoding determine exact byte spans. Invalid,
 overlapping, oversized or multiline ranges are discarded as a response;
 unknown token types retain their existing Tree-sitter colors. Declaration and

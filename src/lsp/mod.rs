@@ -355,6 +355,7 @@ impl Client {
 
 struct OpenDocument {
     version: i32,
+    semantic_tokens: bool,
     source: Source,
 }
 
@@ -384,6 +385,7 @@ struct Server<'a> {
     pending: Option<Pending>,
     semantic_pending: BTreeMap<u64, (Source, Instant)>,
     semantic_sequence: u64,
+    semantic_refresh: Option<Instant>,
 }
 
 impl<'a> Server<'a> {
@@ -413,6 +415,7 @@ impl<'a> Server<'a> {
             pending: None,
             semantic_pending: BTreeMap::new(),
             semantic_sequence: u64::MAX,
+            semantic_refresh: None,
         }
     }
 
@@ -433,6 +436,7 @@ impl<'a> Server<'a> {
                         .values()
                         .map(|(_, deadline)| *deadline),
                 )
+                .chain(self.semantic_refresh.filter(|_| self.pending.is_none()))
                 .min();
             tokio::select! {
                 () = self.cancel.cancelled() => return Ok(()),
@@ -442,7 +446,7 @@ impl<'a> Server<'a> {
                         if self.document_is_current(&document).await? {
                             let source = document.semantic_tokens.then(|| document.source.clone());
                             self.sync(document).await?;
-                            if let Some(source) = source { self.request_semantic(source).await?; }
+                            if let Some(source) = source { self.request_semantic(source, false).await?; }
                         }
                     }
                     Some(Intent::Cancel) => { self.cancel_query().await?; }
@@ -456,6 +460,11 @@ impl<'a> Server<'a> {
                     }
                     let expired = self.semantic_pending.iter().filter(|(_, (_, expires))| *expires <= Instant::now()).map(|(id, _)| *id).collect::<Vec<_>>();
                     for id in expired { self.cancel_semantic(id).await?; }
+                    if self.pending.is_none() && self.semantic_refresh.is_some_and(|deadline| deadline <= Instant::now()) {
+                        self.semantic_refresh = None;
+                        let sources = self.documents.iter().filter(|doc| doc.semantic_tokens).map(|doc| doc.source.clone()).collect::<Vec<_>>();
+                        for source in sources { self.request_semantic(source, true).await?; }
+                    }
                 }
             }
         }
@@ -475,7 +484,7 @@ impl<'a> Server<'a> {
             "initializationOptions":self.plan.declaration.value.initialization_options,
             "capabilities": {
                 "general":{"positionEncodings":["utf-8","utf-16","utf-32"]},
-                "workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":false},
+                "workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":false,"semanticTokens":{"refreshSupport":true}},
                 "textDocument":{"semanticTokens":semantic::capability(),"definition":{"linkSupport":true},"implementation":{"linkSupport":true},"publishDiagnostics":{"versionSupport":true},"hover":{"contentFormat":["plaintext","markdown"]}}
             }
         }});
@@ -529,7 +538,9 @@ impl<'a> Server<'a> {
 
     async fn sync(&mut self, document: Document) -> io::Result<()> {
         let Document {
-            source, language, ..
+            source,
+            language,
+            semantic_tokens,
         } = document;
         let prior = self
             .documents
@@ -539,6 +550,7 @@ impl<'a> Server<'a> {
         if let Some(prior) = prior
             && self.documents[prior].source.identity == source.identity
         {
+            self.documents[prior].semantic_tokens = semantic_tokens;
             return Ok(());
         }
         self.version = self
@@ -578,6 +590,7 @@ impl<'a> Server<'a> {
         self.documents.push_back(OpenDocument {
             version: self.version,
             source,
+            semantic_tokens,
         });
         Ok(())
     }
@@ -587,9 +600,13 @@ impl<'a> Server<'a> {
     }
 
     async fn document_is_current(&self, document: &Document) -> io::Result<bool> {
+        self.source_is_current(&document.source).await
+    }
+
+    async fn source_is_current(&self, source: &Source) -> io::Result<bool> {
         let workspace = self.plan.workspace.clone();
-        let path = document.source.path.clone();
-        let identity = document.source.identity;
+        let path = source.path.clone();
+        let identity = source.identity;
         tokio::task::spawn_blocking(move || {
             workspace
                 .source_text(&path)
@@ -662,14 +679,17 @@ impl<'a> Server<'a> {
         Ok(())
     }
 
-    async fn request_semantic(&mut self, source: Source) -> io::Result<()> {
+    async fn request_semantic(&mut self, source: Source, refresh: bool) -> io::Result<()> {
+        if refresh && !self.source_is_current(&source).await? {
+            return Ok(());
+        }
         if !semantic::supported(&self.capabilities["semanticTokensProvider"]) {
             return Ok(());
         }
-        if self
-            .semantic_pending
-            .values()
-            .any(|(pending, _)| pending.path == source.path && pending.identity == source.identity)
+        if !refresh
+            && self.semantic_pending.values().any(|(pending, _)| {
+                pending.path == source.path && pending.identity == source.identity
+            })
         {
             return Ok(());
         }
@@ -797,6 +817,10 @@ impl<'a> Server<'a> {
             }
             Some("workspace/workspaceFolders") => json!([{"uri":file_uri(&self.plan.key.root),"name":self.plan.key.root.file_name().unwrap_or_default().to_string_lossy()}]),
             Some("window/workDoneProgress/create") => Value::Null,
+            Some("workspace/semanticTokens/refresh") => {
+                self.semantic_refresh.get_or_insert(Instant::now() + Duration::from_millis(150));
+                Value::Null
+            }
             _ => return self.send(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"Request unavailable in the read-only LSP client"}})).await,
         };
         self.send(json!({"jsonrpc":"2.0","id":id,"result":result}))

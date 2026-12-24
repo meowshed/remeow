@@ -165,7 +165,8 @@ server on the exact current source version, interpret the negotiated legend
 and position encoding, retain syntax highlighting for uncovered text, and
 fall back safely when the server does not supply usable tokens. The user MUST
 be able to disable semantic tokens in Starlark. Historical or stale bytes
-MUST retain their own syntax presentation.
+MUST retain their own syntax presentation. The client MUST respond to standard
+server refresh requests after indexing or dependency changes. See [#254](https://github.com/meowshed/remeow/issues/254).
 
 ## REQ-0082
 
