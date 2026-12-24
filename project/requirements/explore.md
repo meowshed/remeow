@@ -100,3 +100,17 @@ motions, with temporary match highlighting and an unobstructed reading view
 after the jump completes.
 
 Verification and scope are specified in [#202](https://github.com/meowshed/remeow/issues/202).
+
+## REQ-0062
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: Owner follow-up
+- tests: [src/ui/icons.rs, src/ui/review.rs, tests/config.rs]
+
+ReMeow MUST provide an opt-in Nerd Fonts glyph set with normal configuration
+precedence, predictable terminal cell widths and usable default labels.
+
+Verification and scope are specified in [#204](https://github.com/meowshed/remeow/issues/204).

@@ -45,6 +45,7 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
     fs::create_dir_all(workspace.join(".remeow")).unwrap();
     let defaults = json(&cli(&user, &workspace, &["config", "show"]));
     assert_eq!(defaults["keymap"]["leader"], "Space");
+    assert_eq!(defaults["theme"]["nerd_fonts"], false);
     assert_eq!(
         defaults["provenance"]["theme.active_border"]["layer"],
         "built-in"
@@ -53,7 +54,7 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
         &config_file,
         r##"
 settings = config(
-    theme = theme(active_border = ["#AABBCC", "blue"]),
+    theme = theme(active_border = ["#AABBCC", "blue"], nerd_fonts = True),
     keymap = keymap(leader = ";", bindings = {"<Leader> h": "help"}),
     mouse_capture = True,
     language_servers = [language_server(
@@ -74,7 +75,7 @@ settings = config(
         workspace.join(".remeow/config.star"),
         r#"
 settings = config(
-    theme = theme(active_border = "magenta", status = "yellow"),
+    theme = theme(active_border = "magenta", status = "yellow", nerd_fonts = False),
     keymap = keymap(leader = ","),
     language_servers = [language_server(id = "sample", enabled = False)],
 )
@@ -85,6 +86,7 @@ settings = config(
     let regular = json(&output);
     assert_eq!(regular["keymap"]["bindings"]["; h"], "help");
     assert_eq!(regular["theme"]["active_border"]["color"], "#AABBCC");
+    assert_eq!(regular["theme"]["nerd_fonts"], true);
     assert_eq!(regular["language_servers"]["sample"]["layer"], "user");
     assert_eq!(regular["backends"]["other"]["layer"], "user");
     let printed = String::from_utf8(output.stdout).unwrap();
@@ -106,6 +108,7 @@ settings = config(
     assert_eq!(trusted["keymap"]["bindings"]["@ h"], "help");
     assert_eq!(trusted["mouse"]["capture"], false);
     assert_eq!(trusted["theme"]["active_border"]["color"], "Magenta");
+    assert_eq!(trusted["theme"]["nerd_fonts"], false);
     assert!(trusted["language_servers"].get("sample").is_none());
     assert_eq!(
         trusted["provenance"]["theme.active_border"]["layer"],
@@ -462,7 +465,7 @@ fn external_overrides_share_a_git_project_and_isolate_namesakes_and_plain_direct
         first.join(".remeow/config.star"),
         r#"
 settings = config(
-    theme = theme(text = "green", status = "yellow"),
+    theme = theme(text = "green", status = "yellow", nerd_fonts = True),
     keymap = keymap(leader = ";"),
     command_profiles = [command_profile(id = "repo", purpose = "delivery", argv = ["cat"])],
 )
@@ -502,7 +505,7 @@ settings = config(
         fs::create_dir_all(overlay.parent().unwrap()).unwrap();
         fs::write(
             overlay.parent().unwrap().join("palette.star"),
-            format!("palette = theme(text = \"{color}\")\n"),
+            format!("palette = theme(text = \"{color}\", nerd_fonts = False)\n"),
         )
         .unwrap();
         fs::write(overlay, format!(r#"
@@ -536,6 +539,11 @@ settings = config(
     let settings = json(&effective);
     assert_eq!(settings["theme"]["text"]["color"], "Magenta");
     assert_eq!(settings["theme"]["status"]["color"], "Yellow");
+    assert_eq!(settings["theme"]["nerd_fonts"], false);
+    assert_eq!(
+        settings["provenance"]["theme.nerd_fonts"]["layer"],
+        "project"
+    );
     assert_eq!(settings["keymap"]["leader"], "@");
     assert_eq!(settings["provenance"]["theme.text"]["layer"], "project");
     assert_eq!(settings["provenance"]["theme.status"]["layer"], "worktree");

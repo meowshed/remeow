@@ -14,7 +14,7 @@ use crate::{
         App,
         search::{Scope, Status},
     },
-    vcs::{display_path, display_text},
+    vcs::display_text,
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
@@ -94,7 +94,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .take(visible)
         .map(|(index, hit)| {
             let marker = if index == picker.selected { '›' } else { ' ' };
-            let mark = app.picker_file_mark(hit);
+            let icons = super::icons::Icons::new(app);
+            let mark = icons.review(app.picker_file_mark(hit));
             let detail = if preview_width == 0
                 && !hit.snippet.is_empty()
                 && picker.scope != Scope::Symbols
@@ -108,7 +109,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
             } else {
                 hit.location.label()
             };
-            let mut line = Line::raw(format!("{marker}{mark} {label}{detail}"));
+            let mut line = Line::raw(format!(
+                "{marker}{mark} {}{label}{detail}",
+                icons.file(hit.location.path())
+            ));
             if index == picker.selected {
                 line = line.style(style.add_modifier(Modifier::REVERSED));
             }
@@ -133,7 +137,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         match &picker.preview {
             Some(Ok(preview)) => {
                 let source = &preview.source;
-                lines.push(Line::raw(display_path(source.path())));
+                lines.push(Line::raw(super::icons::Icons::new(app).path(source.path())));
                 lines.push(Line::raw(source.label()));
                 let count = usize::from(preview_inner.height.saturating_sub(2));
                 let first = preview

@@ -384,6 +384,7 @@ impl Default for Builder {
     fn default() -> Self {
         let mut settings = Settings::default();
         for field in [
+            "theme.nerd_fonts",
             "theme.text",
             "theme.muted",
             "theme.border",
@@ -440,6 +441,9 @@ impl Builder {
         }
         if let Some(theme) = layer.theme {
             theme.apply(&mut self.settings.theme)?;
+            if theme.nerd_fonts.is_some() {
+                self.origin("theme.nerd_fonts", &origin);
+            }
             for (field, _) in theme.values() {
                 self.origin(&format!("theme.{field}"), &origin);
             }
@@ -747,6 +751,7 @@ impl Settings {
         json!({
             "schema_version": SCHEMA_VERSION,
             "theme": {
+                "nerd_fonts": self.theme.nerd_fonts,
                 "text": colors(self.theme.text), "muted": colors(self.theme.muted),
                 "border": colors(self.theme.border), "active_border": colors(self.theme.active_border),
                 "modal_border": colors(self.theme.modal_border), "status": colors(self.theme.status),

@@ -351,6 +351,37 @@ fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
 }
 
 #[test]
+fn nerd_fonts_are_applied_to_the_trusted_project_and_file_picker() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.rs"), "fn main() {}\n")?;
+    fs::create_dir(root.join(".remeow"))?;
+    fs::write(
+        root.join(".remeow/config.star"),
+        "settings = config(theme = theme(nerd_fonts = True))\n",
+    )?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"))
+        .arg("--trust-workspace-config");
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.send(b" fsource.rs")?;
+    terminal.expect_visible("󱘗 source.rs")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("fn main()")?;
+    terminal.expect_visible("󱘗 source.rs")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn legacy_tab_and_alt_i_arrive_as_distinct_keys() -> io::Result<()> {
     let mut terminal = fixture("keys")?;
     terminal.expect(b"KEYS_READY", 0)?;

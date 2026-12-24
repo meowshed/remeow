@@ -93,7 +93,15 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             } else {
                 " "
             };
-            let mut line = Line::from(format!("{arrow} {}", item.text));
+            let icon = if matches!(
+                item.action,
+                Some(crate::app::dashboard::Action::OpenWorkspace(_, _))
+            ) {
+                super::icons::Icons::new(app).folder()
+            } else {
+                ""
+            };
+            let mut line = Line::from(format!("{arrow} {icon}{}", item.text));
             if active {
                 line = line.style(
                     Style::new()

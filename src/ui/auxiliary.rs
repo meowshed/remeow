@@ -14,7 +14,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     review::{Cursor, Row},
-    vcs::{display_path, display_text},
+    vcs::display_text,
 };
 
 pub(super) fn lines(app: &App, pane: Pane, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
@@ -63,7 +63,8 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             .risk_labels(file, Row::File)
             .first()
             .map_or_else(String::new, |tag| format!(" [{tag}]"));
-        let text = format!("{status} {}{tag}", display_path(&file.path));
+        let icons = super::icons::Icons::new(app);
+        let text = format!("{} {}{tag}", icons.review(status), icons.path(&file.path));
         let style = selected_style(app, Pane::Sidebar, index == selected);
         row_hit(
             hits,
@@ -98,7 +99,10 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             format!(" :: {}", display_text(&heading.breadcrumb))
         });
     let mut lines = vec![
-        Line::raw(format!("{}{crumb}", display_path(source.path()))),
+        Line::raw(format!(
+            "{}{crumb}",
+            super::icons::Icons::new(app).path(source.path())
+        )),
         Line::raw(source.label()),
     ];
     let height = usize::from(area.height.saturating_sub(4));
@@ -185,7 +189,8 @@ fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             );
             lines.push(
                 Line::raw(format!(
-                    "{}  {}",
+                    "{}{}  {}",
+                    super::icons::Icons::new(app).file(hit.location.path()),
                     hit.location.label(),
                     display_text(&hit.snippet)
                 ))

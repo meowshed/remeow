@@ -14,7 +14,8 @@ navigation [#199](https://github.com/meowshed/remeow/issues/199), Visual
 selection [#201](https://github.com/meowshed/remeow/issues/201), and Flash
 motions [#202](https://github.com/meowshed/remeow/issues/202). Shared local
 services for simultaneous reviewer instances follow in
-[#200](https://github.com/meowshed/remeow/issues/200).
+[#200](https://github.com/meowshed/remeow/issues/200). The optional Nerd Fonts
+icon vocabulary is tracked in [#204](https://github.com/meowshed/remeow/issues/204).
 
 Use the maintained interactive agent sessions to validate review and workspace
 improvements. Schedule additional agent presets after the product backlog.

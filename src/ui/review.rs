@@ -70,7 +70,7 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
                     .unwrap_or_default();
                 format!(
                     "{}{context} · {}",
-                    display_path(&file.path),
+                    super::icons::Icons::new(app).path(&file.path),
                     display_path(&app.workspace)
                 )
             },
@@ -128,7 +128,8 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
     let pointer = if selected { "›" } else { " " };
     let accepted = app.review.accepted(cursor);
     let folded = app.review.folded(cursor);
-    let icon = if folded { "▸" } else { "▾" };
+    let icons = super::icons::Icons::new(app);
+    let icon = icons.fold(folded);
     let mut style = Style::new();
     let tags = app.risk_labels(file, cursor.row);
     let mut value = match cursor.row {
@@ -145,10 +146,14 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
                 ChangeKind::IndexOnly => "index only",
                 ChangeKind::Unavailable => "unavailable",
             };
-            let state = if accepted { "[accepted] " } else { "" };
+            let state = if accepted {
+                format!("{}[accepted] ", icons.prefix("󰄬 "))
+            } else {
+                String::new()
+            };
             let endpoint = file.renamed_from.as_ref().map_or_else(
-                || display_path(&file.path),
-                |old| format!("{} ← {}", display_path(&file.path), display_path(old)),
+                || icons.path(&file.path),
+                |old| format!("{} ← {}", icons.path(&file.path), display_path(old)),
             );
             let mut line = format!("{pointer}{icon} {state}{endpoint} · {kind}");
             let protected_changes = app
@@ -181,7 +186,7 @@ fn row_line(app: &App, cursor: Cursor, file: &File, selected: bool, width: u16) 
                 line.push_str(" · incomplete");
             }
             if app.needs_fix(cursor) {
-                line.push_str(" · [needs fix]");
+                write!(line, " · {}[needs fix]", icons.prefix("󰀪 ")).unwrap();
             }
             line
         }
@@ -606,6 +611,28 @@ mod tests {
         assert_eq!(app.caret_byte(Pane::Main), 6);
         keys(&mut app, " dv");
         assert_eq!(app.caret_byte(Pane::Main), 6);
+    }
+
+    #[test]
+    fn nerd_font_mode_decorates_source_and_file_navigation_without_moving_caret() {
+        let mut app = App::new("/demo", 94, 14);
+        load(&mut app, sample());
+        keys(&mut app, "]cjj");
+        let cursor = app.review.cursor();
+        let original = render(&app, 94, 14);
+        assert!(original.contains("alpha.rs"));
+        assert!(!original.contains('󱘗'));
+        app.settings.theme.nerd_fonts = true;
+        let decorated = render(&app, 94, 14);
+        assert!(decorated.contains("󱘗 alpha.rs"));
+        assert!(decorated.contains("󰅀"));
+        assert!(decorated.contains("󰚩 Connect agent"));
+        assert_eq!(app.review.cursor(), cursor);
+        app.handle(Event::Resize(20, 10));
+        assert!(render(&app, 20, 10).contains("󱘗 alpha.rs"));
+        assert_eq!(app.review.cursor(), cursor);
+        app.settings.theme.nerd_fonts = false;
+        assert!(!render(&app, 20, 10).contains('󱘗'));
     }
 
     #[test]

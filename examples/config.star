@@ -4,6 +4,7 @@
 settings = config(
     version = 1,
     theme = theme(
+        nerd_fonts = False,
         text = "reset",
         active_border = ["#82C8FF", "cyan"],
         modal_border = "lightcyan",
