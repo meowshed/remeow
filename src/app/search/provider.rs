@@ -4,7 +4,7 @@
 use std::{
     io,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -199,13 +199,78 @@ fn line_label(path: &std::path::Path, line: Option<usize>) -> String {
     label
 }
 
+#[derive(Default)]
+pub(crate) struct FileCatalog {
+    files: Mutex<Option<Arc<[FileCandidate]>>>,
+    lifetime: CancellationToken,
+}
+
+struct FileCandidate {
+    path: PathBuf,
+    label: String,
+    basename: String,
+}
+
+impl FileCatalog {
+    pub(super) fn cancel(&self) {
+        self.lifetime.cancel();
+    }
+
+    fn files(
+        &self,
+        workspace: &Workspace,
+        cancel: &CancellationToken,
+    ) -> io::Result<Arc<[FileCandidate]>> {
+        let mut cached = self
+            .files
+            .lock()
+            .map_err(|_| io::Error::other("File catalog lock poisoned"))?;
+        if let Some(files) = &*cached {
+            return Ok(Arc::clone(files));
+        }
+        if cancel.is_cancelled() {
+            return Ok(Arc::from([]));
+        }
+        if workspace.backend().discover(&workspace.root)?.as_ref() != Some(workspace) {
+            return Err(io::Error::other("Search workspace identity changed"));
+        }
+        let mut files = Vec::new();
+        for path in workspace.source_paths()? {
+            if self.lifetime.is_cancelled() {
+                return Ok(Arc::from([]));
+            }
+            // Some backends retain deleted or non-regular tracked entries. The
+            // source reader still performs its own exact validation on open.
+            if !std::fs::symlink_metadata(workspace.root.join(&path))
+                .is_ok_and(|metadata| metadata.is_file())
+            {
+                continue;
+            }
+            let label = display_path(&path).to_lowercase();
+            #[cfg(windows)]
+            let label = label.replace('\\', "/");
+            let basename = path.file_name().map_or_else(String::new, |name| {
+                display_path(std::path::Path::new(name)).to_lowercase()
+            });
+            files.push(FileCandidate {
+                path,
+                label,
+                basename,
+            });
+        }
+        let files: Arc<[FileCandidate]> = files.into();
+        *cached = Some(Arc::clone(&files));
+        Ok(files)
+    }
+}
+
 pub(crate) struct Query {
     pub id: u64,
     pub scope: Scope,
     pub query: String,
     pub options: Options,
     pub workspace: Workspace,
-    pub files: Arc<[PathBuf]>,
+    pub catalog: Arc<FileCatalog>,
     pub review: Arc<Review>,
     pub file_scope: Option<usize>,
     pub notes: Vec<(Location, String)>,
@@ -316,8 +381,7 @@ impl Query {
                 return Ok(());
             }
             Scope::Files => {
-                self.fuzzy(cancel, output);
-                return Ok(());
+                return self.fuzzy(cancel, output);
             }
             Scope::Symbols => {
                 return Err(io::Error::other(
@@ -438,17 +502,24 @@ impl Query {
         Ok(())
     }
 
-    fn fuzzy(&self, cancel: &CancellationToken, output: &mut Output<impl FnMut(Batch)>) {
+    fn fuzzy(
+        &self,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
         let query = self.query.to_lowercase();
+        #[cfg(windows)]
+        let query = query.replace('\\', "/");
+        let files = self.catalog.files(&self.workspace, cancel)?;
         let mut best = std::collections::BinaryHeap::new();
-        for (index, path) in self.files.iter().enumerate() {
+        for (index, file) in files.iter().enumerate() {
             if cancel.is_cancelled() {
-                return;
+                return Ok(());
             }
             if query.is_empty() && index == RESULT_LIMIT {
                 break;
             }
-            if let Some(score) = fuzzy_score(&display_path(path).to_lowercase(), &query) {
+            if let Some(score) = file_score(&file.label, &file.basename, &query) {
                 best.push((score, index));
                 if best.len() > RESULT_LIMIT {
                     best.pop();
@@ -456,18 +527,21 @@ impl Query {
             }
         }
         for (_, index) in best.into_sorted_vec() {
-            if !output.push(
-                Location::Live {
-                    path: self.files[index].clone(),
-                    line: None,
-                    byte: 0,
-                    identity: None,
-                },
-                "",
-            ) {
+            if cancel.is_cancelled()
+                || !output.push(
+                    Location::Live {
+                        path: files[index].path.clone(),
+                        line: None,
+                        byte: 0,
+                        identity: None,
+                    },
+                    "",
+                )
+            {
                 break;
             }
         }
+        Ok(())
     }
 
     fn grep(
@@ -598,6 +672,28 @@ fn excerpt(text: &str) -> String {
 }
 
 /// Lower scores prefer contiguous matches, then smaller gaps and earlier starts.
+fn file_score(path: &str, basename: &str, query: &str) -> Option<(u8, usize, usize, usize)> {
+    if query.is_empty() {
+        return Some((0, 0, 0, 0));
+    }
+    if basename == query {
+        return Some((0, 0, 0, path.len()));
+    }
+    if basename.starts_with(query) {
+        return Some((1, 0, basename.len(), path.len()));
+    }
+    if let Some(index) = basename.find(query) {
+        return Some((2, index, basename.len(), path.len()));
+    }
+    if let Some(index) = path.find(query) {
+        return Some((3, index, path.len(), 0));
+    }
+    if let Some((_, gaps, start)) = fuzzy_score(basename, query) {
+        return Some((4, gaps, start, path.len()));
+    }
+    fuzzy_score(path, query).map(|(_, gaps, start)| (5, gaps, start, path.len()))
+}
+
 pub(in crate::app) fn fuzzy_score(path: &str, query: &str) -> Option<(bool, usize, usize)> {
     if let Some(start) = path.find(query) {
         return Some((false, 0, start));
@@ -664,7 +760,7 @@ mod tests {
         let unusual = PathBuf::from("non ascii ž\nname.txt");
         fs::write(root.join(&unusual), "UNICODE žirafa needle\n").unwrap();
         let workspace = GitBackend.discover(root).unwrap().unwrap();
-        let files = workspace.source_paths().unwrap().into();
+        let catalog = Arc::new(FileCatalog::default());
         let base = GitBackend.resolve_base(&workspace, "HEAD").unwrap();
         let cancel = CancellationToken::new();
         let comparison = GitBackend.compare(&workspace, &base, &cancel).unwrap();
@@ -675,7 +771,7 @@ mod tests {
             query: "needle".into(),
             options: Options::default(),
             workspace,
-            files,
+            catalog,
             review,
             file_scope: None,
             notes: Vec::new(),
@@ -791,7 +887,7 @@ mod tests {
             Query {
                 workspace: query.workspace.clone(),
                 review: Arc::clone(&query.review),
-                files: Arc::clone(&query.files),
+                catalog: Arc::clone(&query.catalog),
                 notes: Vec::new(),
                 query: query.query.clone(),
                 options: query.options,
@@ -816,6 +912,34 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn file_catalog_observes_new_files_and_refresh_drops_deleted_paths() {
+        let (_temp, query, _) = fixture();
+        let root = &query.workspace.root;
+        fs::create_dir(root.join("mod_docs")).unwrap();
+        fs::write(root.join("mod_docs/file.rs"), "source").unwrap();
+        fs::write(root.join("mod.rs"), "source").unwrap();
+        let cancel = CancellationToken::new();
+        let files = query.catalog.files(&query.workspace, &cancel).unwrap();
+        assert!(files.iter().any(|file| file.path == Path::new("mod.rs")));
+        assert!(
+            file_score("mod.rs", "mod.rs", "mod")
+                < file_score("mod_docs/file.rs", "file.rs", "mod")
+        );
+        fs::remove_file(root.join("mod.rs")).unwrap();
+        fs::write(root.join("module.rs"), "source").unwrap();
+        let files = FileCatalog::default()
+            .files(&query.workspace, &cancel)
+            .unwrap();
+        assert!(!files.iter().any(|file| file.path == Path::new("mod.rs")));
+        assert!(files.iter().any(|file| file.path == Path::new("module.rs")));
+        assert!(
+            !files
+                .iter()
+                .any(|file| file.path == Path::new("artifact.txt"))
+        );
     }
 
     #[test]

@@ -153,6 +153,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     if compact && inner.height >= 8 && !threads {
         footer.push("Alt-a all · Alt-Up/Down recent");
     }
+    if picker.scope == Scope::Files {
+        footer.push("Ctrl-r refresh files");
+    }
     if picker.scope.is_text() {
         footer.push("Ctrl-s scope · Alt-c case · Alt-r literal/regex");
     }
@@ -311,6 +314,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             ("Ctrl-p pin", Command::PickerPin),
             ("^v context", Command::PickerSplit),
             ("Ctrl-v split", Command::PickerSplit),
+            ("Ctrl-r refresh files", Command::PickerRefreshFiles),
             ("Ctrl-s scope", Command::PickerScope),
             ("Alt-c case", Command::PickerCase),
             ("Alt-r literal/regex", Command::PickerLiteral),

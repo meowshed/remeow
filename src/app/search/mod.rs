@@ -59,6 +59,7 @@ pub(crate) struct Picker {
     pub notice: Option<&'static str>,
     open_when_ready: Option<bool>,
     cancel: CancellationToken,
+    catalog: Arc<provider::FileCatalog>,
 }
 
 impl Picker {
@@ -81,6 +82,7 @@ impl Picker {
 impl Drop for Picker {
     fn drop(&mut self) {
         self.cancel.cancel();
+        self.catalog.cancel();
     }
 }
 
@@ -161,6 +163,7 @@ impl App {
             let picker = self.search.picker.as_ref()?;
             return Some(match command {
                 Command::Help | Command::Choose | Command::PickerPreview => true,
+                Command::PickerRefreshFiles => picker.scope == Scope::Files,
                 Command::PickerScope | Command::PickerCase | Command::PickerLiteral => {
                     picker.scope.is_text()
                 }
@@ -254,6 +257,7 @@ impl App {
             (KeyCode::PageDown, _) => Some(move_by(10)),
             (KeyCode::Enter, KeyModifiers::NONE) => Some(plain(Command::Choose)),
             (KeyCode::Tab, KeyModifiers::NONE) => Some(plain(Command::PickerPreview)),
+            (KeyCode::Char('r'), KeyModifiers::CONTROL) => Some(plain(Command::PickerRefreshFiles)),
             (KeyCode::Char('s'), KeyModifiers::CONTROL) => Some(plain(Command::PickerScope)),
             (KeyCode::Char('v'), KeyModifiers::CONTROL) => Some(plain(Command::PickerSplit)),
             (KeyCode::Char('p'), KeyModifiers::CONTROL) => Some(plain(Command::PickerPin)),
@@ -377,6 +381,11 @@ impl App {
                 picker.preview_toggled = !picker.preview_toggled;
                 Update::Redraw
             }
+            Command::PickerRefreshFiles if picker.scope == Scope::Files => {
+                picker.catalog.cancel();
+                picker.catalog = Arc::new(provider::FileCatalog::default());
+                self.restart_picker()
+            }
             Command::PickerScope if picker.scope.next() != picker.scope => {
                 picker.scope = picker.scope.next();
                 if self
@@ -494,6 +503,7 @@ impl App {
             notice: None,
             open_when_ready: None,
             cancel: CancellationToken::new(),
+            catalog: Arc::new(provider::FileCatalog::default()),
         });
         self.hits = HitMap::default();
         Update::Search(Work::Query)
@@ -571,7 +581,7 @@ impl App {
                 query: picker.query.clone(),
                 options: picker.options,
                 workspace: view.comparison.workspace.clone(),
-                files: Arc::clone(&view.files),
+                catalog: Arc::clone(&picker.catalog),
                 review: Arc::clone(&view.review),
                 file_scope: self
                     .review

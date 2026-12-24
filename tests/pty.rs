@@ -6020,3 +6020,35 @@ fn local_search_is_editable_and_works_in_explore_and_context() -> io::Result<()>
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn file_picker_reads_live_catalog_and_refreshes_without_reloading_review() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("old.rs"), "old\n")?;
+    fs::write(root.join(".gitignore"), "ignored.rs\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("No changed files")?;
+    fs::write(root.join("new_first.rs"), "FIRST_SOURCE\n")?;
+    fs::write(root.join("ignored.rs"), "IGNORED_SOURCE\n")?;
+    terminal.send(b" fnew_")?;
+    terminal.expect_visible("new_first.rs")?;
+    fs::remove_file(root.join("new_first.rs"))?;
+    fs::write(root.join("new_second.rs"), "SECOND_SOURCE\n")?;
+    terminal.send(b"\x12")?;
+    terminal.expect_visible("new_second.rs")?;
+    terminal.expect_hidden("new_first.rs")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("SECOND_SOURCE")?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}

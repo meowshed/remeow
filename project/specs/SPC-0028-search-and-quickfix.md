@@ -3,7 +3,7 @@ id: SPC-0028
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082]
+states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082, REQ-0083]
 ---
 
 # Search and Quickfix
@@ -15,9 +15,13 @@ directives and conversation messages in Explore and Review.
 
 ## Behaviour
 
-Leader `f` finds files in the latest observed source catalog. Case-insensitive
-matching prefers contiguous text and also accepts ordered letters from the
-path. Results show review marks for changed, accepted and needs-fix files.
+Leader `f` loads a fresh regular-file catalog from the current workspace in
+a background worker. Case-insensitive ranking prefers exact basenames,
+basename prefixes and substrings, then contiguous or fuzzy path matches.
+The picker retains the catalog while the query changes. Ctrl-r refreshes
+it, including newly created paths and excluding deleted or ignored entries.
+The best 200 results retain stable path identities. Results show review
+marks from the active comparison for changed, accepted and needs-fix files.
 
 Leader `/` searches a case-sensitive Unicode regular expression one line at
 a time. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and

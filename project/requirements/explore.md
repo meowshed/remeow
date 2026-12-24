@@ -182,3 +182,18 @@ counts. Cancellation MUST retain the preceding search and caret. Word
 search MUST respect whole-word boundaries, and character find motions MUST
 retain their own independent history. Repeated matches MUST land on valid
 source grapheme positions.
+
+## REQ-0083
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- imposed: [#251](https://github.com/meowshed/remeow/issues/251)
+- tests: [src/app/search/provider.rs, tests/pty.rs]
+
+ReMeow MUST search a fresh live workspace file catalog on opening the file
+picker and allow refreshing that catalog within the picker. Ranking MUST
+prefer exact and contiguous basename matches while retaining fuzzy relative
+path matching, ignore rules, and stable result identity. Deleted paths MUST
+be removed on refresh. Query cancellation MUST leave the interface usable.
