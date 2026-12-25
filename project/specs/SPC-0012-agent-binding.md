@@ -54,8 +54,8 @@ availability.
   the explicit observation document flow, also available via `:agent_connect
 TARGET_FILE`, and asks before connecting. The explicit document can identify any
   available worktree in the repository. Use Ctrl-`w` to open the worktree
-  picker. In `:worktrees`, select a row and use `:agent_connect` or click
-  **Connect agent to selected worktree** to constrain discovery or the explicit
+  picker. In `:worktrees`, select a row and press `u` or click **Connect agent**
+  to constrain discovery or the explicit
   document to that worktree.
 - Leader `g` or `:agent_status` opens the agent window. It says what the agent
   does and offers to open it (`o`), start one (`n`), use a running one (`u`) and

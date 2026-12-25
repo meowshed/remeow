@@ -25,6 +25,7 @@ mod sent;
 mod syntax;
 pub mod terminal;
 mod tracker;
+mod worktrees;
 
 use ratatui::{
     Frame,
@@ -40,7 +41,7 @@ use crate::config::{
     invocation::{Argument, Invocation},
 };
 use crate::review::Row;
-use crate::vcs::{ChangeKind, display_path, display_text};
+use crate::vcs::{display_path, display_text};
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_with_hits(frame, app);
@@ -436,6 +437,7 @@ fn draw_modal(
         return draw_prompt(frame, app, prompt, area, hits);
     }
     match modal {
+        Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
         Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
         Modal::AgentStatus { selected } => {
@@ -1206,7 +1208,8 @@ fn draw_modal(
         Modal::AgentPreview(_)
         | Modal::Launch(_)
         | Modal::AgentStatus { .. }
-        | Modal::Needs { .. } => {
+        | Modal::Needs { .. }
+        | Modal::Worktrees(_) => {
             unreachable!("agent windows rendered above")
         }
         Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
@@ -1527,113 +1530,6 @@ fn draw_modal(
             workspace_title = Some(title);
             ("Workspace", lines)
         }
-        Modal::Worktrees(picker) => {
-            let mut lines = Vec::new();
-            if let Some(view) = &app.repository {
-                let send_task = app.command_available(Command::SendAgentTask);
-                let show_issue = app.command_available(Command::WorktreeIssue);
-                let footer = 4 + u16::from(send_task) + u16::from(show_issue);
-                let visible = usize::from(area.height.saturating_sub(3 + footer)).max(1);
-                let first = picker.selected.saturating_sub(visible.saturating_sub(1));
-                lines.push(Line::from(if picker.editing {
-                    format!("Filter: {} · Esc finish", display_text(&picker.query.text))
-                } else if picker.query.text.is_empty() {
-                    "/ search branches and paths".into()
-                } else {
-                    format!("Filter: {} · / edit", display_text(&picker.query.text))
-                }));
-                if picker.rows.is_empty() {
-                    lines.push(Line::raw("No matching worktrees"));
-                }
-                for (row, &index) in picker.rows.iter().enumerate().skip(first).take(visible) {
-                    let workspace = &view.worktrees[index];
-                    let active = workspace.root == view.comparison.workspace.root;
-                    let state = if !workspace.available {
-                        " · unavailable"
-                    } else if active {
-                        let dirty = view.comparison.changes.iter().any(|change| {
-                            change.provenance.staged
-                                || change.provenance.unstaged
-                                || change.provenance.untracked
-                                || change.kind == ChangeKind::Conflict
-                        });
-                        if dirty {
-                            " · active, dirty"
-                        } else {
-                            " · active"
-                        }
-                    } else if workspace.locked {
-                        " · locked"
-                    } else {
-                        " · status unscanned"
-                    };
-                    let branch = workspace.branch.as_deref().map_or_else(
-                        || "detached".into(),
-                        |branch| display_text(branch.strip_prefix("refs/heads/").unwrap_or(branch)),
-                    );
-                    if workspace.available {
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::Worktree,
-                                argument: Argument::Text((index + 1).to_string()),
-                            },
-                        ));
-                    }
-                    let selected = if row == picker.selected { ">" } else { " " };
-                    let path = if area.width < 65 {
-                        workspace
-                            .root
-                            .file_name()
-                            .map(|name| display_path(std::path::Path::new(name)))
-                            .unwrap_or_else(|| display_path(&workspace.root))
-                    } else {
-                        display_path(&workspace.root)
-                    };
-                    let context = if active {
-                        let label = app.worktree_context();
-                        if label.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · {label}")
-                        }
-                    } else {
-                        app.navigation
-                            .cached_context(&workspace.root)
-                            .map_or_else(String::new, |label| format!(" · last seen {label}"))
-                    };
-                    lines.push(Line::from(format!(
-                        "{selected} {} {}{branch}{state} · {}{path}{context}",
-                        index + 1,
-                        icons::Icons::new(app).branch(),
-                        icons::Icons::new(app).folder(),
-                    )));
-                }
-                if app.command_available(Command::AgentConnect) {
-                    modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
-                    lines.push(Line::raw("Connect agent to selected worktree"));
-                } else {
-                    lines.push(Line::from("j/k move · Enter or click switch · Esc close"));
-                }
-                if send_task {
-                    modal_actions.push((lines.len(), Invocation::plain(Command::SendAgentTask)));
-                    lines.push(Line::raw("Send task to selected worktree"));
-                }
-                modal_actions.push((lines.len(), Invocation::plain(Command::NewWorktree)));
-                lines.push(Line::raw("New worktree"));
-                modal_actions.push((lines.len(), Invocation::plain(Command::NewIssueWorktree)));
-                lines.push(Line::raw("New worktree from issue"));
-                if show_issue {
-                    modal_actions.push((lines.len(), Invocation::plain(Command::WorktreeIssue)));
-                    lines.push(Line::raw("Show current worktree issue"));
-                }
-                modal_actions.push((lines.len(), Invocation::plain(Command::NewTaskWorktree)));
-                lines.push(Line::raw("Create worktree and send task"));
-            } else {
-                lines.push(Line::from("No Git or Jujutsu worktree found"));
-            }
-            ("Worktrees", lines)
-        }
     };
     modal_actions.retain(|(row, action)| {
         if app.action_available(action) {
@@ -1649,9 +1545,6 @@ fn draw_modal(
     // Do this before clipping so footer actions remain reachable in small terminals.
     let available_actions: Vec<_> = modal_actions
         .iter()
-        .filter(|(_, action)| {
-            !matches!(modal, Modal::Worktrees(_)) || action.command != Command::Worktree
-        })
         .filter_map(|(row, action)| {
             lines
                 .get(*row)
@@ -1669,19 +1562,6 @@ fn draw_modal(
     {
         let selected = selected.min(available_actions.len() - 1);
         let mut menu_lines = Vec::new();
-        if let Modal::Worktrees(picker) = modal
-            && let Some(view) = &app.repository
-            && let Some(workspace) = picker.number().and_then(|number| {
-                number
-                    .checked_sub(1)
-                    .and_then(|index| view.worktrees.get(index))
-            })
-        {
-            menu_lines.push(Line::raw(format!(
-                "Worktree {}",
-                display_path(&workspace.root)
-            )));
-        }
         let capacity = usize::from(area.height.saturating_sub(3)).saturating_sub(menu_lines.len());
         let first = selected.saturating_sub(capacity.saturating_sub(1));
         modal_actions.clear();

@@ -24,13 +24,20 @@ their existing worktree stores.
 ## Behaviour
 
 - Start the picker at the active worktree. It lists recently visited
-  worktrees before the rest of the current Git worktree list. Press `/`
-  to enter a fuzzy search by branch name or path. Enter opens the selected
-  result. Esc returns focus to the list while retaining the search. Use
-  `j` and `k` to move in the list or click a row to open it.
+  worktrees before the rest of the current Git worktree list. A row has the
+  branch, the folder, the state and the known context, and the full path of
+  the selected row stands under the list. Use `j` and `k` or the arrows to
+  move, and Enter or a click to open.
+- `/` or Tab goes to the filter, a fuzzy search by branch name or path, and
+  Tab goes back to the list with the filter kept. In the filter every letter is
+  text. Esc closes the window from both.
+- In the list, `n` creates a worktree, `t` one with a task, `i` one from an
+  issue, `u` connects an agent to the selected worktree, `s` sends a task there
+  and `o` shows the linked issue. The buttons under the list do the same, and an
+  action that is not available is not shown.
 - `:worktree` accepts its original Git list number, an absolute path, or
   an unambiguous branch name. Filtering changes row order and keeps the
-  original numeric targets. An unavailable worktree is marked in the list.
+  original numeric targets. A worktree without its folder says so and does not open.
 - On a switch, the reviewer returns to the selected worktree's pinned
   Git base or retained filesystem checkpoint, projected view, source
   position, pane focus and open thread where available. Significant source
