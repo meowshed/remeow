@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 ReMeow contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Discover, launch and receive feedback in ordinary Claude Code sessions."""
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+sys.dont_write_bytecode = True
+
+from remeow_terminal import (UUID, require, private_directory, read_record, write_record,
+                             capture_terminal, register_terminal, invalidate_terminal,
+                             inherited_terminal, focus_terminal)
+
+MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
+VERSION = re.compile(r"2\.1\.(\d+) \(Claude Code\)")
+MAX_NATIVE = 512 * 1024
+STATES = {"SessionStart": "idle", "UserPromptSubmit": "working", "PostToolUse": "working",
+          "PermissionRequest": "needs_attention", "Stop": "idle", "SessionEnd": "offline"}
+NOTIFICATIONS = {"permission_prompt": "needs_attention", "idle_prompt": "idle"}
+TERMINAL_ENV = "REMEOW_CLAUDE_TERMINAL"
+
+
+def directory(value):
+    path = Path(value)
+    require(path.is_absolute(), "provide an absolute Claude worktree path")
+    path = path.resolve(strict=True)
+    require(path.is_dir(), "the Claude worktree is unavailable")
+    return path
+
+
+class Claude:
+    def __init__(self, workspace, review="default", home=None, binary=None):
+        self.workspace = directory(workspace)
+        self.review = review
+        self.home = Path(home or os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude")).expanduser().resolve()
+        self.binary = shutil.which(binary or os.environ.get("REMEOW_CLAUDE_BINARY", "claude"))
+        require(self.binary, "install Claude Code and put it on PATH")
+        self.remeow = os.environ.get("REMEOW_BINARY", "remeow")
+        self.env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.home))
+
+    def native(self, *args):
+        result = subprocess.run([self.binary, *args], cwd=self.workspace, env=self.env,
+                                stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=5)
+        require(len(result.stdout) <= MAX_NATIVE, "Claude session metadata exceeds the size limit")
+        return result.stdout
+
+    def check_version(self):
+        match = VERSION.fullmatch(self.native("--version").decode().strip())
+        require(match and int(match[1]) >= 356, "the preset requires Claude Code 2.1.356 or later in the 2.1 series")
+
+    def target(self, identity):
+        require(re.fullmatch(UUID, identity), "provide an exact Claude session UUID")
+        return {"version": 1, "adapter": "claude", "provider": "claude", "instance": identity,
+                "workspace": str(self.workspace), "label": "Claude Code · " + identity,
+                "target": {"id": identity, "kind": "claude", "fields": {"home": str(self.home), "session": identity}}}
+
+    def active(self):
+        rows = json.loads(self.native("agents", "--json", "--cwd", str(self.workspace)))
+        require(isinstance(rows, list) and len(rows) <= 1000, "invalid Claude agent list")
+        found = set()
+        for row in rows:
+            try:
+                if (row["kind"] == "interactive" and directory(row["cwd"]) == self.workspace
+                        and re.fullmatch(UUID, row["sessionId"])):
+                    found.add(row["sessionId"])
+            except (OSError, KeyError, TypeError, ValueError):
+                continue
+        return found
+
+    def record_path(self, identity, create=False):
+        self.target(identity)
+        key = hashlib.sha256(json.dumps([str(self.home), identity]).encode()).hexdigest()
+        return private_directory("claude", create) / (key + ".json")
+
+    def transcript(self, identity, value):
+        path = Path(value).expanduser()
+        projects = (self.home / "projects").resolve()
+        require(path.is_absolute() and path.name == identity + ".jsonl" and path.resolve() == path
+                and path.parent.parent == projects,
+                "the Claude transcript is outside the native project session directory")
+        return path
+
+    def saved(self, identity):
+        data = read_record(self.record_path(identity))
+        require(data["session"] == identity and data["home"] == str(self.home)
+                and directory(data["workspace"]) == self.workspace,
+                "the observed Claude session belongs to another workspace or config directory")
+        path = self.transcript(identity, data["transcript"])
+        require(path.is_file() or (not data["persisted"] and time.time() - data["registered"] < 120),
+                "the observed Claude session has no available transcript")
+        return data
+
+    def observe(self, identity):
+        target = self.target(identity)
+        if identity not in self.active():
+            self.saved(identity)
+        return target
+
+    def discover(self):
+        identities = sorted(self.active())
+        try:
+            paths = sorted(private_directory("claude").glob("*.json"),
+                           key=lambda path: path.lstat().st_mtime_ns, reverse=True)
+        except FileNotFoundError:
+            paths = []
+        for path in paths[:200]:
+            try:
+                data = read_record(path)
+                identity = data["session"]
+                self.saved(identity)
+                if identity not in identities:
+                    identities.append(identity)
+            except (OSError, KeyError, TypeError, ValueError):
+                continue
+            if len(identities) >= 20:
+                break
+        return [self.target(identity) for identity in identities[:20]]
+
+    def register(self, identity, event):
+        path = self.transcript(identity, event["transcript_path"])
+        record = self.record_path(identity, True)
+        started, persisted = time.time(), path.is_file()
+        if record.exists():
+            previous = read_record(record)
+            require(previous["session"] == identity and previous["home"] == str(self.home)
+                    and previous["workspace"] == str(self.workspace) and previous["transcript"] == str(path),
+                    "Claude reported a different session location")
+            require(not previous["persisted"] or persisted, "the native Claude transcript disappeared")
+            started = previous["registered"]
+        write_record(record, {"session": identity, "home": str(self.home), "workspace": str(self.workspace),
+                              "transcript": str(path), "registered": started, "persisted": persisted})
+
+    def cli(self, group, *args):
+        result = subprocess.run([self.remeow, group, "--session", self.review, "--json", *args],
+                                cwd=self.workspace, stdin=subprocess.DEVNULL, capture_output=True,
+                                check=True, timeout=5)
+        return json.loads(result.stdout)
+
+    @contextmanager
+    def binding(self, observation, active=None):
+        active = active or self.cli("agent", "status")["binding"]
+        require(active is not None, "bind this Claude session to the worktree in ReMeow first")
+        binding = str(active["id"])
+        with tempfile.TemporaryDirectory(prefix="remeow-claude-") as temp:
+            path = Path(temp) / "target.json"
+            path.write_text(json.dumps(observation))
+            self.cli("agent", "verify", binding, "--observed", str(path))
+            yield binding, str(path)
+
+    def receiver_prefix(self, identity):
+        return shlex.join([str(Path(__file__).resolve()), "--workspace", str(self.workspace),
+                           "--review-session", self.review, "--claude-home", str(self.home),
+                           "receive", identity])
+
+    def instructions(self, identity):
+        prefix = self.receiver_prefix(identity)
+        return (f"ReMeow has a local feedback queue. When asked to review, use {prefix} list and "
+                f"{prefix} comments list. Claim and acknowledge exact delivery IDs, reply in the matching "
+                "thread with stable request IDs, and checkpoint only consumed comments. Leave resolution to the reviewer.")
+
+    def settings(self):
+        command = shlex.join([str(Path(__file__).resolve()), "hook"])
+        events = {event: [{"hooks": [{"type": "command", "command": command, "timeout": 8}]}]
+                  for event in STATES}
+        events["Notification"] = [{"matcher": "permission_prompt|idle_prompt", "hooks": [
+            {"type": "command", "command": command, "timeout": 8}]}]
+        return json.dumps({"hooks": events})
+
+    def launch(self, model, terminal):
+        require(terminal and MODEL.fullmatch(model), "configure an interactive terminal launcher and Claude model")
+        identity = str(uuid.uuid4())
+        command = [*terminal, str(Path(__file__).resolve()), "--workspace", str(self.workspace),
+                   "--review-session", self.review, "--claude-home", str(self.home),
+                   "--claude-binary", self.binary, "start", identity, "--model", model]
+        subprocess.run(command, cwd=self.workspace, env=self.env, stdin=subprocess.DEVNULL,
+                       capture_output=True, check=True, timeout=8)
+        until = time.monotonic() + 5
+        while time.monotonic() < until:
+            try:
+                return self.observe(identity)
+            except (OSError, ValueError):
+                time.sleep(.15)
+        raise ValueError(f"Claude tab opened but has not reported session {identity}; finish native setup and discover the session")
+
+    def start(self, identity, model, resume=False):
+        self.target(identity)
+        require(MODEL.fullmatch(model), "choose a configured Claude model or default")
+        command = [self.binary]
+        if resume:
+            require(identity not in self.active(), "Claude session is already running; connect or focus it")
+            record = self.saved(identity)
+            path = self.transcript(identity, record["transcript"])
+            require(path.is_file(), "the saved Claude session has no transcript yet")
+            command.extend(["--resume", str(path)])
+        else:
+            command.extend(["--session-id", identity])
+        command.extend(["--settings", self.settings(), "--append-system-prompt", self.instructions(identity)])
+        if model != "default":
+            command.extend(["--model", model])
+        terminal = capture_terminal()
+        register_terminal(self.target(identity), terminal)
+        env = dict(self.env, REMEOW_CLAUDE_SESSION=identity, REMEOW_CLAUDE_WORKSPACE=str(self.workspace),
+                   REMEOW_CLAUDE_REVIEW_SESSION=self.review, REMEOW_CLAUDE_BINARY=self.binary)
+        env.pop(TERMINAL_ENV, None)
+        if terminal:
+            env[TERMINAL_ENV] = json.dumps(terminal)
+        os.chdir(self.workspace)
+        os.execvpe(self.binary, command, env)
+
+    def receive(self, identity, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments"), "choose a ReMeow receiver operation")
+        with self.binding(self.observe(identity)) as (binding, observed):
+            env = dict(self.env, REMEOW_BINARY=self.remeow, REMEOW_BINDING=binding,
+                       REMEOW_OBSERVED=observed, REMEOW_SESSION=self.review, REMEOW_CONSUMER=identity)
+            env.pop("REMEOW_DIRECTORY", None)
+            return subprocess.run(["bash", Path(__file__).resolve().with_name("remeow-receiver.sh"), *action],
+                                  cwd=self.workspace, env=env).returncode
+
+    def event(self, identity, event):
+        hook = event.get("hook_event_name")
+        state = NOTIFICATIONS.get(event.get("notification_type")) if hook == "Notification" else STATES.get(hook)
+        if state is None:
+            return None
+        self.register(identity, event)
+        if hook == "SessionStart":
+            register_terminal(self.target(identity), inherited_terminal(TERMINAL_ENV))
+        active = self.cli("agent", "status")["binding"]
+        if not active or active["observation"]["provider"] != "claude" or active["observation"]["instance"] != identity:
+            return None
+        with self.binding(self.target(identity), active) as (binding, observed):
+            now = time.time_ns()
+            self.cli("agent", "activity", binding, "--observed", observed, "--state", state,
+                     "--sequence", str(now), "--observed-at", str(now // 1_000_000_000), "--ttl", "45")
+            if hook == "UserPromptSubmit":
+                receiver = ["--binding", binding, "--observed", observed]
+                queue = self.cli("handoff", "list", *receiver)["queue"]
+                page = self.cli("comments", *receiver, "list", "--consumer", identity, "--limit", "1")
+                if queue or page["events"] or event.get("prompt", "").strip().lower() == "remeow review":
+                    return {"hookSpecificOutput": {"hookEventName": hook, "additionalContext": self.instructions(identity)}}
+        return None
+
+
+def hook():
+    identity = os.environ.get("REMEOW_CLAUDE_SESSION")
+    workspace = os.environ.get("REMEOW_CLAUDE_WORKSPACE")
+    if not identity or not workspace:
+        return
+    terminal = inherited_terminal(TERMINAL_ENV)
+    try:
+        raw = sys.stdin.buffer.read(MAX_NATIVE + 1)
+        if len(raw) > MAX_NATIVE:
+            while sys.stdin.buffer.read(16384):
+                pass
+            return
+        event = json.loads(raw)
+        if not isinstance(event, dict):
+            return
+        client = Claude(workspace, os.environ.get("REMEOW_CLAUDE_REVIEW_SESSION", "default"))
+        if event.get("session_id") != identity or directory(event["cwd"]) != directory(workspace):
+            if event.get("hook_event_name") == "SessionStart":
+                # Only a root native transcript can replace the prior process association.
+                client.target(event["session_id"])
+                client.transcript(event["session_id"], event["transcript_path"])
+                invalidate_terminal(terminal)
+            return
+        if event.get("hook_event_name") == "SessionEnd":
+            invalidate_terminal(terminal)
+        result = client.event(identity, event)
+        if result:
+            print(json.dumps(result))
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+        print("ReMeow could not verify the Claude Code hook event", file=sys.stderr)
+
+
+def main():
+    if sys.argv[1:] == ["hook"]:
+        hook()
+        return 0
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace")
+    parser.add_argument("--review-session", default="default")
+    parser.add_argument("--claude-home")
+    parser.add_argument("--claude-binary")
+    commands = parser.add_subparsers(dest="operation", required=True)
+    commands.add_parser("discover")
+    launch = commands.add_parser("launch")
+    launch.add_argument("--model", default="default")
+    launch.add_argument("terminal", nargs=argparse.REMAINDER)
+    for name in ("observe", "start", "open", "receive", "focus"):
+        command = commands.add_parser(name)
+        command.add_argument("identity")
+        if name in ("start", "open"):
+            command.add_argument("--model", default="default")
+        if name == "receive":
+            command.add_argument("action", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    require(args.workspace or args.operation == "focus", "supply --workspace from your ReMeow binding")
+    client = Claude(args.workspace or str(Path.cwd()), args.review_session, args.claude_home, args.claude_binary)
+    client.check_version()
+    if args.operation == "discover":
+        print(json.dumps(client.discover()))
+    elif args.operation == "launch":
+        terminal = args.terminal[1:] if args.terminal[:1] == ["--"] else args.terminal
+        print(json.dumps(client.launch(args.model, terminal)))
+    elif args.operation in ("start", "open"):
+        client.start(args.identity, args.model, resume=args.operation == "open")
+    elif args.operation == "receive":
+        return client.receive(args.identity, args.action)
+    elif args.operation == "focus":
+        focus_terminal(client.observe(args.identity))
+    else:
+        print(json.dumps(client.observe(args.identity)))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        print(f"ReMeow Claude: {error}", file=sys.stderr)
+        sys.exit(1)

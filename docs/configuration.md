@@ -92,13 +92,15 @@ Install and authenticate your preferred CLI independently. Keep the agent
 and ReMeow helper files on PATH, and copy the linked config and adapter
 module together into the user configuration directory. Set the helper,
 worktree, allowed models and terminal host values to your installation.
-For Rex use its local socket and full session IDs. The presets below refer
+The Claude Code, Codex and AGY presets use the current local Rex session.
+For an explicit Rex target use its local socket and full session IDs. The presets below refer
 to the supported/reference client versions for this alpha; use the native
 terminal for login and tool permissions.
 
 | Agent              | Reference client | Configuration and prerequisites                                                                                                                                                                                                                                                                                |
 | ------------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | OpenCode           | 2.5.1            | [Config](../examples/adapters/opencode-config.star), [walkthrough](../GETTING_STARTED.md). Install the plugin with `remeow agents install opencode --scope user --server URL` after previewing `--dry-run`; start loopback server and attach the native TUI.                                                   |
+| Claude Code        | 2.1.356          | [Config](../examples/adapters/claude-config.star), [native integration](../project/specs/SPC-0062-claude-code-integration.md). Put `remeow-claude`, `remeow_terminal.py` and `remeow-receiver.sh` together on PATH. Scoped hooks are supplied on native launch.                                                |
 | Codex              | 0.174.0          | [Config](../examples/adapters/codex-config.star), [native integration](../project/specs/SPC-0035-codex-integration.md). Preview and install with `remeow agents install codex --scope user --dry-run`; install again without `--dry-run`. Use the usual interactive Codex session and configured native hooks. |
 | Pi                 | 1.8 series       | [Config](../examples/adapters/pi-config.star), [native integration](../project/specs/SPC-0047-pi-integration.md). Keep the helper, extension and receiver together. Use `/remeow` in Pi or resume the exact session UUID.                                                                                      |
 | GitHub Copilot CLI | 1.0.129          | [Config](../examples/adapters/copilot-config.star), [native integration](../project/specs/SPC-0048-copilot-integration.md). Keep its bundled plugin beside the helper; use `/remeow` in the ordinary session.                                                                                                  |

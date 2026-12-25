@@ -18,6 +18,13 @@ import tempfile
 import time
 import uuid
 
+sys.dont_write_bytecode = True
+
+from remeow_terminal import (capture_terminal, register_terminal, invalidate_terminal,
+                             inherited_terminal, focus_terminal)
+
+TERMINAL_ENV = "REMEOW_AGY_TERMINAL"
+
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
 VERSION = re.compile(r"1\.5\.(?:2[2-9]|[3-9][0-9]|[0-9]{3,})")
@@ -117,13 +124,19 @@ def register(event, review):
     require(event.get("rootConversationId") in (None, "", identity),
             "the agy hook belongs to a subagent")
     expected = os.environ.get("REMEOW_AGY_EXPECTED")
+    terminal = inherited_terminal(TERMINAL_ENV)
+    if expected and expected != identity:
+        invalidate_terminal(terminal)
     require(not expected or expected == identity, "agy resumed a different conversation")
     root = directory(event["cwd"])
     require([directory(path) for path in event["workspacePaths"]] == [root],
             "ReMeow requires an exact single agy workspace")
+    if directory(expected_root) != root and event["hookEventName"] == "SessionStart":
+        invalidate_terminal(terminal)
     require(directory(expected_root) == root, "agy changed workspaces")
     file = transcript(identity, event["transcriptPath"])
     record = state(create=True) / (identity + ".json")
+    first_observation = not record.exists()
     started = time.time()
     persisted = file.is_file()
     if record.exists():
@@ -144,6 +157,8 @@ def register(event, review):
         temp.replace(record)
     finally:
         temp.unlink(missing_ok=True)
+    if first_observation or event["hookEventName"] == "SessionStart":
+        register_terminal(observation(root, identity), terminal)
     output = {}
     if event["hookEventName"] == "SessionStart":
         prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(root),
@@ -171,7 +186,11 @@ def start(root, model, identity=None, token=None):
         command.extend(["--conversation", identity])
     if model != "default":
         command.extend(["--model", model])
+    terminal = capture_terminal()
     env = dict(os.environ, REMEOW_AGY_WORKSPACE=str(root))
+    env.pop(TERMINAL_ENV, None)
+    if terminal:
+        env[TERMINAL_ENV] = json.dumps(terminal)
     for key, value in [("REMEOW_AGY_EXPECTED", identity), ("REMEOW_AGY_LAUNCH", token)]:
         env.pop(key, None)
         if value:
@@ -236,6 +255,9 @@ def main():
     fresh.add_argument("--model", default="default")
     observe = commands.add_parser("observe")
     observe.add_argument("identity")
+    focus = commands.add_parser("focus")
+    focus.add_argument("identity")
+    focus.add_argument("--transcript", required=True)
     pickup = commands.add_parser("receive")
     pickup.add_argument("identity")
     pickup.add_argument("action", nargs=argparse.REMAINDER)
@@ -243,14 +265,18 @@ def main():
     if args.operation == "hook":
         print(json.dumps(register(read_object(sys.stdin.buffer), args.review_session)))
         return 0
-    require(args.workspace, "supply --workspace from your ReMeow binding")
-    root = directory(args.workspace)
+    require(args.workspace or args.operation == "focus", "supply --workspace from your ReMeow binding")
+    root = directory(args.workspace or str(Path.cwd()))
     if args.operation == "discover":
         print(json.dumps(discover(root)))
     elif args.operation == "observe":
         print(json.dumps(observation(root, args.identity)))
     elif args.operation == "receive":
         return receive(root, args.review_session, args.identity, args.action)
+    elif args.operation == "focus":
+        observed = observation(root, args.identity)
+        require(observed["target"]["fields"]["transcript"] == args.transcript, "the agy transcript identity changed")
+        focus_terminal(observed)
     elif args.operation in ("start", "open"):
         os.environ["REMEOW_AGY_REVIEW_SESSION"] = args.review_session
         start(root, args.model, getattr(args, "identity", None), getattr(args, "launch_token", None))

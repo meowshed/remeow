@@ -6,6 +6,7 @@
 
 import json
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -61,11 +62,12 @@ def main():
     queue = run("handoff", "list", *receiver)["queue"]
     page = run("comments", *receiver, "list", "--consumer", consumer, "--limit", "1")
     if queue or page["events"]:
+        prefix = shlex.join(["bash", str(Path(__file__).resolve().with_name("remeow-receiver.sh"))])
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit",
             "additionalContext": (
-                "ReMeow has pending feedback on this worktree. Use remeow-receiver.sh list "
-                "and remeow-receiver.sh comments list to read queued items and new thread events. "
+                f"ReMeow has pending feedback on this worktree. Use {prefix} list "
+                f"and {prefix} comments list to read queued items and new thread events. "
                 "Reply in the matching thread, and acknowledge or checkpoint only what you consumed."
             ),
         }}))

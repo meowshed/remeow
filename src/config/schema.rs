@@ -900,6 +900,8 @@ pub struct Lifecycle {
     #[serde(default)]
     pub profiles: Vec<String>,
     pub focus_profile: Option<String>,
+    #[serde(default)]
+    pub focus_from_binding: bool,
     pub chat_wake_profile: Option<String>,
     pub review_wake_profile: Option<String>,
 }

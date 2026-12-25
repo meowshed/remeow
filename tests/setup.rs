@@ -227,6 +227,12 @@ fn agent_setup_text_and_json_describe_ownership_and_failed_installation() {
     fixture.provider("codex", "codex-cli 0.174.0");
     let install = ["install", "codex", "--scope", "project"];
     assert!(text(&install, true).contains("hooks.json"));
+    assert!(
+        fixture
+            .root
+            .join(".codex/remeow/remeow_terminal.py")
+            .is_file()
+    );
     assert!(text(&["list", "--scope", "project"], true).contains("codex · installed"));
     let doctor = text(&["doctor", "codex", "--scope", "project"], true);
     assert!(doctor.contains("ready"));
@@ -246,6 +252,12 @@ fn agent_setup_text_and_json_describe_ownership_and_failed_installation() {
     assert!(fixture.root.join(".codex/hooks.json").exists());
     text(&["uninstall", "codex", "--scope", "project"], true);
     assert!(!fixture.root.join(".codex/hooks.json").exists());
+    assert!(
+        !fixture
+            .root
+            .join(".codex/remeow/remeow_terminal.py")
+            .exists()
+    );
 
     let invalid = fixture.run(
         &[

@@ -257,6 +257,10 @@ fn validate_adapter(adapter: &Adapter) -> Result<()> {
             super::schema::identifier(profile)?;
         }
         ensure!(
+            !lifecycle.focus_from_binding || lifecycle.focus_profile.is_some(),
+            "focus_from_binding requires an explicit focus_profile"
+        );
+        ensure!(
             lifecycle.launch.is_none() || !adapter.agents.is_empty(),
             "a launch adapter must declare its agents"
         );

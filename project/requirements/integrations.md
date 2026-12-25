@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: integrations
-revised: 2026-12-22
+revised: 2026-12-25
 ---
 
 # Integrations requirements
@@ -368,3 +368,35 @@ workspace reported by its hook and verify the active ReMeow binding.
 Unavailable native identity MUST leave delivery queued for later pickup.
 
 Verification and scope are specified in [#89](https://github.com/meowshed/remeow/issues/89).
+
+## REQ-0091
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- imposed: [#272](https://github.com/meowshed/remeow/issues/272)
+- tests: [tests/claude.rs, tests/pty.rs]
+
+ReMeow MUST discover exact local interactive Claude Code sessions in the
+selected worktree and launch ordinary interactive sessions with the selected
+model. Scoped hooks and the receiver MUST verify the native session UUID,
+configuration home, worktree and active binding. Native permission decisions
+and existing agent settings MUST remain with Claude Code. An unobserved
+session MUST leave feedback queued.
+
+## REQ-0092
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- imposed: [#273](https://github.com/meowshed/remeow/issues/273)
+- tests: [tests/claude.rs, tests/codex.rs, tests/agy.rs, tests/pty.rs, tests/fixtures/rex_native_smoke.py]
+
+The native Claude Code, Codex and Antigravity presets MUST retain the
+verified local Rex terminal identity independently of native agent identity.
+Opening an agent terminal MUST revalidate the exact binding, server instance,
+block and original agent process. A moved live block MUST remain focusable;
+a stale or ambiguous terminal MUST be rejected. Focus MUST leave input,
+permission decisions and queued deliveries unchanged.

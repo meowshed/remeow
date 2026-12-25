@@ -113,7 +113,7 @@ pub(crate) async fn run(args: AdapterArgs, options: Options) -> Result<()> {
                     HostRequest {
                         workspace,
                         binding,
-                        observation: directory.join(observed),
+                        observation: Some(directory.join(observed)),
                         delivery: Some(delivery),
                     },
                     settings,

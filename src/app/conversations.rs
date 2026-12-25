@@ -143,7 +143,7 @@ pub enum Request {
     Focus {
         workspace: Workspace,
         binding: i64,
-        observation: PathBuf,
+        observation: Option<PathBuf>,
     },
 }
 
@@ -1327,14 +1327,18 @@ impl App {
                         .get("observation_file")
                         .map(PathBuf::from),
                 };
-                let Some(path) = path else {
-                    self.conversation_notice("Use :open_agent_terminal TARGET_FILE".into());
+                if path.is_none()
+                    && !crate::adapter::provider_focus(&self.settings, &binding.observation.adapter)
+                {
+                    self.conversation_notice(
+                        "Use :open_agent_terminal TARGET_FILE or configure provider focus".into(),
+                    );
                     return Some(Update::Redraw);
-                };
+                }
                 Request::Focus {
                     workspace: workspace.clone(),
                     binding: binding.id,
-                    observation: workspace.root.join(path),
+                    observation: path.map(|path| workspace.root.join(path)),
                 }
             }
             Command::RetryMessage => {

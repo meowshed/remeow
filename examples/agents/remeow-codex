@@ -18,6 +18,13 @@ import sys
 import tempfile
 import time
 
+sys.dont_write_bytecode = True
+
+from remeow_terminal import (capture_terminal, register_terminal, invalidate_terminal,
+                             inherited_terminal, focus_terminal)
+
+TERMINAL_ENV = "REMEOW_CODEX_TERMINAL"
+
 
 VERSION = re.compile(r"codex-cli 0\.174\.[0-9]+")
 THREAD = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
@@ -241,9 +248,14 @@ class Codex:
             require(MODEL.fullmatch(model), "provide a configured Codex model")
             command.extend(["--model", model])
         command.extend(["--", thread])
+        terminal = capture_terminal()
+        register_terminal(observation, terminal)
         env = dict(self.env, CODEX_HOME=observation["target"]["fields"]["home"],
                    REMEOW_CODEX_THREAD=thread, REMEOW_CODEX_WORKSPACE=str(self.workspace),
                    REMEOW_CODEX_REVIEW_SESSION=self.review_session)
+        env.pop(TERMINAL_ENV, None)
+        if terminal:
+            env[TERMINAL_ENV] = json.dumps(terminal)
         os.chdir(self.workspace)
         os.execvpe(self.binary, command, env)
 
@@ -289,10 +301,18 @@ def hook():
                 pass
             return
         data = json.loads(raw)
-        if not isinstance(data, dict) or data.get("session_id") != identity:
+        if not isinstance(data, dict):
             return
-        if data.get("hook_event_name") not in EVENTS or directory(data["cwd"]) != directory(workspace):
+        hook_name = data.get("hook_event_name")
+        if hook_name not in EVENTS:
             return
+        terminal = inherited_terminal(TERMINAL_ENV)
+        if data.get("session_id") != identity or directory(data["cwd"]) != directory(workspace):
+            if hook_name == "SessionStart" and not data.get("agent_id"):
+                invalidate_terminal(terminal)
+            return
+        if hook_name == "SessionEnd":
+            invalidate_terminal(terminal)
         client = Codex(workspace, os.environ.get("REMEOW_CODEX_REVIEW_SESSION", "default"))
         client.event(data, identity)
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
@@ -304,7 +324,7 @@ def main():
         hook()
         return 0
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--workspace")
     parser.add_argument("--review-session", default="default")
     parser.add_argument("--codex-home")
     parser.add_argument("--codex-binary")
@@ -313,7 +333,7 @@ def main():
     launch = operations.add_parser("launch")
     launch.add_argument("--model", default="default")
     launch.add_argument("terminal", nargs=argparse.REMAINDER)
-    for operation in ("observe", "open", "receive"):
+    for operation in ("observe", "open", "receive", "focus"):
         command = operations.add_parser(operation)
         command.add_argument("thread")
         if operation == "receive":
@@ -321,7 +341,8 @@ def main():
         elif operation == "open":
             command.add_argument("--model")
     args = parser.parse_args()
-    client = Codex(args.workspace, args.review_session, args.codex_home, args.codex_binary)
+    require(args.workspace or args.operation == "focus", "supply --workspace from your ReMeow binding")
+    client = Codex(args.workspace or str(Path.cwd()), args.review_session, args.codex_home, args.codex_binary)
     if args.operation == "discover":
         print(json.dumps(client.discover()))
     elif args.operation == "launch":
@@ -333,7 +354,10 @@ def main():
             return client.receive(observation, args.action)
         if args.operation == "open":
             client.open(observation, args.model)
-        print(json.dumps(observation))
+        elif args.operation == "focus":
+            focus_terminal(observation)
+        else:
+            print(json.dumps(observation))
     return 0
 
 

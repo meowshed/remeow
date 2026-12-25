@@ -42,6 +42,19 @@ your own commands through [agent lifecycle profiles](../../project/specs/SPC-001
 The [Rex editor profile](../editors/rex-config.star) shows the separate
 editor configuration.
 
+## Native provider sessions in Rex
+
+The Claude Code, Codex and AGY presets launch into the current Rex session.
+Keep `remeow_terminal.py` alongside the native provider helpers. The native
+session and recorded Rex process are verified again when Leader `T` focuses
+its tab. Moving or reopening the terminal preserves the provider binding.
+See [native Rex terminal identity](../../project/specs/SPC-0063-native-rex-focus.md).
+For the disposable live focus smoke test run:
+
+```sh
+python3 tests/fixtures/rex_native_smoke.py
+```
+
 ## Explicit compatibility export
 
 Use `remeow adapter preview` and `remeow adapter execute` with a target
