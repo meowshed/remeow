@@ -7280,7 +7280,7 @@ fn sending_a_review_shows_what_is_sent_and_asks_again_after_a_change() -> io::Re
     let target = serde_json::json!({"version":1,"adapter":"native","provider":"native","instance":"send-session","label":"SEND_AGENT","workspace":root,"target":{"id":"send-session","kind":"native","fields":{"session":"send-session"}}});
     let observation = remeow::agent::Observation::read(serde_json::to_vec(&target)?.as_slice())
         .map_err(io::Error::other)?;
-    store
+    let binding = store
         .connect_agent("default", &observation)
         .map_err(io::Error::other)?;
 
@@ -7334,6 +7334,39 @@ fn sending_a_review_shows_what_is_sent_and_asks_again_after_a_change() -> io::Re
         assert!(Instant::now() < deadline, "the review was not sent");
         terminal.receive(Duration::from_millis(20))?;
     }
+    // The second round: what became of the comment that was sent.
+    terminal.send(b" t")?;
+    terminal.expect_visible("No change yet: CHANGED_COMMENT")?;
+    let thread = store
+        .conversations("default")
+        .map_err(io::Error::other)?
+        .into_iter()
+        .find(|entry| entry.thread.directive_id.is_some())
+        .expect("the thread of the comment")
+        .thread
+        .id;
+    store
+        .post_agent_message(
+            "default",
+            binding.id,
+            &observation,
+            thread,
+            &remeow::store::MessageDraft {
+                body: "AGENT_ANSWER".into(),
+                reply_to: None,
+                delivery_id: None,
+            },
+        )
+        .map_err(io::Error::other)?;
+    terminal.expect_visible("Answered: CHANGED_COMMENT")?;
+    terminal.expect_visible("SEND_AGENT: AGENT_ANSWER")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Answered: CHANGED_COMMENT")?;
+    fs::write(root.join("a.txt"), "REWRITTEN\nSEND_TWO\n")?;
+    terminal.send(b":refresh\r")?;
+    terminal.expect_visible("REWRITTEN")?;
+    terminal.send(b" t")?;
+    terminal.expect_visible("Code changed, answered: CHANGED_COMMENT")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()

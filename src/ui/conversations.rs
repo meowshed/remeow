@@ -238,12 +238,21 @@ fn describe(app: &App, row: &Row) -> (&'static str, String, Option<String>) {
         (Some(_), true) => String::new(),
         (first, _) => first.as_deref().map_or_else(String::new, first_line),
     };
+    let answered = matches!(entry.last, Some((Some(_), _)));
+    let sent = thread.state == ThreadState::Open
+        && comment(app, thread)
+            .is_some_and(|entry| entry.saved.status == crate::store::DirectiveStatus::Sent);
+    let happened = match (moved(app, thread), sent && answered) {
+        (true, true) => "Code changed, answered: ",
+        (true, false) => "Code changed: ",
+        (false, true) => "Answered: ",
+        (false, false) if sent => "No change yet: ",
+        (false, false) => "",
+    };
     if unsent {
         text = format!("Not sent: {text}");
     }
-    if moved(app, thread) {
-        text = format!("Code changed: {text}");
-    }
+    text.insert_str(0, happened);
     let newest = entry.last.as_ref().map(|(agent, body)| (*agent, body));
     let newest = newest.or_else(|| {
         (thread.id == GENERAL_THREAD)
