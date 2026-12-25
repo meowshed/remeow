@@ -80,15 +80,15 @@ CI results for explicit Git revisions are tracked in
 
 ## Active review progress and activity
 
-The top line includes accepted files, and the activity view also hunks, out of
+The top line includes accepted files, and **Messages** also changes, out of
 the complete comparison, even when accepted rows are folded or the view is filtered.
-Where space is limited the comparison details and activity view expose
+Where space is limited the comparison details and **Messages** show
 full identities and counts. Pending reviewable files, unavailable files,
 filtered files and hunks, open directives and stale anchors are distinct
 counts. A changed accepted hunk returns to the pending count. Neither
 acceptance nor filtering changes the Git index or resolves threads.
 
-Leader `m` or `:activity` opens the activity view. The progress figures
+Leader `m` or `:activity` opens **Messages**. The progress figures
 are also a pointer target. It lists complete comparison identity and
 progress, filesystem observation and last path, binding and observed
 activity, pending and failed deliveries, unread replies and the current
@@ -110,5 +110,5 @@ is explicitly labelled; filesystem activity alone never assigns an agent
 permission or working state.
 
 Compact status feedback prioritizes failed delivery and stale disk evidence
-and displays unread replies when space permits. The activity view and review
+and displays unread replies when space permits. **Messages** and review
 comparison details provide the full context of shorter status fields.

@@ -500,12 +500,6 @@ impl App {
                 _ => false,
             });
         }
-        if let Some(Modal::HistoricalEditor { .. }) = &self.modal {
-            return Some(matches!(
-                command,
-                Command::Choose | Command::Close | Command::Help
-            ));
-        }
         if matches!(self.modal, Some(Modal::SourceSearch(_))) {
             return Some(matches!(
                 command,
@@ -601,16 +595,8 @@ impl App {
                 }
             }
         }
-        if action.command == Command::Choose {
-            match &self.modal {
-                Some(Modal::SourceSearch(_)) => return Some(self.accept_source_search()),
-                Some(Modal::HistoricalEditor { path, line }) => {
-                    let (path, line) = (path.clone(), *line);
-                    self.modal = None;
-                    return Some(self.open_source(path, line, Navigation::New));
-                }
-                _ => {}
-            }
+        if action.command == Command::Choose && matches!(self.modal, Some(Modal::SourceSearch(_))) {
+            return Some(self.accept_source_search());
         }
         let update = match action.command {
             Command::ReviewToggleFold | Command::ReviewFoldAll | Command::ReviewUnfoldAll
@@ -701,11 +687,13 @@ impl App {
             Command::OpenEditor => {
                 let (request, historical) = self.editor_target()?;
                 if historical {
-                    self.modal = Some(Modal::HistoricalEditor {
-                        path: request.path,
-                        line: request.line,
-                    });
-                    Update::Redraw
+                    // An old version is not a file that an editor can open.
+                    let update = self.open_source(request.path, request.line, Navigation::New);
+                    self.explore.notice = Some(
+                        "This is the current file. The line you left is from an older version."
+                            .into(),
+                    );
+                    update
                 } else {
                     Update::Editor(request)
                 }

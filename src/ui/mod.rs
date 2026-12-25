@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-mod activity;
 mod agent;
 mod artifacts;
 mod auxiliary;
@@ -11,6 +10,7 @@ mod compare;
 mod composer;
 mod conversations;
 mod dashboard;
+mod details;
 mod explore;
 mod findings;
 mod finish;
@@ -27,6 +27,7 @@ mod sent;
 mod syntax;
 pub mod terminal;
 mod tracker;
+pub(crate) mod window;
 mod worktrees;
 
 use ratatui::{
@@ -478,6 +479,20 @@ fn draw_modal(
         Modal::WorktreeTask(dialog) => {
             return tracker::draw_worktree(frame, app, dialog, area, hits);
         }
+        Modal::Activity(dialog) => {
+            return details::draw_messages(frame, app, dialog, area, hits);
+        }
+        Modal::Checks => return details::draw_checks(frame, app, area, hits),
+        Modal::References => return details::draw_links(frame, app, area, hits),
+        Modal::Artifacts(dialog) => return artifacts::draw(frame, app, dialog, area, hits),
+        Modal::SourceSearch(dialog) => {
+            details::draw_find(frame, app, dialog, area, hits);
+            return None;
+        }
+        Modal::DiscardDraft(_) => {
+            details::draw_discard(frame, app, area, hits);
+            return None;
+        }
         Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
         Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
@@ -532,22 +547,9 @@ fn draw_modal(
             ("Color schemes", lines)
         }
         Modal::Conversation(_) => unreachable!("threads rendered above"),
-        Modal::Activity(dialog) => activity::lines(app, dialog, area, &mut modal_actions),
         Modal::Hierarchy => unreachable!("hierarchy rendered above"),
         Modal::Help(_) => unreachable!("help rendered above"),
         Modal::Menu(_) => unreachable!("menu rendered above"),
-        Modal::DiscardDraft(_) => {
-            modal_actions.push((1, Invocation::plain(Command::Cancel)));
-            modal_actions.push((2, Invocation::plain(Command::Choose)));
-            (
-                "Discard draft?",
-                vec![
-                    Line::raw("The text is still open in your editor. Ctrl-r imports it."),
-                    Line::raw("[Esc keep editing]"),
-                    Line::raw("[Enter discard draft]"),
-                ],
-            )
-        }
         Modal::ConfigError { message } => {
             let mut lines = message
                 .lines()
@@ -628,47 +630,6 @@ fn draw_modal(
             ("Symbol information", lines)
         }
         Modal::Picker => unreachable!("picker uses its own layout"),
-        Modal::SourceSearch(dialog) => {
-            let mut lines = vec![Line::raw(format!(
-                "{} · {} · {} · {} matches",
-                if dialog.backwards {
-                    "Backward"
-                } else {
-                    "Forward"
-                },
-                if dialog.literal { "literal" } else { "regex" },
-                if dialog.case_sensitive {
-                    "case"
-                } else {
-                    "ignore case"
-                },
-                if dialog.count == crate::app::source_search::MAX_MATCHES {
-                    "10000+".to_owned()
-                } else {
-                    dialog.count.to_string()
-                }
-            ))];
-            lines.extend(composer::lines(
-                &dialog.editor,
-                &dialog.query,
-                popup::content_width(area.width, popup::SMALL),
-                1,
-            ));
-            if let Some(error) = &dialog.error {
-                lines.push(Line::raw(display_text(error)));
-            }
-            lines.push(Line::raw(
-                "Alt-r mode · Alt-c case · Enter find · Esc cancel",
-            ));
-            ("Find in viewport", lines)
-        }
-        Modal::HistoricalEditor { path, line } => (
-            "Open current counterpart",
-            vec![
-                Line::raw(format!("{}:{}", display_path(path), line.saturating_add(1))),
-                Line::raw("Historical line · Enter opens current source"),
-            ],
-        ),
         Modal::DirectiveDraft(_) => unreachable!("comment editor rendered above"),
         Modal::Directives { selected, matching } => {
             let visible = usize::from(area.height.saturating_sub(4)).max(1);
@@ -848,6 +809,12 @@ fn draw_modal(
         | Modal::CompareAgainst { .. }
         | Modal::ReviewInfo { .. }
         | Modal::Historical(_)
+        | Modal::Activity(_)
+        | Modal::Checks
+        | Modal::References
+        | Modal::Artifacts(_)
+        | Modal::SourceSearch(_)
+        | Modal::DiscardDraft(_)
         | Modal::Tracker(_)
         | Modal::WorktreeTask(_)
         | Modal::Basket { .. }
@@ -913,133 +880,6 @@ fn draw_modal(
             }
             lines.push(Line::raw("j/k scroll · Esc return"));
             ("Agent integrations", lines)
-        }
-        Modal::Artifacts(dialog) => artifacts::lines(app, dialog, area, &mut modal_actions),
-        Modal::References => {
-            let references = &app.references;
-            let mut lines = vec![Line::raw(format!(
-                "{} · review session {}",
-                display_path(&app.workspace),
-                crate::store::DEFAULT_SESSION
-            ))];
-            if let Some(notice) = &references.notice {
-                lines.push(Line::raw(display_text(notice)));
-            } else if references.entries.is_empty() {
-                lines.push(Line::raw("No workflow references in this session"));
-            }
-            let rows = usize::from(area.height.saturating_sub(11)).clamp(1, 7);
-            let start = references.selected.saturating_sub(rows.saturating_sub(1));
-            for (index, reference) in references.entries.iter().enumerate().skip(start).take(rows) {
-                let marker = if index == references.selected {
-                    ">"
-                } else {
-                    " "
-                };
-                modal_actions.push((
-                    lines.len(),
-                    Invocation {
-                        command: Command::ShowReference,
-                        argument: Argument::Number(index + 1),
-                    },
-                ));
-                lines.push(Line::raw(format!(
-                    "{marker} {} · {} · {}",
-                    reference.kind.label(),
-                    display_text(&reference.id),
-                    display_text(&reference.label)
-                )));
-            }
-            if let Some(reference) = references.entries.get(references.selected) {
-                if let Some(version) = &reference.version {
-                    lines.push(Line::raw(format!("Version {}", display_text(version))));
-                }
-                if let Some(input) = &reference.checked_input {
-                    let result = reference
-                        .outcome
-                        .map_or_else(String::new, |outcome| format!(" · {}", outcome.label()));
-                    lines.push(Line::raw(format!("Checked {}{result}", input.label())));
-                }
-                if let Some(path) = &reference.path {
-                    lines.push(Line::raw(path.display()));
-                }
-                if let Some(url) = &reference.url {
-                    lines.push(Line::raw(display_text(url)));
-                }
-                if let Some(summary) = reference
-                    .note
-                    .as_deref()
-                    .and_then(|note| note.lines().find(|line| !line.trim().is_empty()))
-                {
-                    lines.push(Line::raw(display_text(summary)));
-                }
-            }
-            lines.push(Line::raw(
-                "Enter follow · j/k select · r reload · Esc close",
-            ));
-            ("Workflow references", lines)
-        }
-        Modal::Checks => {
-            let checks = &app.checks;
-            let mut lines = vec![
-                Line::raw(checks.label().unwrap_or_default()),
-                Line::raw(app.checks_coverage_label()),
-            ];
-            if let Some(notice) = &checks.notice {
-                lines.push(Line::raw(display_text(notice)));
-            } else if let Some(age) = checks.fetched() {
-                lines.push(Line::raw(format!("Fetched {}s ago", age.as_secs())));
-            }
-            let runs = checks.runs();
-            if runs.is_empty() && checks.notice.is_none() {
-                lines.push(Line::raw("No check runs for this endpoint"));
-            }
-            let rows = usize::from(area.height.saturating_sub(12)).clamp(1, 7);
-            let start = checks.selected.saturating_sub(rows.saturating_sub(1));
-            for (index, run) in runs.iter().enumerate().skip(start).take(rows) {
-                let marker = if index == checks.selected { ">" } else { " " };
-                modal_actions.push((
-                    lines.len(),
-                    Invocation {
-                        command: Command::CheckRow,
-                        argument: Argument::Number(index + 1),
-                    },
-                ));
-                lines.push(Line::raw(format!(
-                    "{marker} {} · {} · {}",
-                    display_text(&run.name),
-                    display_text(run.state_label()),
-                    run.endpoint.label()
-                )));
-            }
-            if let Some(run) = runs.get(checks.selected) {
-                if let Some(stamp) = run.completed_at.as_ref().or(run.started_at.as_ref()) {
-                    lines.push(Line::raw(display_text(stamp)));
-                }
-                if let Some(summary) = run
-                    .summary
-                    .as_deref()
-                    .and_then(|text| text.lines().find(|line| !line.trim().is_empty()))
-                {
-                    lines.push(Line::raw(display_text(summary)));
-                }
-                if let Some(location) = &run.location {
-                    modal_actions
-                        .push((lines.len(), Invocation::plain(Command::LanguageDefinition)));
-                    lines.push(Line::raw(format!(
-                        "{}:{} · gd open checked source",
-                        location.path.display(),
-                        location.line
-                    )));
-                }
-                if let Some(url) = &run.url {
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw(display_text(url)));
-                }
-            }
-            lines.push(Line::raw(
-                "j/k select · Tab endpoint · r refresh · Enter open run",
-            ));
-            ("Checks", lines)
         }
         Modal::Dashboard => unreachable!("dashboard renders in its own frame"),
         Modal::WorkspaceSession(dialog) => {

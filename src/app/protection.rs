@@ -128,27 +128,33 @@ impl App {
         .and_then(Capture::exact)
     }
 
-    /// Letters of the lists of protected code and pinned sections.
+    /// Letters on the buttons of the lists.
     pub(super) fn findings_key(&mut self, key: KeyEvent) -> Option<Update> {
         if self.chord.is_some() || key.modifiers != KeyModifiers::NONE {
             return None;
         }
-        let KeyCode::Char(letter) = key.code else {
-            return None;
-        };
-        let command = match (&self.modal, letter) {
-            (Some(Modal::Basket { rows, .. }), 'p') if rows.is_empty() && self.can_pin() => {
+        let command = match (&self.modal, key.code) {
+            (Some(Modal::Basket { rows, .. }), KeyCode::Char('p'))
+                if rows.is_empty() && self.can_pin() =>
+            {
                 self.modal = None;
                 Command::Pin
             }
-            (Some(Modal::Basket { .. }), 'x') => Command::Unpin,
-            (Some(Modal::Protections { .. } | Modal::ProtectionEvidence { .. }), 'o') => {
-                Command::ProtectionSource
-            }
-            (Some(Modal::Protections { .. } | Modal::ProtectionEvidence { .. }), 'x') => {
-                Command::Unprotect
-            }
-            (Some(Modal::ProtectionEvidence { .. }), 'r') => Command::RestoreRegion,
+            (Some(Modal::Basket { .. }), KeyCode::Char('x')) => Command::Unpin,
+            (
+                Some(Modal::Protections { .. } | Modal::ProtectionEvidence { .. }),
+                KeyCode::Char('o'),
+            ) => Command::ProtectionSource,
+            (
+                Some(Modal::Protections { .. } | Modal::ProtectionEvidence { .. }),
+                KeyCode::Char('x'),
+            ) => Command::Unprotect,
+            (Some(Modal::ProtectionEvidence { .. }), KeyCode::Char('r')) => Command::RestoreRegion,
+            (Some(Modal::Activity(_)), KeyCode::Char('x')) => Command::ActivityAcknowledge,
+            (Some(Modal::Checks), KeyCode::Char('o')) => Command::LanguageDefinition,
+            // A draft is thrown away only with its own key.
+            (Some(Modal::DiscardDraft(_)), KeyCode::Char('d')) => Command::Choose,
+            (Some(Modal::DiscardDraft(_)), KeyCode::Enter) => Command::Close,
             _ => return None,
         };
         Some(self.invoke(Invocation::plain(command)))

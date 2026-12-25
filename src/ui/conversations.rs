@@ -523,7 +523,7 @@ fn history(app: &App, room: &Conversation, width: u16) -> Vec<(Line<'static>, Op
         for artifact in &line.artifacts {
             history.push((
                 Line::raw(format!(
-                    "  Artifact #{} · {} · {}",
+                    "  File {} · {} · {}",
                     artifact.id,
                     artifact.media().label(),
                     display_text(artifact.name())
