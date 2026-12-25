@@ -18,6 +18,7 @@ pub(crate) mod popup;
 mod protections;
 mod review;
 mod search;
+mod send;
 mod syntax;
 pub mod terminal;
 mod tracker;
@@ -432,9 +433,16 @@ fn draw_modal(
     if let Modal::Prompt(prompt) = modal {
         return draw_prompt(frame, app, prompt, area, hits);
     }
-    if let Modal::Handoff(Dialog::Preview { plan, offset, .. }) = modal {
-        draw_handoff_preview(frame, app, area, plan, *offset, hits);
-        return None;
+    match modal {
+        Modal::Handoff(Dialog::Draft(form)) => return send::draw(frame, app, form, area, hits),
+        Modal::Handoff(Dialog::Preview { plan, offset, .. }) => {
+            send::draw_exact(frame, app, plan, *offset, area, hits);
+            return None;
+        }
+        Modal::Handoff(Dialog::NoAgent { selected }) => {
+            return send::draw_no_agent(frame, app, *selected, area, hits);
+        }
+        _ => {}
     }
     if let Modal::LanguagePreview { offset } = modal {
         draw_language_preview(frame, app, area, *offset, hits);
@@ -811,44 +819,10 @@ fn draw_modal(
                 ),
             }
         }
-        Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
-        Modal::Handoff(Dialog::Draft(draft)) => {
-            let mut lines = vec![Line::raw("Goal · Ctrl-j newline")];
-            let count = usize::from(
-                area.height
-                    .saturating_sub(8 + u16::from(app.composer_notice.is_some())),
-            )
-            .max(1);
-            lines.extend(composer::lines(
-                &draft.editor,
-                &draft.instruction,
-                area.width.saturating_sub(2),
-                count,
-            ));
-            modal_actions.push((lines.len(), Invocation::plain(Command::SendPins)));
-            lines.push(Line::raw(format!(
-                "[{}] Context pins · Alt-p",
-                if draft.pins { "x" } else { " " }
-            )));
-            modal_actions.push((lines.len(), Invocation::plain(Command::SendDirectives)));
-            lines.push(Line::raw(format!(
-                "[{}] Directives · Alt-d",
-                if draft.directives { "x" } else { " " }
-            )));
-            modal_actions.push((lines.len(), Invocation::plain(Command::SendReferences)));
-            lines.push(Line::raw(format!(
-                "[{}] Workflow references · Alt-e",
-                if draft.references { "x" } else { " " }
-            )));
-            modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-            lines.push(Line::raw("Enter/Ctrl-s preview · Esc cancel"));
-            lines.push(Line::raw("Ctrl-e editor · Ctrl-r import"));
-            if let Some(notice) = &app.composer_notice {
-                lines.push(Line::raw(display_text(notice)));
-            }
-            ("Send to agent", lines)
+        Modal::Handoff(Dialog::Draft(_) | Dialog::Preview { .. } | Dialog::NoAgent { .. }) => {
+            unreachable!("send windows rendered above")
         }
-        Modal::Handoff(Dialog::Waiting) => ("Handoff", vec![Line::raw("Preparing handoff…")]),
+        Modal::Handoff(Dialog::Waiting) => ("Send review", vec![Line::raw("One moment…")]),
         Modal::Handoff(Dialog::Queue { entries, offset }) => {
             let mut lines = entries
                 .iter()
@@ -2155,54 +2129,6 @@ fn draw_language_preview(
         Paragraph::new("Enter connect & remember · Esc decline & remember · j/k scroll"),
         Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
     );
-}
-
-fn draw_handoff_preview(
-    frame: &mut Frame<'_>,
-    app: &App,
-    area: Rect,
-    plan: &crate::handoff::Preview,
-    offset: u16,
-    hits: &mut HitMap,
-) {
-    let rect = popup::place(area, popup::MEDIUM, 22);
-    let inner = popup::frame(frame, app, "Review handoff", rect, hits);
-    let [header, body, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Length(1),
-    ])
-    .areas(inner);
-    let recipient = format!("Binding #{} · local queue", plan.binding.id);
-    let rows = crate::app::handoff::preview_rows(plan, inner.width);
-    let start = usize::from(offset).min(rows.len().saturating_sub(usize::from(body.height)));
-    frame.render_widget(Paragraph::new(recipient), header);
-    frame.render_widget(
-        Paragraph::new(
-            rows.into_iter()
-                .skip(start)
-                .take(usize::from(body.height))
-                .map(Line::raw)
-                .collect::<Vec<_>>(),
-        ),
-        body,
-    );
-    let publish = if crate::adapter::notifies(&app.settings, &plan.binding.observation, false) {
-        "Enter publish and notify · j/k scroll · Esc cancel"
-    } else {
-        "Enter publish · j/k scroll · Esc cancel"
-    };
-    let publish = if footer.width < 45 {
-        if publish.contains("notify") {
-            "Enter publish+notify · Esc"
-        } else {
-            "Enter publish · Esc cancel"
-        }
-    } else {
-        publish
-    };
-    frame.render_widget(Paragraph::new(publish), footer);
-    hits.insert(footer, Hit::Action(Invocation::plain(Command::Choose)));
 }
 
 fn draw_prompt(

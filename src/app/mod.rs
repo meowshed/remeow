@@ -254,6 +254,9 @@ pub struct App {
     pub(crate) binding_notice: Option<String>,
     pub(crate) chat: conversations::State,
     pub(crate) handoff_ticket: Option<Ticket>,
+    pub(crate) handoff_check: Option<Ticket>,
+    /// Connecting an agent began in the window that sends a review.
+    pub(crate) send_after_agent: bool,
     pub(crate) handoff_notice: Option<String>,
     pub(crate) checkpoint_ticket: Option<Ticket>,
     pub(crate) round_ticket: Option<Ticket>,
@@ -350,6 +353,8 @@ impl App {
             launch_notice: None,
             binding_notice: None,
             handoff_ticket: None,
+            handoff_check: None,
+            send_after_agent: false,
             chat: conversations::State::default(),
             handoff_notice: None,
             checkpoint_ticket: None,
@@ -496,6 +501,7 @@ impl App {
     }
 
     pub(crate) fn scanned(&mut self, result: io::Result<Option<RepositoryView>>) {
+        self.handoff_outdated();
         self.invalidate_rendered_context();
         match result {
             Ok(Some(mut view)) => {

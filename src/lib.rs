@@ -192,6 +192,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let (language_sender, mut language_receiver) = tokio::sync::mpsc::channel(24);
     let mut language_clients = LanguageClients::default();
     let result = loop {
+        if let Some(request) = app.handoff_contents() {
+            request_handoff(&mut app, &mut runtime, request);
+        }
         let event = tokio::select! {
             biased;
             signal = &mut stop => break signal,
@@ -348,25 +351,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     runtime.invalidate();
                 }
                 Update::Handoff(request) => {
-                    let settings = app.settings.clone();
-                    let draft = request.draft();
-                    let retry = draft.clone();
-                    match runtime.workers.effect(move |cancel| async move {
-                        let outcome = request
-                            .run(settings, cancel)
-                            .await
-                            .map_err(io::Error::other);
-                        Ok(ReadResult::Handoff(Box::new(HandoffCompletion {
-                            outcome,
-                            draft,
-                        })))
-                    }) {
-                        Ok(ticket) => app.handoff_ticket = Some(ticket),
-                        Err(error) => {
-                            app.finish_handoff(Err(error), retry);
-                        }
-                    }
-                    runtime.invalidate();
+                    request_handoff(&mut app, &mut runtime, *request);
                 }
                 Update::ConversationRefresh => {
                     request_conversation(&mut app, &mut runtime);
@@ -690,6 +675,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         }
                         if !changed {
                             app.continue_task();
+                            app.continue_send();
                         }
                         if let Some(request) = app.expire_review_marks() {
                             request_directive(&mut app, &mut runtime, request);
@@ -740,6 +726,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                             )
                         });
                         app.continue_task();
+                        app.continue_send();
                     }
                     (Lane::Read(ReadKind::Config), Err(error)) => {
                         app.config_notice = Some(config::KEPT_NOTICE.into());
@@ -873,6 +860,12 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if app.finish_binding(outcome) {
                             request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
                         }
+                    }
+                    (Lane::Effect, result) if app.handoff_check == Some(completion.ticket) => {
+                        app.finish_handoff_contents(result.and_then(|result| match result {
+                            ReadResult::Handoff(result) => result.outcome,
+                            _ => Err(io::Error::other("unexpected handoff completion")),
+                        }));
                     }
                     (Lane::Effect, result) if app.handoff_ticket == Some(completion.ticket) => {
                         let (outcome, draft) = match result {
@@ -1488,6 +1481,36 @@ fn request_dashboard(app: &mut App, runtime: &mut Runtime<ReadResult>) {
                     .map_err(config_error)
             });
         app.dashboard.ticket = Some(ticket);
+    }
+    runtime.invalidate();
+}
+
+fn request_handoff(
+    app: &mut App,
+    runtime: &mut Runtime<ReadResult>,
+    request: app::handoff::Request,
+) {
+    let settings = app.settings.clone();
+    let look = matches!(request, app::handoff::Request::Contents { .. });
+    let draft = request.draft();
+    let retry = draft.clone();
+    let started = runtime.workers.effect(move |cancel| async move {
+        let outcome = request
+            .run(settings, cancel)
+            .await
+            .map_err(io::Error::other);
+        Ok(ReadResult::Handoff(Box::new(HandoffCompletion {
+            outcome,
+            draft,
+        })))
+    });
+    match started {
+        Ok(ticket) if look => app.handoff_check = Some(ticket),
+        Ok(ticket) => app.handoff_ticket = Some(ticket),
+        Err(error) if look => app.finish_handoff_contents(Err(error)),
+        Err(error) => {
+            app.finish_handoff(Err(error), retry);
+        }
     }
     runtime.invalidate();
 }

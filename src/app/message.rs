@@ -300,7 +300,7 @@ impl App {
     }
 
     /// Comments that the next review would send.
-    fn unsent_comments(&self) -> usize {
+    pub(crate) fn unsent_comments(&self) -> usize {
         self.directive_entries(None)
             .filter(|entry| entry.saved.status == DirectiveStatus::Open)
             .count()

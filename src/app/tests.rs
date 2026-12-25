@@ -1577,7 +1577,7 @@ fn a_result_leaves_with_the_next_action_and_lasting_messages_return() {
 #[test]
 fn the_message_button_has_one_key_and_a_click() {
     let mut app = review_app();
-    named(&mut app, "send");
+    app.handoff_notice = Some("The agent is gone".into());
     assert_eq!(app.message().unwrap().button.unwrap().0, "Connect");
     press(&mut app, '!');
     assert!(app.modal.is_some());
@@ -1724,4 +1724,39 @@ fn all_actions_finds_commands_by_common_words() {
             .collect();
         assert!(found.contains(&command), "{word}: {found:?}");
     }
+}
+
+#[test]
+fn sending_continues_after_an_agent_was_connected_for_it() {
+    let mut app = review_app();
+    named(&mut app, "send");
+    let Some(Modal::Handoff(handoff::Dialog::NoAgent { .. })) = app.modal else {
+        panic!("sending needs an agent first")
+    };
+    // Leaving the window ends it.
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    app.send_after_agent = true;
+    app.continue_send();
+    assert!(app.modal.is_none());
+
+    let observation = crate::agent::Observation::read(
+        br#"{"version":1,"adapter":"native","provider":"native","instance":"one","label":"Agent","workspace":"/demo","target":{"id":"one","kind":"native","fields":{"session":"one"}}}"#
+            .as_slice(),
+    )
+    .unwrap();
+    app.repository.as_mut().unwrap().binding = Some(crate::store::AgentBinding {
+        id: 1,
+        workspace_id: "demo".into(),
+        session: "default".into(),
+        observation,
+    });
+    app.continue_send();
+    assert!(matches!(
+        app.modal,
+        Some(Modal::Handoff(handoff::Dialog::Draft(_)))
+    ));
+    assert!(!app.send_after_agent);
+    // The form asks what it would send exactly once.
+    assert!(app.handoff_contents().is_some());
+    assert!(app.handoff_contents().is_none());
 }

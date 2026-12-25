@@ -81,7 +81,7 @@ pub(super) fn draw(
 }
 
 /// Cut a text at the end of a row.
-fn fit(text: &str, width: usize) -> String {
+pub(super) fn fit(text: &str, width: usize) -> String {
     let mut kept = String::new();
     for ch in text.chars() {
         if Line::raw(kept.as_str()).width() + Line::raw(ch.to_string()).width() > width {

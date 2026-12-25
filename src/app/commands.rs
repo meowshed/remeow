@@ -456,6 +456,9 @@ impl App {
         {
             self.recover_draft();
         }
+        if self.modal.is_none() && matches!(action.command, Command::Cancel | Command::Close) {
+            self.send_after_agent = false;
+        }
         if had_modal
             && self.modal.is_none()
             && matches!(

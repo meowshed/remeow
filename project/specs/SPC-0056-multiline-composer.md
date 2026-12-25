@@ -46,8 +46,8 @@ body removes its matching retained copy after the durable operation succeeds.
 | Ctrl-j / Alt-Enter     | Insert newline                                     |
 | Ctrl-e                 | Open private draft document in configured editor   |
 | Ctrl-r                 | Import saved external draft text                   |
-| Enter / Ctrl-s         | Save directive, send reply or preview task/handoff |
-| Esc                    | Keep the draft, or return from preview             |
+| Enter / Ctrl-s         | Save directive, send reply or review, preview task |
+| Esc                    | Keep the draft                                     |
 
 Bracketed paste inserts at the caret and replaces a selected range. CRLF
 and CR normalize to LF. Other control characters are omitted. The original

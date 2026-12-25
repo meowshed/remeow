@@ -30,12 +30,22 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
 
 ## Behaviour
 
-- Press `S` from Explore or Review. Add a goal and select context pins
-  and directives. Enter previews the queue recipient and packet.
-  Press Enter or Ctrl-`s` again to publish. Escape from preview returns to the draft; closing a modified draft keeps it. The packet gets its snapshot ID during publication. With a
+- Press `S` from Explore or Review. One form shows the recipient, every
+  included comment, pinned section and reference, and what is left out. A
+  message is optional when something is included. Tab goes through the rows and
+  Space includes or leaves out a group. Enter or Ctrl-`s` sends.
+  Without an agent, the window offers to start or connect one and then returns
+  to the form.
+- The form sends only what it shows. It looks again when the worktree is
+  refreshed and once more before sending. When the recipient, a comment, a
+  pinned section or its source changed, it marks the change, and Enter first
+  confirms that it was checked. Alt-`x` opens the exact text and the ID, and `y`
+  copies it.
+- Escape keeps a message that was not sent. The packet gets its snapshot ID
+  during publication. With a
   configured lifecycle `review_wake_profile`, the TUI can request a
-  notification for the recorded binding after publication. The preview
-  identifies this action when the binding supports it. Without a notification,
+  notification for the recorded binding after publication. The form
+  says when the agent has to be asked. Without a notification,
   the receipt says that the agent was not notified.
 - Leader `h` or `:handoffs` shows pending, claimed and acknowledged
   iterations. Agent status can remain unknown while an item waits for the
@@ -59,7 +69,7 @@ DELIVERY --binding ID --observed TARGET --consumer NAME --json`.
 ## Failure paths
 
 A different binding, changed review state or source mismatch requires a
-fresh preview. A draft can be edited again after an error. Cancellation
+fresh preview on the command line and another look in the form. A draft can be edited again after an error. Cancellation
 before publication leaves the queue and snapshot history intact. Reusing an
 approved token for an existing delivery returns its durable receipt.
 
