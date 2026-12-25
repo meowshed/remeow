@@ -129,8 +129,9 @@ section acceptance and link handling.
    confirm discovery, select the session, and confirm the binding. For a new
    session select an agent and model. ReMeow uses the agent's ordinary
    interactive session.
-3. Press `S` to preview a task or accumulated review. Confirm the recipient,
-   included directives, context and checkpoint. After publication inspect
+3. Press `S` to send a task or the accumulated review. The form shows the
+   recipient, the included comments and context, and what is left out. Enter
+   sends, and Alt-x shows the exact text. After publication inspect
    the receipt with `Space h`. A queued or notified item still awaits
    receiver acknowledgement.
 4. Press `Space t` for the main thread, comments, drafts and code threads. In a
