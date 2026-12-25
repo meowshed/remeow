@@ -421,8 +421,7 @@ fn draw_modal(
         return None;
     }
     if matches!(modal, Modal::Picker) {
-        search::draw(frame, app, area, hits);
-        return None;
+        return search::draw(frame, app, area, hits);
     }
     if let Modal::Conversation(dialog) = modal {
         return conversations::draw(frame, app, dialog, area, hits);

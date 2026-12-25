@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use super::conversations::fit;
 use crate::config::ThemeRole;
+use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     Frame,
-    layout::Rect,
-    style::{Modifier, Style},
+    layout::{Position, Rect},
+    style::Style,
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
 };
@@ -22,12 +24,18 @@ use crate::{
     vcs::display_text,
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap) {
-    let Some(picker) = &app.search.picker else {
-        return;
-    };
+/// Columns from which the preview stands beside the results.
+const PREVIEW: u16 = 90;
+
+pub(super) fn draw(
+    frame: &mut Frame<'_>,
+    app: &App,
+    area: Rect,
+    hits: &mut HitMap,
+) -> Option<Position> {
+    let picker = app.search.picker.as_ref()?;
     if area.height < 6 || area.width < 12 {
-        return;
+        return None;
     }
     let panel = super::popup::place(area, super::popup::LARGE, (area.height * 4 / 5).max(23));
     let title = if picker.scope == Scope::Tracked
@@ -36,7 +44,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             .as_ref()
             .is_some_and(|view| !view.comparison.workspace.is_git())
     {
-        "Live grep · Repo (tracked scope unavailable)"
+        "Find text · All files"
     } else {
         picker.scope.label()
     };
@@ -44,7 +52,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     let theme = &app.settings.theme;
     let style = Style::new().fg(theme.color(ThemeRole::FloatText).resolve(app.truecolor));
     let status = match &picker.status {
-        Status::Working => format!("{} matches · searching…", picker.rows.len()),
+        Status::Working => format!("{} · searching…", matches(picker.rows.len())),
         Status::Ready {
             result_limit,
             scan_limit,
@@ -65,105 +73,84 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             } else if picker.rows.is_empty() {
                 "No matches".into()
             } else {
-                format!("{} matches", picker.rows.len())
+                matches(picker.rows.len())
             };
             if *result_limit {
-                status.push_str(" · result limit reached");
+                status.push_str(" · more exist");
             }
             if *scan_limit {
-                status.push_str(" · scan limit reached");
+                status.push_str(" · not everything searched");
             }
             if *skipped != 0 {
-                status.push_str(&format!(" · {skipped} unreadable or non-text"));
+                status.push_str(&format!(" · {skipped} files not readable as text"));
             }
             status
         }
         Status::Error(error) => display_text(error.lines().next().unwrap_or(error)),
     };
     let status = picker.notice.map_or(status, str::to_owned);
-    let mode = if picker.scope.is_text() {
-        format!(
-            "{} · {}",
-            if picker.options.literal {
-                "Literal"
-            } else {
-                "Regex"
-            },
-            if picker.options.case_sensitive {
-                "Case sensitive"
-            } else {
-                "Ignore case"
-            }
-        )
-    } else if matches!(picker.scope, Scope::Files | Scope::Jumps) {
-        "Fuzzy · ignore case".to_owned()
-    } else if picker.scope == Scope::SyntaxSymbols {
-        "Syntax symbols".to_owned()
-    } else {
-        "LSP symbols".to_owned()
-    };
     let marked = picker
         .rows
         .iter()
         .filter(|row| picker.is_marked(row))
         .count();
-    let status = format!("{status} · {mode} · {marked} marked");
-    let mut query = super::composer::lines(
-        &picker.editor,
-        &picker.query,
-        inner.width.saturating_sub(2),
-        1,
-    )
-    .pop()
-    .unwrap_or_default();
-    query.spans.insert(0, Span::raw("> "));
-    frame.render_widget(
-        Paragraph::new(vec![query, Line::raw(status)]).style(style),
-        Rect::new(inner.x, inner.y, inner.width, 2),
-    );
-    let compact = inner.width < 65;
-    let threads = matches!(picker.scope, Scope::Directives | Scope::Threads);
-    let jumps = picker.scope == Scope::Jumps;
-    let mut footer = if jumps {
-        vec![
-            "Enter jump · Ctrl-v split · Esc back",
-            "Ctrl-x mark · Ctrl-q quickfix · Tab preview",
-        ]
-    } else if compact {
-        if threads {
-            vec![
-                "Enter thread · Tab preview · Esc back",
-                "^x mark · ^q quickfix · Alt-a all",
-            ]
-        } else {
-            vec![
-                "Enter open · Tab preview · Esc back",
-                "^v context · ^p pin · ^q list · ^x mark",
-            ]
-        }
-    } else if threads {
-        vec![
-            "Enter thread · Ctrl-q quickfix",
-            "Ctrl-x mark · Alt-a all · Tab preview · Alt-Up/Down recent",
-        ]
+    let status = if marked == 0 {
+        status
     } else {
-        vec![
-            "Enter open · Ctrl-v split · Ctrl-p pin · Ctrl-q quickfix",
-            "Ctrl-x mark · Alt-a all · Tab preview · Alt-Up/Down recent",
-        ]
+        format!("{status} · {marked} marked")
     };
-    if compact && inner.height >= 8 && !threads {
-        footer.push("Alt-a all · Alt-Up/Down recent");
+    let threads = matches!(picker.scope, Scope::Directives | Scope::Threads);
+    let label = "Search: ";
+    let field = inner.width.saturating_sub(8);
+    let mut query = if picker.in_results {
+        Line::raw(fit(&display_text(&picker.query), usize::from(field)))
+    } else {
+        super::composer::lines(&picker.editor, &picker.query, field, 1)
+            .pop()
+            .unwrap_or_default()
+    };
+    query.spans.insert(0, Span::raw(label));
+    let mut rows = inner.rows();
+    let row = rows.next()?;
+    frame.render_widget(Paragraph::new(query).style(style), row);
+    if picker.in_results {
+        // A click on the field goes back to it.
+        hits.insert(row, Hit::Key(KeyCode::Char('/'), KeyModifiers::NONE));
     }
-    if picker.scope == Scope::Files {
-        footer.push("Ctrl-r refresh files");
-    }
+    frame.render_widget(
+        Paragraph::new(fit(&status, usize::from(inner.width))).style(style),
+        rows.next()?,
+    );
+    let mut top = 2;
     if picker.scope.is_text() {
-        footer.push("Ctrl-s scope · Alt-c case · Alt-r literal/regex");
+        let check = |on: bool| if on { "[x]" } else { "[ ]" };
+        let options = [
+            ("Ctrl-s Where".to_owned(), Command::PickerScope),
+            (
+                format!("Alt-c {} Match case", check(picker.options.case_sensitive)),
+                Command::PickerCase,
+            ),
+            (
+                format!(
+                    "Alt-r {} Regular expression",
+                    check(!picker.options.literal)
+                ),
+                Command::PickerLiteral,
+            ),
+        ];
+        let row = rows.next()?;
+        let mut x = row.x;
+        for (text, command) in options {
+            let width = u16::try_from(Line::raw(text.as_str()).width()).unwrap_or(u16::MAX);
+            let place = Rect::new(x, row.y, width, 1).intersection(row);
+            frame.render_widget(Paragraph::new(text).style(style), place);
+            hits.insert(place, Hit::Action(Invocation::plain(command)));
+            x = x.saturating_add(width + 3);
+        }
+        top = 3;
     }
-    let footer_height = footer.len() as u16;
-    let content_height = inner.height.saturating_sub(2 + footer_height);
-    let wide = inner.width >= 70;
+    let content_height = inner.height.saturating_sub(top);
+    let wide = area.width >= PREVIEW;
     let preview_width = if picker.rows.is_empty() {
         0
     } else if wide && !picker.preview_toggled {
@@ -183,7 +170,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         .skip(first)
         .take(visible)
         .map(|(index, hit)| {
-            let marker = if index == picker.selected { '›' } else { ' ' };
+            let marker = if index == picker.selected { '>' } else { ' ' };
             let icons = super::icons::Icons::new(app);
             let mark = icons.review(app.picker_file_mark(hit));
             let detail =
@@ -197,8 +184,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             } else {
                 hit.location.label()
             };
-            let selected_mark = if picker.is_marked(hit) { '✓' } else { ' ' };
-            let y = inner.y + 2 + (index - first) as u16;
+            let selected_mark = if picker.is_marked(hit) { '*' } else { ' ' };
+            let y = inner.y + top + (index - first) as u16;
             hits.insert(
                 Rect::new(inner.x, y, results_width.min(3), 1),
                 Hit::Action(Invocation {
@@ -213,24 +200,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
                     argument: Argument::Number(index + 1),
                 }),
             );
-            let mut line = Line::raw(format!(
+            Line::raw(format!(
                 "{marker}{selected_mark}{mark} {}{label}{detail}",
                 icons.file(hit.location.path())
-            ));
-            if index == picker.selected {
-                line = line.style(style.add_modifier(Modifier::REVERSED));
-            }
-            line
+            ))
         })
         .collect::<Vec<_>>();
     frame.render_widget(
         Paragraph::new(items).style(style),
-        Rect::new(inner.x, inner.y + 2, results_width, content_height),
+        Rect::new(inner.x, inner.y + top, results_width, content_height),
     );
     if preview_width != 0 {
         let preview_area = Rect::new(
             inner.x + results_width,
-            inner.y + 2,
+            inner.y + top,
             preview_width,
             content_height,
         );
@@ -251,7 +234,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
                     &row.snippet,
                     preview_inner.width,
                 ));
-                lines.push(Line::raw("Enter opens the conversation"));
+                lines.push(Line::raw("Enter opens the thread"));
             }
         } else {
             match &picker.preview {
@@ -299,53 +282,44 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         }
         frame.render_widget(Paragraph::new(lines).style(style), preview_inner);
     }
-    for (row, text) in footer.iter().enumerate() {
-        for (label, command) in [
-            ("Enter open", Command::Choose),
-            ("Enter thread", Command::Choose),
-            ("Tab preview", Command::PickerPreview),
-            ("^x mark", Command::PickerMark),
-            ("Ctrl-x mark", Command::PickerMark),
-            ("Alt-a all", Command::PickerAll),
-            ("^q list", Command::PickerQuickfix),
-            ("^q quickfix", Command::PickerQuickfix),
-            ("Ctrl-q quickfix", Command::PickerQuickfix),
-            ("^p pin", Command::PickerPin),
-            ("Ctrl-p pin", Command::PickerPin),
-            ("^v context", Command::PickerSplit),
-            ("Ctrl-v split", Command::PickerSplit),
-            ("Ctrl-r refresh files", Command::PickerRefreshFiles),
-            ("Ctrl-s scope", Command::PickerScope),
-            ("Alt-c case", Command::PickerCase),
-            ("Alt-r literal/regex", Command::PickerLiteral),
-            ("Esc back", Command::Cancel),
+    let enter = ("Enter", "Open", KeyCode::Enter, KeyModifiers::NONE);
+    let close = ("Esc", "Close", KeyCode::Esc, KeyModifiers::NONE);
+    let key = |ch| KeyCode::Char(ch);
+    let mut buttons = vec![enter];
+    if picker.in_results {
+        let available = |command| app.command_available(command);
+        for (command, name, label, ch) in [
+            (Command::PickerMark, "Space", "Mark", ' '),
+            (Command::PickerPin, "p", "Pin", 'p'),
+            (Command::PickerSplit, "v", "Beside", 'v'),
+            (Command::PickerQuickfix, "l", "Keep as list", 'l'),
+            (Command::PickerRefreshFiles, "r", "Refresh", 'r'),
         ] {
-            if let Some(start) = text.find(label) {
-                let left = u16::try_from(Line::raw(&text[..start]).width()).unwrap_or(u16::MAX);
-                let width = u16::try_from(Line::raw(label).width())
-                    .unwrap_or(u16::MAX)
-                    .min(inner.width.saturating_sub(left));
-                if width > 0 {
-                    hits.insert(
-                        Rect::new(
-                            inner.x + left,
-                            inner.bottom() - footer_height + row as u16,
-                            width,
-                            1,
-                        ),
-                        Hit::Action(Invocation::plain(command)),
-                    );
-                }
+            if available(command) {
+                buttons.push((name, label, key(ch), KeyModifiers::NONE));
             }
         }
+        if !wide {
+            let label = if picker.preview_toggled {
+                "Results"
+            } else {
+                "Preview"
+            };
+            buttons.insert(1, ("o", label, key('o'), KeyModifiers::NONE));
+        }
+    } else {
+        buttons.push(("Tab", "Results", KeyCode::Tab, KeyModifiers::NONE));
     }
-    frame.render_widget(
-        Paragraph::new(footer.into_iter().map(Line::raw).collect::<Vec<_>>()).style(style),
-        Rect::new(
-            inner.x,
-            inner.bottom() - footer_height,
-            inner.width,
-            footer_height,
-        ),
-    );
+    buttons.push(close);
+    super::popup::buttons(frame, app, panel, &buttons, hits);
+    let results = Rect::new(inner.x, inner.y + top, results_width, content_height);
+    let row = super::popup::mark_current_row(frame, app, results);
+    if picker.in_results { row } else { None }
+}
+
+fn matches(count: usize) -> String {
+    match count {
+        1 => "1 match".into(),
+        _ => format!("{count} matches"),
+    }
 }

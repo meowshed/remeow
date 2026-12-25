@@ -31,8 +31,8 @@ when that provider is unavailable.
 The new text scopes are also available through Ctrl-s in the live-grep picker.
 For TODO markers customize `config(todo_markers = ["TODO", "FIXME", "REVISIT"])`.
 The initial picker lists marker locations. Type additional words to filter
-matching lines. Enter opens a location, Ctrl-v opens Context, Ctrl-p pins
-current source and Ctrl-q creates a Quickfix list. Historical document symbols
+matching lines. Enter opens a location. After Tab, `v` opens Context, `p` pins
+current source and `l` creates a Quickfix list. Historical document symbols
 use the inspected syntax snapshot.
 
 ## Read and navigate the workspace
@@ -57,10 +57,10 @@ use the inspected syntax snapshot.
    to return. `:jumps` opens recent locations and named marks.
    Set `:mark parser` and use `:jump_mark parser` to return to the exact
    source address. A changed location reports an error.
-4. In a picker, use Ctrl-x to mark selected rows and Ctrl-q to send results
-   to Quickfix. `]q` and `[q` visit results. Ctrl-p pins current source when
-   its identity still matches. Ctrl-s cycles grep scopes; Alt-c changes case
-   matching and Alt-r toggles literal/regex matching. Tab toggles preview.
+4. In a picker, Tab goes from the text field to the results. There Space marks
+   rows, `p` pins them and `l` keeps them as a list. `]q` and `[q` visit the
+   list. Ctrl-s changes where a text search looks, Alt-c matches case and Alt-r
+   switches regular expressions.
    Use `/` or `g /` for forward or backward search in the focused source.
    Type to highlight matches, Enter to jump, Escape to restore the previous
    query. Repeat with `n`/`N`, search a whole word with `*`/`#`, and clear
