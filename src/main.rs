@@ -26,16 +26,16 @@ use tokio_util::sync::CancellationToken;
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Name an independent persistent reviewer view.
+    /// Name of the view. Each one keeps its own place.
     #[arg(long, global = true)]
     view: Option<String>,
     /// Path to a user config.star file.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
-    /// Open PATH explicitly as a filesystem review workspace.
+    /// Open PATH as a folder without Git.
     #[arg(long, global = true)]
     directory: Option<PathBuf>,
-    /// Select a Git worktree explicitly for this invocation.
+    /// Open this worktree.
     #[arg(long, global = true, conflicts_with = "directory")]
     workspace: Option<PathBuf>,
     /// Select a repository backend. Auto prefers Jujutsu in a colocated worktree.
@@ -55,7 +55,7 @@ struct Cli {
     /// Choose the key set: vim or classic.
     #[arg(long, global = true, value_name = "SET")]
     keys: Option<remeow::config::KeySet>,
-    /// Keep terminal mouse capture disabled.
+    /// Do not use the mouse.
     #[arg(long, global = true)]
     no_mouse: bool,
     #[command(subcommand)]
@@ -64,19 +64,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Preview or execute a user-scripted delivery.
+    /// Start agents and deliver reviews with your own scripts.
     Adapter(adapter_cli::AdapterArgs),
-    /// Inspect or connect a concrete agent instance.
+    /// Show or connect the agent of a worktree.
     Agent(agent_cli::AgentArgs),
-    /// Install or diagnose integration pieces for supported agents.
+    /// Set up supported agents.
     Agents(setup_cli::SetupArgs),
-    /// Read and post review thread messages for a bound agent.
+    /// Read and post messages in review threads, for agents.
     Comments(comments_cli::CommentArgs),
-    /// Preview, publish or consume a durable review handoff.
+    /// Send a review, or take one as an agent.
     Handoff(handoff_cli::HandoffArgs),
-    /// Capture and inspect durable worktree review state.
+    /// Show the saved review and its checkpoints.
     State(state_cli::StateArgs),
-    /// Validate or inspect the effective Starlark configuration.
+    /// Check or show the settings.
     Config {
         #[command(subcommand)]
         action: ConfigAction,
@@ -86,12 +86,12 @@ enum Command {
         #[command(subcommand)]
         action: VcsAction,
     },
-    /// Manage shared local reviewer services.
+    /// Manage the shared background service.
     Daemon {
         #[command(subcommand)]
         action: DaemonAction,
     },
-    /// Inspect portable review packets without a terminal UI.
+    /// Check or show review files.
     Packet {
         #[command(subcommand)]
         action: PacketAction,
@@ -240,7 +240,7 @@ fn packet(action: PacketAction) -> anyhow::Result<()> {
         }
         PacketAction::Check { file } => {
             read(file)?;
-            writeln!(output, "Review packet is valid")?;
+            writeln!(output, "The review file is valid")?;
         }
         PacketAction::Markdown { file } => {
             let packet = read(file)?;

@@ -24,12 +24,12 @@ pub(crate) struct SetupArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// List current setup and ownership records for supported presets.
+    /// List the supported agents and their setup.
     List {
         #[arg(long, value_enum, default_value = "user")]
         scope: Scope,
     },
-    /// Install or reconcile the ReMeow pieces of an installed agent.
+    /// Set up ReMeow for an installed agent.
     Install {
         #[arg(value_enum)]
         preset: Preset,
@@ -37,18 +37,18 @@ enum Action {
         scope: Scope,
         #[arg(long)]
         dry_run: bool,
-        /// OpenCode loopback endpoint used by its pickup command.
+        /// Local address of the OpenCode server.
         #[arg(long, default_value = "http://127.0.0.1:4096")]
         server: String,
     },
-    /// Inspect provider tooling, setup ownership and the current binding.
+    /// Check the setup of an agent and its connection.
     Doctor {
         #[arg(value_enum)]
         preset: Preset,
         #[arg(long, value_enum, default_value = "user")]
         scope: Scope,
     },
-    /// Remove unchanged material owned by ReMeow.
+    /// Remove what ReMeow set up, if it was not changed.
     Uninstall {
         #[arg(value_enum)]
         preset: Preset,

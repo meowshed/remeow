@@ -500,7 +500,7 @@ fn history(app: &App, room: &Conversation, width: u16) -> Vec<(Line<'static>, Op
     for line in &room.lines {
         let mut author = author(app, line.message.agent_binding_id);
         if line.unstructured {
-            author.push_str(" · Unstructured reply");
+            author.push_str(" · Imported reply");
         }
         if let Some(receipt) = &line.receipt {
             author.push_str(if receipt.acknowledged {

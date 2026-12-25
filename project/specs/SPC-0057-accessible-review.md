@@ -28,9 +28,9 @@ Actual screen-reader reading order and behavior vary by terminal. These
 checks do not establish accessibility certification.
 
 The headless command `remeow state review [--base REV | --checkpoint ID]`
-prints a comparison summary, reviewed files and hunks, unavailable paths,
-open directive evidence, thread IDs and unread counts. With `--thread ID`
-it displays original and confirmed anchors and the latest 128 messages,
+prints a comparison summary, accepted files and changes, paths that cannot be shown,
+open comments, thread IDs and unread counts. With `--thread ID`
+it displays the first and the current place of the thread and the latest 128 messages,
 including delivery receipts. Add `--json` for the versioned state envelope.
 This path reads local reviewer data without requiring a bound agent or
 changing a read cursor. It is suitable for line-oriented terminal reading,

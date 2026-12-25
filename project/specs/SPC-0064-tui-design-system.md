@@ -54,7 +54,8 @@ returns to the same row there.
 Windows, messages, commands, settings and the user documentation use one word for one thing:
 change, comment, thread, worktree, layout, start page, pinned section, sent review and checkpoint.
 A command has the word in its name, so `:comment` writes a comment and `:sent_reviews` lists
-the sent reviews. JSON, stored data, agent protocols and the headless CLI keep their names.
+the sent reviews. The text output and `--help` of the headless CLI use the same words. JSON, stored data,
+agent protocols and the names of subcommands and flags stay as they are.
 
 ## Leaving a popup
 

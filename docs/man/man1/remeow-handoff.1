@@ -2,7 +2,7 @@
 .\" SPDX-License-Identifier: Apache-2.0
 .TH "REMEOW-HANDOFF" "1" "2026-12-24" "ReMeow 0.1.0-alpha" "User Commands"
 .SH NAME
-remeow-handoff \- Preview, publish or consume a durable review handoff
+remeow-handoff \- Send a review, or take one as an agent
 .SH SYNOPSIS
 .nf
 remeow handoff [OPTIONS] <COMMAND>
@@ -12,130 +12,130 @@ ReMeow provides a local workbench for reviewing source and corresponding with
 a bound interactive coding agent.
 .SH OPTIONS
 .nf
-Preview, publish or consume a durable review handoff
+Send a review, or take one as an agent
 
 Usage: remeow handoff [OPTIONS] <COMMAND>
 
 Commands:
-  preview  Preview context and the exact recipient before publication
-  send     Capture the working tree and publish an approved handoff
-  status   Inspect local queue publication and receiver acknowledgement
-  list     List this agent binding's queued work
-  claim    Claim one delivery and read its immutable packet
-  ack      Acknowledge one previously claimed delivery
+  preview  Show the review and who gets it, without sending
+  send     Send the review that was shown by preview
+  status   Show the sent reviews and whether they were received
+  list     List the reviews that wait for this agent
+  claim    Take one review and read it
+  ack      Confirm that a taken review was received
   help     Print this message or the help of the given subcommand(s)
 
 Options:
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-json                    Print the versioned JSON result
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SH COMMANDS
 .SS "remeow handoff preview"
 .nf
-Preview context and the exact recipient before publication
+Show the review and who gets it, without sending
 
 Usage: remeow handoff preview [OPTIONS]
 
 Options:
-      \-\-goal <GOAL>
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-goal <GOAL>             The message for the agent
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-task
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-no\-pins
-      \-\-no\-directives
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
-      \-\-no\-references
+      \-\-json                    Print the versioned JSON result
+      \-\-task                    Send a new task instead of a review
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-no\-pins                 Leave out the pinned sections
+      \-\-no\-directives           Leave out the comments
+      \-\-workspace <WORKSPACE>   Open this worktree
+      \-\-no\-references           Leave out the links
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow handoff send"
 .nf
-Capture the working tree and publish an approved handoff
+Send the review that was shown by preview
 
 Usage: remeow handoff send [OPTIONS] \-\-approve <APPROVE>
 
 Options:
-      \-\-goal <GOAL>
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-goal <GOAL>             The message for the agent
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-task
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-no\-pins
-      \-\-no\-directives
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
-      \-\-no\-references
+      \-\-json                    Print the versioned JSON result
+      \-\-task                    Send a new task instead of a review
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-no\-pins                 Leave out the pinned sections
+      \-\-no\-directives           Leave out the comments
+      \-\-workspace <WORKSPACE>   Open this worktree
+      \-\-no\-references           Leave out the links
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
-      \-\-approve <APPROVE>       Use the token printed by handoff preview
+      \-\-approve <APPROVE>       The token printed by handoff preview
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow handoff status"
 .nf
-Inspect local queue publication and receiver acknowledgement
+Show the sent reviews and whether they were received
 
 Usage: remeow handoff status [OPTIONS]
 
 Options:
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-json                    Print the versioned JSON result
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow handoff list"
 .nf
-List this agent binding's queued work
+List the reviews that wait for this agent
 
 Usage: remeow handoff list [OPTIONS] \-\-binding <BINDING> \-\-observed <OBSERVED>
 
 Options:
-      \-\-binding <BINDING>
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-binding <BINDING>       ID of the agent connection. It has to be the active one
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-observed <OBSERVED>
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-json                    Print the versioned JSON result
+      \-\-observed <OBSERVED>     File that describes the running agent
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow handoff claim"
 .nf
-Claim one delivery and read its immutable packet
+Take one review and read it
 
 Usage: remeow handoff claim [OPTIONS] \-\-binding <BINDING> \-\-observed <OBSERVED> \-\-consumer <CONSUMER> <DELIVERY_ID>
 
@@ -143,25 +143,25 @@ Arguments:
   <DELIVERY_ID>
 
 Options:
-      \-\-binding <BINDING>
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-binding <BINDING>       ID of the agent connection. It has to be the active one
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-observed <OBSERVED>
-      \-\-consumer <CONSUMER>     Stable reader identity for restarting this claim
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-json                    Print the versioned JSON result
+      \-\-observed <OBSERVED>     File that describes the running agent
+      \-\-consumer <CONSUMER>     Name of the reader, to go on after a restart
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow handoff ack"
 .nf
-Acknowledge one previously claimed delivery
+Confirm that a taken review was received
 
 Usage: remeow handoff ack [OPTIONS] \-\-binding <BINDING> \-\-observed <OBSERVED> \-\-consumer <CONSUMER> <DELIVERY_ID>
 
@@ -169,20 +169,20 @@ Arguments:
   <DELIVERY_ID>
 
 Options:
-      \-\-binding <BINDING>
-      \-\-session <SESSION>       [default: default]
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-binding <BINDING>       ID of the agent connection. It has to be the active one
+      \-\-session <SESSION>       Name of the review in this worktree [default: default]
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-json
-      \-\-observed <OBSERVED>
+      \-\-json                    Print the versioned JSON result
+      \-\-observed <OBSERVED>     File that describes the running agent
       \-\-consumer <CONSUMER>
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SH FILES

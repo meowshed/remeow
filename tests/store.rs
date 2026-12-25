@@ -640,7 +640,7 @@ fn cli_lists_and_compares_a_snapshot_without_recorded_scope() {
     let id = legacy.id.to_string();
     let status = fixture.cli(&["state", "status"]);
     assert!(status.status.success(), "{status:?}");
-    assert!(String::from_utf8_lossy(&status.stdout).contains(&format!("Snapshot {id}\n")));
+    assert!(String::from_utf8_lossy(&status.stdout).contains(&format!("Checkpoint {id}\n")));
 
     fixture.write("spec.md", b"updated\n");
     let diff = fixture.cli(&["state", "diff", &id]);
@@ -649,7 +649,9 @@ fn cli_lists_and_compares_a_snapshot_without_recorded_scope() {
 
     let scope = fixture.cli(&["state", "scope", &id]);
     assert!(!scope.status.success());
-    assert!(String::from_utf8_lossy(&scope.stderr).contains("predates recorded checkpoint scope"));
+    assert!(
+        String::from_utf8_lossy(&scope.stderr).contains("does not say which files it includes")
+    );
 }
 
 #[test]
@@ -2005,12 +2007,60 @@ fn cli_captures_reports_and_compares_in_separate_processes() {
     assert!(diff.status.success());
     assert_eq!(diff.stdout, b"M test-file\n");
     let no_handoff = fixture.cli(&["state", "diff"]);
-    assert!(String::from_utf8_lossy(&no_handoff.stdout).contains("No successful handoff"));
+    assert!(String::from_utf8_lossy(&no_handoff.stdout).contains("No review sent yet"));
     let status = fixture.cli(&["state", "status"]);
-    assert!(String::from_utf8_lossy(&status.stdout).contains("Snapshot 1"));
+    assert!(String::from_utf8_lossy(&status.stdout).contains("Checkpoint 1"));
     let prune = fixture.cli(&["state", "prune", "--snapshots", "0"]);
     assert!(prune.status.success());
-    assert!(String::from_utf8_lossy(&prune.stdout).contains("Pruned snapshot 1"));
+    assert!(String::from_utf8_lossy(&prune.stdout).contains("Removed checkpoint 1"));
+}
+
+#[test]
+fn state_cli_json_keeps_its_field_names() {
+    let fixture = Fixture::new();
+    fixture.write("test-file", b"first");
+    fixture.commit_all();
+    fixture.write("test-file", b"next");
+    let capture = json_response(fixture.cli(&["state", "capture", "--json"]));
+    assert_eq!(capture["data"]["snapshot"]["id"], 1);
+    let keys = |args: &[&str], path: &str| -> Vec<String> {
+        json_response(fixture.cli(args))
+            .pointer(path)
+            .unwrap_or_else(|| panic!("no {path} in {args:?}"))
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(
+        keys(&["state", "status", "--json"], ""),
+        ["data", "result", "session_id", "version", "workspace"]
+    );
+    assert_eq!(
+        keys(&["state", "status", "--json"], "/data"),
+        [
+            "baseline",
+            "handoffs",
+            "previous_iteration",
+            "saved",
+            "snapshots",
+            "storage"
+        ]
+    );
+    let review = keys(&["state", "review", "--json"], "/data/summary");
+    for name in ["directives", "hunks", "reviewed_hunks", "threads"] {
+        assert!(review.iter().any(|key| key == name), "{name} in {review:?}");
+    }
+    assert_eq!(
+        keys(&["state", "diff", "1", "--json"], "/data"),
+        ["changes", "coverage", "snapshot_id"]
+    );
+    let sent = json_response(fixture.cli(&["handoff", "status", "--json"]));
+    assert_eq!(
+        sent,
+        serde_json::json!({"version": 1, "result": "status", "queue": []})
+    );
 }
 
 #[test]
@@ -2052,13 +2102,16 @@ fn state_cli_retention_scope_and_editor_history_survive_independent_invocations(
     assert_eq!(status["snapshots"][1]["editor_image"], true);
     assert_eq!(status["snapshots"][2]["editor_image"], true);
     let status = fixture.cli(&["state", "status"]);
-    assert!(String::from_utf8_lossy(&status.stdout).contains("editor image"));
+    assert!(String::from_utf8_lossy(&status.stdout).contains("saved by an editor"));
     let scope = fixture.cli(&["state", "scope", &window.after.to_string()]);
     assert!(!scope.status.success());
-    assert!(String::from_utf8_lossy(&scope.stderr).contains("single-file editor image"));
+    assert!(String::from_utf8_lossy(&scope.stderr).contains("one file, saved by an editor"));
     let windows = fixture.cli(&["state", "editor-windows"]);
     assert!(windows.status.success());
-    assert!(String::from_utf8_lossy(&windows.stdout).contains("Observed review.md"));
+    assert!(
+        String::from_utf8_lossy(&windows.stdout)
+            .contains("review.md changed while an editor was open")
+    );
     let changes = run(&["state", "--json", "diff", &window.before.to_string()]);
     assert_eq!(changes["changes"].as_array().unwrap().len(), 1);
     assert_eq!(changes["changes"][0]["kind"], "modified");
@@ -2068,7 +2121,7 @@ fn state_cli_retention_scope_and_editor_history_survive_independent_invocations(
     );
     let unchanged = fixture.cli(&["state", "diff", &window.after.to_string()]);
     assert!(unchanged.status.success());
-    assert!(String::from_utf8_lossy(&unchanged.stdout).contains("No changes since snapshot"));
+    assert!(String::from_utf8_lossy(&unchanged.stdout).contains("No changes since checkpoint"));
 
     let pruned = run(&["state", "--json", "prune", "--snapshots", "1"]);
     assert_eq!(
@@ -2105,7 +2158,7 @@ fn reference_cli_reports_validated_updates_and_preserves_state_on_failure() {
     fs::write(&reference, vec![b'x'; 32 * 1024 + 1]).unwrap();
     let oversized = put();
     assert!(!oversized.status.success());
-    assert!(String::from_utf8_lossy(&oversized.stderr).contains("exceeds 32 KiB"));
+    assert!(String::from_utf8_lossy(&oversized.stderr).contains("larger than 32 KiB"));
     fs::write(&reference, b"invalid JSON").unwrap();
     assert!(!put().status.success());
     let invalid = fixture.cli(&["state", "references", "remove", "invalid", "SPC-1"]);
@@ -2151,8 +2204,8 @@ fn starlark_budgets_are_used_by_the_state_cli() {
             "{}",
             String::from_utf8_lossy(&captured.stderr)
         );
-        if captured.stdout.starts_with(b"Captured snapshot 2") {
-            assert!(String::from_utf8_lossy(&captured.stdout).contains("Pruned snapshot 1"));
+        if captured.stdout.starts_with(b"Saved checkpoint 2") {
+            assert!(String::from_utf8_lossy(&captured.stdout).contains("Removed checkpoint 1"));
             return;
         }
     }
@@ -2232,7 +2285,7 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
     assert_eq!(read(&second.delivery_id)["receipt"]["acknowledged"], false);
     let plain_delivery = plain(&["delivery", &second.delivery_id]);
     assert!(plain_delivery.contains(&second.delivery_id));
-    assert!(plain_delivery.contains("Pending"));
+    assert!(plain_delivery.contains("Not received yet"));
     assert!(plain_delivery.contains("Second question"));
     assert!(!plain_delivery.contains("First question"));
     let page_text = plain(&["list", "--limit", "1"]);
@@ -2392,9 +2445,9 @@ fn conversation_cli_acknowledges_original_target_and_imports_fallback_once() {
     assert_eq!(ack["receipt"]["acknowledged"], true);
     assert_eq!(
         plain(&["ack", &first.delivery_id]),
-        format!("Acknowledged {}\n", first.delivery_id)
+        format!("Received {}\n", first.delivery_id)
     );
-    assert!(plain(&["delivery", &first.delivery_id]).contains("Acknowledged"));
+    assert!(plain(&["delivery", &first.delivery_id]).contains("Received"));
     assert_eq!(read(&first.delivery_id)["receipt"]["acknowledged"], true);
     assert_eq!(
         json_response(cli(&["ack", &first.delivery_id]).output().unwrap()),

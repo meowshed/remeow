@@ -33,46 +33,46 @@ pub(crate) struct StateArgs {
 
 #[derive(Subcommand)]
 enum StateAction {
-    /// Report session state, retained snapshots and storage use.
+    /// Show the saved review, its checkpoints and the storage they use.
     Status,
-    /// Read comparison progress, pending directives and unread threads without the TUI.
+    /// Read the review progress, comments and unread threads without the interface.
     Review {
         #[arg(long, conflicts_with = "checkpoint")]
         base: Option<String>,
         #[arg(long)]
         checkpoint: Option<i64>,
-        /// Show exact saved anchor and messages for a selected thread.
+        /// Show the saved lines and the messages of one thread.
         #[arg(long)]
         thread: Option<i64>,
     },
-    /// Capture the current working tree without starting a handoff.
+    /// Save a checkpoint of the files without sending a review.
     Capture {
-        /// Select the initial immutable baseline (default HEAD).
+        /// Compare with this revision (default HEAD).
         #[arg(long)]
         base: Option<String>,
-        /// Display name for the durable checkpoint.
+        /// Name of the checkpoint.
         #[arg(long)]
         name: Option<String>,
     },
-    /// Compare a retained snapshot with the current working tree.
+    /// Compare a checkpoint with the files on disk.
     Diff {
-        /// Snapshot ID. Defaults to the latest successful handoff.
+        /// Checkpoint ID. Without it, the last sent review.
         id: Option<i64>,
     },
-    /// Show the scope and coverage stored with a checkpoint.
+    /// Show which files a checkpoint includes.
     Scope { id: i64 },
-    /// List file observations from configured foreground editor windows.
+    /// List file changes seen while an editor was open.
     EditorWindows,
-    /// Protect a retained snapshot from automatic pruning.
+    /// Keep a checkpoint when old ones are removed.
     Pin { id: i64 },
-    /// Remove explicit retention protection.
+    /// Let a checkpoint be removed again.
     Unpin { id: i64 },
-    /// Inspect or edit references for the selected review session.
+    /// Show or change the links of this review.
     References {
         #[command(subcommand)]
         action: ReferenceAction,
     },
-    /// Prune eligible history to the specified limits.
+    /// Remove old checkpoints down to these limits.
     Prune {
         #[arg(long)]
         snapshots: Option<u32>,
@@ -83,11 +83,11 @@ enum StateAction {
 
 #[derive(Subcommand)]
 enum ReferenceAction {
-    /// List saved requirements, specifications, tasks, checks and artifacts.
+    /// List the saved links.
     List,
-    /// Add or replace one typed reference from a JSON file (or - for stdin).
+    /// Add or replace one link from a JSON file (or - for stdin).
     Put { file: PathBuf },
-    /// Remove one reference by kind and ID.
+    /// Remove one link by kind and ID.
     Remove { kind: String, id: String },
 }
 
@@ -135,15 +135,15 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             if let Some(session) = store.session(session_id)? {
                 writeln!(
                     output,
-                    "Session {:?}, base {:?}",
+                    "Review {:?}, compared with {:?}",
                     session.id, session.baseline.label
                 )?;
                 for snapshot in store.snapshots(session_id)? {
-                    let pinned = if snapshot.pinned { " (pinned)" } else { "" };
+                    let pinned = if snapshot.pinned { " (kept)" } else { "" };
                     if let Some(metadata) = store.checkpoint_metadata(session_id, snapshot.id)? {
                         writeln!(
                             output,
-                            "Snapshot {}{} · {} · {} included, {} excluded",
+                            "Checkpoint {}{} · {} · {} files, {} left out",
                             snapshot.id,
                             pinned,
                             metadata.label,
@@ -151,9 +151,13 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                             metadata.coverage.excluded
                         )?;
                     } else if snapshot.editor_image {
-                        writeln!(output, "Snapshot {}{} · editor image", snapshot.id, pinned)?;
+                        writeln!(
+                            output,
+                            "Checkpoint {}{} · one file, saved by an editor",
+                            snapshot.id, pinned
+                        )?;
                     } else {
-                        writeln!(output, "Snapshot {}{}", snapshot.id, pinned)?;
+                        writeln!(output, "Checkpoint {}{}", snapshot.id, pinned)?;
                     }
                 }
                 for pending in store.pending_packets(session_id)? {
@@ -166,14 +170,18 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     )?;
                 }
                 for mutation in store.mutations(session_id)? {
-                    writeln!(output, "Mutation {:?}: {:?}", mutation.id, mutation.state)?;
+                    writeln!(
+                        output,
+                        "Change on disk {:?}: {:?}",
+                        mutation.id, mutation.state
+                    )?;
                 }
                 match store.previous_iteration(session_id)? {
-                    Some(id) => writeln!(output, "Previous successful iteration: {id}")?,
-                    None => writeln!(output, "No successful handoff yet")?,
+                    Some(id) => writeln!(output, "Last sent review: checkpoint {id}")?,
+                    None => writeln!(output, "No review sent yet")?,
                 }
             } else {
-                writeln!(output, "No saved session {:?}", session_id)?;
+                writeln!(output, "No saved review {:?}", session_id)?;
             }
             storage_stats(&store, &mut output)?;
         }
@@ -202,8 +210,8 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     conversation.thread.id, conversation.thread.state
                 )?;
                 for (label, anchor) in [
-                    ("Original", conversation.thread.original_anchor.as_ref()),
-                    ("Confirmed", conversation.thread.confirmed_anchor.as_ref()),
+                    ("First at", conversation.thread.original_anchor.as_ref()),
+                    ("Now at", conversation.thread.confirmed_anchor.as_ref()),
                 ] {
                     if let Some(anchor) = anchor {
                         write_anchor(&mut output, label, &anchor.location)?;
@@ -213,18 +221,18 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     let author = line
                         .message
                         .agent_binding_id
-                        .map_or_else(|| "Reviewer".into(), |id| format!("Agent binding {id}"));
+                        .map_or_else(|| "You".into(), |id| format!("Agent {id}"));
                     writeln!(output, "Message {} · {author}", line.message.id)?;
                     write_body(&mut output, &line.message.body)?;
                     if let Some(receipt) = line.receipt {
                         writeln!(
                             output,
-                            "Delivery {} · {}",
+                            "Sent {} · {}",
                             receipt.delivery_id,
                             if receipt.acknowledged {
-                                "acknowledged"
+                                "received"
                             } else {
-                                "pending"
+                                "not received yet"
                             }
                         )?;
                     }
@@ -262,10 +270,10 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     json!({"checkpoint": checkpoint, "summary": review}),
                 );
             }
-            writeln!(output, "Workspace {}", display_path(&workspace.root))?;
+            writeln!(output, "Folder {}", display_path(&workspace.root))?;
             writeln!(
                 output,
-                "Baseline {} · {}",
+                "Compared with {} · {}",
                 remeow::vcs::display_text(&review.baseline.label),
                 review
                     .baseline
@@ -278,7 +286,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             }
             writeln!(
                 output,
-                "Target disk · observed revision {}",
+                "Files on disk · revision {}",
                 review
                     .revision
                     .as_ref()
@@ -286,7 +294,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             )?;
             writeln!(
                 output,
-                "Reviewed {}/{} files, {}/{} hunks; {} unavailable",
+                "Accepted {} of {} files, {} of {} changes; {} cannot be shown",
                 review.reviewed_files,
                 review.files.len(),
                 review.reviewed_hunks,
@@ -305,16 +313,20 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     if file.incomplete { " [incomplete]" } else { "" }
                 )?;
             }
-            for directive in review.directives {
+            for comment in review.directives {
                 writeln!(
                     output,
-                    "Directive {} ({:?}){}",
-                    directive.id,
-                    directive.status,
-                    if directive.attached { "" } else { " [unbound]" }
+                    "Comment {} ({:?}){}",
+                    comment.id,
+                    comment.status,
+                    if comment.attached {
+                        ""
+                    } else {
+                        " [code changed]"
+                    }
                 )?;
-                write_anchor(&mut output, "Source", &directive.anchor)?;
-                write_body(&mut output, &directive.instruction)?;
+                write_anchor(&mut output, "At", &comment.anchor)?;
+                write_body(&mut output, &comment.instruction)?;
             }
             for thread in review.threads {
                 writeln!(
@@ -323,15 +335,11 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     thread.thread.id, thread.thread.state, thread.unread, thread.thread.id
                 )?;
                 if let Some(anchor) = thread.thread.confirmed_anchor {
-                    write_anchor(&mut output, "Source", &anchor.location)?;
+                    write_anchor(&mut output, "At", &anchor.location)?;
                 }
             }
             if let Some((id, outcome)) = review.latest_round {
-                writeln!(
-                    output,
-                    "Last review outcome #{id} · {}",
-                    outcome.verdict.label()
-                )?;
+                writeln!(output, "Last answer #{id} · {}", outcome.verdict.label())?;
                 write_body(&mut output, &outcome.summary)?;
             }
         }
@@ -355,9 +363,9 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             if structured {
                 return report(&mut output, &scope, session_id, "capture", json!(capture));
             }
-            writeln!(output, "Captured snapshot {}", capture.snapshot.id)?;
+            writeln!(output, "Saved checkpoint {}", capture.snapshot.id)?;
             for id in capture.pruned {
-                writeln!(output, "Pruned snapshot {id}")?;
+                writeln!(output, "Removed checkpoint {id}")?;
             }
         }
         StateAction::Diff { id } => {
@@ -375,7 +383,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 }
                 writeln!(
                     output,
-                    "No successful handoff yet. Supply a retained snapshot ID to compare."
+                    "No review sent yet. Give the ID of a checkpoint to compare with."
                 )?;
                 return Ok(());
             };
@@ -404,7 +412,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 );
             }
             if changes.is_empty() {
-                writeln!(output, "No changes since snapshot {id}")?;
+                writeln!(output, "No changes since checkpoint {id}")?;
             }
             for change in changes {
                 if let Some(source) = change.renamed_from {
@@ -429,11 +437,11 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             let snapshot = store.snapshot_info(session_id, id)?;
             ensure!(
                 !snapshot.editor_image,
-                "this snapshot is a single-file editor image; see state editor-windows"
+                "this checkpoint has one file, saved by an editor; see state editor-windows"
             );
             let metadata = store
                 .checkpoint_metadata(session_id, id)?
-                .context("this snapshot predates recorded checkpoint scope")?;
+                .context("this checkpoint does not say which files it includes")?;
             if structured {
                 return report(
                     &mut output,
@@ -447,7 +455,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             }
             writeln!(
                 output,
-                "{} · {} included, {} excluded",
+                "{} · {} files, {} left out",
                 metadata.label, metadata.coverage.included, metadata.coverage.excluded
             )?;
             for path in metadata.policy.scope.include {
@@ -465,7 +473,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 )?;
             }
             for path in metadata.coverage.examples {
-                writeln!(output, "Excluded {}", path.display())?;
+                writeln!(output, "Left out {}", path.display())?;
             }
         }
         StateAction::EditorWindows => {
@@ -489,7 +497,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             for window in windows {
                 writeln!(
                     output,
-                    "Observed {} during editor window · #{} → #{}",
+                    "{} changed while an editor was open · checkpoint {} → {}",
                     display_path(&window.path),
                     window.before,
                     window.after
@@ -525,7 +533,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                 );
             }
             for id in pruned {
-                writeln!(output, "Pruned snapshot {id}")?;
+                writeln!(output, "Removed checkpoint {id}")?;
             }
             storage_stats(&store, &mut output)?;
         }
@@ -545,15 +553,15 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                         .read_to_end(&mut data)?;
                     ensure!(
                         data.len() <= MAX_REFERENCE_BYTES,
-                        "reference JSON exceeds 32 KiB"
+                        "the link is larger than 32 KiB"
                     );
                     let reference: Reference =
-                        serde_json::from_slice(&data).context("decode workflow reference")?;
+                        serde_json::from_slice(&data).context("read the link")?;
                     store.put_reference(session_id, reference)?;
                 }
                 ReferenceAction::Remove { kind, id } => {
                     let kind: ReferenceKind =
-                        serde_json::from_value(json!(kind)).context("unknown reference kind")?;
+                        serde_json::from_value(json!(kind)).context("unknown kind of link")?;
                     store.remove_reference(session_id, kind, &id)?;
                 }
             }
@@ -585,7 +593,7 @@ fn storage_stats(store: &Store, output: &mut impl Write) -> Result<()> {
     let stats = store.stats()?;
     writeln!(
         output,
-        "{} snapshots, {} manifest entries, {} unique blobs ({} bytes)",
+        "{} checkpoints, {} file entries, {} file contents ({} bytes)",
         stats.snapshots, stats.manifest_rows, stats.unique_blobs, stats.blob_bytes,
     )?;
     Ok(())
@@ -615,7 +623,7 @@ fn write_anchor(
     )?;
     writeln!(
         output,
-        "  Generation {}",
+        "  Version {}",
         remeow::vcs::display_text(&location.source_generation)
     )?;
     if let Some(excerpt) = &location.excerpt {
