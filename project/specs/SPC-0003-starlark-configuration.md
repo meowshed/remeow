@@ -87,7 +87,7 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
 - `theme(scheme = "catppuccin-mocha")` selects a named palette from the
   [theme catalog](SPC-0060-theme-catalog.md).
 - `theme(preset = "dark")` selects a complete semantic palette. Presets
-  are `adaptive` (terminal default), `dark`, `light`, `high_contrast` and
+  are `adaptive` (terminal default), `dark`, `light`, `high_contrast`, `high_contrast_light` and
   `monochrome`. `colors` overrides individual roles of the preset or scheme.
 - A role value is a color name, an RGB string, an RGB string with an ANSI
   fallback, `link(role)`, `mix(base, with, percent, fallback)` or
