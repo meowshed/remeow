@@ -14,7 +14,10 @@ Leader `t`, `:threads` and **Threads** in the top line open one list of comments
 drafts and conversations. The **Main thread** is always first. Then come threads
 with new messages, drafts, open threads and threads that are done. A row has the
 state in one word, the place and the comment. The row below shows the newest
-message or a reply that was not sent. The first line counts **All**, **Needs
+message or a reply that was not sent. A comment that was sent also says what
+became of it: **Code changed**, **Answered**, both, or **No change yet**. "Code
+changed" means that the commented lines are no longer there as they were. The
+first line counts **All**, **Needs
 you**, **Open** and **Done**, and Tab goes through them.
 
 | Key   | In the list                                                |
