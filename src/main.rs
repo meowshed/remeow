@@ -116,6 +116,10 @@ enum ConfigAction {
     Show,
     /// Print the path to the user-owned configuration for the current project.
     ProjectPath,
+    /// Review and remember trust for the current .remeow contents.
+    Trust,
+    /// Forget remembered trust for this project and its linked worktrees.
+    Untrust,
 }
 
 #[derive(Subcommand)]
@@ -248,6 +252,7 @@ fn config(options: Options, action: ConfigAction) -> anyhow::Result<()> {
     } else {
         workspace_root(&directory).unwrap_or(directory)
     };
+    let plain = options.directory.is_some();
     let sources = Sources::new(options, &root)?;
     if matches!(action, ConfigAction::ProjectPath) {
         let path = sources.project_config_path(&root)?.ok_or_else(|| {
@@ -256,12 +261,40 @@ fn config(options: Options, action: ConfigAction) -> anyhow::Result<()> {
         writeln!(io::stdout().lock(), "{}", remeow::vcs::display_path(&path))?;
         return Ok(());
     }
+    match action {
+        ConfigAction::Trust => {
+            let review = sources.review_trust(&root, plain, &CancellationToken::new())?;
+            let mut output = io::stdout().lock();
+            write!(output, "{review}")?;
+            review.decide(true)?;
+            writeln!(
+                output,
+                "Trusted. ReMeow will ask again when a file in .remeow changes."
+            )?;
+            return Ok(());
+        }
+        ConfigAction::Untrust => {
+            println!(
+                "{}",
+                if sources.forget_trust(&root, plain)? {
+                    "Removed remembered trust"
+                } else {
+                    "No remembered trust for this project"
+                }
+            );
+            return Ok(());
+        }
+        _ => {}
+    }
     let settings = sources.load(&root, &CancellationToken::new())?;
+    if sources.needs_trust(&root, plain) {
+        eprintln!("remeow: {}", remeow::config::UNTRUSTED_NOTICE);
+    }
     match action {
         ConfigAction::Check => println!("Configuration is valid"),
         ConfigAction::Show => println!("{}", serde_json::to_string_pretty(&settings.redacted())?),
-        ConfigAction::ProjectPath => {
-            unreachable!("project path is available without loading configuration")
+        ConfigAction::ProjectPath | ConfigAction::Trust | ConfigAction::Untrust => {
+            unreachable!("handled without loading configuration")
         }
     }
     Ok(())

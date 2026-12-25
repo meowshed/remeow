@@ -127,6 +127,7 @@ fn prepare(
         ]),
     };
     let context = json!({"target": target});
+    editor.origin.verify()?;
     let source = editor
         .origin
         .source

@@ -311,6 +311,7 @@ impl Job {
             inputs.insert(input.key().into(), value);
         }
         let context = json!({"id": slot.widget, "profile": self.profile, "rows": slot.rows});
+        entry.origin.verify()?;
         let (value, _) = crate::config::load::prepare_adapter(
             source,
             &entry.value.module,

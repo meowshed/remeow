@@ -6656,3 +6656,78 @@ fn search_tracked_open_sources_and_configured_todo_markers() -> io::Result<()> {
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn workspace_config_trust_is_asked_once_and_remembered_for_exact_contents() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.rs"), "fn main() {}\n")?;
+    fs::create_dir(root.join(".remeow"))?;
+    let config = root.join(".remeow/config.star");
+    let declare = |leader: &str| {
+        fs::write(
+            &config,
+            format!(
+                "settings = config(keymap = keymap(leader = '{leader}'), command_profiles = [command_profile(id = 'tool', purpose = 'delivery', argv = ['sample-tool'])])\n"
+            ),
+        )?;
+        fixture_git(&root, &["add", "--all"])?;
+        fixture_git(&root, &["commit", "-m", "config"])
+    };
+    let start = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", area.path().join("state"));
+        Pty::spawn(&mut command, false)
+    };
+    let quit = |mut terminal: Pty| {
+        terminal.send(b"\x03")?;
+        terminal.finish(true)
+    };
+    let question = b"[y] trust";
+
+    // Skipping leaves the config unused and asks again next time.
+    declare(",")?;
+    let mut terminal = start()?;
+    terminal.expect(b"profile tool: sample-tool", 0)?;
+    terminal.expect(question, 0)?;
+    assert!(position(&terminal.output, ENTER_SCREEN).is_none());
+    terminal.send(b"\r")?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.expect_visible("[Space f] Find files")?;
+    quit(terminal)?;
+
+    let mut terminal = start()?;
+    terminal.expect(question, 0)?;
+    terminal.send(b"y\r")?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.expect_visible("[, f] Find files")?;
+    quit(terminal)?;
+
+    let mut terminal = start()?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.expect_visible("[, f] Find files")?;
+    assert!(position(&terminal.output, question).is_none());
+    // A reload never applies contents that were not reviewed.
+    declare(";")?;
+    terminal.send(b":reload\r")?;
+    terminal.expect_visible("[Space f] Find files")?;
+    quit(terminal)?;
+
+    let mut terminal = start()?;
+    terminal.expect(b"Changed since you last trusted it", 0)?;
+    terminal.expect(question, 0)?;
+    terminal.send(b"n\r")?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.expect_visible("[Space f] Find files")?;
+    quit(terminal)?;
+
+    let mut terminal = start()?;
+    terminal.expect_workspace_ready("No changed files")?;
+    terminal.expect_visible("[Space f] Find files")?;
+    assert!(position(&terminal.output, question).is_none());
+    quit(terminal)
+}

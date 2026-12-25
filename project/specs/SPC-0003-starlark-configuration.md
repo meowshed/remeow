@@ -2,8 +2,8 @@
 id: SPC-0003
 artifact: spec
 status: live
-revised: 2026-12-24
-states: [REQ-0003, REQ-0030, REQ-0062, REQ-0066, REQ-0067]
+revised: 2026-12-25
+states: [REQ-0003, REQ-0030, REQ-0062, REQ-0066, REQ-0067, REQ-0093]
 ---
 
 # Starlark configuration
@@ -44,10 +44,21 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
 
 - Built-in defaults apply without any configuration file. The user file is
   `$XDG_CONFIG_HOME/remeow/config.star` or `~/.config/remeow/config.star`.
-  `--config PATH` chooses an explicit user file. Use
-  `--trust-workspace-config` to opt in to `.remeow/config.star` for the
-  invocation's current workspace. Switching worktrees removes that overlay
-  until the trusted workspace is selected again.
+  `--config PATH` chooses an explicit user file.
+- `.remeow/config.star` is used after a trust decision. The TUI asks before it
+  opens and lists the declared programs. `y` trusts, `n` refuses this version
+  and Enter leaves it undecided. `remeow config trust` records trust for the
+  current contents and `remeow config untrust` removes all decisions for the
+  project. Commands without a terminal never ask.
+- Remembered trust is stored in the private state directory, keyed by the
+  project ID below, and shared by linked worktrees. It matches the names,
+  contents and executable bits of every file in `.remeow`. Up to 32 trusted
+  versions are kept. The contents are compared at every load and again before
+  a profile or adapter module from that config is used. A mismatch leaves the
+  config unused and shows how to review it.
+- `--trust-workspace-config` trusts the invocation's current workspace without
+  remembering it. Switching worktrees removes that trust until the workspace
+  is selected again.
 - The external project overlay is
   `$XDG_CONFIG_HOME/remeow/projects/<project-id>/config.star` or the same path
   under `~/.config`. Run `remeow config project-path` from the project to find
@@ -123,7 +134,10 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
 
 ## Failure paths
 
-An untrusted worktree overlay is not evaluated. The external overlay
+An untrusted worktree overlay is evaluated only to list its programs for a
+trust decision, within the limits below, and its settings are not applied.
+Symbolic links, special files, more than 512 files or more than 8 MiB in
+`.remeow` prevent remembered trust. An unreadable trust record grants nothing. The external overlay
 directory belongs under the user configuration directory and outside the
 worktree and Git data. Relative `load()` imports stay under each defining
 source root. Parent paths, absolute imports and

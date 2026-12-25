@@ -93,6 +93,7 @@ impl Launch {
                     layer: "local",
                     source: None,
                     location: None,
+                    guard: None,
                 },
             },
             executable: PathBuf::from(store::decode_path(self.executable)?),

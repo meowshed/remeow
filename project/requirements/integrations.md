@@ -400,3 +400,17 @@ Opening an agent terminal MUST revalidate the exact binding, server instance,
 block and original agent process. A moved live block MUST remain focusable;
 a stale or ambiguous terminal MUST be rejected. Focus MUST leave input,
 permission decisions and queued deliveries unchanged.
+
+## REQ-0093
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- imposed: [#286](https://github.com/meowshed/remeow/issues/286)
+- tests: [tests/config.rs, tests/pty.rs, src/adapter/profile.rs]
+
+ReMeow MUST let the user remember trust for a checked-in project configuration
+across invocations and linked worktrees. Trust MUST be stored outside the
+repository and apply only to the exact reviewed files. Changed files MUST NOT
+be applied or run until the user reviews them.

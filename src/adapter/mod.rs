@@ -420,6 +420,7 @@ impl Request {
             adapter.value.review_delivery,
             "adapter does not accept review packet delivery"
         );
+        adapter.origin.verify()?;
         let source = adapter
             .origin
             .source

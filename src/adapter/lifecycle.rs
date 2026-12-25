@@ -197,6 +197,7 @@ impl Request {
             .lifecycle
             .as_ref()
             .context("adapter supports delivery only; supply an explicit target")?;
+        adapter.origin.verify()?;
         let source = adapter
             .origin
             .source

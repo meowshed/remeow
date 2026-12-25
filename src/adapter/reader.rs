@@ -55,6 +55,7 @@ impl Lookup {
                 let read = read
                     .as_ref()
                     .with_context(|| format!("adapter does not support {kind}"))?;
+                entry.origin.verify()?;
                 let source = entry
                     .origin
                     .source

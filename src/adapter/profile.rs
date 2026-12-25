@@ -42,6 +42,7 @@ impl Profile {
         workspace: &Path,
         cancel: &CancellationToken,
     ) -> Result<Self> {
+        entry.origin.verify()?;
         let profile = &entry.value;
         ensure!(
             profile.target_kind.as_deref() == Some(target.kind.as_str()),
@@ -330,6 +331,50 @@ pub(crate) fn fingerprint(path: &Path, cancel: &CancellationToken) -> Result<Str
 #[cfg(all(test, unix))]
 mod alias_tests {
     use super::*;
+
+    #[test]
+    fn remembered_trust_is_checked_when_a_loaded_profile_is_resolved() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let script = root.join(".remeow/tool.sh");
+        fs::create_dir(root.join(".remeow")).unwrap();
+        fs::write(&script, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let entry = Entry {
+            value: serde_json::from_value(json!({
+                "argv": [script, "{target.path}"], "purpose": "delivery", "target_kind": "workspace"
+            }))
+            .unwrap(),
+            origin: crate::config::Origin {
+                layer: "worktree",
+                source: Some(root.join(".remeow/config.star")),
+                location: None,
+                guard: Some(crate::config::trust::Guard::current(&root)),
+            },
+        };
+        let target = Target {
+            id: "sample".into(),
+            kind: "workspace".into(),
+            fields: BTreeMap::from([("path".into(), root.to_str().unwrap().into())]),
+        };
+        let resolve = || {
+            Profile::resolve(
+                "tool",
+                &entry,
+                &target,
+                BTreeMap::new(),
+                1000,
+                &root,
+                &CancellationToken::new(),
+            )
+        };
+        assert!(resolve().is_ok());
+        fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+        let error = resolve().err().unwrap().to_string();
+        assert!(error.contains("changed after it was trusted"), "{error}");
+    }
 
     #[tokio::test]
     async fn launches_the_resolved_executable_with_the_requested_invocation_name() {
