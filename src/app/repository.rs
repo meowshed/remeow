@@ -450,7 +450,7 @@ impl RepositoryScan {
                 Err(error) => {
                     directives
                         .notice
-                        .get_or_insert_with(|| format!("Protected regions: {error:#}"));
+                        .get_or_insert_with(|| format!("Protected code: {error:#}"));
                     Vec::new()
                 }
             }

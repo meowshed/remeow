@@ -28,9 +28,9 @@ const SUMMARY_LIMIT: usize = 512;
 pub struct Panel {
     pub rows: Vec<PanelRow>,
     pub selected: usize,
-    pub title: &'static str,
-    pub coverage: String,
-    pub footer: String,
+    /// Only what is under the cursor.
+    pub details: bool,
+    pub summary: String,
     generation: WorkspaceVersion,
 }
 
@@ -130,7 +130,7 @@ impl App {
                     .is_none_or(|view| view.review.generation != panel.generation)
                 {
                     self.explore.notice =
-                        Some("Comparison changed; reopen the risk summary".into());
+                        Some("The files changed. Open the findings again.".into());
                     return Some(Update::Redraw);
                 }
                 if panel.rows.is_empty() {
@@ -316,7 +316,7 @@ impl App {
             )
         };
         Some(format!(
-            "Risk + directives · {} shown · {} hidden",
+            "Findings and open comments · {} shown · {} hidden",
             shown,
             all.saturating_sub(shown)
         ))
@@ -408,7 +408,7 @@ impl App {
         if let Some(index) = target {
             self.open_risk_target(targets.swap_remove(index).1);
         } else {
-            self.explore.notice = Some("No risk evidence in this scope".into());
+            self.explore.notice = Some("No findings here.".into());
         }
     }
 
@@ -445,11 +445,11 @@ impl App {
         } else {
             vec![
                 PanelRow {
-                    label: "Show risk and open directives".into(),
+                    label: "Show only findings and open comments".into(),
                     target: Target::Filter,
                 },
                 PanelRow {
-                    label: "Open the full diff".into(),
+                    label: "Show all changes".into(),
                     target: Target::Full,
                 },
             ]
@@ -482,12 +482,12 @@ impl App {
                 format!("{}:{}", display_path(path), line + 1)
             };
             let source = if proof.side == Side::Base {
-                "old"
+                " (old)"
             } else {
-                "current"
+                ""
             };
             let label = format!(
-                "[{}] {location} · {source} · {} · {}",
+                "{:<16}  {location}{source} · {} · {}",
                 rule.label(),
                 proof.confidence.label(),
                 display_text(&proof.explanation)
@@ -547,10 +547,10 @@ impl App {
                         file: index,
                         row: Row::File,
                     });
-                let qualifier = if *partial { " partial" } else { "" };
+                let uses = format!("Used by {count}{}", if *partial { "+" } else { "" });
                 rows.push(PanelRow {
                     label: format!(
-                        "[BLAST{qualifier} {count}] {}:{} · {}",
+                        "{uses:<16}  {}:{} · {}",
                         display_path(&file.path),
                         key.line + 1,
                         display_text(&symbol.symbol.name)
@@ -572,7 +572,7 @@ impl App {
                 let detail = directive.instruction.lines().next().unwrap_or_default();
                 rows.push(PanelRow {
                     label: format!(
-                        "Open directive {} · {}",
+                        "Open comment      {} · {}",
                         directive.location.path.display(),
                         display_text(detail)
                     ),
@@ -589,7 +589,7 @@ impl App {
                     display_path(&path)
                 };
                 rows.push(PanelRow {
-                    label: format!("{name} · {files} changed files · {hunks} hunks"),
+                    label: format!("Folder            {name} · {files} files · {hunks} changes"),
                     target: Target::Source {
                         cursor: Cursor {
                             file: index,
@@ -612,7 +612,12 @@ impl App {
             })
         };
         if aligned + skipped > 0 && rows.len() < SUMMARY_LIMIT {
-            rows.push(PanelRow { label: format!("Intra-line evidence · {aligned} aligned, {skipped} unpaired or bounded, {whitespace} whitespace-only pairs"), target: Target::Full });
+            rows.push(PanelRow {
+                label: format!(
+                    "Changed lines     {aligned} compared by word, {skipped} not, {whitespace} only in spaces"
+                ),
+                target: Target::Full,
+            });
         }
         for movement in structural
             .moves
@@ -631,7 +636,7 @@ impl App {
                 .unwrap_or(Row::File);
             rows.push(PanelRow {
                 label: format!(
-                    "[MATCHING BLOCK] {}:{}-{} → {}:{}-{}",
+                    "Moved code        {}:{}-{} → {}:{}-{}",
                     display_path(before.renamed_from.as_deref().unwrap_or(&before.path)),
                     movement.before.lines.start + 1,
                     movement.before.lines.end,
@@ -654,7 +659,7 @@ impl App {
         {
             rows.push(PanelRow {
                 label: format!(
-                    "Relocation evidence · {} ambiguous, {} outside budget",
+                    "Moved code        {} unclear, {} not checked",
                     structural.ambiguous_moves, structural.skipped_moves
                 ),
                 target: Target::Full,
@@ -662,19 +667,18 @@ impl App {
         }
         let coverage = coverage
             .into_iter()
-            .map(|(label, count)| format!("{label} {count}"))
+            .map(|(label, count)| format!("{label}: {count}"))
             .collect::<Vec<_>>()
-            .join(" · ");
+            .join(", ");
         self.modal = Some(Modal::Risk(Panel {
             rows,
             selected: 0,
-            title: if details {
-                "Risk evidence"
-            } else {
-                "Structural summary"
+            details,
+            summary: match count {
+                0 => format!("No findings. They are hints, not proof. {coverage}"),
+                1 => format!("1 finding. {coverage}"),
+                _ => format!("{count} findings. {coverage}"),
             },
-            coverage,
-            footer: format!("{count} findings · source inspection · Enter open · Esc close"),
             generation: view.review.generation,
         }));
     }
@@ -688,6 +692,13 @@ fn evidence<'a>(
         .evidence
         .iter()
         .filter(|proof| settings.shows(proof))
+}
+
+fn places(count: usize) -> String {
+    match count {
+        1 => "1 other place".into(),
+        _ => format!("{count} other places"),
+    }
 }
 
 fn risk_cursor(file: usize, source: &File, proof: &Evidence) -> Cursor {
@@ -844,23 +855,23 @@ impl App {
     pub(crate) fn blast_status(&self) -> String {
         let (key, symbol) = match self.current_blast_symbol() {
             Ok(result) => result,
-            Err(error) => return format!("BLAST unavailable · {error}"),
+            Err(error) => return format!("Uses: {error}"),
         };
         let name = &symbol.symbol.name;
         match self.risk.blast.get(&key) {
             Some(BlastResult::Measured {
                 count,
                 partial: false,
-            }) => format!("BLAST {count} · {name} · external references in this workspace"),
+            }) => format!("{name} is used in {}.", places(*count)),
             Some(BlastResult::Measured {
                 count,
                 partial: true,
-            }) => format!("BLAST partial · {name} · {count} verified references"),
-            Some(BlastResult::Pending) => format!("BLAST pending · {name}"),
+            }) => format!("{name} is used in at least {}.", places(*count)),
+            Some(BlastResult::Pending) => format!("Counting the uses of {name}…"),
             Some(BlastResult::Unavailable(error)) => {
-                format!("BLAST unavailable · {name} · {}", display_text(error))
+                format!("The uses of {name} are not known: {}", display_text(error))
             }
-            None => format!("BLAST unknown · {name} · :risk_blast counts references"),
+            None => format!(":blast_radius counts the uses of {name}."),
         }
     }
 }

@@ -64,7 +64,7 @@ result is actionable for its original comparison generation.
 
 Space in the results or Ctrl-x marks or unmarks the selected result; `a` or Alt-a
 toggles all received marks. `p` in the results adds the selected current file or exact source line to the
-context basket once its preview is ready, or atomically adds the marked
+pinned sections once its preview is ready, or atomically adds the marked
 current-source subset after validating its source coordinates. Remeow verifies the source catalog and file
 contents before persisting the pin. The pinned excerpt can be included in the
 next handoff. Historical results retain their source side and can be inspected

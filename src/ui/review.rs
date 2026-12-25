@@ -1279,7 +1279,7 @@ mod tests {
         let text = render(&app, 150, 25);
         for value in [
             "side by side",
-            "[Context basket]",
+            "[Pinned sections]",
             "Historical source",
             "Confirm the new name",
             "[needs fix]",
@@ -1334,10 +1334,10 @@ mod tests {
         ));
         load(&mut app, changes);
         let screen = render(&app, 105, 23);
-        assert!(screen.contains("Structural summary"));
-        assert!(screen.contains("TEST-WEAKENED"));
-        assert!(screen.contains("PUBLIC-API"));
-        assert!(screen.contains("No source rule for this type 120"));
+        assert!(screen.contains("2 findings."));
+        assert!(screen.contains("Weaker test"));
+        assert!(screen.contains("Public interface"));
+        assert!(screen.contains("No source rule for this type: 120"));
         keys(&mut app, "jj");
         key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         let cursor = app.review.cursor();

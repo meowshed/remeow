@@ -345,12 +345,15 @@ impl Request {
                                 Ok("Pin removed")
                             } else {
                                 pins[index] = pin.clone();
-                                Ok("Pinned to Context Basket")
+                                Ok("Pinned. It goes with your next review.")
                             }
                         } else {
-                            ensure!(pins.len() < MAX_PINS, "context basket is full");
+                            ensure!(
+                                pins.len() < MAX_PINS,
+                                "No more sections can be pinned. Unpin one first."
+                            );
                             pins.push(pin.clone());
-                            Ok("Pinned to Context Basket")
+                            Ok("Pinned. It goes with your next review.")
                         }
                     },
                     false,
@@ -390,11 +393,14 @@ impl Request {
                             {
                                 pins[index] = pin.clone();
                             } else {
-                                ensure!(pins.len() < MAX_PINS, "context basket is full");
+                                ensure!(
+                                    pins.len() < MAX_PINS,
+                                    "No more sections can be pinned. Unpin one first."
+                                );
                                 pins.push(pin.clone());
                             }
                         }
-                        Ok("Pinned to Context Basket")
+                        Ok("Pinned. It goes with your next review.")
                     },
                     false,
                     cancel,
@@ -413,7 +419,10 @@ impl Request {
                 &context,
                 |pins| {
                     if !pins.iter().any(|existing| existing.id == pin.id) {
-                        ensure!(pins.len() < MAX_PINS, "context basket is full");
+                        ensure!(
+                            pins.len() < MAX_PINS,
+                            "No more sections can be pinned. Unpin one first."
+                        );
                         pins.insert(index.min(pins.len()), (*pin).clone());
                     }
                     Ok("Pin restored")

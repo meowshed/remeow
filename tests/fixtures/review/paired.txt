@@ -6,7 +6,7 @@ alpha.rs                                                    Base HEAD (012345678
 ›-    2 old λ                                 │ +    2 новая 東 京
  -    3 remove me                             │
       4 end                                   │      3 end
- ▾ beta.bin · untracked [UNTRACKED]
+ ▾ beta.bin · untracked [Not in Git]
    Base: absent · Current: binary (3 bytes)
 
 

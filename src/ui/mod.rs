@@ -12,6 +12,7 @@ mod composer;
 mod conversations;
 mod dashboard;
 mod explore;
+mod findings;
 mod finish;
 mod help;
 mod hierarchy;
@@ -19,7 +20,6 @@ mod icons;
 mod menu;
 mod needs;
 pub(crate) mod popup;
-mod protections;
 mod review;
 mod search;
 mod send;
@@ -463,6 +463,17 @@ fn draw_modal(
             finish::draw_section(frame, app, modal, area, hits);
             return None;
         }
+        Modal::Basket { selected, rows } => {
+            return findings::draw_pinned(frame, app, (*selected, rows), area, hits);
+        }
+        Modal::Risk(panel) => return findings::draw_findings(frame, app, panel, area, hits),
+        Modal::Protections { selected } => {
+            return findings::draw_protections(frame, app, *selected, area, hits);
+        }
+        Modal::ProtectionEvidence { selected, offset } => {
+            findings::draw_protection(frame, app, *selected, *offset, area, hits);
+            return None;
+        }
         Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
         Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
@@ -542,14 +553,6 @@ fn draw_modal(
             ("Config error", lines)
         }
         Modal::Prompt(_) => unreachable!("prompt rendered above"),
-        Modal::Protections { selected } => (
-            "Protected regions",
-            protections::list(app, *selected, area.height, &mut modal_actions),
-        ),
-        Modal::ProtectionEvidence { selected, offset } => (
-            "Protection evidence",
-            protections::evidence(app, *selected, *offset, area.height, &mut modal_actions),
-        ),
         Modal::Handoff(Dialog::Waiting) => ("Send review", vec![Line::raw("One moment…")]),
         Modal::Handoff(_) => {
             unreachable!("send windows rendered above")
@@ -604,35 +607,6 @@ fn draw_modal(
                 lines,
             )
         }
-        Modal::Risk(panel) => {
-            let details = panel.title == "Risk evidence";
-            let visible = usize::from(area.height.saturating_sub(5 + u16::from(details)));
-            let first = panel.selected.saturating_sub(visible.saturating_sub(1));
-            let mut lines = vec![Line::raw(panel.coverage.clone())];
-            if details {
-                lines.push(Line::raw(app.blast_status()));
-            }
-            lines.extend(panel.rows.iter().enumerate().skip(first).take(visible).map(
-                |(index, row)| {
-                    let selected = panel.selected == index;
-                    let line = Line::raw(format!(
-                        "{} {}",
-                        if selected { '›' } else { ' ' },
-                        row.label
-                    ));
-                    if selected {
-                        line.style(Style::new().add_modifier(ratatui::style::Modifier::REVERSED))
-                    } else {
-                        line
-                    }
-                },
-            ));
-            if panel.rows.is_empty() {
-                lines.push(Line::raw("No reported findings in this scope"));
-            }
-            lines.push(Line::raw(panel.footer.clone()));
-            (panel.title, lines)
-        }
         Modal::LanguageLoading => (
             "Language server",
             vec![Line::raw("Preparing the configured language server…")],
@@ -650,33 +624,6 @@ fn draw_modal(
             ("Symbol information", lines)
         }
         Modal::Picker => unreachable!("picker uses its own layout"),
-        Modal::Basket { selected, rows } => {
-            let available = usize::from(area.height.saturating_sub(3));
-            let first = selected.saturating_sub(available.saturating_sub(1));
-            let mut lines: Vec<_> = rows
-                .iter()
-                .enumerate()
-                .skip(first)
-                .take(available)
-                .map(|(index, row)| {
-                    let marker = if index == *selected { "›" } else { " " };
-                    let state = if row.active { "" } else { "[inactive] " };
-                    let location = &row.pin.location;
-                    let range = location.range.map_or_else(String::new, |range| {
-                        format!(":{}–{}", range.start, range.end)
-                    });
-                    Line::raw(format!(
-                        "{marker} {state}{}{range}",
-                        location.path.display()
-                    ))
-                })
-                .collect();
-            if lines.is_empty() {
-                lines.push(Line::raw("No context pins"));
-            }
-            lines.push(Line::raw("j/k select · Enter open · x unpin"));
-            ("Context Basket", lines)
-        }
         Modal::SourceSearch(dialog) => {
             let mut lines = vec![Line::raw(format!(
                 "{} · {} · {} · {} matches",
@@ -897,6 +844,10 @@ fn draw_modal(
         | Modal::CompareAgainst { .. }
         | Modal::ReviewInfo { .. }
         | Modal::Historical(_)
+        | Modal::Basket { .. }
+        | Modal::Risk(_)
+        | Modal::Protections { .. }
+        | Modal::ProtectionEvidence { .. }
         | Modal::Round(_)
         | Modal::CheckpointName(_)
         | Modal::Reject(_)

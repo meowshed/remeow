@@ -84,6 +84,9 @@ impl App {
         if let Some(update) = self.dashboard_text(key) {
             return update;
         }
+        if let Some(update) = self.findings_key(key) {
+            return update;
+        }
         if let Some(update) = self.stage_key(key) {
             return update;
         }
