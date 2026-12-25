@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Args)]
 pub(crate) struct AgentArgs {
-    /// Select a review session in this worktree.
+    /// Name of the review in this worktree.
     #[arg(long, global = true, default_value = DEFAULT_SESSION)]
     session: String,
     /// Select an existing worktree of the current repository.
@@ -33,17 +33,17 @@ pub(crate) struct AgentArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Connect a concrete running agent from a target document (or - for stdin).
+    /// Connect a running agent from a target file (or - for stdin).
     Connect { target: PathBuf },
-    /// Print the saved agent identity and availability.
+    /// Show the connected agent and what it does.
     Status,
-    /// Compare a fresh provider observation with the active binding.
+    /// Check that a running agent is the connected one.
     Verify {
         binding: i64,
         #[arg(long)]
         observed: PathBuf,
     },
-    /// Record a fresh activity observation for the explicitly bound instance.
+    /// Report what the connected agent does now.
     Activity {
         binding: i64,
         #[arg(long)]
@@ -52,16 +52,16 @@ enum Action {
         state: Activity,
         #[arg(long)]
         sequence: i64,
-        /// Unix seconds at which the provider observed the state.
+        /// Unix seconds when the agent was in this state.
         #[arg(long)]
         observed_at: i64,
         #[arg(long, default_value_t = 10)]
         ttl: u16,
-        /// Provider-observed tool activity or a reason for needing attention.
+        /// What the agent does, or why it needs you.
         #[arg(long)]
         detail: Option<String>,
     },
-    /// Disconnect a binding after verifying its ID is still active.
+    /// Disconnect the agent if this ID is still the active one.
     Disconnect { binding: i64 },
 }
 
@@ -153,7 +153,7 @@ pub(crate) fn run(args: AgentArgs, options: Options) -> Result<()> {
     } else if let Some(binding) = binding {
         writeln!(
             output,
-            "{} · binding {} · {availability} · activity {}",
+            "{} · connection {} · {availability} · {}",
             binding.observation.label,
             binding.id,
             activity.name()

@@ -22,8 +22,10 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Args)]
 pub(crate) struct HandoffArgs {
+    /// Name of the review in this worktree.
     #[arg(long, global = true, default_value = DEFAULT_SESSION)]
     session: String,
+    /// Print the versioned JSON result.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -32,30 +34,30 @@ pub(crate) struct HandoffArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Preview context and the exact recipient before publication.
+    /// Show the review and who gets it, without sending.
     Preview(DraftArgs),
-    /// Capture the working tree and publish an approved handoff.
+    /// Send the review that was shown by preview.
     Send {
         #[command(flatten)]
         draft: DraftArgs,
-        /// Use the token printed by handoff preview.
+        /// The token printed by handoff preview.
         #[arg(long)]
         approve: String,
     },
-    /// Inspect local queue publication and receiver acknowledgement.
+    /// Show the sent reviews and whether they were received.
     Status,
-    /// List this agent binding's queued work.
+    /// List the reviews that wait for this agent.
     List(Receiver),
-    /// Claim one delivery and read its immutable packet.
+    /// Take one review and read it.
     Claim {
         #[command(flatten)]
         receiver: Receiver,
         delivery_id: String,
-        /// Stable reader identity for restarting this claim.
+        /// Name of the reader, to go on after a restart.
         #[arg(long)]
         consumer: String,
     },
-    /// Acknowledge one previously claimed delivery.
+    /// Confirm that a taken review was received.
     Ack {
         #[command(flatten)]
         receiver: Receiver,
@@ -67,22 +69,29 @@ enum Action {
 
 #[derive(Args)]
 struct Receiver {
+    /// ID of the agent connection. It has to be the active one.
     #[arg(long)]
     binding: i64,
+    /// File that describes the running agent.
     #[arg(long)]
     observed: PathBuf,
 }
 
 #[derive(Args)]
 struct DraftArgs {
+    /// The message for the agent.
     #[arg(long)]
     goal: Option<String>,
+    /// Send a new task instead of a review.
     #[arg(long)]
     task: bool,
+    /// Leave out the pinned sections.
     #[arg(long)]
     no_pins: bool,
+    /// Leave out the comments.
     #[arg(long)]
     no_directives: bool,
+    /// Leave out the links.
     #[arg(long)]
     no_references: bool,
 }
@@ -140,7 +149,7 @@ fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
             let preview = handoff::preview(&workspace, session, &draft.into(), storage, &cancel)?;
             let packet: Value = serde_json::from_slice(&preview.packet.to_json()?)?;
             let text = format!(
-                "Queue for {} (binding {})\nApproval: {}\n\n{}",
+                "To {} (connection {})\nApproval: {}\n\n{}",
                 preview.binding.observation.label,
                 preview.binding.id,
                 preview.approval,
@@ -161,7 +170,7 @@ fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
                 &cancel,
             )?;
             let text = format!(
-                "Queued {} · iteration {} · awaiting receiver acknowledgement\n",
+                "Sent {} · checkpoint {} · not received yet\n",
                 receipt.packet_id, receipt.iteration
             );
             Ok((
@@ -176,13 +185,13 @@ fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
                 .iter()
                 .map(|item| {
                     format!(
-                        "{} · iteration {} · {}\n",
+                        "{} · checkpoint {} · {}\n",
                         item.packet_id,
                         item.iteration,
                         if item.acknowledged {
-                            "acknowledged"
+                            "received"
                         } else {
-                            "queued"
+                            "not received yet"
                         }
                     )
                 })
@@ -231,7 +240,7 @@ fn execute(args: HandoffArgs, options: Options) -> Result<(Value, String)> {
                 &delivery_id,
                 &consumer,
             )?;
-            let text = format!("Acknowledged {}\n", receipt.packet_id);
+            let text = format!("Received {}\n", receipt.packet_id);
             Ok((
                 json!({"version":1,"result":"acknowledged","receipt":receipt}),
                 text,

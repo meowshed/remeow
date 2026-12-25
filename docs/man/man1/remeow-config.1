@@ -2,7 +2,7 @@
 .\" SPDX-License-Identifier: Apache-2.0
 .TH "REMEOW-CONFIG" "1" "2026-12-24" "ReMeow 0.1.0-alpha" "User Commands"
 .SH NAME
-remeow-config \- Validate or inspect the effective Starlark configuration
+remeow-config \- Check or show the settings
 .SH SYNOPSIS
 .nf
 remeow config [OPTIONS] <COMMAND>
@@ -12,7 +12,7 @@ ReMeow provides a local workbench for reviewing source and corresponding with
 a bound interactive coding agent.
 .SH OPTIONS
 .nf
-Validate or inspect the effective Starlark configuration
+Check or show the settings
 
 Usage: remeow config [OPTIONS] <COMMAND>
 
@@ -25,15 +25,15 @@ Commands:
   help          Print this message or the help of the given subcommand(s)
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SH COMMANDS
@@ -42,15 +42,15 @@ Options:
 Usage: remeow config check [OPTIONS]
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow config show"
@@ -58,15 +58,15 @@ Options:
 Usage: remeow config show [OPTIONS]
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow config project\-path"
@@ -76,15 +76,15 @@ Print the path to the user\-owned configuration for the current project
 Usage: remeow config project\-path [OPTIONS]
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow config trust"
@@ -94,15 +94,15 @@ Review and remember trust for the current .remeow contents
 Usage: remeow config trust [OPTIONS]
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SS "remeow config untrust"
@@ -112,15 +112,15 @@ Forget remembered trust for this project and its linked worktrees
 Usage: remeow config untrust [OPTIONS]
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SH FILES

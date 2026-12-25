@@ -33,7 +33,7 @@ enum Action {
     Discover(LifecycleInputs),
     /// Preview or explicitly approve launching one agent in this worktree.
     Launch(LifecycleInputs),
-    /// Request pickup of an existing delivery through the bound adapter's wake profile.
+    /// Tell the connected agent about a review that waits for it.
     Wake {
         delivery: String,
         #[arg(long)]
