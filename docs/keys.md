@@ -38,7 +38,6 @@ Down                     review_down
 End                      caret_end
 Enter                    choose
 F1                       help
-F2                       popup_actions
 Home                     caret_start
 Left                     caret_left
 PageDown                 caret_page_down

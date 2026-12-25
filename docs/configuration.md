@@ -139,8 +139,8 @@ Configure the executable argv, filetypes and absolute workspace opt-in.
 A trusted workspace config can use `workspace_opt_in = ["."]`. For Rust,
 use the installed `rust-analyzer` and `filetypes = ["rust"]` as in the
 example. On first opening a matching current source file, inspect the launch
-preview. Enter connects and remembers the approval. Escape declines and
-remembers that choice. ReMeow remembers each exact server profile and root
+preview. Enter connects and remembers the approval. `n` refuses and
+remembers that choice. Escape asks again in the next run. ReMeow remembers each exact server profile and root
 in the private worktree database; an approved unchanged profile reconnects
 automatically. Use `:lsp_start` to change the decision and `:lsp_stop` to
 stop the active servers for the current run. The daemon shares approved

@@ -612,9 +612,9 @@ fn candidate_ranges(
     for range in source.candidates(excerpt).take(16) {
         let contextual = evidence.is_some_and(|evidence| source.shares_context(range, evidence));
         ranked.push(if contextual {
-            (0, range, "Same text and nearby context")
+            (0, range, "The same text between the same lines")
         } else {
-            (2, range, "Same text")
+            (2, range, "The same text")
         });
     }
     if let Some(evidence) = evidence
@@ -622,7 +622,7 @@ fn candidate_ranges(
         && let Some((_, bytes)) = source.bracket(evidence)
         && let Some(range) = source.line_range(bytes)
     {
-        ranked.push((1, range, "Rewritten text between saved boundaries"));
+        ranked.push((1, range, "New text between the same lines"));
     }
     if let Some(evidence) = evidence
         && let Some(markdown) = syntax.and_then(|syntax| syntax.markdown.as_ref())
@@ -641,7 +641,7 @@ fn candidate_ranges(
             .take(16)
         {
             if let Some(range) = source.line_range(heading.bytes.clone()) {
-                ranked.push((3, range, "Same heading; select its line"));
+                ranked.push((3, range, "The same heading"));
             }
         }
     }
@@ -1165,7 +1165,7 @@ mod syntax_tests {
             if index == 3 {
                 let (range, reason) = candidates[0];
                 assert_eq!(range, LineRange { start: 5, end: 6 });
-                assert_eq!(reason, "Rewritten text between saved boundaries");
+                assert_eq!(reason, "New text between the same lines");
                 let fallback =
                     candidate_ranges(&source, excerpt, captured.evidence.as_ref(), None, &cancel);
                 assert_eq!(fallback[0], (range, reason));

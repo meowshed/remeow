@@ -30,7 +30,6 @@ pub(crate) mod menu;
 pub(crate) mod message;
 pub(crate) mod needs;
 mod pointer;
-mod popup;
 mod prompt;
 mod protection;
 pub(crate) mod references;
@@ -306,8 +305,6 @@ pub struct App {
     pub(crate) result_seen: Option<String>,
     interrupt_at: Option<Instant>,
     pub(crate) hits: HitMap,
-    popup_focus: Option<popup::Focus>,
-    popup_menu: Option<popup::Menu>,
     drag: Option<pointer::Drag>,
     sidebar_size: Option<u16>,
     context_size: Option<u16>,
@@ -397,8 +394,6 @@ impl App {
             zoom: false,
             chord: None,
             hits: HitMap::default(),
-            popup_focus: None,
-            popup_menu: None,
             drag: None,
             sidebar_size: None,
             context_size: None,
@@ -735,10 +730,7 @@ impl App {
             }
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, now),
             Event::Paste(value) => {
-                if self.width < layout::MIN_WIDTH
-                    || self.height < layout::MIN_HEIGHT
-                    || self.popup_action_mode()
-                {
+                if self.width < layout::MIN_WIDTH || self.height < layout::MIN_HEIGHT {
                     return Update::Unchanged;
                 }
                 if self.help_paste(&value) {
@@ -831,7 +823,6 @@ impl App {
     }
 
     fn invalidate_rendered_context(&mut self) {
-        self.popup_menu = None;
         self.invalidate_geometry();
     }
 

@@ -100,7 +100,7 @@ impl Member {
     fn label(&self, active: bool, badge: Option<&str>) -> String {
         let marker = if active { "* " } else { "  " };
         let Ok(workspace) = self.workspace() else {
-            return format!("{marker}Invalid checkout path");
+            return format!("{marker}Unknown folder");
         };
         let root = path_label(&workspace.root, badge);
         let branch = self
@@ -602,7 +602,7 @@ impl App {
                 self.sessions.notice = None;
             }
             Ok(ResultView::Saved(entry)) => {
-                self.sessions.notice = Some(format!("Workspace saved · {}", entry_label(&entry)));
+                self.sessions.notice = Some(format!("Layout saved · {}", entry_label(&entry)));
                 self.sessions.entry = Some(entry);
             }
             Ok(ResultView::Loaded(loaded)) => {
@@ -670,10 +670,10 @@ impl App {
     pub(crate) fn workspace_dialog_rows(
         &self,
         dialog: &Dialog,
-    ) -> (String, usize, Vec<String>, Option<&'static str>) {
+    ) -> (String, usize, Vec<String>, bool) {
         match dialog {
             Dialog::Sessions { selected, entries } => (
-                "Saved workspaces".into(),
+                "Saved layouts".into(),
                 *selected,
                 entries
                     .iter()
@@ -681,18 +681,18 @@ impl App {
                     .map(|(index, entry)| {
                         let label = entry_label(entry);
                         if index == 0 {
-                            format!("Resume last · {label}")
+                            format!("{label} · last used")
                         } else {
                             label
                         }
                     })
                     .collect(),
-                None,
+                false,
             ),
             Dialog::Tree { selected } => {
                 let title = self.sessions.entry.as_ref().map_or_else(
-                    || "Workspace tree".into(),
-                    |entry| format!("Workspace tree · {}", entry_label(entry)),
+                    || "Layout".into(),
+                    |entry| format!("Layout · {}", entry_label(entry)),
                 );
                 let rows = self
                     .sessions
@@ -738,12 +738,7 @@ impl App {
                         }
                     })
                     .collect();
-                (
-                    title,
-                    *selected,
-                    rows,
-                    self.detachable_member().map(|_| "Detach selected worktree"),
-                )
+                (title, *selected, rows, self.detachable_member().is_some())
             }
         }
     }
@@ -751,8 +746,8 @@ impl App {
 
 fn entry_label(entry: &WorkspaceSessionEntry) -> String {
     entry.name.as_ref().map_or_else(
-        || format!("Workspace #{}", entry.id),
-        |name| format!("{} · #{}", display_text(name), entry.id),
+        || format!("Layout {}", entry.id),
+        |name| format!("{} · {}", display_text(name), entry.id),
     )
 }
 

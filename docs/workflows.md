@@ -5,11 +5,9 @@ with `--view NAME`. Space, the default Leader key, opens the menu.
 Enter lists the actions for a line. The keys below with `g`, `]` or `[` belong
 to the Vim keys, which are the default. `?` or F1 shows actions
 that are available in your current context, including overridden bindings.
-The command prompt starts with `:` and completes named operations. In a popup
-with an action list, F2 focuses its available actions. Use `j/k` or arrows to
-move the `›` selection and Enter to activate it. The worktree picker also uses
-Tab to switch between checkouts and actions for the selected checkout. Escape
-returns from the action list to the popup, then to the preceding source pane.
+The command prompt starts with `:` and completes named operations. In a popup,
+`j` and `k` or arrows move the `›` selection and Enter activates it. The other
+actions stand with their keys in the bottom border. Escape returns to where the popup was opened.
 
 ## Semantic navigation and search
 

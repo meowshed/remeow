@@ -43,7 +43,6 @@ pub(crate) enum Hit {
 #[derive(Default)]
 pub(crate) struct HitMap {
     targets: Vec<(Rect, Hit)>,
-    pub(crate) popup_actions: Vec<Invocation>,
 }
 
 impl HitMap {
@@ -116,8 +115,7 @@ pub(super) enum Drag {
 }
 
 impl App {
-    pub(crate) fn set_hit_map(&mut self, mut hits: HitMap) {
-        self.set_popup_actions(std::mem::take(&mut hits.popup_actions));
+    pub(crate) fn set_hit_map(&mut self, hits: HitMap) {
         self.hits = hits;
     }
 

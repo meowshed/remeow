@@ -152,6 +152,22 @@ impl App {
             (Some(Modal::ProtectionEvidence { .. }), KeyCode::Char('r')) => Command::RestoreRegion,
             (Some(Modal::Activity(_)), KeyCode::Char('x')) => Command::ActivityAcknowledge,
             (Some(Modal::Checks), KeyCode::Char('o')) => Command::LanguageDefinition,
+            (Some(Modal::WorkspaceSession(_)), KeyCode::Char('x')) => Command::WorkspaceDetach,
+            (Some(Modal::LanguagePreview { .. }), KeyCode::Char('n')) => {
+                return Some(self.remember_language(false));
+            }
+            (Some(Modal::ConfigError { .. }), KeyCode::Char('r')) => {
+                self.modal = None;
+                Command::ReloadConfig
+            }
+            (Some(Modal::Directives { .. }), KeyCode::Char('d')) => Command::DirectiveResolve,
+            (Some(Modal::Directives { .. }), KeyCode::Char('h')) => Command::DirectiveThread,
+            (Some(Modal::Directives { .. }), KeyCode::Char('n')) => {
+                return self.new_comment_here();
+            }
+            (Some(Modal::DirectiveHistory { .. }), KeyCode::Char('m')) => {
+                Command::DirectiveReattach
+            }
             // A draft is thrown away only with its own key.
             (Some(Modal::DiscardDraft(_)), KeyCode::Char('d')) => Command::Choose,
             (Some(Modal::DiscardDraft(_)), KeyCode::Enter) => Command::Close,
@@ -165,6 +181,7 @@ impl App {
         let (selected, count) = match &mut self.modal {
             Some(Modal::Basket { selected, rows }) => (selected, rows.len()),
             Some(Modal::Risk(panel)) => (&mut panel.selected, panel.rows.len()),
+            Some(Modal::Markdown(picker)) => (&mut picker.selected, picker.rows.len()),
             Some(Modal::Protections { selected }) => (
                 selected,
                 self.repository

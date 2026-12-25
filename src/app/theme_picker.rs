@@ -16,6 +16,18 @@ pub struct Picker {
     pub(crate) rows: Vec<String>,
     pub(crate) selected: usize,
     pub(crate) query: String,
+    used: String,
+}
+
+impl Picker {
+    pub(crate) fn total(&self) -> usize {
+        self.all.len()
+    }
+
+    /// The scheme that Escape brings back.
+    pub(crate) fn used(&self) -> &str {
+        &self.used
+    }
 }
 
 impl App {
@@ -77,6 +89,7 @@ impl App {
                     all,
                     selected,
                     query: String::new(),
+                    used: active,
                 })));
             }
             Command::ThemeSelect => {
@@ -108,7 +121,8 @@ impl App {
                     }
                     Command::Choose if !picker.rows.is_empty() => self.preview_theme(&picker),
                     Command::ThemeRow => {
-                        if let Argument::Number(index) = action.argument
+                        if let Argument::Number(row) = action.argument
+                            && let Some(index) = row.checked_sub(1)
                             && index < picker.rows.len()
                         {
                             picker.selected = index;

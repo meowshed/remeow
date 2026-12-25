@@ -575,7 +575,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
 }
 
 #[test]
-fn popup_actions_dispatch_the_visible_keyboard_selection() {
+fn rows_and_letters_of_a_popup_work_from_the_keyboard() {
     let mut app = review_app();
     named(&mut app, "agent_status");
     assert!(render(&mut app).contains("› Start an agent…"));
@@ -1460,7 +1460,7 @@ fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
 }
 
 #[test]
-fn clicking_outside_a_popup_closes_it_but_not_a_draft_or_a_language_question() {
+fn clicking_outside_a_popup_closes_it_but_not_a_draft() {
     let mut app = review_app();
     named(&mut app, "agent_status");
     render(&mut app);
@@ -1482,10 +1482,12 @@ fn clicking_outside_a_popup_closes_it_but_not_a_draft_or_a_language_question() {
     // This workspace has no place for drafts, so the text stays open.
     assert!(render(&mut app).contains("keep this text"));
     assert!(render(&mut app).contains("Cannot keep draft"));
+    // Closing the question about a language server is not an answer.
     app.modal = Some(Modal::LanguagePreview { offset: 0 });
     render(&mut app);
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 0);
-    assert!(matches!(app.modal, Some(Modal::LanguagePreview { .. })));
+    assert!(app.modal.is_none());
+    assert!(app.language.remember.is_none());
 }
 
 fn text_line(app: &mut App) {

@@ -24,6 +24,7 @@ mod review;
 mod search;
 mod send;
 mod sent;
+mod setup;
 mod syntax;
 pub mod terminal;
 mod tracker;
@@ -34,17 +35,14 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
-    text::{Line, Span},
+    text::Line,
     widgets::{Block, Paragraph, Wrap},
 };
 
 use crate::app::{App, Hit, HitMap, Modal, Pane, Prompt, explore::MajorMode, handoff::Dialog};
-use crate::config::{
-    Command, ThemeRole,
-    invocation::{Argument, Invocation},
-};
+use crate::config::{Command, ThemeRole, invocation::Invocation};
 use crate::review::Row;
-use crate::vcs::{display_path, display_text};
+use crate::vcs::display_text;
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_with_hits(frame, app);
@@ -69,11 +67,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         popup::take_caret(frame).or_else(|| popup::current_row(frame, layout.content(app.focus)));
     if let Some(modal) = &app.modal {
         hits = HitMap::default();
-        // Escape records a refusal in the language server question, so a stray
-        // click must not answer it.
-        if !matches!(modal, Modal::LanguagePreview { .. }) {
-            hits.insert(area, Hit::Dismiss);
-        }
+        hits.insert(area, Hit::Dismiss);
         let row = if let Modal::DirectiveDraft(draft) = modal {
             comment::draw(frame, app, draft, area, cursor, &mut hits)
         } else {
@@ -416,697 +410,144 @@ fn draw_modal(
     area: Rect,
     hits: &mut HitMap,
 ) -> Option<Position> {
-    if matches!(modal, Modal::Hierarchy) {
-        hierarchy::draw(frame, app, area, hits);
-        return None;
-    }
-    if matches!(modal, Modal::Dashboard) {
-        dashboard::draw(frame, app, area, hits);
-        return None;
-    }
-    if matches!(modal, Modal::Picker) {
-        return search::draw(frame, app, area, hits);
-    }
-    if let Modal::Conversation(dialog) = modal {
-        return conversations::draw(frame, app, dialog, area, hits);
-    }
-    if let Modal::Menu(dialog) = modal {
-        return menu::draw(frame, app, dialog, area, hits);
-    }
-    if let Modal::Help(dialog) = modal {
-        return help::draw(frame, app, dialog, area, hits);
-    }
-    if let Modal::Prompt(prompt) = modal {
-        return draw_prompt(frame, app, prompt, area, hits);
-    }
     match modal {
-        Modal::CompareAgainst { selected } => {
-            return compare::draw(frame, app, *selected, area, hits);
+        Modal::Hierarchy => {
+            hierarchy::draw(frame, app, area, hits);
+            None
         }
+        Modal::Dashboard => {
+            dashboard::draw(frame, app, area, hits);
+            None
+        }
+        Modal::Picker => search::draw(frame, app, area, hits),
+        Modal::Conversation(dialog) => conversations::draw(frame, app, dialog, area, hits),
+        Modal::Menu(dialog) => menu::draw(frame, app, dialog, area, hits),
+        Modal::Help(dialog) => help::draw(frame, app, dialog, area, hits),
+        Modal::Prompt(prompt) => draw_prompt(frame, app, prompt, area, hits),
+        Modal::CompareAgainst { selected } => compare::draw(frame, app, *selected, area, hits),
         Modal::ReviewInfo { offset, open } => {
             compare::draw_info(frame, app, *offset, *open, area, hits);
-            return None;
+            None
         }
-        Modal::Historical(dialog) => return compare::draw_history(frame, app, dialog, area, hits),
+        Modal::Historical(dialog) => compare::draw_history(frame, app, dialog, area, hits),
         Modal::Round(dialog) => {
             finish::draw_round(frame, app, dialog, area, hits);
-            return None;
+            None
         }
         Modal::CheckpointName(name) => {
             finish::draw_checkpoint(frame, app, name, area, hits);
-            return None;
+            None
         }
         Modal::Reject(dialog) => {
             finish::draw_reject(frame, app, dialog, area, hits);
-            return None;
+            None
         }
         Modal::AcceptSection { .. } => {
             finish::draw_section(frame, app, modal, area, hits);
-            return None;
+            None
         }
         Modal::Basket { selected, rows } => {
-            return findings::draw_pinned(frame, app, (*selected, rows), area, hits);
+            findings::draw_pinned(frame, app, (*selected, rows), area, hits)
         }
-        Modal::Risk(panel) => return findings::draw_findings(frame, app, panel, area, hits),
+        Modal::Risk(panel) => findings::draw_findings(frame, app, panel, area, hits),
         Modal::Protections { selected } => {
-            return findings::draw_protections(frame, app, *selected, area, hits);
+            findings::draw_protections(frame, app, *selected, area, hits)
         }
         Modal::ProtectionEvidence { selected, offset } => {
             findings::draw_protection(frame, app, *selected, *offset, area, hits);
-            return None;
+            None
         }
-        Modal::Tracker(dialog) => return tracker::draw(frame, app, dialog, area, hits),
-        Modal::WorktreeTask(dialog) => {
-            return tracker::draw_worktree(frame, app, dialog, area, hits);
-        }
-        Modal::Activity(dialog) => {
-            return details::draw_messages(frame, app, dialog, area, hits);
-        }
-        Modal::Checks => return details::draw_checks(frame, app, area, hits),
-        Modal::References => return details::draw_links(frame, app, area, hits),
-        Modal::Artifacts(dialog) => return artifacts::draw(frame, app, dialog, area, hits),
+        Modal::Tracker(dialog) => tracker::draw(frame, app, dialog, area, hits),
+        Modal::WorktreeTask(dialog) => tracker::draw_worktree(frame, app, dialog, area, hits),
+        Modal::Activity(dialog) => details::draw_messages(frame, app, dialog, area, hits),
+        Modal::Checks => details::draw_checks(frame, app, area, hits),
+        Modal::References => details::draw_links(frame, app, area, hits),
+        Modal::Artifacts(dialog) => artifacts::draw(frame, app, dialog, area, hits),
         Modal::SourceSearch(dialog) => {
             details::draw_find(frame, app, dialog, area, hits);
-            return None;
+            None
         }
         Modal::DiscardDraft(_) => {
             details::draw_discard(frame, app, area, hits);
-            return None;
+            None
         }
-        Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
-        Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
-        Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
-        Modal::AgentStatus { selected } => {
-            return agent::draw_status(frame, app, *selected, area, hits);
-        }
+        Modal::Worktrees(picker) => worktrees::draw(frame, app, picker, area, hits),
+        Modal::Needs { selected } => needs::draw(frame, app, *selected, area, hits),
+        Modal::Launch(dialog) => agent::draw(frame, app, dialog, area, hits),
+        Modal::AgentStatus { selected } => agent::draw_status(frame, app, *selected, area, hits),
         Modal::AgentPreview(preview) => {
             agent::draw_confirm(frame, app, preview, area, hits);
-            return None;
+            None
         }
-        Modal::Handoff(Dialog::Draft(form)) => return send::draw(frame, app, form, area, hits),
+        Modal::Handoff(Dialog::Draft(form)) => send::draw(frame, app, form, area, hits),
         Modal::Handoff(Dialog::Preview { plan, offset, .. }) => {
             send::draw_exact(frame, app, plan, *offset, area, hits);
-            return None;
+            None
         }
         Modal::Handoff(Dialog::Queue {
             entries,
             selected,
             open,
-        }) => return sent::draw(frame, app, entries, *selected, *open, area, hits),
+        }) => sent::draw(frame, app, entries, *selected, *open, area, hits),
         Modal::Handoff(Dialog::NoAgent { selected }) => {
-            return send::draw_no_agent(frame, app, *selected, area, hits);
+            send::draw_no_agent(frame, app, *selected, area, hits)
         }
-        _ => {}
-    }
-    if let Modal::LanguagePreview { offset } = modal {
-        draw_language_preview(frame, app, area, *offset, hits);
-        return None;
-    }
-    let mut modal_actions = Vec::new();
-    let mut workspace_title = None;
-    let (title, mut lines) = match modal {
-        Modal::Themes(picker) => {
-            let visible = usize::from(area.height.saturating_sub(4)).max(1);
-            let mut lines = vec![Line::raw(format!("Filter: {}", picker.query))];
-            let start = picker.selected.saturating_sub(visible.saturating_sub(1));
-            for (index, row) in picker.rows.iter().enumerate().skip(start).take(visible) {
-                modal_actions.push((
-                    lines.len(),
-                    Invocation {
-                        command: Command::ThemeRow,
-                        argument: crate::config::invocation::Argument::Number(index),
-                    },
-                ));
-                lines.push(Line::raw(format!(
-                    "{} {}",
-                    if index == picker.selected { ">" } else { " " },
-                    row
-                )));
-            }
-            lines.push(Line::raw("↑/↓ preview · Enter choose · Esc restore"));
-            ("Color schemes", lines)
+        Modal::Handoff(Dialog::Waiting) => {
+            let text = ("Send review", "One moment…");
+            setup::draw_waiting(frame, app, text, false, area, hits);
+            None
         }
-        Modal::Conversation(_) => unreachable!("threads rendered above"),
-        Modal::Hierarchy => unreachable!("hierarchy rendered above"),
-        Modal::Help(_) => unreachable!("help rendered above"),
-        Modal::Menu(_) => unreachable!("menu rendered above"),
+        Modal::AgentPending => {
+            let text = ("Agent", "Connecting…");
+            setup::draw_waiting(frame, app, text, false, area, hits);
+            None
+        }
+        Modal::LanguageLoading => {
+            let text = ("Language server", "One moment…");
+            setup::draw_waiting(frame, app, text, true, area, hits);
+            None
+        }
+        Modal::DirectiveHistoryLoading(_) => {
+            let text = ("Comment history", "One moment…");
+            setup::draw_waiting(frame, app, text, true, area, hits);
+            None
+        }
+        Modal::Themes(picker) => setup::draw_themes(frame, app, picker, area, hits),
         Modal::ConfigError { message } => {
-            let mut lines = message
-                .lines()
-                .map(|line| Line::from(display_text(line)))
-                .collect::<Vec<_>>();
-            lines.push(Line::from("Esc to close"));
-            ("Config error", lines)
+            setup::draw_problem(frame, app, message, area, hits);
+            None
         }
-        Modal::Prompt(_) => unreachable!("prompt rendered above"),
-        Modal::Handoff(Dialog::Waiting) => ("Send review", vec![Line::raw("One moment…")]),
-        Modal::Handoff(_) => {
-            unreachable!("send windows rendered above")
+        Modal::AgentTarget { selected, path } => {
+            setup::draw_target(frame, app, selected.as_deref(), path, area, hits);
+            None
         }
-        Modal::Markdown(picker) => {
-            let visible = usize::from(area.height.saturating_sub(4));
-            let start = picker.selected.saturating_sub(visible.saturating_sub(1));
-            let mut lines = vec![Line::raw(app.markdown_path().unwrap_or_default())];
-            lines.extend(
-                picker
-                    .rows
-                    .iter()
-                    .enumerate()
-                    .skip(start)
-                    .take(visible)
-                    .map(|(index, choice)| {
-                        let selected = index == picker.selected;
-                        let pointer = if selected { '›' } else { ' ' };
-                        let text = match choice {
-                            crate::app::markdown::Choice::Heading(heading) => format!(
-                                "{}{}  {}",
-                                "  ".repeat(heading.level.saturating_sub(1)),
-                                heading.line + 1,
-                                display_text(&heading.title)
-                            ),
-                            crate::app::markdown::Choice::Link(link) => format!(
-                                "{} · {}",
-                                display_text(&link.title),
-                                display_text(&link.destination)
-                            ),
-                        };
-                        let line = Line::raw(format!("{pointer} {text}"));
-                        if selected {
-                            line.style(
-                                Style::new().add_modifier(ratatui::style::Modifier::REVERSED),
-                            )
-                        } else {
-                            line
-                        }
-                    }),
-            );
-            if picker.rows.is_empty() {
-                lines.push(Line::raw("No headings in the parsed source"));
-            }
-            lines.push(Line::raw("↑/↓ select · Enter open · Esc close"));
-            (
-                if picker.outline {
-                    "Markdown outline"
-                } else {
-                    "Repository references"
-                },
-                lines,
-            )
+        Modal::Integrations { offset } => {
+            setup::draw_agents(frame, app, *offset, area, hits);
+            None
         }
-        Modal::LanguageLoading => (
-            "Language server",
-            vec![Line::raw("Preparing the configured language server…")],
-        ),
-        Modal::LanguagePreview { .. } => unreachable!("language preview uses its own layout"),
+        Modal::LanguagePreview { offset } => {
+            setup::draw_server(frame, app, *offset, area, hits);
+            None
+        }
+        Modal::WorkspaceSession(dialog) => setup::draw_layouts(frame, app, dialog, area, hits),
+        Modal::Markdown(picker) => details::draw_outline(frame, app, picker, area, hits),
         Modal::LanguageHover { text, offset } => {
-            let visible = usize::from(area.height.saturating_sub(3));
-            let mut lines: Vec<_> = text
-                .lines()
-                .skip(*offset)
-                .take(visible)
-                .map(|line| Line::raw(display_text(line)))
-                .collect();
-            lines.push(Line::raw("j/k scroll · Esc close"));
-            ("Symbol information", lines)
+            details::draw_symbol(frame, app, text, *offset, area, hits);
+            None
         }
-        Modal::Picker => unreachable!("picker uses its own layout"),
-        Modal::DirectiveDraft(_) => unreachable!("comment editor rendered above"),
         Modal::Directives { selected, matching } => {
-            let visible = usize::from(area.height.saturating_sub(4)).max(1);
-            let first = selected.saturating_sub(visible.saturating_sub(1));
-            let matching_location = matching.as_ref().map(|capture| &capture.location);
-            let entries = app.directive_entries(matching_location).count();
-            let mut lines: Vec<_> = app
-                .directive_entries(matching_location)
-                .enumerate()
-                .skip(first)
-                .take(visible)
-                .map(|(index, entry)| {
-                    let marker = if index == *selected { "›" } else { " " };
-                    let location = entry.location();
-                    let stale = if entry.attached.is_none() {
-                        " Stale"
-                    } else {
-                        ""
-                    };
-                    let directive = &entry.saved.directive;
-                    modal_actions.push((
-                        index - first,
-                        Invocation {
-                            command: Command::Directive,
-                            argument: Argument::Text(directive.id.clone()),
-                        },
-                    ));
-                    let line = directive.instruction.lines().next().unwrap_or_default();
-                    Line::raw(format!(
-                        "{marker} {} {:?}{stale} {:?} {} · {}",
-                        display_text(&directive.id),
-                        entry.saved.status,
-                        directive.kind,
-                        location.place(),
-                        display_text(line)
-                    ))
-                })
-                .collect();
-            if matching.is_some() && entries < first.saturating_add(visible) {
-                let marker = if *selected == entries { "›" } else { " " };
-                lines.push(Line::raw(format!("{marker} New directive here")));
-            }
-            if lines.is_empty() {
-                lines.push(Line::raw("No directives"));
-            }
-            lines.push(Line::raw(
-                "Enter edit · Alt-h thread · Alt-r resolve · Alt-t attach",
-            ));
-            ("Directive checklist", lines)
+            details::draw_comments(frame, app, *selected, matching.as_deref(), area, hits)
         }
-        Modal::DirectiveHistoryLoading(_) => ("Thread", vec![Line::raw("Reading thread…")]),
         Modal::DirectiveHistory {
             history,
             offset,
             candidate,
         } => {
-            let id = history.thread.directive_id.as_deref().unwrap_or_default();
-            let entry = app
-                .directives
-                .entries
-                .iter()
-                .find(|entry| entry.saved.directive.id == id);
-            let mut lines = vec![Line::raw(format!(
-                "{} · {:?} · {}",
-                history.thread.id,
-                history.thread.state,
-                display_text(id)
-            ))];
-            if let Some(anchor) = entry.and_then(|entry| entry.attached.as_ref()) {
-                lines.push(Line::raw(anchor.place()));
-            } else if let Some(anchor) = &history.thread.confirmed_anchor {
-                lines.push(Line::raw(format!(
-                    "Stale · last confirmed {}",
-                    anchor.location.place()
-                )));
-                if let Some(proposed) = history.candidates.get(*candidate) {
-                    let label = format!(
-                        "Candidate {}/{} · {}:{}–{}",
-                        *candidate + 1,
-                        history.candidates.len(),
-                        proposed.path.display(),
-                        proposed.range.start,
-                        proposed.range.end,
-                    );
-                    lines.push(Line::raw(proposed.reason));
-                    let excerpt = anchor.location.excerpt.as_deref().unwrap_or_default();
-                    let width = popup::content_width(area.width, popup::MEDIUM);
-                    if width >= 46 && area.height >= 13 {
-                        let left = std::iter::once("Saved text")
-                            .chain(excerpt.lines())
-                            .chain(std::iter::repeat(""));
-                        let right = std::iter::once(label.as_str())
-                            .chain(proposed.context.lines())
-                            .chain(std::iter::repeat(""));
-                        let half = (width - 1) / 2;
-                        for (old, new) in left
-                            .zip(right)
-                            .take(5.min(usize::from(area.height.saturating_sub(9))))
-                        {
-                            let mut cells =
-                                syntax::fit(vec![Span::raw(display_text(old))], half, Style::new());
-                            cells.push(Span::raw("│"));
-                            cells.extend(syntax::fit(
-                                vec![Span::raw(display_text(new))],
-                                width - half - 1,
-                                Style::new(),
-                            ));
-                            lines.push(Line::from(cells));
-                        }
-                    } else {
-                        lines.push(Line::raw(label));
-                        lines.push(Line::raw(display_text(
-                            proposed.context.lines().next().unwrap_or_default(),
-                        )));
-                    }
-                }
-            }
-            let visible = usize::from(area.height)
-                .saturating_sub(lines.len() + 3)
-                .max(1);
-            lines.extend(
-                history
-                    .messages
-                    .iter()
-                    .flat_map(|message| {
-                        let author = message
-                            .agent_binding_id
-                            .map_or_else(|| "Reviewer".to_owned(), |id| format!("Agent {id}"));
-                        std::iter::once(Line::raw(format!("{author} · {}", message.id))).chain(
-                            message
-                                .body
-                                .lines()
-                                .map(|line| Line::raw(display_text(line))),
-                        )
-                    })
-                    .skip(*offset)
-                    .take(visible),
-            );
-            modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-            let has_candidates = history.candidates.len() > 1;
-            let can_attach = history.version.is_some()
-                && history
-                    .candidates
-                    .get(*candidate)
-                    .is_some_and(|item| item.current);
-            lines.push(Line::raw(match (has_candidates, can_attach) {
-                (true, true) => "Enter conversation · Tab candidate · Alt-t attach",
-                (false, true) => "Enter conversation · Alt-t attach · Esc close",
-                (true, false) => "Enter conversation · Tab candidate · Esc close",
-                (false, false) => "Enter conversation · j/k scroll · Esc close",
-            }));
-            ("Directive thread", lines)
+            details::draw_history(frame, app, history, (*offset, *candidate), area, hits);
+            None
         }
-        Modal::AgentTarget { selected, path } => {
-            modal_actions.push((2, Invocation::plain(Command::Choose)));
-            let mut lines = vec![
-                Line::raw(
-                    selected
-                        .as_deref()
-                        .map_or_else(|| "Worktree from target document".into(), display_path),
-                ),
-                Line::raw(format!("Target JSON › {}", display_text(path))),
-                Line::raw("Enter/Ctrl-s preview · Esc cancel"),
-            ];
-            if selected.is_none() && app.command_available(Command::Worktrees) {
-                modal_actions.push((lines.len(), Invocation::plain(Command::Worktrees)));
-                lines.push(Line::raw("Choose worktree · Ctrl-w"));
-            }
-            ("Connect agent", lines)
-        }
-        Modal::AgentPending => ("Agent", vec![Line::raw("Connecting…")]),
-        Modal::AgentPreview(_)
-        | Modal::Launch(_)
-        | Modal::AgentStatus { .. }
-        | Modal::Needs { .. }
-        | Modal::Worktrees(_)
-        | Modal::CompareAgainst { .. }
-        | Modal::ReviewInfo { .. }
-        | Modal::Historical(_)
-        | Modal::Activity(_)
-        | Modal::Checks
-        | Modal::References
-        | Modal::Artifacts(_)
-        | Modal::SourceSearch(_)
-        | Modal::DiscardDraft(_)
-        | Modal::Tracker(_)
-        | Modal::WorktreeTask(_)
-        | Modal::Basket { .. }
-        | Modal::Risk(_)
-        | Modal::Protections { .. }
-        | Modal::ProtectionEvidence { .. }
-        | Modal::Round(_)
-        | Modal::CheckpointName(_)
-        | Modal::Reject(_)
-        | Modal::AcceptSection { .. } => {
-            unreachable!("agent windows rendered above")
-        }
-        Modal::Integrations { offset } => {
-            let catalogue = crate::adapter::lifecycle::Catalogue::from_settings(&app.settings);
-            let mut lines = Vec::new();
-            for adapter in catalogue.adapters.iter().skip(*offset) {
-                let mut actions = Vec::new();
-                if adapter.discover {
-                    actions.push("discover");
-                } else {
-                    actions.push("explicit target");
-                }
-                if adapter.launch {
-                    actions.push("launch");
-                }
-                if adapter.focus {
-                    actions.push("focus");
-                }
-                if adapter.chat_wake {
-                    actions.push("chat wake");
-                }
-                if adapter.review_wake {
-                    actions.push("review wake");
-                }
-                let selected = if catalogue.defaults.adapter.as_ref() == Some(&adapter.id) {
-                    " (default)"
-                } else {
-                    ""
-                };
-                if lines.len() >= usize::from(area.height.saturating_sub(3)) {
-                    break;
-                }
-                lines.push(Line::raw(format!(
-                    "{}{} · {}",
-                    adapter.id,
-                    selected,
-                    actions.join(" · ")
-                )));
-                for (id, agent) in &adapter.agents {
-                    let models = if agent.models.is_empty() {
-                        "provider default".into()
-                    } else {
-                        agent.models.join(", ")
-                    };
-                    if lines.len() >= usize::from(area.height.saturating_sub(3)) {
-                        break;
-                    }
-                    lines.push(Line::raw(format!("  {id} · {models}")));
-                }
-            }
-            if lines.is_empty() {
-                lines.push(Line::raw("No integrations configured"));
-            }
-            lines.push(Line::raw("j/k scroll · Esc return"));
-            ("Agent integrations", lines)
-        }
-        Modal::Dashboard => unreachable!("dashboard renders in its own frame"),
-        Modal::WorkspaceSession(dialog) => {
-            let (title, selected, rows, detach) = app.workspace_dialog_rows(dialog);
-            let visible =
-                usize::from(area.height.saturating_sub(4 + u16::from(detach.is_some()))).max(1);
-            let start = selected.saturating_sub(visible.saturating_sub(1));
-            let mut lines = Vec::new();
-            for (index, label) in rows.iter().enumerate().skip(start).take(visible) {
-                modal_actions.push((
-                    lines.len(),
-                    Invocation {
-                        command: Command::WorkspaceSessionRow,
-                        argument: Argument::Number(index + 1),
-                    },
-                ));
-                let marker = if index == selected { ">" } else { " " };
-                lines.push(Line::raw(format!("{marker} {label}")));
-            }
-            if rows.is_empty() {
-                lines.push(Line::raw("No saved workspace sessions"));
-            }
-            if let Some(label) = detach {
-                modal_actions.push((lines.len(), Invocation::plain(Command::WorkspaceDetach)));
-                lines.push(Line::raw(label));
-            }
-            lines.push(Line::raw("j/k select · Enter open or toggle · Esc close"));
-            workspace_title = Some(title);
-            ("Workspace", lines)
-        }
-    };
-    modal_actions.retain(|(row, action)| {
-        if app.action_available(action) {
-            true
-        } else {
-            if let Some(line) = lines.get_mut(*row) {
-                line.style = line.style.add_modifier(Modifier::DIM);
-            }
-            false
-        }
-    });
-    // Build the keyboard menu from the same typed actions used by the mouse.
-    // Do this before clipping so footer actions remain reachable in small terminals.
-    let available_actions: Vec<_> = modal_actions
-        .iter()
-        .filter_map(|(row, action)| {
-            lines
-                .get(*row)
-                .map(|line| (*row, action.clone(), line.clone()))
-        })
-        .collect();
-    hits.popup_actions = available_actions
-        .iter()
-        .map(|(_, action, _)| action.clone())
-        .collect();
-    let mut popup_title = None;
-    if let Some(selected) = app
-        .popup_selection(&hits.popup_actions)
-        .filter(|_| !available_actions.is_empty())
-    {
-        let selected = selected.min(available_actions.len() - 1);
-        let mut menu_lines = Vec::new();
-        let capacity = usize::from(area.height.saturating_sub(3)).saturating_sub(menu_lines.len());
-        let first = selected.saturating_sub(capacity.saturating_sub(1));
-        modal_actions.clear();
-        for (index, (_, action, line)) in available_actions
-            .into_iter()
-            .enumerate()
-            .skip(first)
-            .take(capacity)
-        {
-            let marker = if index == selected { ">" } else { " " };
-            let label = line.to_string();
-            modal_actions.push((menu_lines.len(), action));
-            menu_lines.push(Line::raw(format!(
-                "{marker} {}",
-                label.trim_start_matches([' ', '>'])
-            )));
-        }
-        menu_lines.push(Line::raw(if area.width < 50 {
-            "Enter · j/k · Esc back"
-        } else {
-            "Enter select · j/k move · Esc back to popup"
-        }));
-        lines = menu_lines;
-        popup_title = Some(format!(
-            "{} · actions",
-            workspace_title.as_deref().unwrap_or(title)
-        ));
-    } else if available_actions.first().is_some_and(|(_, first, _)| {
-        available_actions
-            .iter()
-            .any(|(_, action, _)| action.command != first.command)
-    }) {
-        popup_title = Some(format!(
-            "{} · {} actions",
-            workspace_title.as_deref().unwrap_or(title),
-            app.key_hint(Command::PopupActions)
-        ));
+        Modal::DirectiveDraft(_) => unreachable!("the comment form is drawn by the caller"),
     }
-    let diagnostic = matches!(modal, Modal::ConfigError { .. });
-    let binding = matches!(
-        modal,
-        Modal::Handoff(_)
-            | Modal::Activity(_)
-            | Modal::WorkspaceSession(_)
-            | Modal::Checks
-            | Modal::References
-            | Modal::Artifacts(_)
-            | Modal::AgentTarget { .. }
-            | Modal::Integrations { .. }
-            | Modal::WorktreeTask(_)
-            | Modal::Tracker(_)
-            | Modal::DirectiveHistory { .. }
-            | Modal::Reject(_)
-            | Modal::Protections { .. }
-            | Modal::ProtectionEvidence { .. }
-            | Modal::LanguageHover { .. }
-            | Modal::Risk(_)
-            | Modal::Markdown(_)
-            | Modal::AcceptSection { .. }
-    );
-    let width = if diagnostic || binding {
-        popup::MEDIUM
-    } else {
-        popup::SMALL
-    };
-    let desired_height = if diagnostic {
-        10
-    } else {
-        u16::try_from(lines.len() + 2).unwrap_or(u16::MAX)
-    };
-    let rect = popup::place(area, width, desired_height);
-    // Keep the final instruction/action visible even when static dialog content
-    // exceeds the window. Only draw hit targets for displayed rows.
-    let capacity = usize::from(rect.height.saturating_sub(2));
-    if !diagnostic && lines.len() > capacity && capacity >= 3 {
-        let last = lines.len() - 1;
-        let retained = capacity - 2;
-        let footer = lines.pop().expect("dialog footer");
-        let omitted = lines.len() - retained;
-        lines.truncate(retained);
-        lines.push(Line::raw(format!("… {omitted} more rows")));
-        lines.push(footer);
-        modal_actions.retain_mut(|(row, _)| {
-            if *row == last {
-                *row = capacity - 1;
-                true
-            } else {
-                *row < retained
-            }
-        });
-    }
-    let title = popup_title
-        .as_deref()
-        .or(workspace_title.as_deref())
-        .unwrap_or(title);
-    let inner = popup::frame(frame, app, title, rect, hits);
-    for (offset, action) in modal_actions {
-        let y = inner
-            .y
-            .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
-        if y < inner.bottom() {
-            hits.insert(Rect::new(inner.x, y, inner.width, 1), Hit::Action(action));
-        }
-    }
-    let paragraph = Paragraph::new(lines);
-    frame.render_widget(
-        if diagnostic {
-            paragraph.wrap(Wrap { trim: false })
-        } else {
-            paragraph
-        },
-        inner,
-    );
-    popup::mark_current_row(frame, app, inner)
-}
-
-fn draw_language_preview(
-    frame: &mut Frame<'_>,
-    app: &App,
-    area: Rect,
-    offset: u16,
-    hits: &mut HitMap,
-) {
-    let Some(plan) = &app.language.preview else {
-        return;
-    };
-    let rect = popup::place(area, popup::MEDIUM, 16);
-    if rect.height < 4 || rect.width < 8 {
-        return;
-    }
-    let inner = popup::open_frame(frame, app, "Start language server", rect, hits);
-    let mut lines = vec![
-        Line::raw(format!("Server {}", display_text(&plan.key.id))),
-        Line::raw(format!("Root {}", display_path(&plan.key.root))),
-        Line::raw(format!("Executable {}", display_path(&plan.executable))),
-    ];
-    if let Some(path) = &plan.declaration.origin.source {
-        lines.push(Line::raw(format!("Config {}", display_path(path))));
-    }
-    lines.extend(
-        plan.declaration.value.argv[1..]
-            .iter()
-            .enumerate()
-            .map(|(index, arg)| Line::raw(format!("Argument {} {arg:?}", index + 1))),
-    );
-    lines.push(Line::raw(format!(
-        "Environment {}",
-        plan.declaration.value.env_allow.join(", ")
-    )));
-    let body = Rect::new(inner.x, inner.y, inner.width, inner.height - 1);
-    let rows = lines
-        .iter()
-        .map(|line| line.width().max(1).div_ceil(usize::from(inner.width)))
-        .sum::<usize>();
-    let max = u16::try_from(rows.saturating_sub(usize::from(body.height))).unwrap_or(u16::MAX);
-    frame.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .scroll((offset.min(max), 0)),
-        body,
-    );
-    frame.render_widget(
-        Paragraph::new("Enter connect & remember · Esc decline & remember · j/k scroll"),
-        Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
-    );
 }
 
 fn draw_prompt(

@@ -289,7 +289,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     match result {
                         Ok(ticket) => {
                             app.sessions.ticket = Some(ticket);
-                            app.sessions.notice = Some("Reading workspace sessions…".into());
+                            app.sessions.notice = Some("Reading saved layouts…".into());
                         }
                         Err(error) => app.sessions.notice = Some(error.to_string()),
                     }

@@ -128,6 +128,8 @@ pub(crate) struct State {
     automatic: bool,
     remembering: bool,
     last_offer: Option<Preparation>,
+    /// The reviewer said "not now", so these are not offered again in this run.
+    later: std::collections::BTreeSet<lsp::Key>,
     stopped_workspace: Option<Workspace>,
     pub send: Option<(u64, lsp::Intent)>,
     active: BTreeMap<u64, Active>,
@@ -728,7 +730,8 @@ impl App {
             if choice == Some(true) {
                 return self.start_language(plan);
             }
-            self.language.notice = Some("Language server declined · :lsp_start to change".into());
+            self.language.notice =
+                Some("The language server does not start here. :lsp_start changes that.".into());
             if let Some(id) = self
                 .language
                 .active
@@ -753,12 +756,22 @@ impl App {
             match choice {
                 Some(true) => return self.start_language(plan),
                 Some(false) => return Update::Unchanged,
+                None if self.language.later.contains(&plan.key) => return Update::Unchanged,
                 None => {}
             }
         }
         self.language.preview = Some(plan);
         self.modal = Some(Modal::LanguagePreview { offset: 0 });
         Update::Redraw
+    }
+
+    /// Close the question without an answer. It comes back in the next run.
+    pub(super) fn postpone_language(&mut self) -> Update {
+        self.modal = None;
+        if let Some(plan) = self.language.preview.take() {
+            self.language.later.insert(plan.key);
+        }
+        self.language_notice("Not started. :lsp_start asks again.")
     }
 
     pub(super) fn remember_language(&mut self, allow: bool) -> Update {
