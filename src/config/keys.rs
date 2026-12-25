@@ -45,6 +45,7 @@ pub enum Command {
     Themes,
     ThemeSelect,
     ThemeRow,
+    NeedsYou,
     Dashboard,
     DashboardProfile,
     DashboardRefresh,
@@ -421,6 +422,7 @@ impl Command {
         (Self::Themes, "themes", "Preview and choose a color scheme"),
         (Self::ThemeSelect, "theme", "Select a color scheme by ID"),
         (Self::ThemeRow, "theme_row", "Preview a color scheme row"),
+        (Self::NeedsYou, "needs_you", "See which worktrees need you"),
         (Self::Dashboard, "dashboard", "Open or close the dashboard"),
         (
             Self::DashboardProfile,
@@ -1520,7 +1522,7 @@ pub(crate) const MENU: &[MenuEntry] = &[
     entry("Go to", "s", Command::FindSymbols, "Symbols…"),
     entry("Go to", "t", Command::Threads, "Threads…"),
     entry("Go to", "v", Command::Worktrees, "Worktrees…"),
-    entry("Go to", "n", Command::Dashboard, "Dashboard…"),
+    entry("Go to", "n", Command::NeedsYou, "Needs you…"),
     entry("Review", "j", Command::ReviewNextHunk, "Next change"),
     entry(
         "Review",

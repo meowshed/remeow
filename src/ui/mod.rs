@@ -15,6 +15,7 @@ mod help;
 mod hierarchy;
 mod icons;
 mod menu;
+mod needs;
 pub(crate) mod popup;
 mod protections;
 mod review;
@@ -436,6 +437,7 @@ fn draw_modal(
         return draw_prompt(frame, app, prompt, area, hits);
     }
     match modal {
+        Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
         Modal::AgentStatus { selected } => {
             return agent::draw_status(frame, app, *selected, area, hits);
@@ -1202,7 +1204,10 @@ fn draw_modal(
             ("Connect agent", lines)
         }
         Modal::AgentPending => ("Agent", vec![Line::raw("Connecting…")]),
-        Modal::AgentPreview(_) | Modal::Launch(_) | Modal::AgentStatus { .. } => {
+        Modal::AgentPreview(_)
+        | Modal::Launch(_)
+        | Modal::AgentStatus { .. }
+        | Modal::Needs { .. } => {
             unreachable!("agent windows rendered above")
         }
         Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
