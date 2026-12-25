@@ -420,6 +420,9 @@ fn draw_modal(
         search::draw(frame, app, area, hits);
         return None;
     }
+    if let Modal::Conversation(dialog) = modal {
+        return conversations::draw(frame, app, dialog, area, hits);
+    }
     if let Modal::Menu(dialog) = modal {
         return menu::draw(frame, app, dialog, area, hits);
     }
@@ -461,13 +464,7 @@ fn draw_modal(
             lines.push(Line::raw("↑/↓ preview · Enter choose · Esc restore"));
             ("Color schemes", lines)
         }
-        Modal::Conversation(dialog) => conversations::lines(
-            app,
-            dialog,
-            popup::content_width(area.width, popup::MEDIUM),
-            area.height,
-            &mut modal_actions,
-        ),
+        Modal::Conversation(_) => unreachable!("threads rendered above"),
         Modal::Activity(dialog) => activity::lines(app, dialog, area, &mut modal_actions),
         Modal::ReviewInfo { offset } => {
             let rows = app.comparison_info_rows();
@@ -1941,14 +1938,7 @@ fn draw_modal(
     let available_actions: Vec<_> = modal_actions
         .iter()
         .filter(|(_, action)| {
-            (!matches!(modal, Modal::Worktrees(_)) || action.command != Command::Worktree)
-                && !matches!(
-                    modal,
-                    Modal::Conversation(crate::app::conversations::Dialog::Thread {
-                        draft: None,
-                        ..
-                    })
-                )
+            !matches!(modal, Modal::Worktrees(_)) || action.command != Command::Worktree
         })
         .filter_map(|(row, action)| {
             lines
@@ -2044,7 +2034,6 @@ fn draw_modal(
             | Modal::Checks
             | Modal::References
             | Modal::Artifacts(_)
-            | Modal::Conversation(_)
             | Modal::AgentTarget { .. }
             | Modal::AgentStatus
             | Modal::Integrations { .. }

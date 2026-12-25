@@ -448,7 +448,7 @@ fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io:
     terminal.expect_workspace_ready("No changed files")?;
     terminal.expect_visible("[, f] Find files")?;
     terminal.expect_visible("Choose comparison")?;
-    terminal.expect_visible("Main thread (General)")?;
+    terminal.expect_visible("Main thread")?;
     terminal.send(b"\x1b[<0;5;4M\x1b[<0;5;4m")?;
     terminal.expect_visible("source.rs")?;
     terminal.send(b"\x1b")?;
@@ -916,10 +916,10 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     assert!(!handoff[0].acknowledged);
 
     terminal.send(b":thread general\r")?;
-    terminal.expect_visible("[Compose]")?;
+    terminal.expect_visible("[c Reply]")?;
     terminal.send(b"cFollow up from the workbench\r")?;
     terminal.expect_visible("Follow up from the workbench")?;
-    terminal.expect_visible("[Retry chat-")?;
+    terminal.expect_visible("[r Notify again] chat-")?;
     terminal.expect_visible("Wake requested")?;
     let first = store
         .conversation("default", remeow::store::GENERAL_THREAD)
@@ -1529,14 +1529,14 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"[accepted]", 0)?;
     terminal.send(b":directives\r")?;
-    terminal.expect(b"Stale", 0)?;
+    terminal.expect_visible("Code changed: Not sent: CHECK_DIRECTIVE")?;
     let after = terminal.output.len();
     terminal.send(format!("q:directive_thread {id}\r").as_bytes())?;
     terminal.expect(b"Reviewer", after)?;
     terminal.send(b"q:directives\r")?;
-    let after = terminal.output.len();
-    terminal.send(b"\x1br")?;
-    terminal.expect(b"Resolved", after)?;
+    terminal.expect_visible("CHECK_DIRECTIVE")?;
+    terminal.send(b"jd")?;
+    terminal.expect_visible("Done   design.md")?;
     terminal.send(b"q:open design.md\r")?;
     terminal.expect_visible("Whole files")?;
     terminal.expect_visible("REWRITTEN_SECTION")?;
@@ -1807,7 +1807,7 @@ settings = config(
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("NATIVE_FOCUS_AGENT")?;
     terminal.send(b":thread general\r")?;
-    terminal.expect_visible("[Open agent terminal]")?;
+    terminal.expect_visible("Open agent terminal")?;
     terminal.send(b":open_agent_terminal\r")?;
     terminal.expect_visible("Opened agent terminal")?;
     assert_eq!(fs::read_to_string(log)?.trim(), "native-session");
@@ -1942,14 +1942,14 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CONVERSATION_AGENT", 0)?;
     terminal.send(b" t")?;
-    terminal.expect_visible("Enter open")?;
-    terminal.expect_visible("General")?;
+    terminal.expect_visible("[Enter Open]")?;
+    terminal.expect_visible("Main thread")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Compose")?;
+    terminal.expect_visible("Reply")?;
     terminal.resize(40, 12)?;
-    terminal.expect_visible("Esc back")?;
+    terminal.expect_visible("[Esc Back]")?;
     terminal.send(b"cFIRST_")?;
-    terminal.expect_visible("[Send]")?;
+    terminal.expect_visible("[Enter Send now]")?;
     terminal.resize(45, 16)?;
     terminal.expect_visible("FIRST_")?;
     terminal.send(b"QUESTION\x1b[H\x1b[200~WRONG_\x1b[201~\x1a\x1b[F")?;
@@ -2082,7 +2082,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     // Opening the same source-local thread proves its caret anchor survived
     // the asynchronous reply, independently of terminal frame coalescing.
     terminal.send(b"gc")?;
-    terminal.expect_visible("Threads at caret")?;
+    terminal.expect_visible("Threads here")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
     let last = store
@@ -2375,7 +2375,7 @@ settings = config(
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("DISCOVERY_SOURCE")?;
     terminal.send(b":thread general\r")?;
-    terminal.expect_visible("› [Connect agent]")?;
+    terminal.expect_visible("› Connect agent")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("› local")?;
     terminal.send(b"\r")?;
@@ -2392,7 +2392,7 @@ settings = config(
     terminal.send(b"\r")?;
     terminal.expect_visible("confirm binding")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("[Connect agent]")?;
+    terminal.expect_visible("Connect agent")?;
     assert!(
         store
             .active_agent("default")
@@ -4574,15 +4574,15 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     terminal.send(b":worktree third-topic\r:worktree other-topic\r")?;
     terminal.expect_visible("OTHER_CHECKOUT")?;
     terminal.send(b":thread general\r")?;
-    terminal.expect_visible("General")?;
+    terminal.expect_visible("Main thread")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
     let mut resumed = Pty::spawn(&mut command, false)?;
-    resumed.expect_visible("General")?;
+    resumed.expect_visible("Main thread")?;
     resumed.send(b"\x1b")?;
-    resumed.expect_hidden("Conversation")?;
+    resumed.expect_hidden("Main thread")?;
     resumed.expect_visible("OTHER_CHECKOUT")?;
     resumed.send(b"\x03\x03")?;
     resumed.finish(true)?;
@@ -4716,7 +4716,7 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     resumed.send(b":")?;
     resumed.expect_visible("Tab complete")?;
     resumed.send(b"thread general\r")?;
-    resumed.expect_visible("General")?;
+    resumed.expect_visible("Main thread")?;
     resumed.send(b"\x03\x03")?;
     resumed.finish(true)?;
     resumed.restored()?;
@@ -4724,7 +4724,7 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     let mut again = Pty::spawn(&mut command, false)?;
     again.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     again.send(b":resume_workspace\r")?;
-    again.expect_visible("General")?;
+    again.expect_visible("Main thread")?;
     again.expect_visible("SAVED_AGENT")?;
     again.send(b"\x03\x03")?;
     again.finish(true)?;
@@ -4968,7 +4968,7 @@ def render(data, context):
     terminal.expect_visible("Needs attention")?;
     terminal.expect_visible("live-topic · 1 new")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("General")?;
+    terminal.expect_visible("Main thread")?;
     terminal.expect_visible("INACTIVE_WORKTREE_CHANGED")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
@@ -6905,9 +6905,9 @@ fn a_comment_on_a_file_follows_a_rename_and_blocks_only_the_file() -> io::Result
     terminal.expect_workspace_ready("after.txt")?;
     terminal.send(b":directives\r")?;
     terminal.expect_visible("after.txt, whole file")?;
-    terminal.expect_hidden("Stale")?;
+    terminal.expect_hidden("Code changed")?;
     terminal.send(b"q")?;
-    terminal.expect_hidden("whole file")?;
+    terminal.expect_hidden("[Tab Filter]")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -6948,11 +6948,11 @@ fn undo_takes_back_accept_done_a_pin_and_a_discarded_draft() -> io::Result<()> {
     terminal.expect_visible("Comment saved, not sent.")?;
 
     terminal.send(b":directives\r")?;
-    terminal.expect_visible("Open Fix a.txt")?;
-    terminal.send(b"\x1br")?;
-    terminal.expect_visible("Resolved Fix a.txt")?;
+    terminal.expect_visible("Open   a.txt:1")?;
+    terminal.send(b"jd")?;
+    terminal.expect_visible("Done   a.txt:1")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Directive checklist")?;
+    terminal.expect_hidden("[Tab Filter]")?;
     terminal.expect_visible("Directive resolved")?;
     terminal.send(b"u")?;
     terminal.expect_visible("Directive reopened")?;
@@ -7021,6 +7021,82 @@ fn a_comment_draft_waits_on_its_line_and_asks_to_revert() -> io::Result<()> {
     terminal.expect_visible("SECOND")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("[Enter Save]")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn threads_list_comments_drafts_and_replies_and_return_to_the_same_row() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("a.txt"), "one\n")?;
+    fixture_git(&root, &["add", "a.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("a.txt"), "LIST_ONE\nLIST_TWO\nLIST_THREE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("LIST_ONE")?;
+    terminal.send(b"]cjjcSAVED_COMMENT\r")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
+    terminal.send(b"jcKEPT_COMMENT\x1b")?;
+    terminal.expect_visible("Draft kept for a.txt:2.")?;
+
+    terminal.send(b" t")?;
+    terminal.expect_visible("[All 3] · Needs you 0 · Open 3 · Done 0")?;
+    terminal.expect_visible("› Open   Main thread  No messages yet")?;
+    terminal.expect_visible("Draft  a.txt:2      KEPT_COMMENT")?;
+    terminal.expect_visible("Open   a.txt:1      Not sent: SAVED_COMMENT")?;
+    // A comment that was not sent opens for editing, and Escape comes back.
+    terminal.send(b"jj\r")?;
+    terminal.expect_visible("Comment · a.txt:1")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("› Open   a.txt:1")?;
+    terminal.send(b"k\r")?;
+    terminal.expect_visible("Comment · a.txt:2")?;
+    terminal.send(b" AGAIN\x1b")?;
+    terminal.expect_visible("› Draft  a.txt:2      KEPT_COMMENT AGAIN")?;
+
+    // Discarding a draft can be undone.
+    terminal.send(b"x")?;
+    terminal.expect_visible("Draft discarded. u brings it back.")?;
+    terminal.expect_visible("[All 2]")?;
+    terminal.send(b"u")?;
+    terminal.expect_visible("Comment · a.txt:2")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Draft kept for a.txt:2.")?;
+
+    // A reply waits in its thread.
+    terminal.send(b" t\r")?;
+    terminal.expect_visible("Threads › Main thread")?;
+    terminal.send(b"cUNSENT_REPLY\x1b")?;
+    terminal.expect_visible("Draft kept.")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Your reply is not sent: UNSENT_REPLY")?;
+    terminal.send(b"\rc")?;
+    terminal.expect_visible("Your draft is back.")?;
+    terminal.expect_visible("UNSENT_REPLY")?;
+    terminal.send(b"\x15\x1b")?;
+    terminal.expect_visible("Draft discarded.")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("No messages yet")?;
+    terminal.send(b"u")?;
+    terminal.expect_visible("UNSENT_REPLY")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Draft kept.")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Threads › Main thread")?;
+
+    terminal.send(b" tjjd\t\t\t")?;
+    terminal.expect_visible("[Done 1]")?;
+    terminal.expect_visible("Done   a.txt:1")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("[Tab Filter]")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()

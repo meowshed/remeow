@@ -10,12 +10,29 @@ states: [REQ-0029, REQ-0069, REQ-0092]
 
 ## Scope
 
-Leader `t` and `:threads` show the main thread, **Main thread (General)**, first, then the current review
-session's code threads. The list identifies each thread and shows unread
-agent messages. **Threads** in the top line opens the same list. Enter opens a thread.
-`:thread general` and `:thread ID` open one directly. Press Enter in a
-directive's history to open its conversation. Esc returns to the current
-code view. Closing an unsent reply requires a discard decision and keeps the conversation accessible. Each worktree has its own General thread and review history.
+Leader `t`, `:threads` and **Threads** in the top line open one list of comments,
+drafts and conversations. The **Main thread** is always first. Then come threads
+with new messages, drafts, open threads and threads that are done. A row has the
+state in one word, the place and the comment. The row below shows the newest
+message or a reply that was not sent. The first line counts **All**, **Needs
+you**, **Open** and **Done**, and Tab goes through them.
+
+| Key   | In the list                                                |
+| ----- | ---------------------------------------------------------- |
+| Enter | Open the thread, or edit a draft or a comment not sent yet |
+| `c`   | Comment on the line at the cursor                          |
+| `d`   | Done, or open again                                        |
+| `o`   | Show the code                                              |
+| `x`   | Discard a draft                                            |
+| `u`   | Undo                                                       |
+| Esc   | Close                                                      |
+
+A thread opens with its messages, so scrolling never types. `c` replies, `d` and
+`o` work as in the list, and Tab shows more actions. Esc returns to the same row
+of the list, or to the code when the thread was opened directly with
+`:thread general` or `:thread ID`. Closing a reply that was not sent keeps it.
+Clearing the text discards it, and `u` brings it back. Each worktree has its own
+main thread and review history.
 
 Press `c` in a conversation to compose, Ctrl-j to insert a newline and
 Enter to queue the message. The sender sees the active recipient before
@@ -33,13 +50,13 @@ messages and `✓` for a resolved thread. The markers follow the verified
 source side and range. Press `gc` at the caret to choose among overlapping
 threads or create a directive. Enter opens the conversation. `]t` / `[t`
 visit open code threads and `]T` / `[T` visit unread code threads; traversal
-reveals folded source. General remains available through Leader `t`.
-Tab cycles All, Open, Unread and Unbound in the worktree thread list.
+reveals folded source. The main thread remains available through Leader `t`.
+With threads of one line, Tab shows all threads.
 
 `K` shows the selected thread's original excerpt and candidate locations.
 Enter inspects a current-source candidate, and `:thread_reattach ID` captures
-the selected source range for explicit confirmation. Alt-r in a code
-conversation resolves or reopens it. Alt-t reattaches to the source caret.
+the selected source range for explicit confirmation. `d` in a code
+thread marks it done or opens it again. Alt-t reattaches to the source caret.
 The named commands `:thread_source ID`, `:thread_anchor ID`,
 `:thread_resolve ID` and `:thread_reattach ID` also accept the stable ID.
 Original evidence and message history remain available after reattachment.

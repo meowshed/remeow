@@ -16,6 +16,12 @@ use super::{
 pub struct ConversationPreview {
     pub thread: Thread,
     pub unread: usize,
+    /// The start of the first message, which is the comment itself.
+    pub first: Option<String>,
+    /// The newest message, when it is another one, with its agent binding.
+    pub last: Option<(Option<i64>, String)>,
+    /// A reply that was closed before it was sent.
+    pub reply: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -120,6 +126,12 @@ impl Store {
              WHERE m.thread_id = ?1 AND m.agent_binding_id IS NOT NULL AND m.id >
                    coalesce((SELECT message_id FROM thread_read WHERE thread_id = ?1), 0)",
         )?;
+        let mut ends = self.connection.prepare(
+            "SELECT id, agent_binding_id, substr(body, 1, 400) FROM thread_message
+             WHERE id IN ((SELECT min(id) FROM thread_message WHERE thread_id = ?1),
+                          (SELECT max(id) FROM thread_message WHERE thread_id = ?1))
+             ORDER BY id",
+        )?;
         loop {
             let page = self.threads(session, after, 128)?;
             if page.is_empty() {
@@ -128,9 +140,19 @@ impl Store {
             for thread in page {
                 after = thread.id;
                 let count = unread.query_row([thread.id], |row| row.get::<_, i64>(0))?;
+                let mut messages = ends
+                    .query_map([thread.id], |row| Ok((row.get(1)?, row.get(2)?)))?
+                    .collect::<rusqlite::Result<Vec<(Option<i64>, String)>>>()?;
+                let last = (messages.len() > 1).then(|| messages.pop()).flatten();
+                let reply = self
+                    .retained_draft(&format!("thread:{}", thread.id))?
+                    .and_then(|saved| crate::app::composer::saved_text(&saved));
                 output.push(ConversationPreview {
                     thread,
                     unread: usize::try_from(count)?,
+                    first: messages.pop().map(|(_, body)| body),
+                    last,
+                    reply,
                 });
             }
         }

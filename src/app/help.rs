@@ -479,7 +479,7 @@ impl App {
             argument: Argument::Text("general".into()),
         };
         if self.action_available(&general) {
-            actions.push((general, "[:thread general] Main thread (General)".into()));
+            actions.push((general, "[:thread general] Main thread".into()));
         }
         actions
     }

@@ -789,7 +789,7 @@ impl App {
         );
         workflow.push(Item {
             id: "main-thread".into(),
-            text: "Main thread (General)".into(),
+            text: "Main thread".into(),
             action: Some(Action::Invoke(Invocation {
                 command: Command::OpenThread,
                 argument: Argument::Text("general".into()),

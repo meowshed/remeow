@@ -23,6 +23,8 @@ pub(crate) enum Step {
     ResolveThread(i64),
     /// A pin and its place in the list.
     Unpin(Box<Pin>, usize),
+    /// A discarded reply in a thread.
+    Reply(i64, String),
     /// A discarded draft with its window.
     Discard(Box<Modal>),
 }
@@ -65,6 +67,7 @@ impl State {
 
 impl App {
     pub(super) fn undo(&mut self) -> Update {
+        self.chat.notice = None;
         while let Some(step) = self.undo.steps.pop() {
             match step {
                 Step::Accept(ids) => {
@@ -103,6 +106,11 @@ impl App {
                 }
                 Step::Unpin(pin, index) => {
                     return Update::Explore(explore::Request::RestorePin(pin, index));
+                }
+                Step::Reply(id, body) => {
+                    let update = self.open_conversation(id);
+                    self.write_reply(body);
+                    return update;
                 }
                 Step::Discard(modal) => {
                     self.modal = Some(*modal);

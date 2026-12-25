@@ -64,7 +64,7 @@ remeow
    at a read-only caret. Move with `j`, `k`, `w`, `b`, and `0`.
 3. Press `p` to pin source context. Open `plan.md` through the same file picker.
    Use `c` on the requirement, write a short question, and save it with Enter
-   or Ctrl-s. The directive is saved locally. `:directives` opens the checklist.
+   or Ctrl-s. The directive is saved locally. `Space t` lists it.
 4. Return to Review with `Space x`. Quit with `Space q` or by pressing Ctrl-c twice. The terminal restores
    its normal mode.
 

@@ -286,7 +286,6 @@ impl App {
                             || !self.review.selected_hunks(&view.review).is_empty()
                     }),
             ),
-            Command::Directives => Some(self.repository.is_some()),
             Command::DirectiveResolve | Command::DirectiveReattach | Command::DirectiveThread => {
                 Some(!self.directives.entries.is_empty())
             }
@@ -477,6 +476,15 @@ impl App {
         .map(|capture| capture.with_syntax(text, file.syntax(revision_side)))
     }
 
+    /// Continue what is on this line, or start a comment.
+    pub(super) fn comment_here(&mut self) -> Update {
+        match self.directive_capture() {
+            Ok(capture) => self.open_comment(capture, ""),
+            Err(error) => self.directives.notice = Some(error.to_string()),
+        }
+        Update::Redraw
+    }
+
     pub(super) fn new_directive_here(&mut self) -> Update {
         match self.directive_capture() {
             Ok(capture) => {
@@ -577,13 +585,6 @@ impl App {
                     Ok(capture) => self.open_comment(capture, "Revert this change."),
                     Err(error) => self.directives.notice = Some(error.to_string()),
                 }
-                Update::Redraw
-            }
-            Command::Directives => {
-                self.modal = Some(Modal::Directives {
-                    selected: 0,
-                    matching: None,
-                });
                 Update::Redraw
             }
             Command::DirectiveResolve => {

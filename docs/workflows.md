@@ -133,12 +133,12 @@ section acceptance and link handling.
    included directives, context and checkpoint. After publication inspect
    the receipt with `Space h`. A queued or notified item still awaits
    receiver acknowledgement.
-4. Press `Space t` for General and code threads. In a conversation press Tab
-   to switch between the action list and message history. Use `j/k` or arrows
-   to select an action and Enter to activate it. `gc` opens threads at the
+4. Press `Space t` for the main thread, comments, drafts and code threads. In a
+   thread press Tab to switch between more actions and the messages. Use `j/k` or
+   arrows to select an action and Enter to activate it. `d` marks a thread done. `gc` opens threads at the
    source caret, `]t` and `[t` navigate open threads, `]T` and `[T` unread
    threads. Use `c` to reply. Agents can open a comment at any code location
-   or General through the [comments CLI](../project/specs/SPC-0014-comments-cli.md).
+   or in the main thread through the [comments CLI](../project/specs/SPC-0014-comments-cli.md).
 5. On each new round, refresh with `r`, inspect the checkpoint or live diff,
    and resolve each directive after verifying its result. If the source has
    drifted, inspect the original excerpt, select the intended new range,

@@ -23,6 +23,13 @@ impl RetainedDraft {
 /// The scopes of comments start with this.
 const COMMENT_DRAFTS: &str = "directive:";
 
+/// The text of a kept draft of any kind.
+pub(crate) fn saved_text(payload: &str) -> Option<String> {
+    serde_json::from_str::<SavedBody>(payload)
+        .ok()
+        .map(|saved| saved.body)
+}
+
 /// New comments that were kept, with their places. Kept edits of a saved
 /// comment are found through that comment.
 pub(super) fn kept_comments(

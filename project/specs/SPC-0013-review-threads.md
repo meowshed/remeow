@@ -32,8 +32,7 @@ history while a separate process writes.
   transaction. Editing an unpublished directive updates its draft. Changing
   a published instruction adds a new draft and preserves the earlier
   published message. The reviewer resolves or reopens the directive.
-- In the directive checklist, Alt-`h` opens the selected thread.
-  `:directive_thread ID` opens it directly. The history shows recent
+- `:directive_thread ID` opens the evidence of a thread. The history shows recent
   messages and available source evidence. Escape returns to the
   existing source cursor.
 - General retains its history across session and comparison changes.
