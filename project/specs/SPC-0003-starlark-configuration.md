@@ -29,6 +29,9 @@ permitted environment variables, and absolute workspace opt-in paths.
 An explicitly trusted worktree overlay may use `"."` as an opt-in to its
 own canonical root. Other relative paths and relative opt-ins in user or
 external project settings are rejected.
+A command profile whose executable starts with `./` uses the file beside the
+`config.star` that declares it. The resolved file must stay inside that
+directory. Other executables are absolute paths or command names on PATH.
 Opt-in determines eligibility for a separately authorized [language server
 launch](SPC-0029-language-server.md). Profiles
 declare an argument vector, environment allowance, and a purpose. Adapter
