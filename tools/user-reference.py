@@ -105,17 +105,26 @@ def documents(binary):
         env.pop("REMEOW_VCS", None)
         version = run(binary, env, cwd, "--version").split()[-1]
         pages = help_tree(binary, env, cwd)
-        settings = json.loads(run(binary, env, cwd, "--directory", str(cwd), "config", "show"))
+        keymaps = {
+            keys: json.loads(run(binary, env, cwd, "--directory", str(cwd), "--keys", keys, "config", "show"))["keymap"]["bindings"]
+            for keys in ("classic", "vim")
+        }
     result = {}
     cli = ["# CLI reference", "", f"Generated from ReMeow {version}. Use `--help` for the installed version.", "", "Each section includes the exact public arguments and flags.", ""]
     for path, text in pages:
         name = "remeow" + (" " + " ".join(path) if path else "")
         cli.extend([f"## `{name}`", "", "```text", text, "```", ""])
     result["cli.md"] = "\n".join(cli)
-    mapping = ["# Default key reference", "", f"Generated from ReMeow {version} with built-in settings. `config show` reports the effective keymap for your workspace. `?` displays available actions in the current mode and pane.", "", "The default Leader is Space. Terminal aliases are included where configured.", "", "```text"]
-    for key, command in sorted(settings["keymap"]["bindings"].items()):
-        mapping.append(f"{key:<24} {command}")
-    mapping.extend(["```", ""])
+    mapping = ["# Default key reference", "", f"Generated from ReMeow {version} with built-in settings. `config show` reports the effective keymap for your workspace. `?` displays available actions in the current mode and pane.", "", "The default Leader is Space. Choose a set with `keymap(keys = \"vim\")` or `--keys vim`. The classic set is the default.", ""]
+    shared = keymaps["classic"].items() & keymaps["vim"].items()
+    for title, bindings in (
+        ("Both sets", shared),
+        ("Classic set", keymaps["classic"].items() - shared),
+        ("Vim set", keymaps["vim"].items() - shared),
+    ):
+        mapping.extend([f"## {title}", "", "```text"])
+        mapping.extend(f"{key:<24} {command}" for key, command in sorted(bindings))
+        mapping.extend(["```", ""])
     result["keys.md"] = "\n".join(mapping)
     result["man/man1/remeow.1"] = man_page("remeow", version, pages)
     for path, _ in pages:

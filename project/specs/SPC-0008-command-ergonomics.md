@@ -2,7 +2,7 @@
 id: SPC-0008
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0021, REQ-0065]
 ---
 
@@ -32,8 +32,22 @@ defaults to 300 milliseconds and can be set to zero.
 
 ## Behaviour
 
+- `keymap(keys = "classic")` or `"vim"` selects the key set, and `--keys`
+  overrides it. Classic is the default. Both sets share the arrows, Enter,
+  Tab, the action letters and the menu. The tables are in
+  `src/config/keys.rs`, and `docs/keys.md` is generated from them. A test
+  rejects a key with two actions in one set.
+- Leader opens the menu at once. A key runs its action whether or not the menu
+  is drawn yet. Arrows, Enter and a click work too. Bindings of the user that
+  start with Leader are listed under **Your keys**. Accepting and sending are
+  not in the menu.
+- Enter on a source line lists the actions for that line and says why one is
+  unavailable. On a file or change header it folds, and on hidden lines it
+  shows them.
+- In the classic set, Shift with arrows selects and moving without Shift ends
+  that selection. A letter without an action says so in the status line.
 - Every active incomplete chord can open a continuation popup. This includes
-  Leader, `g`, `z`, `[`, `]`, `Ctrl-w` and configured sequences at any depth.
+  `g`, `z`, `[`, `]`, `Ctrl-w` and configured sequences at any depth.
   The popup lists the continuations available in the active pane or modal.
   Fast chords run before the popup delay. Repeated key events can repeat a
   direct action, while an active chord waits for a new key press. Escape
@@ -63,13 +77,9 @@ defaults to 300 milliseconds and can be set to zero.
   explicit discard decision. Esc from a handoff preview returns to its draft.
   The status identifies the active interaction and the comparison side when
   space permits. The default Leader is Space.
-  Leader `f`, `/` and `s` are reserved for files, grep and symbols and
-  appear when their command providers are available. The same availability
-  rule applies to `c`, `p`, `R`, `Leader E` and `S`. `Ctrl-w z` zooms
-  the focused pane. Use `Ctrl-w h` for leftward focus where `Ctrl-h`
-  is encoded as Backspace and `Ctrl-w j` for the drawer where `Ctrl-j`
-  becomes Enter. Jump-forward retains enhanced `Ctrl-i` and
-  has `Alt-i` and `g I` alternatives for terminals that encode Tab or
+  `Ctrl-w z` zooms
+  the focused pane in the Vim set. Jump-forward retains enhanced `Ctrl-i` and
+  has the `g B` alternative for terminals that encode Tab or
   lose the Alt modifier.
 - Popups with several commands expose their available actions through
   `:popup_actions` (F2 by default). In an action list, `j/k` and arrows

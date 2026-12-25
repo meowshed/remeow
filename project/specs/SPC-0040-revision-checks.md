@@ -2,7 +2,7 @@
 id: SPC-0040
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0045]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-0045]
 
 ## Scope
 
-Leader `k` or `:checks` opens check runs for the current Git commit through
+`:checks` opens check runs for the current Git commit through
 GitHub.
 `:checks PROVIDER` selects a configured local or hosted check adapter.
 

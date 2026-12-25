@@ -32,6 +32,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
   -V, --version                 Print version
@@ -61,6 +62,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -85,6 +87,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -104,6 +107,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -129,6 +133,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -154,6 +159,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -178,6 +184,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -203,6 +210,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -233,6 +241,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -258,6 +267,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -280,6 +290,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -306,6 +317,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -337,6 +349,7 @@ Options:
       --detail <DETAIL>            Provider-observed tool activity or a reason for needing attention
       --trust-workspace-config     Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>            Override the configured Leader key
+      --keys <SET>                 Choose the key set: classic or vim
       --no-mouse                   Keep terminal mouse capture disabled
   -h, --help                       Print help
 ```
@@ -362,6 +375,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -389,6 +403,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -410,6 +425,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -436,6 +452,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -460,6 +477,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -485,6 +503,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -519,6 +538,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -546,6 +566,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -574,6 +595,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -624,10 +646,12 @@ Options:
           Override the configured Leader key
       --artifact <ARTIFACTS>
           Reference a local output or an HTTPS or loopback HTTP address
-      --no-mouse
-          Keep terminal mouse capture disabled
+      --keys <SET>
+          Choose the key set: classic or vim
       --artifact-checkpoint <ARTIFACT_CHECKPOINT>
           Bind attached evidence to a specific retained checkpoint
+      --no-mouse
+          Keep terminal mouse capture disabled
   -h, --help
           Print help
 ```
@@ -654,6 +678,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -680,6 +705,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -706,6 +732,7 @@ Options:
       --vcs <BACKEND>              Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config     Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>            Override the configured Leader key
+      --keys <SET>                 Choose the key set: classic or vim
       --no-mouse                   Keep terminal mouse capture disabled
   -h, --help                       Print help
 ```
@@ -732,6 +759,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -758,6 +786,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -788,6 +817,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -814,6 +844,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -841,6 +872,7 @@ Options:
       --approve <APPROVE>       Use the token printed by handoff preview
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -862,6 +894,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -885,6 +918,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -912,6 +946,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -939,6 +974,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -973,6 +1009,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -994,6 +1031,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1018,6 +1056,7 @@ Options:
       --vcs <BACKEND>            Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config   Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>          Override the configured Leader key
+      --keys <SET>               Choose the key set: classic or vim
       --no-mouse                 Keep terminal mouse capture disabled
   -h, --help                     Print help
 ```
@@ -1041,6 +1080,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1065,6 +1105,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1089,6 +1130,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1110,6 +1152,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1134,6 +1177,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1158,6 +1202,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1185,6 +1230,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1206,6 +1252,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1230,6 +1277,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1255,6 +1303,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1278,6 +1327,7 @@ Options:
       --vcs <BACKEND>            Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config   Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>          Override the configured Leader key
+      --keys <SET>               Choose the key set: classic or vim
       --no-mouse                 Keep terminal mouse capture disabled
   -h, --help                     Print help
 ```
@@ -1305,6 +1355,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1322,6 +1373,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1339,6 +1391,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1358,6 +1411,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1377,6 +1431,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1396,6 +1451,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1419,6 +1475,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1441,6 +1498,7 @@ Options:
       --workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1466,6 +1524,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1485,6 +1544,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1504,6 +1564,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1523,6 +1584,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1548,6 +1610,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1568,6 +1631,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1590,6 +1654,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```
@@ -1612,6 +1677,7 @@ Options:
       --vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       --trust-workspace-config  Load .remeow/config.star from this invocation's worktree
       --leader <LEADER>         Override the configured Leader key
+      --keys <SET>              Choose the key set: classic or vim
       --no-mouse                Keep terminal mouse capture disabled
   -h, --help                    Print help
 ```

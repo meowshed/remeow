@@ -52,6 +52,9 @@ struct Cli {
     /// Override the configured Leader key.
     #[arg(long, global = true)]
     leader: Option<String>,
+    /// Choose the key set: classic or vim.
+    #[arg(long, global = true, value_name = "SET")]
+    keys: Option<remeow::config::KeySet>,
     /// Keep terminal mouse capture disabled.
     #[arg(long, global = true)]
     no_mouse: bool,
@@ -170,6 +173,7 @@ async fn main() -> ExitCode {
         },
         trust_workspace_config: cli.trust_workspace_config,
         leader: cli.leader,
+        keys: cli.keys,
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {

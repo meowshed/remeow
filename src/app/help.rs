@@ -139,7 +139,7 @@ impl App {
                 && self.language.ticket.is_none())
     }
 
-    fn action_reason(&self, command: Command) -> Option<&'static str> {
+    pub(super) fn action_reason(&self, command: Command) -> Option<&'static str> {
         if matches!(
             command,
             Command::LanguageDefinition
@@ -211,6 +211,7 @@ impl App {
                 command,
                 Command::Help
                     | Command::HelpSelect
+                    | Command::MenuRow
                     | Command::Close
                     | Command::Cancel
                     | Command::Quit

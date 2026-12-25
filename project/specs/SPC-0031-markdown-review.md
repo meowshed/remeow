@@ -2,7 +2,7 @@
 id: SPC-0031
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0037, REQ-0074]
 ---
 
@@ -32,18 +32,18 @@ source.
 
 | Action                                                      | Key or command                           |
 | ----------------------------------------------------------- | ---------------------------------------- |
-| Open the outline                                            | Leader `o` or `:outline`                 |
+| Open the outline                                            | `:outline`                               |
 | Visit the previous or next heading                          | `[m` or `]m`                             |
-| Toggle raw Markdown                                         | Leader `M` or `:markdown_raw`            |
+| Toggle raw Markdown                                         | `:markdown_raw`                          |
 | Fold the section under the cursor in Explore                | `za`                                     |
 | Pin the entire current section in Explore or live Context   | `:pin_section`                           |
-| Preview acceptance of changes in the current Review section | Leader `A` or `:accept_section`          |
+| Preview acceptance of changes in the current Review section | `:accept_section`                        |
 | Follow a reference on the current line                      | `gd` for the main pane, `gD` for Context |
 
-Use `c` to annotate a source line or selection, and `Leader E` to open the
+Use `c` to annotate a source line or selection, and `:open_editor` to open the
 source in the external editor. Open a spec beside a code diff with
 `:context_file PATH`. Use `S` to preview and publish the task or review,
-then `Tab` to inspect the filesystem changes since that handoff.
+then `:compare` to inspect the filesystem changes since that handoff.
 
 Section acceptance lists the covered hunks before writing review marks.
 A hunk is eligible when its changed lines are wholly inside the section

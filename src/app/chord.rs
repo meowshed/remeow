@@ -21,16 +21,47 @@ pub(super) struct Chord {
     visible: bool,
 }
 
+impl Chord {
+    /// A chord whose first keys are already pressed.
+    pub(super) fn after(node: usize, label: String, now: Instant) -> Self {
+        Self {
+            node,
+            label,
+            hint_at: now,
+            execute_at: None,
+            visible: true,
+        }
+    }
+}
+
 impl App {
     pub(super) fn key(&mut self, key: KeyEvent, now: Instant) -> Update {
         let Some(stroke) = Stroke::new(key) else {
             return Update::Unchanged;
         };
+        let small =
+            self.width < super::layout::MIN_WIDTH || self.height < super::layout::MIN_HEIGHT;
+        let had_notice = self.key_notice.take().is_some();
         if stroke.interrupt() {
-            return self.invoke(Invocation::plain(Command::Quit));
+            return if small {
+                self.invoke(Invocation::plain(Command::Quit))
+            } else {
+                self.interrupt_key(now)
+            };
         }
-        if self.width < super::layout::MIN_WIDTH || self.height < super::layout::MIN_HEIGHT {
+        self.interrupt_at = None;
+        if small {
             return Update::Unchanged;
+        }
+        match self.dispatch_key(key, stroke, now) {
+            Update::Unchanged if had_notice => Update::Redraw,
+            update => update,
+        }
+    }
+
+    fn dispatch_key(&mut self, key: KeyEvent, stroke: Stroke, now: Instant) -> Update {
+        if let Some(update) = self.menu_key(key, stroke, now) {
+            return update;
         }
         if let Some(update) = self.popup_key(key, stroke) {
             return update;
@@ -113,9 +144,24 @@ impl App {
         self.keymap_key(key, stroke, now)
     }
 
-    fn keymap_key(&mut self, key: KeyEvent, stroke: Stroke, now: Instant) -> Update {
+    pub(super) fn keymap_key(&mut self, key: KeyEvent, stroke: Stroke, now: Instant) -> Update {
         if key.kind == KeyEventKind::Repeat && self.chord.is_some() {
             return Update::Unchanged;
+        }
+        if self.modal.is_none()
+            && self.chord.is_none()
+            && let Some((_, node)) = self.settings.keymap.child(0, stroke)
+            && self.settings.keymap.leader_node() == Some(node)
+        {
+            return self.open_menu();
+        }
+        // Older windows switch their filter or endpoint with Tab.
+        if key.code == crossterm::event::KeyCode::Tab
+            && self.modal.is_some()
+            && self.chord.is_none()
+            && self.command_available(Command::Compare)
+        {
+            return self.invoke(Invocation::plain(Command::Compare));
         }
         let prior = self.chord.take();
         // An invalid continuation may still be a valid independent stroke.
@@ -141,7 +187,7 @@ impl App {
             return if prior.is_some() {
                 Update::Redraw
             } else {
-                Update::Unchanged
+                self.unknown_key(key)
             };
         };
         let direct = self

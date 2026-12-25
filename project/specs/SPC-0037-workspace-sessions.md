@@ -2,7 +2,7 @@
 id: SPC-0037
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0042]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-0042]
 
 ## Scope
 
-Leader `m` or `:workspace_tree` opens the session tree. Leader `J` or
+`:workspace_tree` opens the session tree. `:workspace_sessions` or
 `:workspace_sessions` opens the saved sessions picker. The tree groups
 worktrees visited in the current workspace session by Git project.
 

@@ -3,7 +3,7 @@
 Use the worktree queue and [CLI receiver](../agents/README.md) for normal
 agent traffic. Terminal focus, paste and receiver acknowledgement are
 separate operations. Terminal focus is available from the worktree
-conversation through Leader `T`.
+conversation through `:open_agent_terminal`.
 
 ## tmux and Zellij
 
@@ -31,7 +31,7 @@ remeow agent connect /path/to/local/target.json
 ```
 
 Keep the observation outside the repository. Passing `--observation-file`
-lets Leader `T` use it directly. The focus helper rechecks pane identity,
+lets `:open_agent_terminal` use it directly. The focus helper rechecks pane identity,
 worktree, host version and current client before requesting focus. A
 restarted tmux server, recycled pane or stale Zellij title requires a new
 observation. The [tmux launch configuration](tmux-launch-config.star)
@@ -46,7 +46,7 @@ editor configuration.
 
 The Claude Code, Codex and AGY presets launch into the current Rex session.
 Keep `remeow_terminal.py` alongside the native provider helpers. The native
-session and recorded Rex process are verified again when Leader `T` focuses
+session and recorded Rex process are verified again when `:open_agent_terminal` focuses
 its tab. Moving or reopening the terminal preserves the provider binding.
 See [native Rex terminal identity](../../project/specs/SPC-0063-native-rex-focus.md).
 For the disposable live focus smoke test run:

@@ -2,7 +2,7 @@
 id: SPC-0019
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0032]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-0032]
 
 ## Scope
 
-From an existing review worktree, press Leader `n`, run `:new_agent`, or
+From an existing review worktree, run `:new_agent`, or
 choose **Start new agent in this checkout** in Agent Status, the dashboard or the
 main thread (General). It uses the open checkout and creates no worktree. ReMeow lists the
 launch-capable adapters, agents and model choices for that worktree.

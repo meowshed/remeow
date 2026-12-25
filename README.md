@@ -58,22 +58,23 @@ remeow
 For installation from archives and a complete walkthrough using a disposable
 repository, see [Complete a first local review](docs/tutorial.md).
 
-Press `?` for the searchable action palette, `:` for commands, and `R` to
-switch between Explore and Review. Space is the default Leader key.
+Press Space for the menu, `?` for all actions and Enter for the actions on a
+line. Arrows, Tab and Shift work as in most applications. Run
+`remeow --keys vim`, or set `keymap(keys = "vim")`, for Vim keys.
 
-| Action                           | Default key             |
-| -------------------------------- | ----------------------- |
-| Find files / live grep           | `Space f` / `Space /`   |
-| Workspace / document symbols     | `Space s` / `Space N s` |
-| Definition / references / hover  | `gd` / `gr` / `K`       |
-| Next or previous hunk            | `]c` / `[c`             |
-| Next or previous unreviewed hunk | `]u` / `[u`             |
-| Toggle unified / side-by-side    | `Space d v`             |
-| Accept hunk / file               | `a` / `A`               |
-| Directive / pin context          | `c` / `p`               |
-| Worktree threads                 | `Space t`               |
-| Send review                      | `S`                     |
-| Open your editor                 | `Space E`               |
+| Action                           | Default key                          |
+| -------------------------------- | ------------------------------------ |
+| Find files / live grep           | `Space f` / `Space /`                |
+| Workspace / document symbols     | `Space s` / `:find_document_symbols` |
+| Definition / references / hover  | `gd` / `gr` / `K`                    |
+| Next or previous hunk            | `]c` / `[c`                          |
+| Next or previous unreviewed hunk | `]u` / `[u`                          |
+| Toggle unified / side-by-side    | `Space b`                            |
+| Accept hunk / file               | `a` / `A`                            |
+| Directive / pin context          | `c` / `p`                            |
+| Worktree threads                 | `Space t`                            |
+| Send review                      | `S`                                  |
+| Open your editor                 | `:open_editor`                       |
 
 See the [complete keymap](docs/keys.md) for motions, visual selection,
 Flash-style jumps, folds, pickers and pane controls.

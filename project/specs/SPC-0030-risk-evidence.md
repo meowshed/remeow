@@ -2,7 +2,7 @@
 id: SPC-0030
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0018]
 ---
 
@@ -40,8 +40,8 @@ Findings and open directives keep priority over noise hints.
 
 ## Behaviour
 
-- Leader `z` or `:risk_summary` opens the structural summary. Enter selects
-  the exact changed line where a finding has one. Leader `Z` or
+- Leader `i` or `:risk_summary` opens the structural summary. Enter selects
+  the exact changed line where a finding has one. `:risk_details` or
   `:risk_details` shows evidence for the current file or hunk. `]r` and `[r`
   visit findings in the active file scope.
 - `:risk_filter` shows risks and open directives. The comparison header
@@ -51,7 +51,7 @@ Findings and open directives keep priority over noise hints.
   Opening another view preserves the logical cursor where it can be shown.
 - `:fold_review_noise` folds files with a noise hint and no visible evidence
   or open directive. Acceptance still requires the reviewer action.
-- Leader `B` or `:blast_radius` counts external references for a uniquely
+- `:blast_radius` counts external references for a uniquely
   identified changed Rust symbol through an approved [language
   server](SPC-0029-language-server.md). The count removes duplicate source
   ranges and references in the declaration itself. It is scoped to the

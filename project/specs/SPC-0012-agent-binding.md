@@ -2,7 +2,7 @@
 id: SPC-0012
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0025]
 ---
 
@@ -47,7 +47,7 @@ availability.
 
 ## Behaviour
 
-- Leader `a` or `:agent_connect` opens the configured discovery adapter
+- `:agent_connect` opens the configured discovery adapter
   picker for the current worktree. Move with `j/k` or arrows and press Enter
   to preview the discovery command. Confirm execution and select a returned
   instance. The binding preview shows the exact worktree and instance.
@@ -56,7 +56,7 @@ availability.
   explicit observation document flow, also available via `:agent_connect
 TARGET_FILE`. The explicit document can identify any available worktree
   in the repository. Use Ctrl-`w` to open the worktree picker. In
-  `:worktrees`, select a row and use Leader `a` or click **Connect agent to
+  `:worktrees`, select a row and use `:agent_connect` or click **Connect agent to
   selected worktree** to constrain discovery or the explicit document to
   that worktree.
 - Leader `g`, `:agent_status`, or the agent status button shows the active

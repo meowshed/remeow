@@ -2,7 +2,7 @@
 id: SPC-0033
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0038]
 ---
 
@@ -11,8 +11,8 @@ states: [REQ-0038]
 ## Scope
 
 Choose **New worktree from issue** in the worktree picker or in General.
-Leader `w` and `:new_issue_worktree [ISSUE]` open the same flow.
-**New worktree**, Leader `W`, and `:new_worktree [BRANCH]` use the
+`:new_issue_worktree [ISSUE]` open the same flow.
+**New worktree** and `:new_worktree [BRANCH]` use the
 [manual Git workflow](SPC-0021-worktree-task-workflow.md) and work offline.
 
 ## Behaviour

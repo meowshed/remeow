@@ -2,7 +2,7 @@
 id: SPC-0038
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0043, REQ-0073]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-0043, REQ-0073]
 
 ## Scope
 
-Leader `D` or `:dashboard` opens the dashboard. It shows recent worktrees,
+Leader `n` or `:dashboard` opens the dashboard. It shows recent worktrees,
 saved workspace sessions and the active review position. The Needs attention
 widget opens worktrees with unread replies or current agent attention requests. The reviewer
 can open an item by clicking or pressing Enter. On narrow terminals the
@@ -90,7 +90,7 @@ def render(data, context):
 - `:dashboard_profile NAME` selects a configured profile. The profile
   button cycles through configured profiles.
 - `r` or `:dashboard_refresh` refreshes all visible widgets. Supply a
-  widget ID to refresh one. Leader `R` reloads Starlark configuration
+  widget ID to refresh one. `:reload_config` reloads Starlark configuration
   and refreshes the open dashboard. The focused row stays selected
   when the widget and row IDs still match.
 

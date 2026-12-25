@@ -47,6 +47,14 @@ Escape. In a filter, the first Escape can finish typing. A draft with text asks
 before it is discarded. The language server question has no `[×]` and ignores
 clicks outside, because Escape there records a refusal.
 
+## Keys
+
+[Command ergonomics](SPC-0008-command-ergonomics.md) describes the two key sets
+and the menu. A new action gets a key in the table in `src/config/keys.rs` or
+no key at all. Every action is in All actions. Keys of windows that are not
+redesigned yet are in the `WINDOWS` list, which only shrinks. `:` stays in the
+classic set while these windows name commands instead of keys.
+
 ## Terminal cursor
 
 The terminal cursor is on the text position of a focused field, otherwise on

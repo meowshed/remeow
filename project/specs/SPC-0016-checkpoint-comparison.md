@@ -2,7 +2,7 @@
 id: SPC-0016
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0028]
 ---
 
@@ -41,18 +41,18 @@ endpoint. Git's index and branch history have no role in the inventory.
 
 ## Behaviour
 
-- `Tab` switches between Git and the last queued handoff. With a saved
-  manual checkpoint and no handoff, Tab uses the most recent checkpoint.
-  Leader `b` or `:compare_against` opens the picker. Choose Git or a specific
+- `:compare` switches between Git and the last queued handoff. With a saved
+  manual checkpoint and no handoff, it uses the most recent checkpoint.
+  Leader `d` or `:compare_against` opens the picker. Choose Git or a specific
   retained snapshot. A handoff receipt also opens that iteration's snapshot.
-- Leader `C` or `:checkpoint [NAME]` captures a manual checkpoint. The CLI
+- `:checkpoint [NAME]` captures a manual checkpoint. The CLI
   accepts `state capture --name NAME`, `state diff ID` and `state scope ID`.
   The scope command lists the configured paths and sampled entry exclusions.
 - Checkpoint review shows its name, age, included and excluded counts and
   unavailable content. It preserves current-side positions when available
   across both comparisons. A unique byte-identical delete and addition can
   appear as a rename. Refresh reads disk again using the same scope.
-- Enable `observe_editor` for a foreground editor. Opening `Leader E` can retain
+- Enable `observe_editor` for a foreground editor. `:open_editor` can retain
   the target file's before and after images. `state editor-windows` shows
   the two snapshot IDs for each recorded window. The images preserve all
   changes observed in that window. Editor images stay outside workspace

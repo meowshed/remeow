@@ -2,7 +2,7 @@
 id: SPC-0025
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068, REQ-0076, REQ-0084]
 ---
 
@@ -10,9 +10,9 @@ states: [REQ-0014, REQ-0063, REQ-0066, REQ-0067, REQ-0068, REQ-0076, REQ-0084]
 
 ## Scope
 
-Review opens as a continuous unified stream. Press `Leader d v` to see the same
+Review opens as a continuous unified stream. Press Leader `b` to see the same
 comparison side by side. The selected path, hunk and source line survive
-the switch. `Leader d f` restricts either projection to the current file.
+the switch. `:review_file_scope` restricts either projection to the current file.
 
 ## Boundary
 
@@ -26,7 +26,7 @@ represents current disk content.
 
 Paired changed lines with sufficient shared meaningful tokens have their
 changed original byte ranges underlined and emphasized in both projections.
-Use `Leader d w` or `:intraline` to toggle this overlay, or configure
+Use `:intraline` to toggle this overlay, or configure
 `reading = {"intraline": False}`. The source text, line signs, line numbering,
 caret, Flash, Visual selection, directives, patches and review marks retain
 the canonical line comparison. Token alignment is text-based and works with
@@ -65,7 +65,7 @@ a source cell. A drag across one column selects a range on that side.
 The selected source side is used for directive capture, context and
 the external editor destination.
 
-- `Leader e` opens the file sidebar in review order. It shows review status
+- Leader `e` opens the file sidebar in review order. It shows review status
   and available risk information, with a shortcut to the context basket.
 - `Ctrl-w v` opens the current source location in the Context pane.
   `:context_file PATH` opens another file there without moving the main
@@ -76,7 +76,7 @@ the external editor destination.
 - `Ctrl-w h/j/k/l` or `Ctrl-h/j/k/l` focus the visible sidebar, drawer,
   main pane and Context pane. `Ctrl-w z` zooms the focused pane.
   `q` or Esc returns from a focused auxiliary pane.
-- Leader `d i` or `:review_info` shows the exact workspace path, backend,
+- `:review_info` shows the exact workspace path, backend,
   baseline revision or checkpoint, and current working-copy revision. The
   detail wraps at the terminal width and scrolls with `j/k`. The comparison
   header is also a pointer target for these details.
@@ -108,7 +108,7 @@ its final instruction. Hidden rows have no pointer targets.
 
 Below 20 columns or 8 rows, the shell displays a resize message and
 suspends input actions and paste until the terminal is large enough.
-Ctrl-c still exits. The requested panes, focus and open dialog stay intact
+Ctrl-c exits at once. The requested panes, focus and open dialog stay intact
 through the temporary size limit.
 
 Use `]f` and `[f` to move to the next or previous file with pending review.

@@ -43,7 +43,7 @@ remeow-claude --workspace "$PWD" receive "$SESSION_ID" list
 remeow-claude --workspace "$PWD" receive "$SESSION_ID" comments list
 ```
 
-Use Leader `T` to focus a verified live Rex terminal opened through the
+Use `:open_agent_terminal` to focus a verified live Rex terminal opened through the
 preset. Complete any native onboarding or permission prompt in Claude. The
 [Claude integration specification](../../project/specs/SPC-0062-claude-code-integration.md)
 describes discovery, resume and hook behavior. Existing explicit-observation

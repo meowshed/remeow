@@ -11,6 +11,7 @@ mod explore;
 mod help;
 mod hierarchy;
 mod icons;
+mod menu;
 pub(crate) mod popup;
 mod protections;
 mod review;
@@ -74,7 +75,10 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             .collect::<Vec<_>>()
             .join(" · ")
     };
-    let notice = app.notice_sources().next().map(|(_, text)| text);
+    let notice = app
+        .key_notice
+        .as_deref()
+        .or_else(|| app.notice_sources().next().map(|(_, text)| text));
     let protection = protections::activity(app);
     let selected_diagnostic = app
         .focused_diagnostic()
@@ -638,6 +642,9 @@ fn draw_modal(
         search::draw(frame, app, area, hits);
         return None;
     }
+    if let Modal::Menu(dialog) = modal {
+        return menu::draw(frame, app, dialog, area, hits);
+    }
     if let Modal::Help(dialog) = modal {
         return help::draw(frame, app, dialog, area, hits);
     }
@@ -699,6 +706,7 @@ fn draw_modal(
         }
         Modal::Hierarchy => unreachable!("hierarchy rendered above"),
         Modal::Help(_) => unreachable!("help rendered above"),
+        Modal::Menu(_) => unreachable!("menu rendered above"),
         Modal::DiscardDraft(_) => {
             modal_actions.push((1, Invocation::plain(Command::Cancel)));
             modal_actions.push((2, Invocation::plain(Command::Choose)));
@@ -853,7 +861,7 @@ fn draw_modal(
             }
             if !app.historical() {
                 modal_actions.push((lines.len(), Invocation::plain(Command::CreateCheckpoint)));
-                lines.push(Line::raw("Create checkpoint · Leader C"));
+                lines.push(Line::raw("Create checkpoint"));
             }
             ("Compare against", lines)
         }
@@ -1924,15 +1932,15 @@ fn draw_modal(
             };
             if app.current_agent().is_some() {
                 modal_actions.push((lines.len(), Invocation::plain(Command::OpenAgentTerminal)));
-                lines.push(Line::raw("[Open agent terminal] · <Leader>T"));
+                lines.push(Line::raw("[Open agent terminal]"));
                 if let Some(notice) = &app.chat.notice {
                     lines.push(Line::raw(display_text(notice)));
                 }
             }
             modal_actions.push((lines.len(), Invocation::plain(Command::NewAgent)));
-            lines.push(Line::raw("[Start new agent in this checkout] · <Leader>n"));
+            lines.push(Line::raw("[Start new agent in this checkout]"));
             modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
-            lines.push(Line::raw("Change agent · Leader a"));
+            lines.push(Line::raw("Change agent"));
             if app.current_agent().is_some() {
                 modal_actions.push((lines.len(), Invocation::plain(Command::AgentDisconnect)));
                 lines.push(Line::raw("Disconnect · Alt-x"));
@@ -2188,9 +2196,9 @@ fn draw_modal(
                     lines.push(Line::raw("Send task to selected worktree"));
                 }
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewWorktree)));
-                lines.push(Line::raw("New worktree · Leader W"));
+                lines.push(Line::raw("New worktree"));
                 modal_actions.push((lines.len(), Invocation::plain(Command::NewIssueWorktree)));
-                lines.push(Line::raw("New worktree from issue · Leader w"));
+                lines.push(Line::raw("New worktree from issue"));
                 if show_issue {
                     modal_actions.push((lines.len(), Invocation::plain(Command::WorktreeIssue)));
                     lines.push(Line::raw("Show current worktree issue"));

@@ -1,30 +1,32 @@
 # Daily workflows
 
 Open a specific checkout with `remeow --workspace PATH`; choose a named view
-with `--view NAME`. The default Leader key is Space. `?` or F1 shows actions
+with `--view NAME`. Space, the default Leader key, opens the menu.
+Enter lists the actions for a line. The keys below with `g`, `]` or `[` belong
+to the Vim set (`remeow --keys vim`). `?` or F1 shows actions
 that are available in your current context, including overridden bindings.
 The command prompt starts with `:` and completes named operations. In a popup
 with an action list, F2 focuses its available actions. Use `j/k` or arrows to
-move the `>` selection and Enter to activate it. The worktree picker also uses
+move the `›` selection and Enter to activate it. The worktree picker also uses
 Tab to switch between checkouts and actions for the selected checkout. Escape
 returns from the action list to the popup, then to the preceding source pane.
 
 ## Semantic navigation and search
 
 With an eligible language server, `gd` jumps to a definition, `gD` opens
-it in Context, `Space N D` jumps to a declaration, and `Space N t` follows a
+it in Context, `:lsp_declaration` jumps to a declaration, and `:lsp_type_definition` follows a
 type definition. Multiple targets open Quickfix. `]w` / `[w` visit semantic
 occurrences of the symbol under the caret. ReMeow highlights text, read and
 write occurrences when the server supports them, and uses whole-word matches
 when that provider is unavailable.
 
-| Key                     | Search                                                       |
-| ----------------------- | ------------------------------------------------------------ |
-| `Space s` / `Space N S` | Workspace symbols, with local text fallback                  |
-| `Space N s`             | Focused document symbols, with Rust/Markdown syntax fallback |
-| `Space N g`             | Tracked files (repository source on other backends)          |
-| `Space N b`             | Main and Context source panes                                |
-| `Space N T`             | TODO, FIXME, HACK, BUG and NOTE markers                      |
+| Key                      | Search                                                       |
+| ------------------------ | ------------------------------------------------------------ |
+| `Space s`                | Workspace symbols, with local text fallback                  |
+| `:find_document_symbols` | Focused document symbols, with Rust/Markdown syntax fallback |
+| `:search_tracked`        | Tracked files (repository source on other backends)          |
+| `:search_open`           | Main and Context source panes                                |
+| `:search_todos`          | TODO, FIXME, HACK, BUG and NOTE markers                      |
 
 The new text scopes are also available through Ctrl-s in the live-grep picker.
 For TODO markers customize `config(todo_markers = ["TODO", "FIXME", "REVISIT"])`.
@@ -35,7 +37,7 @@ use the inspected syntax snapshot.
 
 ## Read and navigate the workspace
 
-1. Use `R` to toggle Explore and Review. `Space f` searches file names
+1. Use `Space x` to toggle Explore and Review. `Space f` searches file names
    with fresh workspace paths and basename-first fuzzy ranking. Ctrl-r refreshes
    the catalog while the file picker is open.
    `Space /` starts live grep; `Space s` searches workspace symbols when the
@@ -44,15 +46,15 @@ use the inspected syntax snapshot.
    Ctrl-v to inspect it in Context.
 2. Move using Vim motions, including `w/b/e`, `f/F/t/T`, `gg/G`, `0/^/$`,
    and counts. In Review, `]f` and `[f` jump between pending files, while
-   `]u` and `[u` jump between unreviewed hunks. Use `Space Space` for labelled visible-source jumps, or
-   `Space j a` to jump across panes. Use `v`, `V`, and Ctrl-v for character,
+   `]u` and `[u` jump between unreviewed hunks. Use `s` for labelled visible-source jumps, or
+   `:flash_all` to jump across panes. Use `v`, `V`, and Ctrl-v for character,
    line, and rectangular selection. Press `y` to copy through the terminal.
 3. Use `gd` for the symbol under the caret, `gD` for Context, `gr` for
    references, `gi` for implementations when supported, `K` for hover.
    An active language server also colors semantic tokens on the matching
    current source, subject to server capability and `reading.semantic_tokens`.
-   Use Ctrl-o and the configured forward alias (Alt-i on legacy terminals)
-   to return. `:jumps` or `Space j h` opens recent locations and named marks.
+   Use Ctrl-o and `gB`, the forward key that every terminal sends,
+   to return. `:jumps` opens recent locations and named marks.
    Set `:mark parser` and use `:jump_mark parser` to return to the exact
    source address. A changed location reports an error.
 4. In a picker, use Ctrl-x to mark selected rows and Ctrl-q to send results
@@ -63,14 +65,14 @@ use the inspected syntax snapshot.
    Type to highlight matches, Enter to jump, Escape to restore the previous
    query. Repeat with `n`/`N`, search a whole word with `*`/`#`, and clear
    highlighting with `:nohlsearch`.
-5. Press `Space E` to open the focused live source in your configured editor.
+5. Run `:open_editor` to open the focused live source in your configured editor.
    The external editor gets the exact line and byte column. ReMeow refreshes
    when a foreground editor returns, or observes subsequent disk changes.
 
 ## Explore a call or type hierarchy
 
-With an active server, use `Space N c` / `Space N C` for callers or callees
-and `Space N h` / `Space N H` for subtypes or supertypes. `Space N l` reopens
+With an active server, use `:hierarchy_callers` / `:hierarchy_callees` for callers or callees
+and `:hierarchy_subtypes` / `:hierarchy_supertypes` for subtypes or supertypes. `:hierarchy_last` reopens
 the last hierarchy. Select a node with `j/k`; Tab or `h/l` folds or expands it.
 `K/J` changes the root and direction, Backspace returns to the preceding
 root, `/` filters loaded nodes, and `s` changes their order. The preview
@@ -81,18 +83,18 @@ Quickfix. `zO/zC` expand or collapse within the hierarchy's limits. See the
 
 ## Compare revisions and iterations
 
-| Intent                                      | Action                                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Review working changes                      | `:base HEAD` or `Space b` and select a base. The resolved revision remains pinned.                               |
-| Inspect a standalone commit                 | `:compare_commit` and select the commit and parent.                                                              |
-| Inspect exact revisions                     | `:compare_range BASE TARGET`.                                                                                    |
-| Inspect branch changes from common ancestor | `:compare_merge_base` and choose the reference and target.                                                       |
-| Return to prior live review                 | `:compare_live` or Tab in historical Review.                                                                     |
-| Review subsequent disk edits                | `Space C` captures a named checkpoint. `Space b` selects it; Tab toggles the live comparison and iteration lens. |
-| Review outside Git                          | `remeow --directory PATH`; capture an initial checkpoint and compare later filesystem changes.                   |
+| Intent                                      | Action                                                                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Review working changes                      | `:base HEAD` or `Space d` and select a base. The resolved revision remains pinned.                                          |
+| Inspect a standalone commit                 | `:compare_commit` and select the commit and parent.                                                                         |
+| Inspect exact revisions                     | `:compare_range BASE TARGET`.                                                                                               |
+| Inspect branch changes from common ancestor | `:compare_merge_base` and choose the reference and target.                                                                  |
+| Return to prior live review                 | `:compare_live` or `:compare`.                                                                                              |
+| Review subsequent disk edits                | `:checkpoint` captures a named checkpoint. `Space d` selects it; `:compare` toggles the live comparison and iteration lens. |
+| Review outside Git                          | `remeow --directory PATH`; capture an initial checkpoint and compare later filesystem changes.                              |
 
 Historical comparisons use immutable source sides. The live working copy
-and index remain separate. Use `Space d i` for endpoint and comparison details.
+and index remain separate. Use `:review_info` for endpoint and comparison details.
 For Jujutsu use `--vcs jj`; for Sapling use `--vcs sapling` with its configured
 backend profile. The [VCS specifications](../project/specs/SPC-0043-jujutsu-review.md)
 and [Sapling setup](../project/specs/SPC-0045-sapling-review.md) describe their
@@ -100,8 +102,8 @@ revision syntax and capability boundaries.
 
 ## Read large changes and specifications
 
-Review opens a full-width unified stream. `Space d v` toggles side-by-side;
-`Space d f` limits the stream to the current file. Toggle the sidebar
+Review opens a full-width unified stream. `Space b` toggles side-by-side;
+`:review_file_scope` limits the stream to the current file. Toggle the sidebar
 with `Space e`. Context and the lower drawer use shared separators between
 panes; use Ctrl-h/j/k/l to change focus and `Ctrl-w z` to zoom a pane.
 `za`, `zm`, and `zR` control folds. Expand hidden source context from the
@@ -109,7 +111,7 @@ omission row, or open the full source in Context. Use `:intraline` to toggle
 changed-token emphasis. The evidence view explains risk and exact moved
 blocks, with counts of incomplete analysis.
 
-Use `Space M` to toggle raw Markdown display, `:outline` to inspect
+Use `:markdown_raw` to toggle raw Markdown display, `:outline` to inspect
 headings, and `gd` or `gD` on a link to navigate. Select text or sections and
 leave a directive with `c`. Pin agreed design context with `p`; open it
 alongside the implementation with `:context_file`. The raw source address

@@ -30,7 +30,7 @@ records a verified conversation and its single workspace. The launcher
 can return a conversation if the matching hook arrives while it waits.
 The conversation appears in discovery when the agent reports its identity.
 Run `remeow-agy --workspace "$PWD" open UUID` to resume a saved
-conversation. The hook rejects a substitute conversation ID. Leader `T`
+conversation. The hook rejects a substitute conversation ID. `:open_agent_terminal`
 uses the [native Rex registry](SPC-0063-native-rex-focus.md) to focus the live
 terminal observed by the launch hook. The native conversation identity stays
 stable if its terminal is reopened.

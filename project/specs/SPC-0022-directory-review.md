@@ -2,7 +2,7 @@
 id: SPC-0022
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0035]
 ---
 
@@ -11,7 +11,7 @@ states: [REQ-0035]
 ## Scope
 
 Run `remeow --directory PATH`, or use `:open_folder PATH` from the TUI.
-Leader `F` opens the path prompt. This explicitly selects filesystem
+`:open_folder` opens the path prompt. This explicitly selects filesystem
 review, including for a folder inside a larger Git checkout. It opens
 the canonical directory as the review root.
 
@@ -30,7 +30,7 @@ The file picker lists regular files without following symlinks.
 
 ## Behaviour
 
-Create a checkpoint with Leader `C` or `:checkpoint [NAME]`. Read
+Create a checkpoint with `:checkpoint [NAME]`. Read
 source in Explore or use Review to compare disk with the selected
 checkpoint. While editing, the filesystem indicator and manual refresh
 work independently of Git. The checkpoint picker shows retained
