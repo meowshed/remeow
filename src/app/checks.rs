@@ -190,9 +190,7 @@ impl App {
         self.checks
             .key
             .as_ref()
-            .map_or("No checked endpoint", |key| {
-                self.check_coverage(&key.endpoint)
-            })
+            .map_or("Not loaded", |key| self.check_coverage(&key.endpoint))
     }
 
     pub(super) fn checks_available(&self, command: Command) -> Option<bool> {

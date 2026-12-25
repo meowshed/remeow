@@ -45,7 +45,7 @@ source in the external editor. Open a spec beside a code diff with
 `:context_file PATH`. Use `S` to preview and publish the task or review,
 then `:compare` to inspect the filesystem changes since that handoff.
 
-Section acceptance lists the covered hunks before writing review marks.
+**Accept this section?** lists the covered changes before writing review marks.
 A hunk is eligible when its changed lines are wholly inside the section
 on their respective sides. Opposite sides are associated by an
 unambiguous matching heading hierarchy. The preview counts boundary
