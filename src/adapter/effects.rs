@@ -207,7 +207,7 @@ pub(super) async fn run_bounded_bytes(
         ensure!(
             status.success() || (allow_no_match && status.code() == Some(1)),
             "profile exited with {status}: {}",
-            String::from_utf8_lossy(&stderr)
+            String::from_utf8_lossy(&stderr).trim_end()
         );
         Ok((stdout, stderr))
     };

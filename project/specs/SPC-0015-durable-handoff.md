@@ -47,9 +47,17 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
   notification for the recorded binding after publication. The form
   says when the agent has to be asked. Without a notification,
   the receipt says that the agent was not notified.
-- Leader `h` or `:handoffs` shows pending, claimed and acknowledged
-  iterations. Agent status can remain unknown while an item waits for the
-  receiver to call the CLI.
+- Leader `h` or `:handoffs` lists the last 50 sent reviews, newest first. Each
+  one was **Received**, is **Being read**, is **Waiting**, or was **Not
+  delivered**. Whether the agent was told can also be **Unknown**. `v` compares
+  with the files at the time of sending.
+- Enter shows the reason, the comments and what can be done. Enter then opens the
+  agent, `r` tells it again about the same delivery, and `s` sends to another
+  agent. Telling again never creates a second review. Another agent gets a new
+  review, after its form is confirmed. A review that waits for a session that is
+  not connected says so.
+- The message after sending names the agent and the result. A failure leads to
+  this window.
 - Headless publishers use `handoff preview --goal TEXT --json` followed
   by `handoff send --goal TEXT --approve TOKEN --json`. Use the same
   selection options for both commands. `handoff status --json` reports

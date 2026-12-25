@@ -91,6 +91,10 @@ impl App {
                 let message = Message::new(display_text(text));
                 if source == Source::Handoff && self.current_agent().is_none() {
                     message.button("Connect", Command::AgentConnect)
+                } else if source == Source::Handoff
+                    && text.starts_with(super::handoff::NOT_DELIVERED)
+                {
+                    message.button("Check", Command::Handoffs)
                 } else if source == Source::Directive
                     && let Some(action) = &self.continue_draft
                 {
@@ -135,17 +139,41 @@ impl App {
     }
 
     /// The most important event that waits for the user.
+    /// Whether a review is among the failed deliveries, not only messages.
+    fn review_failed(&self) -> bool {
+        let Some(view) = &self.repository else {
+            return false;
+        };
+        self.live_status
+            .inbox(&view.comparison.workspace)
+            .is_some_and(|(inbox, _, _)| {
+                inbox
+                    .notifications
+                    .iter()
+                    .any(|entry| entry.state == "failed" && !entry.delivery.starts_with("chat-"))
+            })
+    }
+
     fn attention(&self) -> Option<(Attention, Message)> {
         if let Some((_, failed, stale)) = self.delivery_counts().filter(|counts| counts.1 > 0) {
             let what = plural(failed, "delivery", "deliveries");
             let text = if stale {
                 format!("Unknown: {what} had failed at the last check.")
+            } else if failed == 1 && self.review_failed() {
+                "Review not delivered.".into()
             } else {
                 format!("Failed: {what} to the agent.")
             };
             return Some((
                 Attention::Delivery(failed),
-                Message::new(text).button("Check", Command::Activity),
+                Message::new(text).button(
+                    "Check",
+                    if self.review_failed() {
+                        Command::Handoffs
+                    } else {
+                        Command::Threads
+                    },
+                ),
             ));
         }
         if let Some(text) = self.config_notice.as_ref().filter(|_| self.config_waits()) {

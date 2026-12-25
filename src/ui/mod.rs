@@ -19,6 +19,7 @@ mod protections;
 mod review;
 mod search;
 mod send;
+mod sent;
 mod syntax;
 pub mod terminal;
 mod tracker;
@@ -144,7 +145,7 @@ fn ansi16(color: Color) -> Color {
 }
 
 /// Name an agent without its instance ID, which the agent dialog shows in full.
-fn short_agent_name(observation: &crate::agent::Observation) -> String {
+pub(crate) fn short_agent_name(observation: &crate::agent::Observation) -> String {
     let label = display_text(&observation.label);
     let name = label
         .split(" · ")
@@ -439,6 +440,11 @@ fn draw_modal(
             send::draw_exact(frame, app, plan, *offset, area, hits);
             return None;
         }
+        Modal::Handoff(Dialog::Queue {
+            entries,
+            selected,
+            open,
+        }) => return sent::draw(frame, app, entries, *selected, *open, area, hits),
         Modal::Handoff(Dialog::NoAgent { selected }) => {
             return send::draw_no_agent(frame, app, *selected, area, hits);
         }
@@ -819,40 +825,9 @@ fn draw_modal(
                 ),
             }
         }
-        Modal::Handoff(Dialog::Draft(_) | Dialog::Preview { .. } | Dialog::NoAgent { .. }) => {
-            unreachable!("send windows rendered above")
-        }
         Modal::Handoff(Dialog::Waiting) => ("Send review", vec![Line::raw("One moment…")]),
-        Modal::Handoff(Dialog::Queue { entries, offset }) => {
-            let mut lines = entries
-                .iter()
-                .skip(*offset)
-                .take(usize::from(area.height.saturating_sub(3)))
-                .enumerate()
-                .map(|(index, entry)| {
-                    let state = match (entry.acknowledged, entry.consumer.as_ref()) {
-                        (true, _) => "acknowledged",
-                        (_, Some(_)) => "claimed",
-                        _ => "queued",
-                    };
-                    modal_actions.push((
-                        index,
-                        Invocation {
-                            command: Command::UseCheckpoint,
-                            argument: Argument::Text(entry.snapshot_id.to_string()),
-                        },
-                    ));
-                    Line::raw(format!(
-                        "Iteration {} · binding {} · {state}",
-                        entry.iteration, entry.binding_id
-                    ))
-                })
-                .collect::<Vec<_>>();
-            if lines.is_empty() {
-                lines.push(Line::raw("No queued handoffs"));
-            }
-            lines.push(Line::raw("Click compare · j/k scroll · Esc close"));
-            ("Handoffs", lines)
+        Modal::Handoff(_) => {
+            unreachable!("send windows rendered above")
         }
         Modal::Markdown(picker) => {
             let visible = usize::from(area.height.saturating_sub(4));

@@ -131,9 +131,9 @@ section acceptance and link handling.
    interactive session.
 3. Press `S` to send a task or the accumulated review. The form shows the
    recipient, the included comments and context, and what is left out. Enter
-   sends, and Alt-x shows the exact text. After publication inspect
-   the receipt with `Space h`. A queued or notified item still awaits
-   receiver acknowledgement.
+   sends, and Alt-x shows the exact text. `Space h` lists the sent
+   reviews and shows whether the agent received each one. A review that was not
+   delivered can be sent again from there.
 4. Press `Space t` for the main thread, comments, drafts and code threads. In a
    thread press Tab to switch between more actions and the messages. Use `j/k` or
    arrows to select an action and Enter to activate it. `d` marks a thread done. `gc` opens threads at the
