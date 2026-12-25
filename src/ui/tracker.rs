@@ -11,10 +11,13 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{composer, conversations::fit, popup};
+use super::{
+    composer, popup,
+    window::{BACK, Button, CLOSE, PLAIN, Window, ago, enter},
+};
 use crate::{
     app::{
-        App, Hit, HitMap,
+        App, HitMap,
         tracker::{Dialog, Input, Intent, Results},
         worktree_tasks::{self, Form},
     },
@@ -22,20 +25,11 @@ use crate::{
         Command,
         invocation::{Argument, Invocation},
     },
-    tracker::{Task, now},
+    tracker::Task,
     vcs::{display_path, display_text},
 };
 
-type Button<'a> = (&'a str, &'a str, KeyCode, KeyModifiers);
-
-const PLAIN: KeyModifiers = KeyModifiers::NONE;
-const CLOSE: Button<'static> = ("Esc", "Close", KeyCode::Esc, PLAIN);
-const BACK: Button<'static> = ("Esc", "Back", KeyCode::Esc, PLAIN);
 const NEXT: Button<'static> = ("Tab", "Next field", KeyCode::Tab, PLAIN);
-
-const fn enter(label: &str) -> Button<'_> {
-    ("Enter", label, KeyCode::Enter, PLAIN)
-}
 
 pub(super) fn label(task: &Task) -> String {
     format!(
@@ -47,43 +41,7 @@ pub(super) fn label(task: &Task) -> String {
     )
 }
 
-/// The rows of a window. Some rows do something when they are clicked.
-struct Window<'a> {
-    app: &'a App,
-    title: &'a str,
-    width: u16,
-    columns: u16,
-    rows: Vec<Line<'static>>,
-    actions: Vec<(usize, Invocation)>,
-}
-
-impl<'a> Window<'a> {
-    fn new(app: &'a App, area: Rect, title: &'a str, width: u16) -> Self {
-        Self {
-            app,
-            title,
-            width,
-            columns: popup::content_width(area.width, width),
-            rows: Vec::new(),
-            actions: Vec::new(),
-        }
-    }
-
-    fn row(&mut self, text: &str) {
-        self.rows
-            .push(Line::raw(fit(text, usize::from(self.columns))));
-    }
-
-    fn notice(&mut self, notice: Option<&str>) {
-        if let Some(notice) = notice {
-            self.rows.extend(
-                popup::prose(&display_text(notice), self.columns)
-                    .into_iter()
-                    .take(3),
-            );
-        }
-    }
-
+impl Window<'_> {
     /// A field in one row. The one with the keys ends in a caret, and its end
     /// stays visible.
     fn field(&mut self, command: Command, index: usize, label: &str, value: &str, focused: bool) {
@@ -115,35 +73,6 @@ impl<'a> Window<'a> {
             Span::styled(" ", Modifier::REVERSED),
         ]));
     }
-
-    fn draw(
-        self,
-        frame: &mut Frame<'_>,
-        buttons: &[Button<'_>],
-        area: Rect,
-        hits: &mut HitMap,
-    ) -> Option<Position> {
-        let height = u16::try_from(self.rows.len() + 2).unwrap_or(u16::MAX);
-        let rect = popup::place(area, self.width, height.min(24));
-        let inner = popup::frame(frame, self.app, self.title, rect, hits);
-        for (row, place) in self.rows.into_iter().zip(inner.rows()) {
-            frame.render_widget(row, place);
-        }
-        for (index, action) in self.actions {
-            if let Some(place) = inner.rows().nth(index) {
-                hits.insert(place, Hit::Action(action));
-            }
-        }
-        popup::buttons(frame, self.app, rect, buttons, hits);
-        popup::mark_current_row(frame, self.app, inner)
-    }
-}
-
-/// The rows a window has for a list or a text under `used` other rows.
-fn room(area: Rect, used: usize) -> usize {
-    usize::from(area.height.min(24))
-        .saturating_sub(used + 2)
-        .max(1)
 }
 
 pub(super) fn draw(
@@ -183,9 +112,9 @@ pub(super) fn draw(
             if task.task.shortened {
                 window.row("This is only the first part of the description.");
             }
-            window.rows.push(Line::default());
+            window.space();
             let inspect = *intent == Intent::Inspect;
-            let used = window.rows.len() + usize::from(inspect) * 2;
+            let room = window.room(usize::from(inspect) * 2);
             let columns = window.columns;
             window.rows.extend(
                 task.task
@@ -193,14 +122,14 @@ pub(super) fn draw(
                     .lines()
                     .skip(*offset)
                     .flat_map(|line| super::conversations::wrap(line, columns))
-                    .take(room(area, used)),
+                    .take(room),
             );
             let mut buttons = Vec::new();
             match intent {
                 Intent::Create => buttons.push(enter("New worktree…")),
                 Intent::Link => buttons.push(enter("Use for this worktree")),
                 Intent::Inspect => {
-                    window.rows.push(Line::default());
+                    window.space();
                     window
                         .actions
                         .push((window.rows.len(), Invocation::plain(Command::Pin)));
@@ -270,7 +199,7 @@ fn draw_results(
         },
         ago(results.page.fetched_at),
     ));
-    let room = room(area, window.rows.len());
+    let room = window.room(0);
     let first = (results.selected + 1).saturating_sub(room);
     for (index, task) in tasks.iter().enumerate().skip(first).take(room) {
         window.actions.push((
@@ -341,7 +270,7 @@ pub(super) fn draw_worktree(
                 ));
                 window.row(&format!("Pinned      {}", preview.pins.len()));
             }
-            window.rows.push(Line::default());
+            window.space();
             window.rows.extend(popup::prose(
                 "This adds a folder and a branch. The files you have open stay as they are.",
                 columns,
@@ -405,7 +334,7 @@ fn draw_form(
                 },
             ));
             window.row("> Task");
-            let count = room(area, window.rows.len()).min(8);
+            let count = window.room(0).min(8);
             let columns = window.columns;
             window.rows.extend(composer::lines(
                 &form.goal_editor,
@@ -425,14 +354,4 @@ fn draw_form(
     }
     buttons.push(("Esc", "Cancel", KeyCode::Esc, PLAIN));
     window.draw(frame, &buttons, area, hits)
-}
-
-fn ago(fetched_at: i64) -> String {
-    let seconds = now().saturating_sub(fetched_at).max(0) / 1000;
-    match seconds {
-        0..60 => "just now".into(),
-        60..3_600 => format!("{} min ago", seconds / 60),
-        3_600..86_400 => format!("{} h ago", seconds / 3_600),
-        _ => format!("{} d ago", seconds / 86_400),
-    }
 }

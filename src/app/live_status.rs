@@ -144,7 +144,7 @@ impl Entry {
             match files.status {
                 watch::Status::Changed(count) => badges.push(format!("+{count} files")),
                 watch::Status::Unknown => badges.push("files changed".into()),
-                watch::Status::Manual => badges.push("FS unknown".into()),
+                watch::Status::Manual => badges.push("Files not watched".into()),
                 watch::Status::Clean => {}
             }
         }

@@ -1533,7 +1533,7 @@ mod tests {
         load(&mut app, changes("replaced\n"));
         assert_eq!(app.review.progress().reviewed_hunks, 0);
         named(&mut app, "activity");
-        assert!(render(&app, 100, 24).contains("Workspace activity"));
+        assert!(render(&app, 100, 24).contains("Messages"));
         key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
         assert!(app.modal.is_none());
     }

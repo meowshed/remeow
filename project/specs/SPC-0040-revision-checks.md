@@ -25,7 +25,7 @@ Linux. The original URL stays visible in the check details.
 `Tab` cycles through available commits and the selected checkpoint,
 `r` rereads the endpoint, and `j` and `k` select results. Pending and
 running results refresh while the screen is open. If a location belongs to
-a checked Git revision, `gd` opens it after verifying that its current
+a checked Git revision, `o` or `gd` opens it after verifying that its current
 file matches the checked source bytes.
 
 Check evidence records the checked input separately from the review base,

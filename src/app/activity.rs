@@ -37,21 +37,21 @@ pub(crate) enum Source {
 impl Source {
     fn label(self) -> &'static str {
         match self {
-            Self::Repository => "Workspace",
-            Self::Handoff => "Handoff",
+            Self::Repository => "Files",
+            Self::Handoff => "Review",
             Self::Worktree => "Task",
             Self::Session => "Session",
             Self::Checkpoint => "Checkpoint",
-            Self::Binding => "Binding",
-            Self::Conversation => "Conversation",
-            Self::Explore => "Source",
+            Self::Binding => "Agent",
+            Self::Conversation => "Threads",
+            Self::Explore => "File",
             Self::Language => "Language server",
-            Self::Directive => "Directive",
-            Self::Config => "Configuration",
-            Self::Launch => "Launch",
+            Self::Directive => "Comments",
+            Self::Config => "Settings",
+            Self::Launch => "Agent start",
             Self::Checks => "Checks",
-            Self::References => "References",
-            Self::Round => "Review round",
+            Self::References => "Links",
+            Self::Round => "Finish review",
         }
     }
 
@@ -125,13 +125,15 @@ pub struct Dialog {
     pub detail_offset: usize,
 }
 
-pub(crate) fn detail_capacity(height: u16, width: u16, item_count: usize) -> usize {
-    let available = usize::from(height.saturating_sub(2));
-    let footer = if width < 60 { 2 } else { 1 };
-    let list = (available.saturating_sub(footer) / 2)
-        .max(1)
-        .min(item_count);
-    available.saturating_sub(list + footer)
+/// The rows for the titles. The details of the selected one stand below.
+pub(crate) fn list_rows(height: u16, count: usize) -> usize {
+    let available = usize::from(height.min(24).saturating_sub(3));
+    (available / 2).max(1).min(count)
+}
+
+pub(crate) fn detail_capacity(height: u16, count: usize) -> usize {
+    let available = usize::from(height.min(24).saturating_sub(3));
+    available.saturating_sub(list_rows(height, count)).max(1)
 }
 
 pub(crate) struct Item {
@@ -142,6 +144,14 @@ pub(crate) struct Item {
 }
 
 impl Item {
+    /// The details, broken between words.
+    pub(crate) fn rows(&self, width: u16) -> Vec<ratatui::text::Line<'static>> {
+        self.detail
+            .lines()
+            .flat_map(|line| crate::ui::popup::prose(&crate::vcs::display_text(line), width))
+            .collect()
+    }
+
     fn new(title: impl Into<String>, detail: impl Into<String>, command: Option<Command>) -> Self {
         Self {
             title: title.into(),
@@ -173,8 +183,11 @@ fn now() -> u64 {
 
 fn age(observed: Option<u64>) -> String {
     observed.map_or_else(
-        || "observation time unavailable".into(),
-        |observed| format!("observed {}s ago", now().saturating_sub(observed)),
+        || "Time not known".into(),
+        |observed| {
+            let seconds = i64::try_from(now().saturating_sub(observed)).unwrap_or(i64::MAX);
+            format!("Seen {}", crate::ui::window::seconds_ago(seconds))
+        },
     )
 }
 
@@ -215,7 +228,7 @@ impl App {
     pub(crate) fn review_progress_label(&self) -> String {
         let progress = self.review.progress();
         format!(
-            "{}/{} files · {}/{} hunks",
+            "{} of {} files · {} of {} changes",
             progress.reviewed_files, progress.files, progress.reviewed_hunks, progress.hunks
         )
     }
@@ -248,25 +261,28 @@ impl App {
                 self.comparison_details(),
                 Some(Command::ReviewInfo),
             ));
-            items.push(Item::new(format!("Review {}", self.review_progress_label()), format!("{} files and {} hunks pending. {} unavailable files. {} files and {} hunks excluded by the current view. {} open directives, including {} stale anchors.", progress.files.saturating_sub(progress.reviewed_files + progress.unavailable_files), progress.hunks.saturating_sub(progress.reviewed_hunks), progress.unavailable_files, progress.hidden_files, progress.hidden_hunks, open, stale), Some(Command::Directives)));
+            items.push(Item::new(format!("Review {}", self.review_progress_label()), format!("{} files and {} changes are left. {} files cannot be read. The view hides {} files and {} changes. {} comments are open. The code of {} changed.", progress.files.saturating_sub(progress.reviewed_files + progress.unavailable_files), progress.hunks.saturating_sub(progress.reviewed_hunks), progress.unavailable_files, progress.hidden_files, progress.hidden_hunks, open, stale), Some(Command::Directives)));
             let observation = view.watch.as_ref().map(|watch| watch.monitor.observation());
             let label = match observation.as_ref().map(|value| value.status) {
-                Some(watch::Status::Clean) => "FS clean".to_owned(),
-                Some(watch::Status::Changed(count)) => format!("FS changed (+{count} files)"),
-                Some(watch::Status::Unknown) => "FS changed (count unknown)".into(),
-                _ => "FS unknown · manual refresh".into(),
+                Some(watch::Status::Clean) => "Files are up to date".to_owned(),
+                Some(watch::Status::Changed(count)) => match count {
+                    1 => "1 file changed on disk".into(),
+                    _ => format!("{count} files changed on disk"),
+                },
+                Some(watch::Status::Unknown) => "Files changed on disk".into(),
+                _ => "Files are not watched. r reads them again.".into(),
             };
             let details = observation
                 .as_ref()
                 .and_then(|value| value.last_path.as_ref())
                 .map_or_else(
                     || label.clone(),
-                    |path| format!("{label}\nLast observed {}", display_path(path)),
+                    |path| format!("{label}\nLast one {}", display_path(path)),
                 );
             items.push(Item::new(
                 label,
                 format!(
-                    "{details}\n{}\nRefresh reads disk and retains review identity.",
+                    "{details}\n{}\nRefresh reads the files again. What you accepted stays when it did not change.",
                     age(observation.and_then(|value| value.observed_at))
                 ),
                 Some(Command::Refresh),
@@ -285,7 +301,7 @@ impl App {
                 items.push(Item::new(
                     format!("Agent · {state}"),
                     format!(
-                        "{} · binding #{}\n{}\n{}",
+                        "{} · connection {}\nSession {}\n{}",
                         binding.observation.label,
                         binding.id,
                         binding.observation.instance,
@@ -295,14 +311,14 @@ impl App {
                 ));
             } else {
                 items.push(Item::new(
-                    "Agent · disconnected",
-                    "Bind an existing or new interactive agent session.",
+                    "Agent · not connected",
+                    "Start an agent or use a running one.",
                     Some(Command::AgentConnect),
                 ));
             }
-            let (summary, mut detail) = self.delivery_counts().map_or_else(|| ("Delivery · unknown".into(), "No current receipt observation".into()), |(pending, failed, stale)| {
-                let status = if stale { "stale · " } else { "" };
-                (format!("Delivery · {status}{pending} pending · {failed} failed"), format!("Inspect saved handoff receipts. {}\nA failed notification may still leave a readable queue item.", age(self.live_status.inbox(workspace).and_then(|(_, observed, _)| observed))))
+            let (summary, mut detail) = self.delivery_counts().map_or_else(|| ("Sent reviews · not known".into(), "The state was not read yet.".into()), |(pending, failed, stale)| {
+                let status = if stale { "maybe old · " } else { "" };
+                (format!("Sent reviews · {status}{pending} waiting · {failed} failed"), format!("{}\nAn agent can still read a review when telling it about the review failed.", age(self.live_status.inbox(workspace).and_then(|(_, observed, _)| observed))))
             });
             if let Some((inbox, _, _)) = self.live_status.inbox(workspace) {
                 use std::fmt::Write as _;
@@ -313,12 +329,12 @@ impl App {
                             "\n{} · {} · {}\n{}",
                             evidence.delivery,
                             if evidence.state == "sending" {
-                                "notification outcome unknown"
+                                "not known if the agent was told"
                             } else {
-                                "notification failed"
+                                "the agent was not told"
                             },
                             age(u64::try_from(evidence.observed_at).ok()),
-                            evidence.detail.as_deref().unwrap_or("No result recorded")
+                            evidence.detail.as_deref().unwrap_or("There is no result.")
                         )
                         .unwrap();
                     }
@@ -327,13 +343,13 @@ impl App {
             items.push(Item::new(summary, detail, Some(Command::Handoffs)));
             items.push(Item::new(
                 format!("Threads · {} new", self.unread_count()),
-                "Open worktree threads and inspect replies, pending messages and safe retries.",
+                "Comments, replies and messages that wait.",
                 Some(Command::Threads),
             ));
             items.push(Item::new(
                 "Services",
                 format!(
-                    "Filesystem: {}\nLanguage servers: {}",
+                    "Files: {}\nLanguage servers: {}",
                     view.watch
                         .as_ref()
                         .map_or("manual refresh", |watch| watch.monitor.service_label()),
@@ -431,16 +447,12 @@ impl App {
                     return None;
                 };
                 let max = item.map_or(0, |item| {
-                    super::layout::wrap_cells(
-                        &item.detail,
-                        crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM),
-                    )
-                    .len()
-                    .saturating_sub(detail_capacity(
-                        self.height,
-                        crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM),
-                        items.len(),
+                    item.rows(crate::ui::popup::content_width(
+                        self.width,
+                        crate::ui::popup::MEDIUM,
                     ))
+                    .len()
+                    .saturating_sub(detail_capacity(self.height, items.len()))
                 });
                 dialog.detail_offset = if action.command == Command::ReviewHalfDown {
                     dialog.detail_offset.saturating_add(3).min(max)

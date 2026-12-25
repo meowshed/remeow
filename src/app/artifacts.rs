@@ -161,7 +161,7 @@ impl App {
 
     fn show_artifact(&mut self, id: i64) -> Update {
         self.modal = Some(Modal::Artifacts(Dialog::Detail { id }));
-        self.artifacts.notice = Some("Reading artifact…".into());
+        self.artifacts.notice = Some("Reading the file…".into());
         self.artifacts.detail = None;
         Update::InspectArtifact(id)
     }
@@ -177,7 +177,7 @@ impl App {
                 self.artifacts.detail = Some(view);
             }
             Err(error) => {
-                self.artifacts.notice = Some(format!("Artifact unavailable · {error}"));
+                self.artifacts.notice = Some(format!("The file cannot be read: {error}"));
             }
         }
     }
@@ -198,9 +198,9 @@ impl App {
                 if let Some(lease) = lease {
                     self.artifacts.exports.insert((workspace, id), lease);
                 }
-                Some("Opened artifact".into())
+                Some("Opened in another program.".into())
             }
-            Err(error) => Some(format!("Could not open artifact · {error}")),
+            Err(error) => Some(format!("The file could not be opened: {error}")),
         };
     }
 }

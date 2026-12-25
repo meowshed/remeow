@@ -84,7 +84,7 @@ impl Checks {
             .iter()
             .any(|run| run.endpoint == Endpoint::Unknown)
         {
-            "coverage mixed or unknown".into()
+            "for more than one version".into()
         } else {
             page.key.endpoint.label()
         };
@@ -152,15 +152,15 @@ impl App {
 
     pub(crate) fn check_coverage(&self, endpoint: &Endpoint) -> &'static str {
         let Some(view) = &self.repository else {
-            return "Checkout unavailable";
+            return "The folder cannot be read";
         };
         match endpoint {
             Endpoint::Commit { sha } => {
                 if let Some(target) = &view.comparison.target {
                     return if target.id == *sha {
-                        "Checked historical target"
+                        "For the version you look at"
                     } else {
-                        "Earlier or different commit"
+                        "For another commit"
                     };
                 }
                 if view
@@ -169,20 +169,20 @@ impl App {
                     .as_ref()
                     .is_none_or(|head| head.id != *sha)
                 {
-                    "Earlier or different commit"
+                    "For another commit"
                 } else if view.comparison.changes.iter().any(|change| {
                     let source = &change.provenance;
                     source.staged || source.unstaged || source.untracked || source.incomplete
                 }) {
-                    "Checked HEAD · working tree or index has edits"
+                    "For the last commit. Your files have more changes."
                 } else if self.watch_status() != Some(watch::Status::Clean) {
-                    "Checked HEAD · working tree coverage unconfirmed"
+                    "For the last commit. Your files may have more changes."
                 } else {
-                    "Checked HEAD · no additional edits at last scan"
+                    "For the last commit. Your files are the same."
                 }
             }
-            Endpoint::Snapshot { .. } => "Checked saved files · current files may differ",
-            Endpoint::Unknown => "Checked input unknown",
+            Endpoint::Snapshot { .. } => "For a checkpoint. Your files may differ.",
+            Endpoint::Unknown => "Not known for which version",
         }
     }
 

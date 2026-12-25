@@ -12,7 +12,7 @@ states: [REQ-0033]
 
 Run `:open_editor` from Explore or Review. When an editor
 adapter is configured, the source pane also exposes **Edit**. From
-a historical position, the usual current-counterpart confirmation applies.
+a historical position, ReMeow opens the current file itself and says that the line is from an older version.
 Without an adapter, ReMeow uses `VISUAL`, `EDITOR` or vi.
 
 The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.

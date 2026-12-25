@@ -158,7 +158,7 @@ impl App {
                 self.references.notice = None;
             }
             Err(error) => {
-                self.references.notice = Some(format!("Could not read references · {error}"));
+                self.references.notice = Some(format!("The links could not be read: {error}"));
             }
         }
     }
