@@ -45,7 +45,7 @@ pub(super) fn lines(
             caret_row = rows.len() - 1;
         }
         let style = if at_caret {
-            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD | super::popup::CARET)
         } else if selected {
             Style::new().add_modifier(Modifier::REVERSED)
         } else {

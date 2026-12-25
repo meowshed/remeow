@@ -23,7 +23,7 @@ pub(super) fn lines(
     actions: &mut Vec<(usize, Invocation)>,
 ) -> (&'static str, Vec<Line<'static>>) {
     let items = app.activity_items();
-    let width = area.width.min(86).saturating_sub(2);
+    let width = super::popup::content_width(area.width, super::popup::MEDIUM);
     let available = usize::from(area.height.saturating_sub(2));
     let footer_rows = if width < 60 { 2 } else { 1 };
     let list_rows = (available.saturating_sub(footer_rows) / 2).max(1);

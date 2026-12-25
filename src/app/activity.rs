@@ -432,13 +432,16 @@ impl App {
                     return None;
                 };
                 let max = item.map_or(0, |item| {
-                    super::layout::wrap_cells(&item.detail, self.width.min(86).saturating_sub(2))
-                        .len()
-                        .saturating_sub(detail_capacity(
-                            self.height,
-                            self.width.min(86).saturating_sub(2),
-                            items.len(),
-                        ))
+                    super::layout::wrap_cells(
+                        &item.detail,
+                        crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM),
+                    )
+                    .len()
+                    .saturating_sub(detail_capacity(
+                        self.height,
+                        crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM),
+                        items.len(),
+                    ))
                 });
                 dialog.detail_offset = if action.command == Command::ReviewHalfDown {
                     dialog.detail_offset.saturating_add(3).min(max)

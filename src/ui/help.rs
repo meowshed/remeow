@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use super::popup;
 use crate::config::ThemeRole;
 use ratatui::{
     Frame,
-    layout::Rect,
-    style::{Modifier, Style},
+    layout::{Position, Rect},
+    style::Style,
     text::Line,
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::Paragraph,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -26,26 +27,11 @@ pub(super) fn draw(
     dialog: &Dialog,
     area: Rect,
     hits: &mut HitMap,
-) {
-    let width = area.width.min(90);
-    let height = area.height.min(23);
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    frame.render_widget(Clear, rect);
+) -> Option<Position> {
+    let rect = popup::place(area, popup::MEDIUM, 23);
+    let inner = popup::frame(frame, app, "Keys · actions", rect, hits);
     let theme = &app.settings.theme;
-    let text_style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
-    let block = Block::default()
-        .border_set(app.settings.theme.border_style.symbols())
-        .title("Keys · actions")
-        .borders(Borders::ALL)
-        .border_style(Style::new().fg(theme.color(ThemeRole::FloatBorder).resolve(app.truecolor)))
-        .title_style(Style::new().fg(theme.color(ThemeRole::FloatTitle).resolve(app.truecolor)));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let text_style = Style::new().fg(theme.color(ThemeRole::FloatText).resolve(app.truecolor));
     let query_label = if dialog.editing { "? " } else { "/ " };
     let input = format!("{query_label}{}", dialog.query.text);
     let cursor =
@@ -56,9 +42,6 @@ pub(super) fn draw(
         Paragraph::new(input).scroll((0, left)).style(text_style),
         Rect::new(inner.x, inner.y, inner.width, 1),
     );
-    if dialog.editing {
-        frame.set_cursor_position((inner.x + cursor.saturating_sub(left), inner.y));
-    }
     let detail_rows = if inner.height >= 8 { 2 } else { 1 };
     let footer_rows = if inner.width < 55 { 2 } else { 1 };
     let capacity = usize::from(inner.height.saturating_sub(1 + detail_rows + footer_rows));
@@ -88,11 +71,7 @@ pub(super) fn draw(
         } else {
             text_style
         };
-        line = line.style(if row == dialog.selected {
-            row_style.add_modifier(Modifier::REVERSED)
-        } else {
-            row_style
-        });
+        line = line.style(row_style);
         hits.insert(
             Rect::new(inner.x, inner.y + 1 + list.len() as u16, inner.width, 1),
             Hit::Action(Invocation {
@@ -189,4 +168,17 @@ pub(super) fn draw(
         ),
         Hit::Action(Invocation::plain(Command::Choose)),
     );
+    let row = popup::mark_current_row(
+        frame,
+        app,
+        Rect::new(inner.x, inner.y + 1, inner.width, capacity as u16),
+    );
+    if dialog.editing {
+        Some(Position::new(
+            inner.x + cursor.saturating_sub(left),
+            inner.y,
+        ))
+    } else {
+        row
+    }
 }

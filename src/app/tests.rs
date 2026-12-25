@@ -484,11 +484,11 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
 fn popup_actions_dispatch_the_visible_keyboard_selection() {
     let mut app = review_app();
     named(&mut app, "agent_status");
-    assert!(render(&mut app).contains("> [Start new agent in this checkout]"));
+    assert!(render(&mut app).contains("› [Start new agent in this checkout]"));
     press(&mut app, 'j');
-    assert!(render(&mut app).contains("> Change agent"));
+    assert!(render(&mut app).contains("› Change agent"));
     input(&mut app, KeyCode::Up, KeyModifiers::NONE, Instant::now());
-    assert!(render(&mut app).contains("> [Start new agent in this checkout]"));
+    assert!(render(&mut app).contains("› [Start new agent in this checkout]"));
     input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
     assert!(matches!(app.modal, Some(Modal::Launch(_))));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
@@ -497,7 +497,7 @@ fn popup_actions_dispatch_the_visible_keyboard_selection() {
     render(&mut app);
     input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now());
     assert!(render(&mut app).contains("Worktree /demo/other tree"));
-    assert!(render(&mut app).contains("> Connect agent to selected worktree"));
+    assert!(render(&mut app).contains("› Connect agent to selected worktree"));
     let chosen = app
         .popup_actions()
         .iter()
@@ -508,7 +508,7 @@ fn popup_actions_dispatch_the_visible_keyboard_selection() {
         render(&mut app);
     }
     app.handle(Event::Resize(40, 12));
-    assert!(render(&mut app).contains("> New worktree from issue"));
+    assert!(render(&mut app).contains("› New worktree from issue"));
     input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
     assert!(matches!(app.modal, Some(Modal::Tracker(_))));
 }
@@ -531,9 +531,8 @@ settings = config(
     );
     named(&mut app, "new_agent");
     let rendered = render(&mut app);
-    assert!(rendered.contains("> local · console · preferred"));
-    let Update::Launch(request) = mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 18, 9)
-    else {
+    assert!(rendered.contains("› local · console · preferred"));
+    let Update::Launch(request) = click_dialog_row(&mut app, "local · console · second") else {
         panic!("clicking the second row should preview the selected agent");
     };
     let super::launch::Request::Preview {
@@ -1263,4 +1262,105 @@ fn picker_retains_result_identity_across_batches_and_rejects_old_queries() {
     assert_eq!(named(&mut app, "find_files"), Update::Search(Work::Query));
     input(&mut app, KeyCode::Up, KeyModifiers::ALT, Instant::now());
     assert_eq!(app.search.picker.as_ref().unwrap().query, "s");
+}
+
+#[test]
+fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
+    for (width, height) in [(50, 16), (60, 18), (79, 24), (80, 24), (120, 36)] {
+        for name in [
+            "agent_status",
+            "worktrees",
+            "help",
+            "themes",
+            "find_files",
+            "integrations",
+            "threads",
+            "activity",
+            "review_info",
+            "compare_against",
+            "references",
+            "checks",
+            "protections",
+        ] {
+            let mut app = review_app();
+            named(&mut app, "mouse_toggle");
+            app.handle(Event::Resize(width, height));
+            named(&mut app, name);
+            assert!(
+                !matches!(app.modal, None | Some(Modal::Prompt(_))),
+                "{name} did not open a window"
+            );
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, &app)))
+                .unwrap();
+            let buffer = terminal.backend().buffer().clone();
+            let context = format!("{name} at {width}x{height}");
+            let close = (0..width * height)
+                .map(|index| (index % width, index / width))
+                .find(|&(x, y)| {
+                    x + 2 < width
+                        && buffer[(x, y)].symbol() == "["
+                        && buffer[(x + 1, y)].symbol() == "×"
+                })
+                .unwrap_or_else(|| panic!("no close control: {context}"));
+            assert!(
+                buffer
+                    .content()
+                    .iter()
+                    .all(|cell| !cell.modifier.contains(ratatui::style::Modifier::SLOW_BLINK)),
+                "{context}"
+            );
+            let cursor = terminal.get_cursor_position().unwrap();
+            assert!(
+                cursor.y >= close.1 && cursor.x < close.0 + 4,
+                "{context}: {cursor:?}"
+            );
+            mouse(
+                &mut app,
+                MouseEventKind::Down(MouseButton::Left),
+                close.0 + 1,
+                close.1,
+            );
+            render(&mut app);
+            if app.modal.is_some() {
+                // The first Escape may only finish typing in the filter.
+                mouse(
+                    &mut app,
+                    MouseEventKind::Down(MouseButton::Left),
+                    close.0 + 1,
+                    close.1,
+                );
+            }
+            assert!(app.modal.is_none(), "{context}");
+        }
+    }
+}
+
+#[test]
+fn clicking_outside_a_popup_closes_it_but_not_a_draft_or_a_language_question() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    named(&mut app, "agent_status");
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 50, 7);
+    assert!(app.modal.is_some(), "a click on the frame content stays");
+    app.modal = None;
+    named(&mut app, "agent_status");
+    app.handle(Event::Resize(100, 30));
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 0);
+    assert!(app.modal.is_none());
+    press(&mut app, 'j');
+    press(&mut app, 'j');
+    named(&mut app, "directive");
+    assert!(app.modal.is_some(), "{:?}", app.directives.notice);
+    app.handle(Event::Paste("keep this text".into()));
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 0);
+    assert!(matches!(app.modal, Some(Modal::DiscardDraft(_))));
+    app.modal = Some(Modal::LanguagePreview { offset: 0 });
+    render(&mut app);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 0);
+    assert!(matches!(app.modal, Some(Modal::LanguagePreview { .. })));
 }

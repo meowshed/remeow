@@ -11,6 +11,7 @@ mod explore;
 mod help;
 mod hierarchy;
 mod icons;
+pub(crate) mod popup;
 mod protections;
 mod review;
 mod search;
@@ -20,10 +21,10 @@ mod tracker;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{Block, Clear, Paragraph, Wrap},
 };
 
 use crate::app::{
@@ -256,9 +257,22 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             );
         }
     }
+    let mut cursor =
+        popup::take_caret(frame).or_else(|| popup::current_row(frame, layout.content(app.focus)));
     if let Some(modal) = &app.modal {
         hits = HitMap::default();
-        draw_modal(frame, app, modal, area, &mut hits);
+        // Escape records a refusal in the language server question, so a stray
+        // click must not answer it.
+        if !matches!(modal, Modal::LanguagePreview { .. }) {
+            hits.insert(area, Hit::Dismiss);
+        }
+        let row = draw_modal(frame, app, modal, area, &mut hits);
+        cursor = popup::take_caret(frame)
+            .or(row)
+            .or_else(|| hits.popup_content());
+    }
+    if let Some(cursor) = cursor {
+        frame.set_cursor_position(cursor);
     }
     draw_chord(frame, app, body, &mut hits);
     let theme = &app.settings.theme;
@@ -605,34 +619,38 @@ fn draw_pane(
     );
 }
 
-fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits: &mut HitMap) {
+fn draw_modal(
+    frame: &mut Frame<'_>,
+    app: &App,
+    modal: &Modal,
+    area: Rect,
+    hits: &mut HitMap,
+) -> Option<Position> {
     if matches!(modal, Modal::Hierarchy) {
         hierarchy::draw(frame, app, area, hits);
-        return;
+        return None;
     }
     if matches!(modal, Modal::Dashboard) {
         dashboard::draw(frame, app, area, hits);
-        return;
+        return None;
     }
     if matches!(modal, Modal::Picker) {
         search::draw(frame, app, area, hits);
-        return;
+        return None;
     }
     if let Modal::Help(dialog) = modal {
-        help::draw(frame, app, dialog, area, hits);
-        return;
+        return help::draw(frame, app, dialog, area, hits);
     }
     if let Modal::Prompt(prompt) = modal {
-        draw_prompt(frame, app, prompt, area);
-        return;
+        return draw_prompt(frame, app, prompt, area, hits);
     }
     if let Modal::Handoff(Dialog::Preview { plan, offset, .. }) = modal {
         draw_handoff_preview(frame, app, area, plan, *offset, hits);
-        return;
+        return None;
     }
     if let Modal::LanguagePreview { offset } = modal {
-        draw_language_preview(frame, app, area, *offset);
-        return;
+        draw_language_preview(frame, app, area, *offset, hits);
+        return None;
     }
     let mut modal_actions = Vec::new();
     let mut workspace_title = None;
@@ -661,7 +679,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
         Modal::Conversation(dialog) => conversations::lines(
             app,
             dialog,
-            area.width.min(86).saturating_sub(2),
+            popup::content_width(area.width, popup::MEDIUM),
             area.height,
             &mut modal_actions,
         ),
@@ -1227,7 +1245,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             lines.extend(composer::lines(
                 &dialog.editor,
                 &dialog.query,
-                area.width.min(56).saturating_sub(2),
+                popup::content_width(area.width, popup::SMALL),
                 1,
             ));
             if let Some(error) = &dialog.error {
@@ -1374,7 +1392,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     );
                     lines.push(Line::raw(proposed.reason));
                     let excerpt = anchor.location.excerpt.as_deref().unwrap_or_default();
-                    let width = area.width.min(86).saturating_sub(2);
+                    let width = popup::content_width(area.width, popup::MEDIUM);
                     if width >= 46 && area.height >= 13 {
                         let left = std::iter::once("Saved text")
                             .chain(excerpt.lines())
@@ -1591,7 +1609,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                     )));
                     lines.extend(conversations::wrap(
                         &format!("Checkout · {}", display_path(&preview.plan.path)),
-                        area.width.min(86).saturating_sub(2),
+                        popup::content_width(area.width, popup::MEDIUM),
                     ));
                     let revision = preview
                         .plan
@@ -2323,28 +2341,20 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 ..
             }
     );
-    let width = area.width.min(if diagnostic {
-        92
-    } else if binding {
-        86
+    let width = if diagnostic || binding {
+        popup::MEDIUM
     } else {
-        56
-    });
+        popup::SMALL
+    };
     let desired_height = if diagnostic {
         10
     } else {
         u16::try_from(lines.len() + 2).unwrap_or(u16::MAX)
     };
-    let height = area.height.min(desired_height);
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
+    let rect = popup::place(area, width, desired_height);
     // Keep the final instruction/action visible even when static dialog content
     // exceeds the window. Only draw hit targets for displayed rows.
-    let capacity = usize::from(height.saturating_sub(2));
+    let capacity = usize::from(rect.height.saturating_sub(2));
     if !diagnostic && lines.len() > capacity && capacity >= 3 {
         let last = lines.len() - 1;
         let retained = capacity - 2;
@@ -2362,88 +2372,46 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
             }
         });
     }
+    let title = popup_title
+        .as_deref()
+        .or(workspace_title.as_deref())
+        .unwrap_or(title);
+    let inner = popup::frame(frame, app, title, rect, hits);
     for (offset, action) in modal_actions {
-        let y = rect
+        let y = inner
             .y
-            .saturating_add(1)
             .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
-        if y < rect.bottom().saturating_sub(1) {
-            hits.insert(
-                Rect::new(rect.x + 1, y, rect.width.saturating_sub(2), 1),
-                Hit::Action(action),
-            );
+        if y < inner.bottom() {
+            hits.insert(Rect::new(inner.x, y, inner.width, 1), Hit::Action(action));
         }
     }
-    frame.render_widget(Clear, rect);
-    let paragraph = Paragraph::new(lines)
-        .style(
-            Style::new().fg(app
-                .settings
-                .theme
-                .color(ThemeRole::Text)
-                .resolve(app.truecolor)),
-        )
-        .block(
-            Block::default()
-                .border_set(app.settings.theme.border_style.symbols())
-                .title(
-                    popup_title
-                        .as_deref()
-                        .or(workspace_title.as_deref())
-                        .unwrap_or(title),
-                )
-                .borders(Borders::ALL)
-                .border_style(
-                    Style::new().fg(app
-                        .settings
-                        .theme
-                        .color(ThemeRole::FloatBorder)
-                        .resolve(app.truecolor)),
-                )
-                .title_style(
-                    Style::new().fg(app
-                        .settings
-                        .theme
-                        .color(ThemeRole::FloatTitle)
-                        .resolve(app.truecolor)),
-                ),
-        );
+    let paragraph = Paragraph::new(lines);
     frame.render_widget(
         if diagnostic {
             paragraph.wrap(Wrap { trim: false })
         } else {
             paragraph
         },
-        rect,
+        inner,
     );
+    popup::mark_current_row(frame, app, inner)
 }
 
-fn draw_language_preview(frame: &mut Frame<'_>, app: &App, area: Rect, offset: u16) {
+fn draw_language_preview(
+    frame: &mut Frame<'_>,
+    app: &App,
+    area: Rect,
+    offset: u16,
+    hits: &mut HitMap,
+) {
     let Some(plan) = &app.language.preview else {
         return;
     };
-    let width = area.width.min(86);
-    let height = area.height.min(16);
-    if height < 4 || width < 8 {
+    let rect = popup::place(area, popup::MEDIUM, 16);
+    if rect.height < 4 || rect.width < 8 {
         return;
     }
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    let theme = &app.settings.theme;
-    let style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
-    let border = Block::default()
-        .border_set(app.settings.theme.border_style.symbols())
-        .title("Start language server")
-        .borders(Borders::ALL)
-        .border_style(Style::new().fg(theme.color(ThemeRole::FloatBorder).resolve(app.truecolor)))
-        .title_style(Style::new().fg(theme.color(ThemeRole::FloatTitle).resolve(app.truecolor)));
-    let inner = border.inner(rect);
-    frame.render_widget(Clear, rect);
-    frame.render_widget(border, rect);
+    let inner = popup::open_frame(frame, app, "Start language server", rect, hits);
     let mut lines = vec![
         Line::raw(format!("Server {}", display_text(&plan.key.id))),
         Line::raw(format!("Root {}", display_path(&plan.key.root))),
@@ -2470,14 +2438,12 @@ fn draw_language_preview(frame: &mut Frame<'_>, app: &App, area: Rect, offset: u
     let max = u16::try_from(rows.saturating_sub(usize::from(body.height))).unwrap_or(u16::MAX);
     frame.render_widget(
         Paragraph::new(lines)
-            .style(style)
             .wrap(Wrap { trim: false })
             .scroll((offset.min(max), 0)),
         body,
     );
     frame.render_widget(
-        Paragraph::new("Enter connect & remember · Esc decline & remember · j/k scroll")
-            .style(style),
+        Paragraph::new("Enter connect & remember · Esc decline & remember · j/k scroll"),
         Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
     );
 }
@@ -2490,35 +2456,8 @@ fn draw_handoff_preview(
     offset: u16,
     hits: &mut HitMap,
 ) {
-    let width = area.width.min(86);
-    let height = area.height.min(22);
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    frame.render_widget(Clear, rect);
-    let block = Block::default()
-        .border_set(app.settings.theme.border_style.symbols())
-        .title("Review handoff")
-        .borders(Borders::ALL)
-        .border_style(
-            Style::new().fg(app
-                .settings
-                .theme
-                .color(ThemeRole::FloatBorder)
-                .resolve(app.truecolor)),
-        )
-        .title_style(
-            Style::new().fg(app
-                .settings
-                .theme
-                .color(ThemeRole::FloatTitle)
-                .resolve(app.truecolor)),
-        );
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let rect = popup::place(area, popup::MEDIUM, 22);
+    let inner = popup::frame(frame, app, "Review handoff", rect, hits);
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
@@ -2557,8 +2496,13 @@ fn draw_handoff_preview(
     hits.insert(footer, Hit::Action(Invocation::plain(Command::Choose)));
 }
 
-fn draw_prompt(frame: &mut Frame<'_>, app: &App, prompt: &Prompt, area: Rect) {
-    let width = area.width.min(78);
+fn draw_prompt(
+    frame: &mut Frame<'_>,
+    app: &App,
+    prompt: &Prompt,
+    area: Rect,
+    hits: &mut HitMap,
+) -> Option<Position> {
     let slots = usize::from(area.height.saturating_sub(4)).min(8);
     let mut lines = vec![Line::raw(match &prompt.error {
         Some(error) => display_text(error),
@@ -2582,23 +2526,14 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, prompt: &Prompt, area: Rect) {
                 }),
         );
     }
-    let height = area
-        .height
-        .min(u16::try_from(lines.len() + 3).unwrap_or(u16::MAX));
-    let rect = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
+    let rect = popup::place(
+        area,
+        popup::MEDIUM,
+        u16::try_from(lines.len() + 3).unwrap_or(u16::MAX),
     );
-    frame.render_widget(Clear, rect);
-    popup(frame, app, "Command", rect, Vec::new());
-    let inner = rect.inner(ratatui::layout::Margin {
-        horizontal: 1,
-        vertical: 1,
-    });
+    let inner = popup::frame(frame, app, "Command", rect, hits);
     if inner.is_empty() {
-        return;
+        return None;
     }
     let [input, hints] =
         Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
@@ -2609,8 +2544,9 @@ fn draw_prompt(frame: &mut Frame<'_>, app: &App, prompt: &Prompt, area: Rect) {
         Paragraph::new(format!(":{}", prompt.text)).scroll((0, offset)),
         input,
     );
-    frame.set_cursor_position((input.x + position - offset, input.y));
     frame.render_widget(Paragraph::new(lines), hints);
+    popup::mark_current_row(frame, app, hints);
+    Some(Position::new(input.x + position - offset, input.y))
 }
 
 fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
@@ -2631,7 +2567,13 @@ fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
         .height
         .min(u16::try_from(lines.len() + 2).unwrap_or(u16::MAX));
     let rect = Rect::new(body.right() - width, body.bottom() - height, width, height);
-    hits.insert(rect, Hit::Occluded);
+    let inner = popup::frame(
+        frame,
+        app,
+        app.chord_label().unwrap_or_default(),
+        rect,
+        hits,
+    );
     for (index, (_, _, action)) in hints.into_iter().take(usize::from(height - 2)).enumerate() {
         if let Some(action) = action {
             hits.insert(
@@ -2640,48 +2582,7 @@ fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
             );
         }
     }
-    frame.render_widget(Clear, rect);
-    popup(
-        frame,
-        app,
-        app.chord_label().unwrap_or_default(),
-        rect,
-        lines,
-    );
-}
-
-fn popup(frame: &mut Frame<'_>, app: &App, title: &str, rect: Rect, lines: Vec<Line<'_>>) {
-    frame.render_widget(
-        Paragraph::new(lines)
-            .style(
-                Style::new().fg(app
-                    .settings
-                    .theme
-                    .color(ThemeRole::Text)
-                    .resolve(app.truecolor)),
-            )
-            .block(
-                Block::default()
-                    .border_set(app.settings.theme.border_style.symbols())
-                    .title(title)
-                    .borders(Borders::ALL)
-                    .border_style(
-                        Style::new().fg(app
-                            .settings
-                            .theme
-                            .color(ThemeRole::FloatBorder)
-                            .resolve(app.truecolor)),
-                    )
-                    .title_style(
-                        Style::new().fg(app
-                            .settings
-                            .theme
-                            .color(ThemeRole::FloatTitle)
-                            .resolve(app.truecolor)),
-                    ),
-            ),
-        rect,
-    );
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// Abbreviate paths from the left so the filename and useful suffix survive.

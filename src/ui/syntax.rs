@@ -346,7 +346,7 @@ pub(super) fn caret_spans(
             }
         }
         if caret_cell == Some(column) {
-            cell_style = highlight_cell(app, cell_style, false);
+            cell_style = highlight_cell(app, cell_style, false).add_modifier(super::popup::CARET);
         }
         if let Some(last) = result.last_mut().filter(|last| last.style == cell_style) {
             last.content.to_mut().push_str(&symbol);
@@ -356,7 +356,10 @@ pub(super) fn caret_spans(
         painted = current;
     }
     if text.is_empty() && caret_cell == Some(0) {
-        result.push(Span::styled(" ", highlight_cell(app, style, false)));
+        result.push(Span::styled(
+            " ",
+            highlight_cell(app, style, false).add_modifier(super::popup::CARET),
+        ));
     }
     if trailing {
         if painted < end {

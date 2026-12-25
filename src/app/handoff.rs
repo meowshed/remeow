@@ -244,7 +244,8 @@ impl App {
                 let down = action.command == Command::ReviewDown;
                 match &mut self.modal {
                     Some(Modal::Handoff(Dialog::Preview { offset, plan, .. })) => {
-                        let columns = self.width.min(86).saturating_sub(2);
+                        let columns =
+                            crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM);
                         let lines = preview_rows(plan, columns).len();
                         let body = usize::from(self.height.min(22).saturating_sub(4));
                         let max = u16::try_from(lines.saturating_sub(body)).unwrap_or(u16::MAX);

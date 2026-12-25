@@ -244,7 +244,7 @@ impl App {
     pub(crate) fn comparison_info_rows(&self) -> Vec<String> {
         wrap_cells(
             &self.comparison_details(),
-            self.width.min(86).saturating_sub(2),
+            crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM),
         )
     }
 }
