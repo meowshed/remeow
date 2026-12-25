@@ -5586,7 +5586,7 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     if let Some(reader) = &mut concurrent {
         terminal.expect_visible("changed on disk")?;
         reader.send(b"\x1b")?;
-        reader.expect_hidden("Workspace symbols")?;
+        reader.expect_hidden("Find symbols")?;
         reader.send(b" /NEVER_MATCH_FIRST")?;
         reader.expect_visible("Find text")?;
     }
@@ -6084,7 +6084,7 @@ fn jump_history_and_named_marks_restore_exact_source_in_independent_views() -> i
     first.expect_visible("[entry] alpha.txt:2:8")?;
     first.expect_visible("1 match")?;
     first.send(b"\r")?;
-    first.expect_hidden("Jump history and marks")?;
+    first.expect_hidden("Recent places and marks")?;
     first.expect_visible("MARK_TARGET")?;
     first.send(b"\x0f")?;
     first.expect_visible("SECOND_SOURCE")?;
