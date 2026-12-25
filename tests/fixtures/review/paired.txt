@@ -11,4 +11,4 @@ alpha.rs                                                    Base HEAD (012345678
 
 
                                                                              NORMAL  Main:base
-[c Comment] [a Accept] [x Reverse patch] [Space f Files]        [S Send] [Space Menu] [? Help]
+[c Comment] [a Accept] [x Ask to revert] [Space f Files]        [S Send] [Space Menu] [? Help]

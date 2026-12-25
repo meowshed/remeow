@@ -83,7 +83,8 @@ not create text gaps.
 | `za`                | `:review_toggle_fold`                                     | Toggle the active file or hunk fold                                                |
 | `zm` / `zR`         | `:review_fold_all` / `:review_unfold_all`                 | Collapse or expand the stream                                                      |
 | `a` / `A`           | `:review_accept_hunk` / `:review_accept_file`             | Mark and collapse the hunk or file                                                 |
-| `x`                 | `:reject`                                                 | Preview a [reverse patch](SPC-0023-reverse-patch.md) for the hunk                  |
+| `x`                 | `:ask_revert`                                             | Write a [directive](SPC-0011-review-directives.md) that asks to revert the hunk    |
+|                     | `:reject`                                                 | Show a [reverse patch](SPC-0023-reverse-patch.md) for the hunk                     |
 | `u`                 | `:undo`                                                   | Take back the last accept, resolution, unpin or discarded draft                    |
 |                     | `:undo_reject`                                            | Inspect recorded local recovery evidence                                           |
 | `Alt-s`             | `:stage_accepted`                                         | Preview an [explicit Git stage](SPC-0026-accepted-staging.md) of the accepted hunk |

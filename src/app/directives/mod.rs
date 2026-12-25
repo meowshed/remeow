@@ -7,11 +7,11 @@ use std::{collections::HashSet, io, sync::Arc};
 
 use crate::{
     packet::{DirectiveKind, Location, Side},
-    store::{ReviewMark, ReviewState},
+    store::{DirectiveStatus, ReviewMark, ReviewState},
 };
 use anyhow::{Context, Result};
 pub(crate) use storage::{
-    Candidate, Entry, ProjectedThread, Response, State, project_threads, thread_candidates,
+    Candidate, Entry, Kept, ProjectedThread, Response, State, project_threads, thread_candidates,
 };
 pub use storage::{Capture, Draft, History, Request};
 
@@ -29,7 +29,14 @@ use crate::{
 
 impl Draft {
     pub(crate) fn paste(&mut self, value: &str) {
+        self.choosing = false;
         self.editor.paste(&mut self.instruction, value);
+    }
+
+    fn turn_kind(&mut self, step: usize) {
+        let all = DirectiveKind::ALL;
+        let index = all.iter().position(|kind| *kind == self.kind).unwrap_or(0);
+        self.kind = all[(index + step) % all.len()];
     }
 }
 
@@ -86,7 +93,10 @@ impl App {
         }
     }
 
-    pub(super) fn install_directives(&mut self, state: State, review: &Review) {
+    pub(super) fn install_directives(&mut self, mut state: State, review: &Review) {
+        if let Some(drafts) = state.drafts.take() {
+            self.drafts = drafts;
+        }
         if self.directives.version > state.version && state.notice.is_none() {
             return;
         }
@@ -156,6 +166,7 @@ impl App {
             );
         }
         if let Some(draft) = draft {
+            self.keep_comment(Kept::of(&draft));
             if self.modal.is_none() {
                 self.modal = Some(Modal::DirectiveDraft(draft));
             } else {
@@ -266,6 +277,15 @@ impl App {
                     && (self.focus == Pane::Main
                         || (self.focus == Pane::Context && self.auxiliary.context.is_some())),
             ),
+            Command::AskRevert => Some(
+                self.explore.mode == MajorMode::Review
+                    && self.focus == Pane::Main
+                    && !self.historical()
+                    && self.repository.as_ref().is_some_and(|view| {
+                        self.review.at_file()
+                            || !self.review.selected_hunks(&view.review).is_empty()
+                    }),
+            ),
             Command::Directives => Some(self.repository.is_some()),
             Command::DirectiveResolve | Command::DirectiveReattach | Command::DirectiveThread => {
                 Some(!self.directives.entries.is_empty())
@@ -288,6 +308,27 @@ impl App {
         if key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::CONTROL {
             return Some(self.invoke(Invocation::plain(Command::Choose)));
         }
+        let plain = key.modifiers.is_empty();
+        if key.code == KeyCode::Enter && plain {
+            if draft.instruction.trim().is_empty() {
+                self.composer_notice = Some("Write a comment first.".into());
+                return Some(Update::Redraw);
+            }
+            return Some(self.invoke(Invocation::plain(Command::Choose)));
+        }
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+            draft.choosing = !draft.choosing;
+            return Some(Update::Redraw);
+        }
+        if draft.choosing && plain {
+            match key.code {
+                KeyCode::Right | KeyCode::Char(' ') => draft.turn_kind(1),
+                KeyCode::Left => draft.turn_kind(DirectiveKind::ALL.len() - 1),
+                KeyCode::Up => draft.choosing = false,
+                _ => return Some(Update::Unchanged),
+            }
+            return Some(Update::Redraw);
+        }
         draft
             .editor
             .edit(&mut draft.instruction, key)
@@ -295,6 +336,11 @@ impl App {
     }
 
     pub(super) fn directive_capture(&self) -> Result<Capture> {
+        self.capture_here(false)
+    }
+
+    /// The place at the cursor, or the whole change around it.
+    fn capture_here(&self, change: bool) -> Result<Capture> {
         let view = self.repository.as_ref().context("Open a worktree first")?;
         if self.focus == Pane::Context {
             use super::auxiliary::ContextSource;
@@ -366,25 +412,28 @@ impl App {
             return Capture::new(path, Side::Current, revision, text, range)
                 .map(|capture| capture.with_syntax(text, syntax));
         }
-        let (file, side, range) =
-            if let Some((file, side, range)) = self.review.source_range(&view.review) {
-                (file, side, Some(range))
-            } else if let Some((file, range)) = self.review.hidden_range(&view.review) {
-                (file, ReviewSide::Current, Some(range))
+        let (file, side, range) = if let Some((file, side, range)) = change
+            .then(|| self.review.change_range(&view.review))
+            .flatten()
+            .or_else(|| self.review.source_range(&view.review))
+        {
+            (file, side, Some(range))
+        } else if let Some((file, range)) = self.review.hidden_range(&view.review) {
+            (file, ReviewSide::Current, Some(range))
+        } else {
+            let file = view
+                .review
+                .files
+                .get(self.review.cursor().file)
+                .context("Nothing to comment on here")?;
+            let file: &crate::review::File = file;
+            let side = if file.kind == crate::vcs::ChangeKind::Deleted {
+                ReviewSide::Base
             } else {
-                let file = view
-                    .review
-                    .files
-                    .get(self.review.cursor().file)
-                    .context("Nothing to comment on here")?;
-                let file: &crate::review::File = file;
-                let side = if file.kind == crate::vcs::ChangeKind::Deleted {
-                    ReviewSide::Base
-                } else {
-                    ReviewSide::Current
-                };
-                (file, side, None)
+                ReviewSide::Current
             };
+            (file, side, None)
+        };
         let (side, revision, path) = match side {
             ReviewSide::Current => {
                 if view.comparison.historical() {
@@ -438,6 +487,50 @@ impl App {
         Update::Redraw
     }
 
+    /// Continue the draft or the unsent comment of this place, or start one.
+    fn open_comment(&mut self, capture: Capture, text: &str) {
+        let place = &capture.location;
+        // A line belongs to every comment around it. A larger place has to be
+        // the same one, so that a selection can always get its own comment.
+        let line = place.range.is_some_and(|range| range.start == range.end);
+        let here =
+            |other: &Location| intersects(other, place) && (line || other.range == place.range);
+        if let Some(kept) = self
+            .drafts
+            .iter()
+            .find(|kept| kept.attached.as_ref().is_some_and(here))
+        {
+            self.modal = Some(Modal::DirectiveDraft(Box::new(kept.draft.clone())));
+            self.composer_notice = Some("Your draft is back.".into());
+            return;
+        }
+        let mut unsent = self.directives.entries.iter().filter(|entry| {
+            entry.saved.status == DirectiveStatus::Open && entry.attached.as_ref().is_some_and(here)
+        });
+        self.composer_notice = None;
+        self.modal = Some(match (unsent.next(), unsent.next()) {
+            (Some(entry), None) => Modal::DirectiveDraft(Box::new(Draft::edit(entry))),
+            (Some(_), Some(_)) => Modal::Directives {
+                selected: 0,
+                matching: Some(Box::new(capture)),
+            },
+            (None, _) => {
+                let mut draft = Draft::new(capture);
+                draft.instruction = text.into();
+                Modal::DirectiveDraft(Box::new(draft))
+            }
+        });
+    }
+
+    /// Remember a kept comment for its line. The store already has it.
+    pub(super) fn keep_comment(&mut self, kept: Option<Kept>) {
+        if let Some(kept) = kept {
+            self.drafts
+                .retain(|other| other.retained.key != kept.retained.key);
+            self.drafts.push(kept);
+        }
+    }
+
     pub(super) fn directive_action(&mut self, action: &Invocation) -> Option<Update> {
         let command = action.command;
         let update = match command {
@@ -473,15 +566,16 @@ impl App {
                             capture: Box::new(capture),
                         }));
                     }
-                    let count = self.directive_entries(Some(&capture.location)).count();
-                    if count > 0 {
-                        self.modal = Some(Modal::Directives {
-                            selected: 0,
-                            matching: Some(Box::new(capture)),
-                        });
-                    } else {
-                        self.modal = Some(Modal::DirectiveDraft(Box::new(Draft::new(capture))));
-                    }
+                    self.open_comment(capture, "");
+                }
+                Update::Redraw
+            }
+            // In the list of pins the same key removes one.
+            Command::AskRevert if !matches!(self.modal, Some(Modal::Basket { .. })) => {
+                let selecting = self.mode == super::Mode::Visual;
+                match self.capture_here(!selecting) {
+                    Ok(capture) => self.open_comment(capture, "Revert this change."),
+                    Err(error) => self.directives.notice = Some(error.to_string()),
                 }
                 Update::Redraw
             }
@@ -545,12 +639,12 @@ impl App {
                 let Some(Modal::DirectiveDraft(draft)) = &mut self.modal else {
                     return None;
                 };
-                draft.kind = match draft.kind {
-                    DirectiveKind::Fix => DirectiveKind::Design,
-                    DirectiveKind::Design => DirectiveKind::Question,
-                    DirectiveKind::Question => DirectiveKind::Constraint,
-                    DirectiveKind::Constraint => DirectiveKind::Fix,
-                };
+                match action.argument {
+                    Argument::Number(number) => {
+                        draft.kind = *DirectiveKind::ALL.get(number.checked_sub(1)?)?;
+                    }
+                    _ => draft.turn_kind(1),
+                }
                 Update::Redraw
             }
             Command::Choose
@@ -565,7 +659,13 @@ impl App {
             {
                 let entry = self.selected_directive(&Argument::None).map(Draft::edit);
                 match self.modal.take() {
-                    Some(Modal::DirectiveDraft(draft)) => Update::Directive(Request::Save(draft)),
+                    Some(Modal::DirectiveDraft(draft)) => {
+                        if let Some(retained) = &draft.editor.retained {
+                            self.drafts.retain(|kept| kept.retained.key != retained.key);
+                        }
+                        self.composer_notice = None;
+                        Update::Directive(Request::Save(draft))
+                    }
                     Some(Modal::AcceptSection {
                         ids,
                         skipped,

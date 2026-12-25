@@ -255,7 +255,8 @@ impl App {
         for (command, key, label) in [
             (Command::Directive, "c", "Comment…"),
             (Command::ReviewAcceptHunk, "a", "Accept change"),
-            (Command::Reject, "x", "Show reverse patch…"),
+            (Command::AskRevert, "x", "Ask to revert…"),
+            (Command::Reject, "r", "Show reverse patch…"),
             (Command::Visual, "l", "Select lines"),
             (Command::VisualYank, "y", "Copy selection"),
             (Command::CopyLine, "y", "Copy line"),
@@ -265,7 +266,7 @@ impl App {
             (Command::OpenEditor, "o", "Open in editor"),
         ] {
             let skip = match command {
-                Command::ReviewAcceptHunk | Command::Reject => !review,
+                Command::ReviewAcceptHunk | Command::AskRevert | Command::Reject => !review,
                 Command::Visual | Command::CopyLine => selecting,
                 Command::VisualYank => !self.exact_visual(),
                 Command::LanguageDefinition => self.settings.language_servers.is_empty(),

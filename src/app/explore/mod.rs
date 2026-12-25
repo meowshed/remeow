@@ -482,7 +482,7 @@ impl App {
         if let Some(Modal::Basket { selected, rows }) = &self.modal {
             return Some(match command {
                 Command::Choose => rows.get(*selected).is_some_and(|row| row.active),
-                Command::Unpin | Command::Reject => rows.get(*selected).is_some(),
+                Command::Unpin | Command::AskRevert => rows.get(*selected).is_some(),
                 Command::Undo => !self.undo.is_empty(),
                 Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => true,
                 _ => false,
@@ -577,7 +577,7 @@ impl App {
                 return Some(Update::Redraw);
             }
             if let Some(row) = rows.get(*selected) {
-                if matches!(action.command, Command::Unpin | Command::Reject) {
+                if matches!(action.command, Command::Unpin | Command::AskRevert) {
                     let pin = row.pin.clone();
                     let id = pin.id.clone();
                     self.undo

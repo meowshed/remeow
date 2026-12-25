@@ -459,6 +459,22 @@ impl App {
         identity: Option<blake3::Hash>,
     ) -> Option<char> {
         let mut marker = None;
+        let drafted = self.drafts.iter().any(|kept| {
+            kept.attached.as_ref().is_some_and(|location| {
+                location.side == side
+                    && location.path.to_native().is_ok_and(|other| other == path)
+                    && location.range.is_some_and(|range| {
+                        (range.start as usize..=range.end as usize).contains(&(line + 1))
+                    })
+                    && identity.is_some()
+                    && location
+                        .source_generation
+                        .rsplit_once(':')
+                        .and_then(|(_, digest)| blake3::Hash::from_hex(digest).ok())
+                        == identity
+                    && self.anchor_in_comparison(location)
+            })
+        });
         for thread in self.threads_at(path, side, line, identity) {
             if thread.preview.unread > 0 {
                 return Some(if self.settings.theme.ascii_glyphs {
@@ -466,6 +482,9 @@ impl App {
                 } else {
                     '●'
                 });
+            }
+            if drafted {
+                continue;
             }
             if thread.preview.thread.state == crate::store::ThreadState::Open {
                 marker = Some(if self.settings.theme.ascii_glyphs {
@@ -480,6 +499,10 @@ impl App {
                     '✓'
                 });
             }
+        }
+        if drafted {
+            // The same in every set of glyphs.
+            return Some('~');
         }
         marker
     }
