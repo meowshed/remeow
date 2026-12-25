@@ -791,3 +791,80 @@ fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
     .unwrap();
     assert!(source.load(temp.path(), &CancellationToken::new()).is_err());
 }
+
+#[test]
+fn profile_executables_resolve_beside_their_config_without_escaping() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path().join("home");
+    let workspace = temp.path().canonicalize().unwrap().join("work");
+    let overlay = workspace.join(".remeow/config.star");
+    fs::create_dir_all(overlay.parent().unwrap().join("bin")).unwrap();
+    let script = workspace.join(".remeow/bin/tool.sh");
+    fs::write(&script, "#!/bin/sh\n").unwrap();
+    fs::write(workspace.join("outside.sh"), "#!/bin/sh\n").unwrap();
+    let declare = |name: &str| {
+        fs::write(
+            &overlay,
+            format!(
+                "settings = config(command_profiles = [command_profile(id = 'tool', purpose = 'delivery', argv = ['{name}', './kept'])])"
+            ),
+        )
+        .unwrap();
+    };
+    declare("./bin/tool.sh");
+    let source = Sources::new(
+        Options {
+            user_config: None,
+            trust_workspace_config: true,
+            ..Options::default()
+        },
+        &workspace,
+    )
+    .unwrap();
+    let settings = source.load(&workspace, &CancellationToken::new()).unwrap();
+    let argv = &settings.command_profiles["tool"].value.argv;
+    assert_eq!(Path::new(&argv[0]), script.canonicalize().unwrap());
+    assert_eq!(argv[1], "./kept");
+
+    for (name, message) in [
+        ("./../outside.sh", "escapes its config directory"),
+        ("./missing.sh", "beside its config"),
+    ] {
+        declare(name);
+        let output = cli(
+            &home,
+            &workspace,
+            &["--trust-workspace-config", "config", "check"],
+        );
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
+fn repository_config_is_portable_and_wakes_every_configured_agent() {
+    let home = TempDir::new().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let shown = json(&cli(
+        home.path(),
+        root,
+        &["--trust-workspace-config", "config", "show"],
+    ));
+    for agent in ["codex", "claude", "agy", "pi"] {
+        assert_eq!(shown["adapters"][agent]["layer"], "worktree");
+        assert_eq!(
+            shown["command_profiles"][format!("{agent}-wake")]["layer"],
+            "worktree"
+        );
+    }
+    for entry in fs::read_dir(root.join(".remeow")).unwrap() {
+        let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("/Users/") && !text.contains("/home/"),
+            "{} contains a personal path",
+            path.display()
+        );
+    }
+}

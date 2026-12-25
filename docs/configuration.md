@@ -64,6 +64,17 @@ Independent syntax colors are `syntax_keyword`, `syntax_string`,
 `syntax_namespace`, `syntax_operator`, and `syntax_macro`. See the
 [full palette catalog](../themes/README.md) for all families and variants.
 
+## Keep profile scripts beside the config
+
+A command profile can run a script stored with its `config.star`. Start the
+executable with `./`, for example `argv = ["./rex-focus.sh", "{target.block}"]`.
+The path is relative to the directory of that file and cannot leave it.
+
+This repository keeps its own agent setup in `.remeow/config.star`.
+Put the `remeow-codex`, `remeow-claude`, `remeow-agy` and `remeow-pi` helpers on
+PATH and run `remeow --trust-workspace-config` to use it. Settings in a private
+project overlay take precedence over it.
+
 ## Add a language server and editor
 
 Copy the relevant sections from [the complete example](../examples/config.star).

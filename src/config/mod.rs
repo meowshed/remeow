@@ -445,6 +445,26 @@ impl Default for Builder {
     }
 }
 
+/// Resolve a `./` executable beside the configuration file that declares it.
+fn bundled_executable(source: &Path, name: &str) -> Result<String> {
+    let source = source.canonicalize()?;
+    let root = source
+        .parent()
+        .context("configuration file has no parent")?;
+    let path = root
+        .join(name)
+        .canonicalize()
+        .with_context(|| format!("resolve profile executable {name:?} beside its config"))?;
+    anyhow::ensure!(
+        path.starts_with(root),
+        "profile executable {name:?} escapes its config directory"
+    );
+    path.into_os_string()
+        .into_string()
+        .ok()
+        .context("profile executable path must be UTF-8")
+}
+
 impl Builder {
     fn reserved_theme(id: &str) -> bool {
         Settings::preset(id).is_some()
@@ -465,6 +485,17 @@ impl Builder {
                     *root = trusted_worktree
                         .context("'.' language-server opt-in requires a trusted worktree config")?
                         .to_owned();
+                }
+            }
+        }
+        if let Some(source) = &origin.source {
+            for profile in layer
+                .command_profiles
+                .iter_mut()
+                .filter_map(|entry| entry.value.as_mut())
+            {
+                if profile.argv[0].starts_with("./") {
+                    profile.argv[0] = bundled_executable(source, &profile.argv[0])?;
                 }
             }
         }
