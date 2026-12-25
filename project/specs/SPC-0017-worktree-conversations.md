@@ -82,7 +82,7 @@ commands. The agent's shell runs in the bound worktree.
 
 A provider hook may submit an explicit final response as UTF-8 through
 `comments import-reply --delivery-id ID --event-id TURN --input -`. It
-appears in General as **Unstructured reply**. The store verifies the active
+appears in General as **Imported reply**. The store verifies the active
 binding and accepts one import per event. If a structured response already
 exists for that delivery, the event is recorded without adding a fallback
 message. A replay returns the earlier result for the same event and body.

@@ -27,13 +27,13 @@ const MAX_INPUT_BYTES: u64 = 128 * 1024;
 
 #[derive(Args)]
 pub(crate) struct CommentArgs {
-    /// Address a review session in the current Git worktree.
+    /// Name of the review in this worktree.
     #[arg(long, global = true, default_value = DEFAULT_SESSION)]
     session: String,
-    /// Verify the specific agent binding used by this invocation.
+    /// ID of the agent connection. It has to be the active one.
     #[arg(long, global = true)]
     binding: Option<i64>,
-    /// Read the provider's explicit target observation from a file.
+    /// File that describes the running agent.
     #[arg(long, global = true)]
     observed: Option<PathBuf>,
     /// Print the versioned JSON response.
@@ -45,9 +45,9 @@ pub(crate) struct CommentArgs {
 
 #[derive(Subcommand)]
 enum Action {
-    /// List visible activity across General and published code threads.
+    /// List new messages in the main thread and in the sent threads.
     List(Paging),
-    /// Read one visible thread using its own cursor scope.
+    /// Read one thread, with its own cursor.
     Show {
         #[arg(long, value_parser = thread_id)]
         thread: i64,
@@ -69,7 +69,7 @@ enum Action {
         id: Option<String>,
         #[arg(long, requires = "stdin")]
         reply_to: Option<i64>,
-        /// Reference a delivered chat message or review packet.
+        /// The delivered message or review that this answers.
         #[arg(long, requires = "stdin")]
         delivery_id: Option<String>,
         /// Save a small local image or report. Repeat for multiple paths.
@@ -78,15 +78,15 @@ enum Action {
         /// Reference a local output or an HTTPS or loopback HTTP address.
         #[arg(long = "artifact")]
         artifacts: Vec<String>,
-        /// Bind attached evidence to a specific retained checkpoint.
+        /// The checkpoint that the attached files belong to.
         #[arg(long)]
         artifact_checkpoint: Option<i64>,
     },
-    /// Read one chat delivery by its exact ID without advancing a cursor.
+    /// Read one delivered message by its ID. The cursor stays.
     Delivery { delivery_id: String },
-    /// Acknowledge one queued conversation message.
+    /// Confirm that one message was received.
     Ack { delivery_id: String },
-    /// Import a bounded provider completion when a turn has no structured reply.
+    /// Import the last answer of an agent that posted no reply.
     ImportReply {
         #[arg(long)]
         delivery_id: String,
@@ -95,7 +95,7 @@ enum Action {
         #[arg(long, default_value = "-")]
         input: PathBuf,
     },
-    /// Persist a consumed cursor for an independent agent reader.
+    /// Save how far a reader has read.
     Checkpoint {
         #[arg(long)]
         consumer: String,
@@ -113,7 +113,7 @@ struct Paging {
     /// Return only events after this cursor.
     #[arg(long, conflicts_with = "latest")]
     after: Option<String>,
-    /// Resume this reader's saved checkpoint if no explicit cursor is provided.
+    /// Go on where this reader stopped.
     #[arg(long)]
     consumer: Option<String>,
     /// Return the current cursor without replaying the earlier events.
@@ -405,7 +405,7 @@ fn output(response: Response, json: bool) -> Result<()> {
                         for artifact in artifacts {
                             writeln!(
                                 stdout,
-                                "  artifact #{} · {} · {}",
+                                "  file #{} · {} · {}",
                                 artifact.id,
                                 artifact.media().label(),
                                 display_text(artifact.name())
@@ -435,9 +435,9 @@ fn output(response: Response, json: bool) -> Result<()> {
         Response::Source { source_version } => writeln!(stdout, "{source_version}")?,
         Response::Delivery { message, receipt } => {
             let state = if receipt.acknowledged {
-                "Acknowledged"
+                "Received"
             } else {
-                "Pending"
+                "Not received yet"
             };
             writeln!(
                 stdout,
@@ -446,14 +446,12 @@ fn output(response: Response, json: bool) -> Result<()> {
             )?;
             writeln!(stdout, "{}", display_text(&message.body))?;
         }
-        Response::Acknowledged { receipt } => {
-            writeln!(stdout, "Acknowledged {}", receipt.delivery_id)?
-        }
+        Response::Acknowledged { receipt } => writeln!(stdout, "Received {}", receipt.delivery_id)?,
         Response::Imported { reply } => {
             if let Some(message) = reply.message_id {
-                writeln!(stdout, "Unstructured reply {message}")?;
+                writeln!(stdout, "Imported reply {message}")?;
             } else {
-                writeln!(stdout, "Structured reply already recorded")?;
+                writeln!(stdout, "The agent already replied")?;
             }
         }
     }

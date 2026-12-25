@@ -21,15 +21,15 @@ Commands:
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-vcs <BACKEND>           Select a repository backend. Auto prefers Jujutsu in a colocated worktree [env: REMEOW_VCS=] [default: auto]
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SH COMMANDS
@@ -44,14 +44,14 @@ Arguments:
 
 Options:
       \-\-approve <APPROVE>       Apply the approval token printed by a previous inspection
-      \-\-view <VIEW>             Name an independent persistent reviewer view
+      \-\-view <VIEW>             Name of the view. Each one keeps its own place
       \-\-config <CONFIG>         Path to a user config.star file
-      \-\-directory <DIRECTORY>   Open PATH explicitly as a filesystem review workspace
-      \-\-workspace <WORKSPACE>   Select a Git worktree explicitly for this invocation
+      \-\-directory <DIRECTORY>   Open PATH as a folder without Git
+      \-\-workspace <WORKSPACE>   Open this worktree
       \-\-trust\-workspace\-config  Load .remeow/config.star from this invocation's worktree
       \-\-leader <LEADER>         Override the configured Leader key
       \-\-keys <SET>              Choose the key set: vim or classic
-      \-\-no\-mouse                Keep terminal mouse capture disabled
+      \-\-no\-mouse                Do not use the mouse
   \-h, \-\-help                    Print help
 .fi
 .SH FILES
