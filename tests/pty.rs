@@ -6575,6 +6575,106 @@ fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Resu
 }
 
 #[test]
+fn a_chosen_scheme_and_mouse_setting_survive_a_restart() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("one.txt"), "one\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let open = |config: &str| {
+        let path = area.path().join("choices.star");
+        fs::write(&path, format!("settings = config({config})"))?;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .arg("--config")
+            .arg(&path);
+        Pty::spawn_with_color(&mut command, false, Some("truecolor"))
+    };
+    // The background of Nord, and the switch that turns mouse reports on.
+    let nord = b"48;2;46;52;64";
+    let mouse = b"\x1b[?1000h";
+
+    let mut first = open("")?;
+    first.expect_workspace_ready("No changed files")?;
+    assert!(position(&first.output, nord).is_none());
+    assert!(position(&first.output, mouse).is_some());
+    first.send(b":theme nord\r")?;
+    first.expect_visible("Color scheme nord. Saved for the next start.")?;
+    first.expect(nord, 0)?;
+    first.send(b":mouse_toggle\r")?;
+    first.expect_visible("Mouse off. Saved for the next start.")?;
+    first.send(b"\x03\x03")?;
+    first.finish(true)?;
+    first.restored()?;
+
+    let mut second = open("")?;
+    second.expect_workspace_ready("No changed files")?;
+    second.expect(nord, 0)?;
+    assert!(position(&second.output, mouse).is_none());
+    second.send(b"\x03\x03")?;
+    second.finish(true)?;
+    second.restored()?;
+
+    let mut third = open(r#"theme = theme(scheme = "dracula"), mouse_capture = True"#)?;
+    third.expect_workspace_ready("No changed files")?;
+    assert!(position(&third.output, nord).is_none());
+    assert!(position(&third.output, mouse).is_some());
+    third.send(b":theme nord\r")?;
+    third.expect_visible("Color scheme nord until you quit.")?;
+    third.expect(nord, 0)?;
+    third.send(b"\x03\x03")?;
+    third.finish(true)?;
+    third.restored()
+}
+
+#[test]
+fn a_scheme_pair_asks_the_terminal_once_and_ignores_a_late_answer() -> io::Result<()> {
+    let config = r#"theme = theme(dark = "nord", light = "catppuccin-latte")"#;
+    let question = b"\x1b]11;?";
+    let open = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        let area = tempfile::tempdir()?;
+        let path = area.path().join("pair.star");
+        fs::write(&path, format!("settings = config({config})"))?;
+        command.arg("--config").arg(&path);
+        let mut terminal = Pty::spawn_with_color(&mut command, false, Some("truecolor"))?;
+        terminal.expect(question, 0)?;
+        Ok::<_, io::Error>((area, terminal))
+    };
+    let (_light, mut terminal) = open()?;
+    terminal.send(b"\x1b]11;rgb:ffff/ffff/ffff\x1b\\\x1b[?62;c")?;
+    terminal.expect(b"48;2;239;241;245", 0)?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()?;
+
+    // Without an answer in time the terminal keeps its colors. The answer that
+    // comes later must not run commands.
+    let (_late, mut terminal) = open()?;
+    terminal.expect(b"\x1b[?1000h", 0)?;
+    terminal.send(b"\x1b]11;rgb:0000/0000/0000\x1b\\")?;
+    terminal.send(b":theme dark\r")?;
+    terminal.expect_visible("Color scheme dark until you quit.")?;
+    assert_eq!(
+        terminal
+            .output
+            .windows(question.len())
+            .filter(|bytes| bytes == question)
+            .count(),
+        1
+    );
+    assert!(position(&terminal.output, b"48;2;46;52;64").is_none());
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");

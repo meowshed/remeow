@@ -524,6 +524,9 @@ pub(crate) fn contrast(a: Color, b: Color) -> Option<f64> {
 #[serde(default, deny_unknown_fields)]
 pub(super) struct ThemePatch {
     pub scheme: Option<String>,
+    dark: Option<String>,
+    light: Option<String>,
+    pub transparent: Option<bool>,
     pub preset: Option<ThemePreset>,
     pub nerd_fonts: Option<bool>,
     pub border_style: Option<BorderStyle>,
@@ -539,10 +542,30 @@ impl ThemePatch {
             self.scheme.is_none() || self.preset.is_none(),
             "theme scheme and preset are mutually exclusive"
         );
+        ensure!(
+            self.dark.is_some() == self.light.is_some(),
+            "theme dark and light need each other"
+        );
+        ensure!(
+            self.dark.is_none() || (self.scheme.is_none() && self.preset.is_none()),
+            "theme dark and light replace scheme and preset"
+        );
         if let Some(style) = &self.border_style {
             style.validate()?;
         }
         Ok(())
+    }
+
+    /// Whether this layer selects a scheme, a pair or a preset.
+    pub(super) fn selects(&self) -> bool {
+        self.scheme.is_some() || self.preset.is_some() || self.dark.is_some()
+    }
+
+    pub(super) fn pair(&self) -> Option<ThemePair> {
+        Some(ThemePair {
+            dark: self.dark.clone()?,
+            light: self.light.clone()?,
+        })
     }
 
     pub(super) fn roles(&self) -> impl Iterator<Item = ThemeRole> + '_ {
@@ -553,6 +576,9 @@ impl ThemePatch {
     pub(super) fn apply(self, theme: &mut Theme) {
         if let Some(preset) = self.preset {
             theme.apply_preset(preset);
+        }
+        if let Some(value) = self.transparent {
+            theme.transparent = value;
         }
         if let Some(value) = self.color_mode {
             theme.color_mode = value;
@@ -608,9 +634,22 @@ impl ThemeVariant {
     }
 }
 
+/// Roles that the configuration sets on top of a scheme.
+pub(super) struct Overrides(BTreeMap<ThemeRole, Choice>);
+
+/// The schemes for a dark and for a light terminal.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ThemePair {
+    pub dark: String,
+    pub light: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Theme {
     pub scheme: Option<String>,
+    pub pair: Option<ThemePair>,
+    /// Leave the background to the terminal.
+    pub transparent: bool,
     pub preset: ThemePreset,
     pub nerd_fonts: bool,
     pub border_style: BorderStyle,
@@ -625,6 +664,8 @@ impl Default for Theme {
     fn default() -> Self {
         let mut theme = Self {
             scheme: None,
+            pair: None,
+            transparent: false,
             preset: ThemePreset::Adaptive,
             nerd_fonts: false,
             border_style: BorderStyle::default(),
@@ -640,6 +681,14 @@ impl Default for Theme {
 }
 
 impl Theme {
+    pub(super) fn take_overrides(&mut self) -> Overrides {
+        Overrides(std::mem::take(&mut self.choices))
+    }
+
+    pub(super) fn add_overrides(&mut self, overrides: Overrides) {
+        self.choices.extend(overrides.0);
+    }
+
     pub fn colors_enabled(&self, no_color: bool, dumb_terminal: bool) -> bool {
         match self.color_mode {
             ColorMode::Always => true,
@@ -684,12 +733,27 @@ impl Theme {
         }
         let looks = resolver.looks;
         self.looks = array::from_fn(|index| looks[index].unwrap_or_default());
+        if self.transparent {
+            // Mixes above still use the color of the scheme for their contrast.
+            let base = self.look(ThemeRole::Background).background;
+            for role in [
+                ThemeRole::Background,
+                ThemeRole::FloatBackground,
+                ThemeRole::BarBackground,
+            ] {
+                let look = &mut self.looks[role as usize];
+                if look.background == base {
+                    look.background = Some(ThemeColor::RESET);
+                }
+            }
+        }
         Ok(())
     }
 
     pub(crate) fn apply_preset(&mut self, preset: ThemePreset) {
         self.preset = preset;
         self.scheme = None;
+        self.pair = None;
         self.choices.clear();
         let palette = match preset {
             ThemePreset::Adaptive | ThemePreset::Monochrome => None,

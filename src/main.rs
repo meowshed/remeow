@@ -174,7 +174,7 @@ async fn main() -> ExitCode {
         trust_workspace_config: cli.trust_workspace_config,
         leader: cli.leader,
         keys: cli.keys,
-        remembered_keys: remeow::config::KeySet::remembered(),
+        remembered: remeow::config::Remembered::load(),
         no_mouse: cli.no_mouse,
     };
     let result = match cli.command {
