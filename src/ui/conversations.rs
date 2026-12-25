@@ -609,7 +609,7 @@ fn anchor_lines(
         }
     }
     lines.push(Line::raw(format!(
-        ":thread_reattach {} moves the thread to the selected lines",
+        ":thread_move {} moves the thread to the selected lines",
         thread.id
     )));
 }

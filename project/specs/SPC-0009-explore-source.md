@@ -42,7 +42,7 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
   an older entry starts a new branch of history. A worktree switch resets
   the jump history.
 - `p` toggles a whole-file pin in Normal mode. `V` starts a linewise
-  selection and `p` toggles a pin for those lines. Leader `p` or `:basket`
+  selection and `p` toggles a pin for those lines. Leader `p` or `:pinned`
   opens the saved basket. Use `j/k` to select, Enter to open an active pin,
   and `x` to remove it. Pins survive a restart and stay isolated by worktree.
 - `:open_editor` opens the current source location in `VISUAL`, `EDITOR`, or `vi`

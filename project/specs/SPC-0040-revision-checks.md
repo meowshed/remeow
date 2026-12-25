@@ -31,7 +31,7 @@ file matches the checked source bytes.
 Check evidence records the checked input separately from the review base,
 tracked edits, and untracked files. A clean working file does not cause
 an earlier check to be relabeled as executing against HEAD. The workspace
-tree and dashboard can display the latest cached check result with its
+tree and start page can display the latest cached check result with its
 endpoint. Dashboard widgets can read it through the `status` input.
 
 ## Boundary

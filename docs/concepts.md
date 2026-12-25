@@ -15,14 +15,14 @@ from you, the agent or another process. A snapshot identifies the changed
 bytes and iteration boundary; agent attribution requires separate evidence.
 Ignore rules, scope limits and unsupported files are shown as separate
 coverage information. A stale indicator calls for a refresh before mutation
-or another review outcome.
+or another answer to a review.
 
 ## Review decisions
 
-A reviewed hunk or file records inspected source bytes. A newly modified
-accepted hunk requires another decision. A thread can be open or resolved
+A reviewed change or file records inspected source bytes. A newly modified
+accepted change requires another decision. A thread can be open or resolved
 independently of that approval. Staging is a separate Git operation; an
-outcome records a local review round and does not commit or push.
+answer is recorded locally and does not commit or push.
 
 Risk labels are explainable hints derived from available source evidence.
 A clean structural summary provides no guarantee of correctness. Expand

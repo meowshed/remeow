@@ -475,7 +475,7 @@ mod tests {
         let mut log = Log::default();
         log.observe(
             vec![
-                (Source::Language, "LSP failed".into()),
+                (Source::Language, "The language server failed".into()),
                 (Source::Config, "Config rejected".into()),
             ],
             1,

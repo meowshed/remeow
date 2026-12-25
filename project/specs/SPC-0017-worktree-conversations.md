@@ -57,11 +57,11 @@ reveals folded source. The main thread remains available through Leader `t`.
 With threads of one line, Tab shows all threads.
 
 `K` shows the selected thread's original excerpt and candidate locations.
-Enter inspects a current-source candidate, and `:thread_reattach ID` captures
+Enter inspects a current-source candidate, and `:thread_move ID` captures
 the selected source range for explicit confirmation. `d` in a code
 thread marks it done or opens it again. Alt-t reattaches to the source caret.
-The named commands `:thread_source ID`, `:thread_anchor ID`,
-`:thread_resolve ID` and `:thread_reattach ID` also accept the stable ID.
+The named commands `:thread_source ID`, `:thread_place ID`,
+`:thread_done ID` and `:thread_move ID` also accept the stable ID.
 Original evidence and message history remain available after reattachment.
 
 The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.

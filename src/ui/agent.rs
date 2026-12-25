@@ -225,7 +225,9 @@ pub(super) fn draw(
                 )));
             }
             if adapters.is_empty() {
-                rows.push(row("No adapter can look for sessions. See :integrations."));
+                rows.push(row(
+                    "No agent in the settings can be looked for. See :agent_setup.",
+                ));
             }
             let head = rows.len();
             let capacity = usize::from(area.height.saturating_sub(4))
@@ -333,7 +335,9 @@ fn draw_start(
     let mut rows = notice(app, app.launch_notice.as_ref(), width);
     rows.extend(notice(app, app.composer_notice.as_ref(), width));
     let Some(choice) = form.choice() else {
-        rows.push(row("No adapter can start an agent. See :integrations."));
+        rows.push(row(
+            "No agent in the settings can be started. See :agent_setup.",
+        ));
         let mut keys = plain("u", "Use a running agent…", KeyCode::Char('u'));
         keys.extend(plain("Esc", "Close", KeyCode::Esc));
         window(frame, app, "Start an agent", rows, &keys, area, hits);

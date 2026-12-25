@@ -204,7 +204,7 @@ fields are typed and invalid settings return source diagnostics. Use
 | `command_profile`, `adapter`                                     | [Delivery contract, typed parameters and process profiles](../project/specs/SPC-0007-delivery-adapters.md)                                                                                                                           |
 | Agent lifecycle, editor, host                                    | [Agent lifecycle](../project/specs/SPC-0018-agent-integration-lifecycle.md), [editor destinations](../project/specs/SPC-0020-editor-destinations.md), [multiplexer profiles](../project/specs/SPC-0032-local-multiplexer-presets.md) |
 | Backend and trackers                                             | [Starlark VCS profiles](../project/specs/SPC-0044-starlark-vcs.md), [GitHub and worktree tracker](../project/specs/SPC-0033-worktree-issues.md)                                                                                      |
-| Dashboard                                                        | [Profiles and widgets](../project/specs/SPC-0038-workspace-dashboard.md)                                                                                                                                                             |
+| Start page                                                       | [Profiles and widgets](../project/specs/SPC-0038-workspace-dashboard.md)                                                                                                                                                             |
 | Risk and source rendering                                        | [Risk evidence](../project/specs/SPC-0030-risk-evidence.md), [review panes](../project/specs/SPC-0025-review-panes.md), [accessible themes](../project/specs/SPC-0057-accessible-review.md)                                          |
 
 Relative `load()` paths are resolved beneath their defining config source
@@ -282,8 +282,8 @@ return value and approval preview.
 | `agent_defaults`                     | `adapter`, `agent`, `model`, `worktree_base`, `worktree_prefix`, `worktree_directory`                                             |
 | `editor`                             | `module`, `entry` (defaults to `open_editor`), `profiles`                                                                         |
 | `backend(id, ...)`                   | `module`, `marker`, `auto_discover`, `absent_metadata`, `profiles`                                                                |
-| `dashboard`                          | `startup`, `profile`, `profiles`; each slot has `widget`, `rows`, `visible`, `hide_empty`, `default_action`                       |
-| `dashboard_widget(id, ...)`          | `title`, `module`, `inputs`                                                                                                       |
+| `start_page`                         | `startup`, `profile`, `profiles`; each slot has `widget`, `rows`, `visible`, `hide_empty`, `default_action`                       |
+| `start_page_widget(id, ...)`         | `title`, `module`, `inputs`                                                                                                       |
 
 Command-profile `purpose` accepts `delivery`, `discover`, `launch`,
 `editor`, `focus`, `wake`, `vcs_read`, `tracker_read`, `check_read` and

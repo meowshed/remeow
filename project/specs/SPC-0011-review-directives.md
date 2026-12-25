@@ -55,14 +55,14 @@ source defers that retirement.
   hunk, the selection or the file with "Revert this change." ReMeow does not
   change the file.
 
-- `Space t` or `:directives` lists every directive and draft with the
+- `Space t` or `:comments` lists every directive and draft with the
   [threads](SPC-0017-worktree-conversations.md). A directive that was not sent
   opens for editing. A sent one opens its thread, where Tab offers **Edit the
   comment** and **Move to the cursor line**. `d` marks it done or opens it again.
   Named commands take an explicit directive ID, with argument completion. The
   list and the anchors stay available after restart.
-- Use `:directive_thread ID` to open the evidence of a directive's
-  [thread](SPC-0013-review-threads.md). `:directive_reattach ID` moves the
+- Use `:comment_history ID` to open the evidence of a directive's
+  [thread](SPC-0013-review-threads.md). `:comment_move ID` moves the
   directive to the selected lines.
 - The source range can follow a unique exact excerpt after line shifts or a
   backend-identified rename. Multiple candidates require unique context

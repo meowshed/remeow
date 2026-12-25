@@ -63,7 +63,7 @@ pub(crate) enum Sort {
 impl Sort {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Server => "LSP order",
+            Self::Server => "server order",
             Self::Name => "name",
             Self::File => "file",
         }

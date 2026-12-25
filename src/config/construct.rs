@@ -58,8 +58,8 @@ struct LayerFields {
     agent_defaults: Option<super::schema::AgentDefaults>,
     editor: Option<Json>,
     backends: Vec<Json>,
-    dashboard: Option<super::dashboard::DashboardPatch>,
-    dashboard_widgets: Vec<Json>,
+    start_page: Option<super::dashboard::DashboardPatch>,
+    start_page_widgets: Vec<Json>,
 }
 
 #[starlark_module]
@@ -178,12 +178,12 @@ pub(super) fn constructors(builder: &mut GlobalsBuilder) {
         Ok(tag(heap, "editor", fields))
     }
 
-    fn dashboard_widget<'v>(
+    fn start_page_widget<'v>(
         #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
         heap: Heap<'v>,
     ) -> anyhow::Result<Value<'v>> {
         declaration(json_fields(&fields)?, super::dashboard::Widget::validate)?;
-        Ok(tag(heap, "dashboard_widget", fields))
+        Ok(tag(heap, "start_page_widget", fields))
     }
 
     fn backend<'v>(
@@ -413,18 +413,18 @@ fn decode_layer(value: Json) -> Result<Layer> {
     if let Some(risk) = &raw.risk {
         risk.validate()?;
     }
-    if let Some(dashboard) = &raw.dashboard {
+    if let Some(dashboard) = &raw.start_page {
         dashboard.validate()?;
     }
-    let dashboard_widgets: Vec<Declaration<super::dashboard::Widget>> = declarations(
-        raw.dashboard_widgets,
-        "dashboard_widget",
+    let start_page_widgets: Vec<Declaration<super::dashboard::Widget>> = declarations(
+        raw.start_page_widgets,
+        "start_page_widget",
         super::dashboard::Widget::validate,
     )?;
-    for widget in &dashboard_widgets {
+    for widget in &start_page_widgets {
         ensure!(
             !super::dashboard::BUILT_INS.contains(&widget.id.as_str()),
-            "dashboard widget ID {:?} is reserved",
+            "start page widget ID {:?} is reserved",
             widget.id
         );
     }
@@ -440,8 +440,8 @@ fn decode_layer(value: Json) -> Result<Layer> {
     }
     Ok(Layer {
         themes: declarations(raw.themes, "theme_variant", ThemeVariant::validate)?,
-        dashboard: raw.dashboard,
-        dashboard_widgets,
+        start_page: raw.start_page,
+        start_page_widgets,
         risk: raw.risk,
         reading: raw.reading,
         todo_markers: raw.todo_markers,

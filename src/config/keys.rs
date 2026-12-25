@@ -321,7 +321,7 @@ pub enum Command {
 impl Command {
     const ALL: &[(Self, &str, &str)] = &[
         (Self::Close, "close", "Close pane or quit"),
-        (Self::Help, "help", "Search actions and key bindings"),
+        (Self::Help, "help", "Search actions and keys"),
         (
             Self::HelpSelect,
             "help_select",
@@ -365,7 +365,7 @@ impl Command {
             "Compare merge base to a target revision",
         ),
         (Self::HistoryReturn, "compare_live", "Return to live review"),
-        (Self::ReviewRound, "review_round", "Record review outcome"),
+        (Self::ReviewRound, "finish_review", "Finish the review"),
         (Self::JumpHistory, "jumps", "Search jump history and marks"),
         (Self::SetJumpMark, "mark", "Save named source mark"),
         (Self::JumpMark, "jump_mark", "Open named source mark"),
@@ -377,9 +377,13 @@ impl Command {
         (
             Self::ForgetLaunch,
             "forget_launch",
-            "Clear inspected interrupted launch",
+            "Forget the interrupted start of an agent",
         ),
-        (Self::RoundVerdict, "round_verdict", "Choose review outcome"),
+        (
+            Self::RoundVerdict,
+            "finish_answer",
+            "Choose the answer: approve or ask for changes",
+        ),
         (
             Self::HistoryRow,
             "history_row",
@@ -398,7 +402,7 @@ impl Command {
         (
             Self::CompareAgainst,
             "compare_against",
-            "Choose comparison endpoint",
+            "Choose what to compare with",
         ),
         (
             Self::CreateCheckpoint,
@@ -408,7 +412,7 @@ impl Command {
         (
             Self::UseCheckpoint,
             "use_checkpoint",
-            "Open Git base or a saved checkpoint",
+            "Compare with the base or a checkpoint",
         ),
         (Self::JumpForward, "jump_forward", "Jump forward"),
         (Self::Refresh, "refresh", "Refresh comparison"),
@@ -417,18 +421,26 @@ impl Command {
         (Self::ThemeSelect, "theme", "Select a color scheme by ID"),
         (Self::ThemeRow, "theme_row", "Preview a color scheme row"),
         (Self::NeedsYou, "needs_you", "See which worktrees need you"),
-        (Self::Dashboard, "dashboard", "Open or close the dashboard"),
+        (
+            Self::Dashboard,
+            "start_page",
+            "Open or close the start page",
+        ),
         (
             Self::DashboardProfile,
-            "dashboard_profile",
-            "Choose a dashboard profile",
+            "start_page_profile",
+            "Choose a start page",
         ),
         (
             Self::DashboardRefresh,
-            "dashboard_refresh",
-            "Refresh dashboard widgets",
+            "start_page_refresh",
+            "Read the start page again",
         ),
-        (Self::DashboardRow, "dashboard_row", "Open a dashboard row"),
+        (
+            Self::DashboardRow,
+            "start_page_row",
+            "Open a row of the start page",
+        ),
         (
             Self::VisualCharacter,
             "visual_character",
@@ -439,7 +451,11 @@ impl Command {
             "visual_block",
             "Select rectangular block",
         ),
-        (Self::VisualSwap, "visual_swap", "Swap selection endpoints"),
+        (
+            Self::VisualSwap,
+            "visual_swap",
+            "Go to the other end of the selection",
+        ),
         (Self::VisualYank, "visual_yank", "Yank selected text"),
         (Self::CopyLine, "copy_line", "Copy the line"),
         (Self::SelectLeft, "select_left", "Extend selection left"),
@@ -592,20 +608,16 @@ impl Command {
             "outer_function",
             "Select the function or section",
         ),
-        (
-            Self::InnerHunk,
-            "inner_hunk",
-            "Select the changed lines of the hunk",
-        ),
+        (Self::InnerHunk, "inner_change", "Select the changed lines"),
         (
             Self::OuterHunk,
-            "outer_hunk",
-            "Select the hunk with its context",
+            "outer_change",
+            "Select the change with the lines around it",
         ),
         (
             Self::ReviewProjection,
-            "review_projection",
-            "Switch unified and side-by-side review",
+            "side_by_side",
+            "Show the versions side by side or not",
         ),
         (Self::ReadingWrap, "reading_wrap", "Toggle source soft wrap"),
         (
@@ -626,17 +638,17 @@ impl Command {
         (
             Self::ReadingRecenter,
             "reading_recenter",
-            "Center source viewport",
+            "Put the current line in the middle",
         ),
         (
             Self::ReadingScrollUp,
             "reading_scroll_up",
-            "Scroll source viewport up",
+            "Scroll the source up",
         ),
         (
             Self::ReadingScrollDown,
             "reading_scroll_down",
-            "Scroll source viewport down",
+            "Scroll the source down",
         ),
         (
             Self::ReviewGapExpand,
@@ -658,16 +670,12 @@ impl Command {
             "review_source",
             "Inspect full source at review position",
         ),
-        (
-            Self::ReviewInfo,
-            "review_info",
-            "Inspect workspace and comparison endpoints",
-        ),
-        (Self::Activity, "activity", "Messages"),
-        (Self::ActivitySelect, "activity_select", "Choose a message"),
+        (Self::ReviewInfo, "comparison", "Show what is compared"),
+        (Self::Activity, "messages", "Messages"),
+        (Self::ActivitySelect, "message_row", "Choose a message"),
         (
             Self::ActivityAcknowledge,
-            "activity_acknowledge",
+            "message_remove",
             "Remove the message",
         ),
         (
@@ -690,14 +698,14 @@ impl Command {
         (Self::ReviewLast, "review_last", "Go to last review row"),
         (
             Self::ReviewPreviousHunk,
-            "review_previous_hunk",
-            "Previous hunk",
+            "review_previous_change",
+            "Previous change",
         ),
-        (Self::ReviewNextHunk, "review_next_hunk", "Next hunk"),
+        (Self::ReviewNextHunk, "review_next_change", "Next change"),
         (
             Self::ReviewPreviousUnreviewed,
             "review_previous_unreviewed",
-            "Previous unreviewed hunk",
+            "Previous unreviewed change",
         ),
         (
             Self::ReviewPreviousUnreviewedFile,
@@ -712,7 +720,7 @@ impl Command {
         (
             Self::ReviewNextUnreviewed,
             "review_next_unreviewed",
-            "Next unreviewed hunk",
+            "Next unreviewed change",
         ),
         (
             Self::ReviewFileScope,
@@ -732,13 +740,13 @@ impl Command {
         ),
         (
             Self::ReviewAcceptHunk,
-            "review_accept_hunk",
-            "Accept current hunk",
+            "review_accept_change",
+            "Accept the change",
         ),
         (
             Self::ReviewAcceptFile,
             "review_accept_file",
-            "Accept current file",
+            "Accept the file",
         ),
         (Self::Quit, "quit", "Quit"),
         (Self::Cancel, "cancel", "Cancel innermost interaction"),
@@ -746,38 +754,26 @@ impl Command {
         (Self::Worktrees, "worktrees", "Find a worktree"),
         (
             Self::WorkspaceTree,
-            "workspace_tree",
-            "Show the worktree session tree",
+            "layout",
+            "Show the worktrees of this layout",
         ),
-        (
-            Self::WorkspaceSessions,
-            "workspace_sessions",
-            "Choose a saved workspace session",
-        ),
-        (
-            Self::SaveWorkspace,
-            "save_workspace",
-            "Save the current workspace session",
-        ),
-        (
-            Self::ResumeWorkspace,
-            "resume_workspace",
-            "Resume a saved workspace session",
-        ),
+        (Self::WorkspaceSessions, "layouts", "Choose a saved layout"),
+        (Self::SaveWorkspace, "save_layout", "Save the layout"),
+        (Self::ResumeWorkspace, "open_layout", "Open a saved layout"),
         (
             Self::WorkspaceAttach,
-            "workspace_attach",
-            "Attach and open a Git worktree",
+            "layout_add",
+            "Open a worktree and add it to the layout",
         ),
         (
             Self::WorkspaceDetach,
-            "workspace_detach",
-            "Detach the selected worktree",
+            "layout_remove",
+            "Remove the worktree from the layout",
         ),
         (
             Self::WorkspaceSessionRow,
-            "workspace_session_row",
-            "Choose a session tree row",
+            "layout_row",
+            "Choose a row of the layout",
         ),
         (
             Self::PreviousWorktree,
@@ -809,9 +805,13 @@ impl Command {
         (
             Self::NewTaskWorktree,
             "new_task_worktree",
-            "Create worktree and send task",
+            "New worktree with a task",
         ),
-        (Self::SendAgentTask, "send_agent_task", "Send agent task"),
+        (
+            Self::SendAgentTask,
+            "send_agent_task",
+            "Give the agent a task",
+        ),
         (
             Self::WorktreeField,
             "worktree_field",
@@ -823,31 +823,27 @@ impl Command {
             "agent_connect",
             "Connect or change agent",
         ),
-        (Self::AgentStatus, "agent_status", "Show worktree agent"),
+        (Self::AgentStatus, "agent_status", "Show the agent"),
         (
             Self::NewAgent,
             "new_agent",
-            "Start new agent in this checkout",
+            "Start an agent in this worktree",
         ),
         (
             Self::ChooseAgent,
             "choose_agent",
             "Preview a listed agent and model",
         ),
-        (
-            Self::Integrations,
-            "integrations",
-            "List agent integrations",
-        ),
+        (Self::Integrations, "agent_setup", "Show the agent setup"),
         (
             Self::ThreadAnchor,
-            "thread_anchor",
-            "Inspect thread anchor and candidates",
+            "thread_place",
+            "Show where a thread belongs",
         ),
         (
             Self::ThreadCandidate,
-            "thread_candidate",
-            "Inspect a candidate source location",
+            "thread_next_place",
+            "Show the next possible place",
         ),
         (
             Self::OpenAgentTerminal,
@@ -866,11 +862,7 @@ impl Command {
             "review_range",
             "Select a source line range",
         ),
-        (
-            Self::ReviewScroll,
-            "review_scroll",
-            "Scroll the review viewport",
-        ),
+        (Self::ReviewScroll, "review_scroll", "Scroll the review"),
         (Self::ResizeSidebar, "resize_sidebar", "Set sidebar width"),
         (Self::ResizeContext, "resize_context", "Set context width"),
         (Self::ResizeDrawer, "resize_drawer", "Set drawer height"),
@@ -963,11 +955,7 @@ impl Command {
             "quickfix_clear",
             "Clear Quickfix results",
         ),
-        (
-            Self::LanguageStart,
-            "lsp_start",
-            "Preview a language server launch",
-        ),
+        (Self::LanguageStart, "lsp_start", "Start a language server"),
         (Self::LanguageStop, "lsp_stop", "Stop language servers"),
         (
             Self::HierarchyCallers,
@@ -1146,58 +1134,58 @@ impl Command {
             "mouse_toggle",
             "Toggle terminal mouse capture",
         ),
-        (Self::Directive, "directive", "Create or edit a directive"),
-        (Self::Directives, "directives", "Open directive checklist"),
+        (
+            Self::Directive,
+            "comment",
+            "Comment on the line or selection",
+        ),
+        (Self::Directives, "comments", "Show the comments"),
         (
             Self::DirectiveResolve,
-            "directive_resolve",
-            "Resolve or reopen a directive",
+            "comment_done",
+            "Mark a comment as done or open",
         ),
         (
             Self::DirectiveReattach,
-            "directive_reattach",
-            "Reattach a directive",
+            "comment_move",
+            "Move a comment to other lines",
         ),
         (
             Self::DirectiveThread,
-            "directive_thread",
-            "Open directive thread",
+            "comment_history",
+            "Show the history of a comment",
         ),
         (
             Self::DirectiveKindNext,
-            "directive_kind_next",
-            "Change directive kind",
+            "comment_kind_next",
+            "Change the kind of comment",
         ),
         (
             Self::ReviewReopen,
             "review_reopen",
             "Reopen the selected review decision",
         ),
-        (Self::Pin, "pin", "Toggle a context pin"),
-        (Self::SwitchMode, "switch_mode", "Switch Review and Explore"),
+        (Self::Pin, "pin", "Pin or unpin the section"),
+        (
+            Self::SwitchMode,
+            "switch_mode",
+            "Switch between the review and whole files",
+        ),
         (
             Self::OpenEditor,
             "open_editor",
             "Open selected source in editor",
         ),
-        (Self::Send, "send", "Preview send to agent"),
-        (Self::Handoffs, "handoffs", "Show queued handoffs"),
-        (Self::References, "references", "Show workflow references"),
-        (
-            Self::Artifacts,
-            "artifacts",
-            "List artifacts in this conversation",
-        ),
-        (Self::Artifact, "artifact", "Inspect a thread artifact"),
-        (
-            Self::ShowReference,
-            "show_reference",
-            "Select a workflow reference",
-        ),
+        (Self::Send, "send", "Send the review"),
+        (Self::Handoffs, "sent_reviews", "Show the sent reviews"),
+        (Self::References, "references", "Show the links"),
+        (Self::Artifacts, "artifacts", "Files in this thread"),
+        (Self::Artifact, "artifact", "Show a file of a thread"),
+        (Self::ShowReference, "show_reference", "Choose a link"),
         (
             Self::SendReferences,
             "send_references",
-            "Toggle workflow references in handoff",
+            "Send the links or not",
         ),
         (Self::Checks, "checks", "Show checks for an exact revision"),
         (Self::CheckRow, "check_row", "Choose a check row"),
@@ -1208,11 +1196,7 @@ impl Command {
             "source_threads",
             "Threads at the source caret",
         ),
-        (
-            Self::ThreadNew,
-            "thread_new",
-            "Create a directive at the source caret",
-        ),
+        (Self::ThreadNew, "thread_new", "Comment on this line"),
         (
             Self::ThreadFilter,
             "thread_filter",
@@ -1241,13 +1225,13 @@ impl Command {
         ),
         (
             Self::ThreadResolve,
-            "thread_resolve",
-            "Resolve or reopen the selected thread",
+            "thread_done",
+            "Mark the thread as done or open",
         ),
         (
             Self::ThreadReattach,
-            "thread_reattach",
-            "Reattach thread at current source selection",
+            "thread_move",
+            "Move the thread to the selected lines",
         ),
         (
             Self::RetryMessage,
@@ -1257,16 +1241,16 @@ impl Command {
         (
             Self::SendPins,
             "send_pins",
-            "Toggle context pins in handoff",
+            "Send the pinned sections or not",
         ),
         (
             Self::SendDirectives,
-            "send_directives",
-            "Toggle directives in handoff",
+            "send_comments",
+            "Send the comments or not",
         ),
         (Self::OpenSource, "open", "Open repository source"),
         (Self::JumpBack, "jump_back", "Jump back"),
-        (Self::Basket, "basket", "Pinned sections"),
+        (Self::Basket, "pinned", "Pinned sections"),
         (Self::Unpin, "unpin", "Unpin the selected section"),
         (
             Self::AskRevert,
@@ -1287,23 +1271,19 @@ impl Command {
         (
             Self::UndoReject,
             "undo_reject",
-            "Inspect local recovery history",
+            "Show changes that can be restored",
         ),
         (
             Self::StageAccepted,
             "stage_accepted",
-            "Preview staging the accepted hunk",
+            "Stage the accepted change",
         ),
         (
             Self::Protect,
             "protect",
             "Protect the selected current source",
         ),
-        (
-            Self::Protections,
-            "protections",
-            "Inspect protected regions",
-        ),
+        (Self::Protections, "protections", "Show the protected code"),
         (
             Self::InspectProtection,
             "protection",
@@ -1317,7 +1297,7 @@ impl Command {
         (
             Self::RestoreRegion,
             "restore_region",
-            "Preview restoration of protected text",
+            "Bring the protected text back",
         ),
         (Self::Unprotect, "unprotect", "Remove a protection"),
         (

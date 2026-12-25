@@ -300,7 +300,7 @@ impl App {
                 true
             }
             Err(error) => {
-                let notice = format!("Agent binding: {error}");
+                let notice = format!("Agent: {error}");
                 if pending && self.return_to_conversation() {
                     self.chat.notice = Some(notice.clone());
                 } else if pending {

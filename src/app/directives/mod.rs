@@ -139,7 +139,8 @@ impl App {
                         });
                     } else {
                         self.modal = None;
-                        self.directives.notice = Some("Review changed; reopen the thread".into());
+                        self.directives.notice =
+                            Some("The files changed. Open the comment again.".into());
                     }
                 }
             }
@@ -653,7 +654,7 @@ impl App {
                 } else {
                     self.reattach_directive = Some((id, version));
                     self.modal = None;
-                    self.directives.notice = Some("Select the new source range and press c".into());
+                    self.directives.notice = Some("Choose the new lines and press c.".into());
                     Update::Redraw
                 }
             }
@@ -696,7 +697,7 @@ impl App {
                     }) if generation == self.repository_version => self.accept(ids, skipped, false),
                     Some(Modal::AcceptSection { .. }) => {
                         self.directives.notice =
-                            Some("Review changed; preview acceptance again".into());
+                            Some("The files changed. Look at the section again.".into());
                         Update::Redraw
                     }
                     Some(Modal::Directives { matching, .. }) => {
@@ -803,8 +804,7 @@ impl App {
                         })
                     });
                 if ids.is_empty() {
-                    self.directives.notice =
-                        Some("Resolve the open Fix directive before accepting".into());
+                    self.directives.notice = Some("An open Fix comment blocks this change.".into());
                     return Some(Update::Redraw);
                 }
                 let selecting = self.mode == super::Mode::Visual;

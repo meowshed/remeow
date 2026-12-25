@@ -130,7 +130,7 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     }
     if app.review.is_empty() && app.review.risk_filter().is_some() {
         lines.push(Line::from(
-            "No risk or open directives in this view · :review_all",
+            "No findings or open comments here · :review_all",
         ));
         return lines;
     }
@@ -881,7 +881,7 @@ mod tests {
         assert!(underlined(&terminal).is_empty());
         assert_eq!(app.review.cursor(), source);
         named(&mut app, "intraline");
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
         let paired = underlined(&terminal);
         assert!(paired.contains("old_name"));
@@ -958,7 +958,7 @@ mod tests {
                 .start,
             file.gap(1).unwrap().current.start + 1
         );
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         assert!(app.review.paired());
         assert_eq!(
             app.review.paired_cursors(app.review.cursor()),
@@ -1009,7 +1009,7 @@ mod tests {
         let mut place = |row| {
             let height = usize::from(app.layout().content(Pane::Main).height);
             app.review.restore_cursor(Cursor { file: 0, row }, height);
-            named(&mut app, "directive");
+            named(&mut app, "comment");
             let screen = render(&app, 100, 25);
             key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
             screen
@@ -1079,7 +1079,7 @@ mod tests {
             text.find("TAIL_MARKER").unwrap()
         );
         app.handle(Event::Resize(98, 18));
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         assert_eq!(
             app.caret_byte(Pane::Main),
             text.find("TAIL_MARKER").unwrap()
@@ -1151,7 +1151,7 @@ mod tests {
         assert!(render(&app, 94, 14).contains("Flash"));
         keys(&mut app, "a");
         assert_eq!(app.caret_byte(Pane::Main), 6);
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         assert_eq!(app.caret_byte(Pane::Main), 6);
     }
 
@@ -1204,7 +1204,7 @@ mod tests {
         keys(&mut app, "]cjj");
         let historical = app.review.cursor();
         assert_eq!(selected(&app), Some("old λ\n"));
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         assert!(app.review.paired());
         assert_eq!(app.review.cursor(), historical);
         let paired = render(&app, 94, 14);
@@ -1221,10 +1221,10 @@ mod tests {
             app.review.source_range(&view.review).unwrap().1,
             Side::Current
         );
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         assert!(!app.review.paired());
         assert_eq!(app.review.cursor(), current);
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         app.handle(Event::Resize(52, 14));
         assert!(render(&app, 52, 14).contains("Review, one column"));
         assert_eq!(app.review.cursor(), current);
@@ -1270,7 +1270,7 @@ mod tests {
             attached: Some(location),
         });
         keys(&mut app, "]cjj");
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         named(&mut app, "toggle_sidebar");
         assert_eq!(app.focus, Pane::Sidebar);
         named(&mut app, "toggle_context");
@@ -1349,7 +1349,7 @@ mod tests {
         assert!(!screen.contains("doc-000"));
         named(&mut app, "risk_resort");
         assert_eq!(app.review.cursor(), cursor);
-        named(&mut app, "review_projection");
+        named(&mut app, "side_by_side");
         assert_eq!(app.review.cursor(), cursor);
         named(&mut app, "review_all");
         assert_eq!(app.review.cursor(), cursor);
@@ -1532,7 +1532,7 @@ mod tests {
         );
         load(&mut app, changes("replaced\n"));
         assert_eq!(app.review.progress().reviewed_hunks, 0);
-        named(&mut app, "activity");
+        named(&mut app, "messages");
         assert!(render(&app, 100, 24).contains("Messages"));
         key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
         assert!(app.modal.is_none());

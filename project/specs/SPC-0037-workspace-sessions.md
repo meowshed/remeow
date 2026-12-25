@@ -10,8 +10,8 @@ states: [REQ-0042]
 
 ## Scope
 
-`:workspace_tree` opens the session tree. `:workspace_sessions` or
-`:workspace_sessions` opens the saved sessions picker. The tree groups
+`:layout` opens the session tree. `:layouts` or
+`:layouts` opens the saved sessions picker. The tree groups
 worktrees visited in the current workspace session by Git project.
 
 ## Boundary
@@ -31,12 +31,12 @@ attach Git worktrees from several projects. The registry holds up to
 
 ## Behaviour
 
-- Use `:save_workspace "Release review"` to save a named workspace
+- Use `:save_layout "Release review"` to save a named workspace
   session. A new name saves a separate session that starts with the
-  current layout. Use `:save_workspace` to update the active saved
+  current layout. Use `:save_layout` to update the active saved
   session or create an unnamed one. Switching saved sessions and
   normal quit persist the active session.
-- Use `:resume_workspace` to resume the last saved workspace session.
+- Use `:open_layout` to resume the last saved workspace session.
   Supply a name or ID to open a particular session. The saved sessions
   picker lists recently used sessions first and opens the selected
   session with Enter or a click.
@@ -47,7 +47,7 @@ attach Git worktrees from several projects. The registry holds up to
   expansion and the open tree are preserved across resume. At narrow
   widths the tree takes the full available width.
 - Visiting or creating a worktree attaches it to the current session.
-  Use `:workspace_attach PATH` within a saved session to attach and
+  Use `:layout_add PATH` within a saved session to attach and
   open another Git checkout. Select an inactive row and press `d` or
   click the detach action to remove its membership.
 - Resume observes the active checkout and restores its review state.

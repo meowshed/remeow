@@ -460,7 +460,7 @@ impl RepositoryScan {
             Err(error) => {
                 directives
                     .notice
-                    .get_or_insert_with(|| format!("Agent binding: {error:#}"));
+                    .get_or_insert_with(|| format!("Agent: {error:#}"));
                 None
             }
         };

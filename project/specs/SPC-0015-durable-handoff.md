@@ -47,7 +47,7 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
   notification for the recorded binding after publication. The form
   says when the agent has to be asked. Without a notification,
   the receipt says that the agent was not notified.
-- Leader `h` or `:handoffs` lists the last 50 sent reviews, newest first. Each
+- Leader `h` or `:sent_reviews` lists the last 50 sent reviews, newest first. Each
   one was **Received**, is **Being read**, is **Waiting**, or was **Not
   delivered**. Whether the agent was told can also be **Unknown**. `v` compares
   with the files at the time of sending.

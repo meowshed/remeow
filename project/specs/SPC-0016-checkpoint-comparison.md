@@ -49,7 +49,7 @@ endpoint. Git's index and branch history have no role in the inventory.
   checkpoint. A sent review also opens its checkpoint.
 - My last review is the one that was sent last, whether the agent confirmed it
   or not.
-- `:review_info` opens **Comparison**: what is compared, the worktree and how
+- `:comparison` opens **Comparison**: what is compared, the worktree and how
   much is reviewed. `i` opens the paths and IDs, and Enter leads to **Compare
   with**.
 - `:checkpoint [NAME]` captures a manual checkpoint. The CLI

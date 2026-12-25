@@ -277,7 +277,7 @@ impl Request {
                                 .as_ref()
                                 .is_some_and(|evidence| evidence.document
                                     == blake3::hash(&content).to_hex().as_str()),
-                            "source changed; refresh and capture the anchor again"
+                            "the code changed; choose the lines again"
                         );
                     }
                     Store::open(&workspace)?.reattach_code_thread(
@@ -288,7 +288,7 @@ impl Request {
                     )
                 })
                 .await??;
-                ("Thread reattached".into(), false)
+                ("The thread was moved.".into(), false)
             }
             Self::Focus {
                 workspace,
@@ -774,7 +774,7 @@ impl App {
         }
         if let Some(directive) = thread.directive_id {
             return self.resolve_directive(&directive).unwrap_or_else(|| {
-                self.conversation_notice("Directive is not loaded".into());
+                self.conversation_notice("The comment is not loaded yet.".into());
                 Update::Redraw
             });
         }
@@ -822,7 +822,7 @@ impl App {
                 .iter()
                 .find(|entry| entry.saved.directive.id == directive)
             else {
-                self.conversation_notice("Directive is not loaded".into());
+                self.conversation_notice("The comment is not loaded yet.".into());
                 return Update::Redraw;
             };
             return Update::Directive(super::directives::Request::Reattach {
@@ -907,7 +907,9 @@ impl App {
             return Update::Redraw;
         };
         let (Some(anchor), Some(path)) = (&thread.attached, &thread.path) else {
-            self.conversation_notice("Thread anchor needs reattachment".into());
+            self.conversation_notice(
+                "The code of this thread changed. Choose its new place first.".into(),
+            );
             return Update::Redraw;
         };
         if !self.anchor_in_comparison(anchor) {
@@ -1214,7 +1216,7 @@ impl App {
                 add("Link issue to worktree", Command::LinkIssue);
             }
             add("New worktree from issue", Command::NewIssueWorktree);
-            add("Start new agent in this checkout", Command::NewAgent);
+            add("Start an agent…", Command::NewAgent);
             add("Send agent task", Command::SendAgentTask);
         } else {
             add("Show code", Command::ThreadSource);

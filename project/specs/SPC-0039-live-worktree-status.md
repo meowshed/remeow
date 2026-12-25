@@ -10,7 +10,7 @@ states: [REQ-0044, REQ-0064]
 
 ## Scope
 
-`:workspace_tree` shows unread replies, unacknowledged deliveries, failed handoffs,
+`:layout` shows unread replies, unacknowledged deliveries, failed handoffs,
 observed agent activity and filesystem changes for attached worktrees.
 Groups summarize unread replies and current attention requests. The
 start page shows the same signals in **Worktrees**. Its **Needs you**
@@ -67,7 +67,7 @@ no provider event. Permission prompts are handled in the agent terminal.
 ## Boundary
 
 A custom widget may declare the `status` input documented under
-[Workspace dashboard](SPC-0038-workspace-dashboard.md). Its value is an
+[Start page](SPC-0038-workspace-dashboard.md). Its value is an
 array of records for active and attached worktrees. A record includes
 `path`, a byte-preserving `id`, a `files` observation and an `inbox`
 observation. Each observation can be null. The inbox carries unread,
@@ -88,7 +88,7 @@ filtered files and hunks, open directives and stale anchors are distinct
 counts. A changed accepted hunk returns to the pending count. Neither
 acceptance nor filtering changes the Git index or resolves threads.
 
-Leader `m` or `:activity` opens **Messages**. The progress figures
+Leader `m` or `:messages` opens **Messages**. The progress figures
 are also a pointer target. It lists complete comparison identity and
 progress, filesystem observation and last path, binding and observed
 activity, pending and failed deliveries, unread replies and the current

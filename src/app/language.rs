@@ -252,7 +252,7 @@ impl App {
                         file.hunks[hunk].current.start as usize,
                         0,
                     ),
-                    Row::Gap(_) => Err("Select a source line in the gap before using LSP"),
+                    Row::Gap(_) => Err("Choose a line first."),
                     _ => from_diff(file, Side::Current, 0, 0),
                 }
             }
@@ -381,7 +381,9 @@ impl App {
         };
         if self.language_client(site.path).is_none() {
             return Some(
-                self.language_notice("Language server unavailable for this source · :lsp_start"),
+                self.language_notice(
+                    "No language server runs for this file. :lsp_start starts one.",
+                ),
             );
         }
         if self.source_line_in(self.focus).is_none() {
@@ -721,7 +723,7 @@ impl App {
             Ok((plan, choice)) if self.plan_current(&plan) => (plan, choice),
             Ok(_) => {
                 return self.language_notice(
-                    "Language-server configuration changed; prepare a new launch",
+                    "The settings of the language server changed. Start it again.",
                 );
             }
             Err(error) => return self.language_notice(error.to_string()),
@@ -781,7 +783,7 @@ impl App {
         if !self.plan_current(&plan) {
             self.modal = None;
             return self
-                .language_notice("Language-server configuration changed; prepare a new launch");
+                .language_notice("The settings of the language server changed. Start it again.");
         }
         self.language.remember = Some((plan, allow));
         self.language.remembering = true;
@@ -792,16 +794,14 @@ impl App {
     pub(crate) fn language_choice_failed(&mut self, error: io::Error) {
         self.language.remembering = false;
         self.modal = None;
-        self.language_notice(format!(
-            "Could not remember language-server choice · {error}"
-        ));
+        self.language_notice(format!("The answer was not saved · {error}"));
     }
 
     fn start_language(&mut self, plan: Box<lsp::Plan>) -> Update {
         self.modal = None;
         if !self.plan_current(&plan) {
             return self
-                .language_notice("Language-server configuration changed; prepare a new launch");
+                .language_notice("The settings of the language server changed. Start it again.");
         }
         if self
             .language
@@ -1002,7 +1002,7 @@ impl App {
         };
         let Some((client, language)) = self.language_client(site.path) else {
             return self
-                .language_notice("Language server unavailable for this source · :lsp_start");
+                .language_notice("No language server runs for this file. :lsp_start starts one.");
         };
         let document = site.document(language, self.settings.reading.semantic_tokens);
         let origin = site.origin(self.repository_version, self.focus);
@@ -1044,7 +1044,7 @@ impl App {
         };
         let Some((client, language)) = self.language_client(site.path) else {
             return self
-                .language_notice("Language server unavailable for this source · :lsp_start");
+                .language_notice("No language server runs for this file. :lsp_start starts one.");
         };
         let document = site.document(language, self.settings.reading.semantic_tokens);
         let origin = site.origin(self.repository_version, self.focus);
@@ -1181,7 +1181,7 @@ impl App {
                 self.language.occurrence_report = None;
                 self.language.occurrence_candidate = None;
                 let label = active.plan.key.id.clone();
-                self.language_notice(format!("LSP ready · {label}"))
+                self.language_notice(format!("Language server ready · {label}"))
             }
             lsp::Event::Error(id, error) => {
                 let Some(active) = self.language.active.get(&id) else {
@@ -1198,7 +1198,7 @@ impl App {
                 }
                 self.language.failed.insert(key, std::time::Instant::now());
                 self.forget_language(id);
-                self.language_notice(format!("LSP stopped · {error}"))
+                self.language_notice(format!("Language server stopped · {error}"))
             }
             lsp::Event::SemanticTokens {
                 client,

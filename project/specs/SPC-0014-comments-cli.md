@@ -54,8 +54,8 @@ printf '%s\n' 'The rule is preserved.' |
   remeow comments --binding 1 --observed agent.json post --thread 2 --id turn-3-reply --stdin --json
 ```
 
-The target may be `general`, `thread` with a numeric `thread`, `directive`
-with a stable `directive` ID, or `code` with a repository-relative `path`,
+The target may be `general`, `thread` with a numeric `thread`, `comment`
+with a stable `comment` ID, or `code` with a repository-relative `path`,
 one-based inclusive `start` and optional `end`, and `source_version`.
 Use `comments source PATH` under the same binding to obtain a working-file
 version. Use `git:<full commit ID>` to refer to source in a known commit.

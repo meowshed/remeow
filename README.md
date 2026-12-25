@@ -16,11 +16,11 @@ being prepared.
 ## The workflow
 
 1. **Explore.** Find files, search text, navigate symbols with LSP, and pin
-   relevant code or specification sections. Leave directives on existing code.
-2. **Handoff.** Send a structured task to an interactive agent. ReMeow captures
+   relevant code or specification sections. Leave comments on existing code.
+2. **Send.** Send a structured task to an interactive agent. ReMeow captures
    a filesystem checkpoint and publishes the selected threads.
 3. **Review.** Read a continuous unified diff, switch to side-by-side when
-   needed, inspect surrounding source, and accept or comment on hunks.
+   needed, inspect surrounding source, and accept or comment on changes.
 4. **Iterate.** Read the agent's replies in the same threads. Compare the next
    filesystem state with the checkpoint, including changes the agent committed.
    Resolve threads after verifying their results.
@@ -64,19 +64,19 @@ Press Space for the menu, `?` for all actions and Enter for the actions on a
 line. The first start asks whether you want Vim or classic keys.
 Arrows and the mouse work with both. `:use_keys vim` and `:use_keys classic` change the answer.
 
-| Action                           | Default key                          |
-| -------------------------------- | ------------------------------------ |
-| Find files / live grep           | `Space f` / `Space /`                |
-| Workspace / document symbols     | `Space s` / `:find_document_symbols` |
-| Definition / references / hover  | `gd` / `gr` / `K`                    |
-| Next or previous hunk            | `]c` / `[c`                          |
-| Next or previous unreviewed hunk | `]u` / `[u`                          |
-| Toggle unified / side-by-side    | `Space b`                            |
-| Accept hunk / file, undo         | `a` / `A`, `u`                       |
-| Directive / pin context          | `c` / `p`                            |
-| Worktree threads                 | `Space t`                            |
-| Send review                      | `S`                                  |
-| Open your editor                 | `:open_editor`                       |
+| Action                             | Default key                          |
+| ---------------------------------- | ------------------------------------ |
+| Find files / live grep             | `Space f` / `Space /`                |
+| Workspace / document symbols       | `Space s` / `:find_document_symbols` |
+| Definition / references / hover    | `gd` / `gr` / `K`                    |
+| Next or previous change            | `]c` / `[c`                          |
+| Next or previous unreviewed change | `]u` / `[u`                          |
+| Toggle unified / side-by-side      | `Space b`                            |
+| Accept change / file, undo         | `a` / `A`, `u`                       |
+| Comment / pin context              | `c` / `p`                            |
+| Worktree threads                   | `Space t`                            |
+| Send review                        | `S`                                  |
+| Open your editor                   | `:open_editor`                       |
 
 See the [complete keymap](docs/keys.md) for motions, visual selection,
 Flash-style jumps, folds, pickers and pane controls.
@@ -92,10 +92,10 @@ Flash-style jumps, folds, pickers and pane controls.
 - Search repository text, changed lines, tracked files, open source panes,
   TODO markers and review threads. Use Tree-sitter for Rust and Markdown
   syntax-aware reading, with LSP semantic tokens where supported.
-- Inspect accepted and unreviewed hunks, review evidence and explicit risk
+- Inspect accepted and unreviewed changes, review evidence and explicit risk
   signals. Reverse patch, stage and other file-changing actions show previews
   and checks before execution.
-- Review Markdown specifications and plans using the same directives,
+- Review Markdown specifications and plans using the same comments,
   context pins and iteration checkpoints as source code.
 
 ## Bring your own agent
@@ -106,7 +106,7 @@ local host and transport adapters. You can connect an existing session or
 launch one from the workspace picker.
 
 Agents use the same local `remeow comments` and handoff CLI contracts as the
-TUI. They can read unread thread messages, reply to individual directives or
+TUI. They can read unread thread messages, reply to individual comments or
 post a question in the worktree's general thread.
 
 Start with the [native OpenCode walkthrough](GETTING_STARTED.md) or inspect

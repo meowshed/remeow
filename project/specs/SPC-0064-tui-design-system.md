@@ -49,6 +49,13 @@ above it, or in the center. The comment editor uses both. Every window made of r
 `window::Window`, which adds the pointer, the clicks and the buttons. Escape in a window that was opened from **Threads**
 returns to the same row there.
 
+## Words
+
+Windows, messages, commands, settings and the user documentation use one word for one thing:
+change, comment, thread, worktree, layout, start page, pinned section, sent review and checkpoint.
+A command has the word in its name, so `:comment` writes a comment and `:sent_reviews` lists
+the sent reviews. JSON, stored data, agent protocols and the headless CLI keep their names.
+
 ## Leaving a popup
 
 A click on `[×]` or outside the popup does the same as

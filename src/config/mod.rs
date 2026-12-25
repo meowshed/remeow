@@ -38,7 +38,7 @@ pub use theme::{Look, Theme, ThemeColor, ThemeRole, ThemeVariant};
 use schema::{Declaration, Layer};
 
 const OVERLAY: &str = ".remeow/config.star";
-pub const KEPT_NOTICE: &str = "Previous configuration kept";
+pub const KEPT_NOTICE: &str = "The settings from before are still used";
 pub const UNTRUSTED_NOTICE: &str =
     ".remeow/config.star is not trusted and was not loaded; review it with remeow config trust";
 
@@ -123,7 +123,7 @@ pub struct Settings {
     pub reading: ReadingPreferences,
     pub todo_markers: Option<Vec<String>>,
     pub dashboard: dashboard::DashboardSettings,
-    pub dashboard_widgets: BTreeMap<String, Entry<dashboard::Widget>>,
+    pub start_page_widgets: BTreeMap<String, Entry<dashboard::Widget>>,
     pub language_servers: BTreeMap<String, Entry<LanguageServer>>,
     pub command_profiles: BTreeMap<String, Entry<CommandProfile>>,
     pub adapters: BTreeMap<String, Entry<Adapter>>,
@@ -821,13 +821,13 @@ impl Builder {
                 self.origin("risk.assertion_drop_min", &origin);
             }
         }
-        if let Some(dashboard) = layer.dashboard {
+        if let Some(dashboard) = layer.start_page {
             dashboard.apply(&mut self.settings.dashboard);
-            self.origin("dashboard", &origin);
+            self.origin("start_page", &origin);
         }
         merge(
-            &mut self.settings.dashboard_widgets,
-            layer.dashboard_widgets,
+            &mut self.settings.start_page_widgets,
+            layer.start_page_widgets,
             &origin,
         );
         merge(
@@ -1140,8 +1140,8 @@ impl Settings {
             "agent_defaults": self.agent_defaults,
             "editor": self.editor.as_ref().map(|editor| editor.origin.clone()),
             "backends": origins(&self.backends),
-            "dashboard": self.dashboard,
-            "dashboard_widgets": origins(&self.dashboard_widgets),
+            "start_page": self.dashboard,
+            "start_page_widgets": origins(&self.start_page_widgets),
             "provenance": self.provenance,
         })
     }

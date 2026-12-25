@@ -74,7 +74,7 @@ navigation failed.
 
 When a directive cannot attach confidently, its saved text and
 discussion stay in the checklist. Open the directive thread with
-`:directive_thread ID` or `Alt-h`. Compare the saved selection with
+`:comment_history ID` or `Alt-h`. Compare the saved selection with
 ranked candidates, including exact text, text between unique saved
 boundaries and matching headings. Tab cycles the candidates. Press
 `Alt-t` to confirm a candidate in current source. ReMeow validates the

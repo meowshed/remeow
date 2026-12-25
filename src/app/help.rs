@@ -457,14 +457,14 @@ impl App {
         let mut actions = Vec::new();
         for (command, label) in [
             (Command::FindFiles, "Find files"),
-            (Command::SearchText, "Search source"),
-            (Command::SwitchMode, "Switch Explore / Review"),
-            (Command::CompareAgainst, "Choose comparison"),
-            (Command::AgentConnect, "Connect agent"),
-            (Command::NewAgent, "Start new agent in this checkout"),
-            (Command::CreateCheckpoint, "Create checkpoint"),
-            (Command::Dashboard, "Workspace and task actions"),
-            (Command::ReviewRound, "Record review outcome"),
+            (Command::SearchText, "Search text"),
+            (Command::SwitchMode, "Whole files or review"),
+            (Command::CompareAgainst, "Compare with…"),
+            (Command::AgentConnect, "Use a running agent"),
+            (Command::NewAgent, "Start an agent"),
+            (Command::CreateCheckpoint, "New checkpoint"),
+            (Command::Dashboard, "Start page"),
+            (Command::ReviewRound, "Finish review"),
         ] {
             let action = Invocation::plain(command);
             if self.action_available(&action) {

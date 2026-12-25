@@ -301,7 +301,7 @@ fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         );
     }
     if lines.is_empty() {
-        lines.push(Line::raw("No open directives"));
+        lines.push(Line::raw("No open comments"));
     }
     lines
 }

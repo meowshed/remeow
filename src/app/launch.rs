@@ -266,9 +266,9 @@ fn prepare(
     {
         ensure!(
             previous.as_ref().map(|binding| binding.id) == attempt.previous,
-            "Binding changed; inspect existing agent before a new launch"
+            "The agent changed. Look at it before starting another."
         );
-        let observation = attempt.target.context("Launch outcome unknown. Inspect or bind the existing agent, or :forget_launch confirm after checking the terminal")?;
+        let observation = attempt.target.context("It is not known whether the agent started. Look at its terminal, then connect it or run :forget_launch confirm")?;
         return Ok(Prepared::Started(Box::new(binding::Preview {
             workspace,
             base,
@@ -747,7 +747,7 @@ impl App {
             with_task,
             other_place: other_place && with_task,
         }))));
-        self.launch_notice = self.repository.as_ref().and_then(|view| view.pending_launch.as_ref()).map(|_| "Launch outcome unknown. Inspect or bind the existing agent, or :forget_launch confirm after checking the terminal".into());
+        self.launch_notice = self.repository.as_ref().and_then(|view| view.pending_launch.as_ref()).map(|_| "It is not known whether the agent started. Look at its terminal, then connect it or run :forget_launch confirm".into());
     }
 
     pub(super) fn cancel_launch(&mut self) -> bool {
