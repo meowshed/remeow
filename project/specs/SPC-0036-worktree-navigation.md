@@ -2,7 +2,7 @@
 id: SPC-0036
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0041]
 ---
 
@@ -12,7 +12,7 @@ states: [REQ-0041]
 
 From Review or Explore, open the Git worktree picker with Leader `v`,
 `:worktrees` or the clickable workspace header. Switch to the most recent
-available worktree other than the current one with Leader `V` or
+available worktree other than the current one with `:previous_worktree` or
 `:previous_worktree`. Both bindings use the command registry.
 
 ## Boundary

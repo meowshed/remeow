@@ -100,6 +100,12 @@ impl Pty {
         } else {
             command.env_remove("COLORTERM");
         }
+        // The fixtures use the letters of the Vim set.
+        if command.get_program() == env!("CARGO_BIN_EXE_remeow")
+            && !command.get_args().any(|argument| argument == "--keys")
+        {
+            command.args(["--keys", "vim"]);
+        }
         let child = command
             .env("TERM", "xterm-256color")
             .env("XDG_CONFIG_HOME", config_home.path())
@@ -379,7 +385,7 @@ fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
     terminal.expect_visible("NORMAL  Main")?;
     terminal.send(b"?")?;
     terminal.expect_visible("Keys")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -410,7 +416,7 @@ fn nerd_fonts_are_applied_to_the_trusted_project_and_file_picker() -> io::Result
     terminal.send(b"\r")?;
     terminal.expect_visible("fn main()")?;
     terminal.expect_visible("󱘗 source.rs")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -468,7 +474,7 @@ fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io:
     terminal.send(b"\r")?;
     terminal.expect_visible("fn source_fixture()")?;
     terminal.expect_hidden("KEEP_THIS_DRAFT")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -503,7 +509,7 @@ fn reading_long_lines_wraps_without_losing_source_position() -> io::Result<()> {
     terminal.send(b"zw")?;
     terminal.expect_visible("‹")?;
     terminal.expect_visible("WRAPTAIL")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -546,7 +552,7 @@ fn review_hidden_context_can_be_expanded_and_collapsed_without_mutating_the_patc
     terminal.expect_visible("53 unchanged lines hidden")?;
     assert_eq!(fixture_git(&root, &["diff", "--", "source.txt"])?, patch);
     assert_eq!(fs::read_to_string(root.join("source.txt"))?, current);
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -691,7 +697,7 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     let after = terminal.output.len();
     terminal.resize(100, 25)?;
     terminal.expect(&head.as_bytes()[..12], after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
     assert_eq!(git(&["rev-parse", "HEAD"])?, head);
@@ -730,7 +736,7 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
     fs::remove_file(root.join("live.txt"))?;
     terminal.send(b"r")?;
     terminal.expect_visible("No changed files")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -780,7 +786,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
         .env("XDG_STATE_HOME", &state_home);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("MAIN_WORKTREE_SOURCE")?;
-    terminal.send(b" a")?;
+    terminal.send(b":agent_connect\r")?;
     terminal.expect_visible("Enter target file (advanced)")?;
     terminal.send(b"\r")?;
     terminal.expect(b"Target", 0)?;
@@ -791,7 +797,11 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.expect(b"MAIN_AGENT", after)?;
     terminal.send(b":worktrees\r")?;
     terminal.expect(b"selected", after)?;
-    terminal.send(b"j a")?;
+    terminal.send(b"j")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(b"\t")?;
+    terminal.expect_visible("› Connect agent to selected worktree")?;
+    terminal.send(b"\r")?;
     terminal.expect_visible("Enter target file (advanced)")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Target JSON")?;
@@ -803,7 +813,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.expect(b"SECOND_REVIEWER", after)?;
     terminal.send(b":worktree 2\r")?;
     terminal.expect_workspace_ready("LINKED_WORKTREE_SOURCE")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -825,7 +835,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
         .map_err(io::Error::other)?
         .unwrap();
     assert_eq!(binding.observation.label, "SECOND_REVIEWER");
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -956,7 +966,7 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     terminal.expect_visible("!1 failed")?;
     terminal.expect_visible("FS changed")?;
     terminal.expect_visible("1 new")?;
-    terminal.send(b" da")?;
+    terminal.send(b":activity\r")?;
     terminal.expect_visible("Workspace activity")?;
     terminal.expect_visible("Delivery · 3 pending · 1 failed")?;
     terminal.send(b"jjjj")?;
@@ -969,7 +979,7 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
         .acknowledge_message(&access, &failed.delivery_id)
         .map_err(io::Error::other)?;
     terminal.expect_hidden("!1")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -1054,7 +1064,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
     let [receipt] = queue.as_slice() else {
@@ -1085,11 +1095,11 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     let mut restarted = Pty::spawn(&mut command, false)?;
     restarted.expect_visible("Explore · read-only")?;
     restarted.expect_visible("WORKFLOW_FIXTURE")?;
-    restarted.send(b"R")?;
+    restarted.send(b" x")?;
     restarted.expect_visible(std::str::from_utf8(revision).map_err(io::Error::other)?)?;
     restarted.send(b":handoffs\r")?;
     restarted.expect_visible("claimed")?;
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -1177,7 +1187,7 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
         fixture_git(&root, &["status", "--porcelain=v1"])?,
         "M round.rs"
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -1226,16 +1236,16 @@ fn historical_review_keeps_live_position_index_and_revision_anchors() -> io::Res
     terminal.send(b"x\x1bsa")?;
     terminal.send(b"cCHECK_HISTORY\r")?;
     terminal.expect_visible("Directive saved")?;
-    terminal.send(b"\t")?;
+    terminal.send(b":compare\r")?;
     terminal.expect_visible("LIVE_WORKING")?;
     terminal.expect_hidden("Historical ·")?;
     terminal.send(b"cCHECK_LIVE\r")?;
     terminal.expect_visible("Directive saved")?;
     terminal.send(format!(":compare_range {base} {target}\r").as_bytes())?;
     terminal.expect_visible("HISTORICAL_CHANGE")?;
-    terminal.send(b"\t")?;
+    terminal.send(b":compare\r")?;
     terminal.expect_visible("LIVE_WORKING")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
     let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
@@ -1319,7 +1329,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
         assert!(Instant::now() < deadline, "manual checkpoint persisted");
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     assert_eq!(
         store
@@ -1348,7 +1358,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     let committed = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let mut restarted = Pty::spawn(&mut command, false)?;
     restarted.expect(&committed.as_bytes()[..12], 0)?;
-    restarted.send(b"\t")?;
+    restarted.send(b":compare\r")?;
     restarted.expect(b"NEW_AGENT_REVISION", 0)?;
     restarted.send(b"]cx")?;
     restarted.expect(b"counterpart", 0)?;
@@ -1370,7 +1380,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     let contents = fs::read_to_string(&patch)?;
     assert!(contents.contains("-# NEW_AGENT_REVISION\n+# BEFORE_CHECKPOINT\n"));
     fixture_git(&root, &["apply", "--check", patch.to_str().unwrap()])?;
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -1415,7 +1425,7 @@ fn foreground_editor_records_observed_changes_with_a_concurrent_writer() -> io::
     terminal.expect(&head.as_bytes()[..12], 0)?;
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("EDITOR_WINDOW_START")?;
-    terminal.send(b" E")?;
+    terminal.send(b":open_editor\r")?;
     let deadline = Instant::now() + WAIT;
     while !ready.exists() {
         assert!(
@@ -1461,7 +1471,7 @@ fn foreground_editor_records_observed_changes_with_a_concurrent_writer() -> io::
         None
     );
     terminal.expect(b"foreground", 0)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -1490,9 +1500,9 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.send(b"cCHECK_DIRECTIVE\r")?;
     terminal.expect_visible("Directive saved")?;
     let after = terminal.output.len();
-    terminal.send(b"R]ca")?;
+    terminal.send(b" x]ca")?;
     terminal.expect(b"[accepted]", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -1535,9 +1545,9 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.expect(b"attached", after)?;
     fs::write(root.join("implementation.rs"), "NEW_IMPLEMENTATION\n")?;
     terminal.expect_visible("FS changed")?;
-    terminal.send(b"Rr")?;
+    terminal.send(b" xr")?;
     terminal.expect_visible("NEW_IMPLEMENTATION")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -1592,7 +1602,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.resize(68, 25)?;
     terminal.expect(b"changed", 0)?;
-    terminal.send(b"R fnotes\r")?;
+    terminal.send(b" x fnotes\r")?;
     terminal.expect_visible("PIN_SOURCE_FIRST")?;
 
     let after = terminal.output.len();
@@ -1600,12 +1610,12 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     terminal.expect("draft.txt:1–2".as_bytes(), after)?;
     terminal.send(b"q")?;
     let after = terminal.output.len();
-    terminal.send(b"R")?;
+    terminal.send(b" x")?;
     terminal.expect(b"changed", after)?;
     terminal.send(b"\x0f")?;
     terminal.expect_visible("PIN_SOURCE_SECOND")?;
     let after = terminal.output.len();
-    terminal.send(b" E")?;
+    terminal.send(b":open_editor\r")?;
     terminal.expect(b"exited", after)?;
     assert_eq!(
         fs::read_to_string(&editor_args)?
@@ -1613,7 +1623,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
             .collect::<Vec<_>>(),
         ["one argument", "+2", path.to_str().unwrap()]
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -1650,7 +1660,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     let after = terminal.output.len();
     terminal.send(b"x")?;
     terminal.expect(b"No context", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
     let session = store.session("default").map_err(io::Error::other)?.unwrap();
@@ -1690,7 +1700,7 @@ fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result
     std::fs::write(
         &source,
         r#"settings = config(
-        keymap = keymap(bindings = {"y": "help", "?": None}),
+        keymap = keymap(bindings = {"Y": "help", "?": None}),
         mouse_capture = False,
     )"#,
     )?;
@@ -1699,9 +1709,9 @@ fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result
     terminal.expect(b"\x1b[?1000l", after)?;
     terminal.expect(b"reloaded", after)?;
     let after = terminal.output.len();
-    terminal.send(b"y")?;
+    terminal.send(b"Y")?;
     terminal.expect(b"Keys", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -1798,10 +1808,10 @@ settings = config(
     terminal.expect_workspace_ready("NATIVE_FOCUS_AGENT")?;
     terminal.send(b":thread general\r")?;
     terminal.expect_visible("[Open agent terminal]")?;
-    terminal.send(b" T")?;
+    terminal.send(b":open_agent_terminal\r")?;
     terminal.expect_visible("Opened agent terminal")?;
     assert_eq!(fs::read_to_string(log)?.trim(), "native-session");
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -1870,7 +1880,7 @@ settings = config(
         fs::read_to_string(log)?,
         format!("native-session {}\n", queue[0].packet_id)
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -2168,7 +2178,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
         String::from_utf8_lossy(&activity.stderr)
     );
     terminal.expect(b"needs_attention", after)?;
-    terminal.send(b" T")?;
+    terminal.send(b":open_agent_terminal\r")?;
     let deadline = Instant::now() + WAIT;
     while !focused.is_file() {
         assert!(Instant::now() < deadline, "host focus profile did not run");
@@ -2180,10 +2190,10 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     stale["instance"] = serde_json::json!("replacement");
     fs::write(&observed, serde_json::to_vec(&stale)?)?;
     let after = terminal.output.len();
-    terminal.send(b" T")?;
+    terminal.send(b":open_agent_terminal\r")?;
     terminal.expect(b"instance", after)?;
     assert_eq!(fs::read_to_string(&focused)?, "%27\n");
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     fs::write(&observed, target_bytes)?;
 
@@ -2191,7 +2201,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     restarted.expect(b"CONVERSATION_AGENT", 0)?;
     restarted.send(b":thread general\r")?;
     restarted.expect_visible("FOLLOWUP_MESSAGE")?;
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -2263,7 +2273,7 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
     let after = terminal.output.len();
     terminal.send(b"q:reload\r")?;
     terminal.expect(b"\x1b[?1000l", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -2308,7 +2318,7 @@ fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<(
     terminal.expect_visible("› Connect agent to selected worktree")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Enter target file (advanced)")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -2420,7 +2430,7 @@ settings = config(
             .instance,
         "SECOND_SESSION"
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -2515,7 +2525,7 @@ settings = config(
             .map_err(io::Error::other)?
             .is_none()
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("LAUNCH_WORKTREE_SOURCE")?;
@@ -2561,7 +2571,7 @@ settings = config(
         initial
     );
     let after = terminal.output.len();
-    terminal.send(b" n")?;
+    terminal.send(b":new_agent\r")?;
     terminal.expect(b"New agent session", after)?;
     terminal.send(b"j\r")?;
     terminal.expect(b"[Launch]", after)?;
@@ -2588,7 +2598,7 @@ settings = config(
     terminal.expect(b"[Launch]", after)?;
     terminal.send(b"\r")?;
     terminal.expect(b"FIXTURE_PROVIDER_UNAVAILABLE", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("ZULU")?;
@@ -2623,7 +2633,7 @@ settings = config(
             .map_err(io::Error::other)?
             .is_none()
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -2704,7 +2714,7 @@ def open_editor(location, context):
     terminal.send(b":open \"file name.rs\"\r")?;
     terminal.expect_visible("editor_line")?;
     let after = terminal.output.len();
-    terminal.send(b"j E")?;
+    terminal.send(b"j:open_editor\r")?;
     let deadline = Instant::now() + WAIT;
     while !ready.exists() {
         assert!(Instant::now() < deadline, "editor profile did not start");
@@ -2723,23 +2733,23 @@ def open_editor(location, context):
 
     recipe("foreground", "foreground", "Foreground fixture")?;
     let after = terminal.output.len();
-    terminal.send(b" E")?;
+    terminal.send(b":open_editor\r")?;
     terminal.expect(LEAVE_SCREEN, after)?;
     terminal.expect(ENTER_SCREEN, after)?;
     assert_eq!(fs::read_to_string(&log)?.lines().count(), 6);
 
     recipe("foreground", "fail", "Foreground fixture")?;
     let after = terminal.output.len();
-    terminal.send(b" E")?;
+    terminal.send(b":open_editor\r")?;
     terminal.expect(b"exited", after)?;
     assert_eq!(fs::read_to_string(&log)?.lines().count(), 9);
 
     recipe("detached", "fail", "")?;
     let after = terminal.output.len();
-    terminal.send(b" E")?;
+    terminal.send(b":open_editor\r")?;
     terminal.expect(b"Invalid", after)?;
     assert_eq!(fs::read_to_string(&log)?.lines().count(), 9);
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -2913,7 +2923,7 @@ settings = config(
     terminal.send(b":worktree 1\r")?;
     terminal.expect_visible("Explore · read-only")?;
     terminal.expect_visible("later")?;
-    terminal.send(b"R")?;
+    terminal.send(b" x")?;
     terminal.expect_visible("staged")?;
     let after = terminal.output.len();
     terminal.send(b":send_agent_task 2\r")?;
@@ -2960,7 +2970,7 @@ settings = config(
         source_index
     );
     assert!(fixture_git(&linked, &["diff", "--cached", "--raw"])?.is_empty());
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3068,7 +3078,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     terminal.expect(b"Create a checkpoint", after)?;
     terminal.send(b":open other.txt\r")?;
     terminal.expect_visible("OTHER_FOLDER_FILE")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CHANGED_FOLDER_BODY", 0)?;
@@ -3078,7 +3088,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     let after = terminal.output.len();
     terminal.send(b":basket\r")?;
     terminal.expect(b"pin.txt", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
     assert!(!plain.join(".git").exists());
@@ -3145,7 +3155,7 @@ fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io:
     terminal.send(b":undo_reject\r")?;
     terminal.expect_visible("Undo evidence")?;
     assert_eq!(fs::read(root.join(".git/index"))?, index);
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3190,7 +3200,7 @@ fn reverse_patch_can_describe_whole_file_changes() -> io::Result<()> {
     }
     assert!(!removed.exists());
     assert_eq!(fs::read_to_string(new)?, "untracked without newline");
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3239,7 +3249,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     terminal.expect(b"[accepted]", 0)?;
     terminal.send(b":open spec.md\r")?;
     terminal.expect(b"KEEP_THIS_REQUIREMENT", 0)?;
-    terminal.send(b"jj L")?;
+    terminal.send(b"jj:protect\r")?;
     let deadline = Instant::now() + WAIT;
     let id = loop {
         let session = store.session("default").map_err(io::Error::other)?.unwrap();
@@ -3298,7 +3308,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     let json: serde_json::Value =
         serde_json::from_slice(&claim.packet.to_json().map_err(io::Error::other)?)?;
     assert_eq!(json["schema_version"], 2);
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fs::write(&ordinary, "UPDATED_IMPLEMENTATION\n")?;
@@ -3310,7 +3320,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     let index = fs::read(root.join(".git/index"))?;
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(&head.as_bytes()[..12], 0)?;
-    terminal.send(b" P")?;
+    terminal.send(b":protections\r")?;
     terminal.expect(id.as_bytes(), 0)?;
     let before = terminal.output.len();
     terminal.send(b"\r")?;
@@ -3355,7 +3365,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
         assert!(Instant::now() < deadline, "protection was not removed");
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3381,7 +3391,7 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
     command.current_dir(&root).env("XDG_STATE_HOME", &state);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CURRENT_SOURCE", 0)?;
-    terminal.send(b"]cj dv:context_file design.md\r")?;
+    terminal.send(b"]cj:review_projection\r:context_file design.md\r")?;
     terminal.expect(b"ADJACENT_DESIGN", 0)?;
     terminal.send(b"qcCHECK_HISTORICAL_LINE\r")?;
     let deadline = Instant::now() + WAIT;
@@ -3406,7 +3416,7 @@ fn context_file_keeps_the_historical_review_cursor_in_a_real_terminal() -> io::R
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3448,7 +3458,7 @@ fn no_color_keeps_the_source_caret_visible_in_a_real_terminal() -> io::Result<()
             .cell(source_row, column)
             .is_some_and(|cell| cell.inverse())
     }));
-    terminal.send(b"w\x03")?;
+    terminal.send(b"w\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3500,11 +3510,11 @@ fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Re
     terminal.send(b"\x0f")?;
     terminal.expect_visible("[second](./b.rs)")?;
     terminal.expect_visible("✓  ")?;
-    terminal.send(b" M")?;
+    terminal.send(b":markdown_raw\r")?;
     terminal.expect_visible("- [x] 界")?;
     click_second(&mut terminal)?;
     terminal.expect_visible("SECOND_DESTINATION")?;
-    terminal.send(b"R:compare_commit HEAD\r")?;
+    terminal.send(b" x:compare_commit HEAD\r")?;
     terminal.expect_visible("Historical")?;
     terminal.expect_visible("LOCAL_REFERENCE")?;
     terminal.send(b"/LOCAL_REFERENCE\rgdcHISTORICAL_HEADING\r")?;
@@ -3524,7 +3534,7 @@ fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Re
         Some("## Target heading\n")
     );
 
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3604,7 +3614,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     terminal.send(b":open design.md\r")?;
     terminal.expect(b"Explore", after)?;
     let after = terminal.output.len();
-    terminal.send(b" o")?;
+    terminal.send(b":outline\r")?;
     terminal.expect(b"Markdown outline", after)?;
     terminal.send(b"j\r")?;
     let after = terminal.output.len();
@@ -3624,7 +3634,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     let after = terminal.output.len();
     terminal.send(b"G0wgd")?;
     terminal.expect(b"VISU", after)?;
-    terminal.send(b" McSPEC_KEEP_CONTRACT\r")?;
+    terminal.send(b":markdown_raw\rcSPEC_KEEP_CONTRACT\r")?;
     let deadline = Instant::now() + WAIT;
     let id = loop {
         let session = store.session("default").map_err(io::Error::other)?.unwrap();
@@ -3674,7 +3684,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     fixture_git(&root, &["add", "design.md"])?;
     fixture_git(&root, &["commit", "-m", "second spec revision"])?;
     let after = terminal.output.len();
-    terminal.send(b"R\t")?;
+    terminal.send(b" x:compare\r")?;
     terminal.expect(b"Checkpoint", after)?;
     terminal.expect_visible("AGENT_REVISED_CONTRACT")?;
     let checkpoint = after + position(&terminal.output[after..], b"Checkpoint").unwrap();
@@ -3714,14 +3724,14 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
             .map_err(io::Error::other)?,
         messages
     );
-    terminal.send(b"\t")?;
+    terminal.send(b":compare\r")?;
     terminal.expect_visible("Base HEAD")?;
     terminal.send(b"/RUST_CHANGES_MARKER\r")?;
     terminal.expect_visible("RUST_CHANGES_MARKER")?;
     let after = terminal.output.len();
     terminal.send(b":context_file design.md\r")?;
     terminal.expect(b"DESIGN_SPEC", after)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3800,7 +3810,7 @@ fn explicit_stage_preserves_existing_index_and_neighboring_worktree_changes() ->
     }
     assert_eq!(fs::read_to_string(&source)?, current);
     assert!(!root.join(".git/index.lock").exists());
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3848,7 +3858,7 @@ fn syntax_objects_work_in_explore_and_keep_the_old_side_in_review() -> io::Resul
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"VR:review_row 4\rVifcKEEP_OLD_CONTRACT\r")?;
+    terminal.send(b"V x:review_row 4\rVifcKEEP_OLD_CONTRACT\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
         if let Some(session) = store.session("default").map_err(io::Error::other)?
@@ -3876,7 +3886,7 @@ fn syntax_objects_work_in_explore_and_keep_the_old_side_in_review() -> io::Resul
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -3960,7 +3970,7 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
     fs::write(&path, "# Title\nInserted line\nPICKER_LIVE_LINE\n")?;
     terminal.send(b"\r")?;
     terminal.expect(b"again", before)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -4036,7 +4046,7 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let records = fs::read_to_string(log)?;
     assert!(records.contains("shutdown"));
@@ -4121,7 +4131,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
         terminal.receive(Duration::from_millis(20))?;
     }
     let before = terminal.output.len();
-    terminal.send(b"R")?;
+    terminal.send(b" x")?;
     terminal.expect(b"directives", before)?;
     let before = terminal.output.len();
     terminal.send(b":risk_summary\r")?;
@@ -4151,7 +4161,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
         );
         terminal.receive(Duration::from_millis(20))?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -4219,7 +4229,7 @@ esac
     let mut terminal = spawn(&root)?;
     terminal.expect_visible(&head[..12])?;
     terminal.send(b":worktrees\r")?;
-    terminal.expect_visible("New worktree · Leader W")?;
+    terminal.expect_visible("New worktree")?;
     terminal.expect_visible("New worktree from issue")?;
     terminal.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
@@ -4231,7 +4241,7 @@ esac
     terminal.expect_visible("created")?;
     assert_eq!(fixture_git(&manual, &["rev-parse", "HEAD"])?, head);
     assert!(!log.exists(), "manual workflow called the issue tracker");
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fs::remove_file(&offline)?;
@@ -4254,7 +4264,7 @@ esac
     terminal.send(b"\r")?;
     terminal.expect_visible("created")?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fs::write(&offline, "")?;
@@ -4265,7 +4275,7 @@ esac
     terminal.expect_visible("toggle")?;
     terminal.send(b"r")?;
     terminal.expect_visible("cached")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fs::remove_file(&offline)?;
@@ -4277,7 +4287,7 @@ esac
     terminal.expect_visible("Tab field")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Open issue worktree")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let calls = fs::read_to_string(log)?;
     assert_eq!(calls.lines().count(), 4, "{calls}");
@@ -4368,7 +4378,7 @@ def decode(result, context):
     terminal.send(b"\r")?;
     terminal.expect_visible("created")?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fs::write(&source, "CRITERIA_REFRESHED")?;
@@ -4378,14 +4388,14 @@ def decode(result, context):
     terminal.expect_visible("CRITERIA_BEFORE_REFRESH")?;
     terminal.send(b"r")?;
     terminal.expect_visible("CRITERIA_REFRESHED")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     let mut terminal = spawn(&linked)?;
     terminal.expect_visible(&head[..12])?;
     terminal.send(b":worktree_issue\r")?;
     terminal.expect_visible("CRITERIA_REFRESHED")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)
 }
 
@@ -4453,7 +4463,7 @@ fn jujutsu_review_previews_reverse_patch_and_preserves_a_stale_workspace() -> io
         fs::read_to_string(linked.join("tracked.txt"))?,
         "JJ_CURRENT_VERSION\n"
     );
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -4487,7 +4497,7 @@ fn jujutsu_review_previews_reverse_patch_and_preserves_a_stale_workspace() -> io
     resumed.expect_visible("Jujutsu workspace is stale")?;
     resumed.send(b":base root()\r")?;
     resumed.expect_visible("root()")?;
-    resumed.send(b"\x03")?;
+    resumed.send(b"\x03\x03")?;
     resumed.finish(true)?;
     resumed.restored()?;
     assert_eq!(fs::read(&local_state)?, before);
@@ -4566,14 +4576,14 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     let directive = &session.state.directives[0].directive;
     assert_eq!(directive.location.path.display(), "reader.md");
     assert_eq!(directive.location.range.as_ref().unwrap().start, 3);
-    terminal.send(b"R")?;
+    terminal.send(b" x")?;
     terminal.expect_visible(&base[..12])?;
 
     terminal.send(b":worktree third-topic\r:worktree other-topic\r")?;
     terminal.expect_visible("OTHER_CHECKOUT")?;
     terminal.send(b":thread general\r")?;
     terminal.expect_visible("General")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -4582,7 +4592,7 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     resumed.send(b"\x1b")?;
     resumed.expect_hidden("Conversation")?;
     resumed.expect_visible("OTHER_CHECKOUT")?;
-    resumed.send(b"\x03")?;
+    resumed.send(b"\x03\x03")?;
     resumed.finish(true)?;
     resumed.restored()?;
 
@@ -4594,7 +4604,7 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     restarted.expect_visible(&base[..12])?;
     restarted.send(b":worktree third-topic\r")?;
     restarted.expect_visible("THIRD_CHECKOUT")?;
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -4664,13 +4674,13 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     terminal.expect_visible("SEPARATE_WORKTREE_CONTENT")?;
     terminal.send(format!(":workspace_attach {}\r", root.display()).as_bytes())?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
-    terminal.send(b" m")?;
+    terminal.send(b":workspace_tree\r")?;
     terminal.expect_visible("Workspace tree · Beta")?;
     terminal.expect_visible("* main")?;
     terminal.expect_visible("separate-project")?;
     terminal.send(b"k\r")?;
     terminal.expect_visible("+ ")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fixture_git(
@@ -4693,7 +4703,7 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     resumed.send(b":resume_workspace Alpha\r")?;
     resumed.expect_visible("LINKED_WORKTREE_CONTENT")?;
     resumed.expect_visible("SAVED_AGENT")?;
-    resumed.send(b" m")?;
+    resumed.send(b":workspace_tree\r")?;
     resumed.expect_visible("Workspace tree · Alpha")?;
     resumed.expect_visible("unavailable · missing-topic")?;
     resumed.expect_visible("* linked-topic")?;
@@ -4715,7 +4725,7 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     resumed.expect_visible("Tab complete")?;
     resumed.send(b"thread general\r")?;
     resumed.expect_visible("General")?;
-    resumed.send(b"\x03")?;
+    resumed.send(b"\x03\x03")?;
     resumed.finish(true)?;
     resumed.restored()?;
 
@@ -4724,7 +4734,7 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     again.send(b":resume_workspace\r")?;
     again.expect_visible("General")?;
     again.expect_visible("SAVED_AGENT")?;
-    again.send(b"\x03")?;
+    again.send(b"\x03\x03")?;
     again.finish(true)?;
     again.restored()
 }
@@ -4785,7 +4795,7 @@ fn dashboard_startup_and_profile_selection_open_the_exact_worktree() -> io::Resu
     terminal.send(b"\r")?;
     terminal.expect_visible("LINKED_DASHBOARD_TARGET")?;
     terminal.expect_hidden("Dashboard · workspace")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -4932,7 +4942,7 @@ def render(data, context):
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("Status needs_attention")?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
-    terminal.send(b" m")?;
+    terminal.send(b":workspace_tree\r")?;
     terminal.expect_visible("Workspace tree")?;
     terminal.expect_visible("1 need attention")?;
     // The native watcher can lose the exact count after observing the file change.
@@ -4968,7 +4978,7 @@ def render(data, context):
     terminal.send(b"\r")?;
     terminal.expect_visible("General")?;
     terminal.expect_visible("INACTIVE_WORKTREE_CHANGED")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -5079,7 +5089,7 @@ def decode(result, context):
     terminal.expect_visible("DIRTY_SOURCE")?;
     terminal.send(b":base HEAD^\r")?;
     terminal.expect_visible(&base[..12])?;
-    terminal.send(b" k")?;
+    terminal.send(b":checks\r")?;
     terminal.expect_visible("working tree or index has edits")?;
     terminal.expect_visible("Current integration · success")?;
     terminal.expect_visible("Queued fixture · queued")?;
@@ -5097,7 +5107,7 @@ def decode(result, context):
     terminal.send(b"jgd")?;
     terminal.expect_visible("Check location changed since the checked commit")?;
     terminal.expect_visible("DIRTY_SOURCE")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -5162,7 +5172,7 @@ fn workflow_references_created_headlessly_open_their_source_in_review() -> io::R
     terminal.expect_visible("Explore · read-only")?;
     terminal.send(b"\x0f")?;
     terminal.expect_visible("AGENT_CHANGE")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -5290,7 +5300,7 @@ settings = config(command_profiles = [command_profile(
     terminal.expect_visible("Could not open artifact")?;
     terminal.send(b"\x1b")?;
     terminal.expect_visible("Screenshot from the agent")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -5301,7 +5311,7 @@ settings = config(command_profiles = [command_profile(
     restarted.send(b"\x1bo\r")?;
     restarted.expect_visible("Saved from screenshot.png")?;
     restarted.expect_visible("▀")?;
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -5485,11 +5495,11 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     if let Some(reader) = &mut concurrent {
         reader.send(b"\x1b")?;
         reader.expect_hidden("Live grep")?;
-        reader.send(b"\x03")?;
+        reader.send(b"\x03\x03")?;
         reader.finish(true)?;
         reader.restored()?;
     }
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -5683,20 +5693,20 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     second.expect_visible("FS changed")?;
     foreign.expect_hidden("FS changed")?;
 
-    first.send(b"\x03")?;
+    first.send(b"\x03\x03")?;
     first.finish(true)?;
     status("2 watched workspaces · 2 language servers")?;
     second.send(b"K")?;
     second.expect_visible("MOCK_HOVER")?;
     second.send(b"\x1b")?;
     second.expect_hidden("MOCK_HOVER")?;
-    second.send(b"\x03")?;
+    second.send(b"\x03\x03")?;
     second.finish(true)?;
     foreign.send(b"K")?;
     foreign.expect_visible("MOCK_HOVER")?;
     foreign.send(b"\x1b")?;
     foreign.expect_hidden("MOCK_HOVER")?;
-    foreign.send(b"\x03")?;
+    foreign.send(b"\x03\x03")?;
     foreign.finish(true)?;
     status("0 watched workspaces · 0 language servers")?;
     assert_eq!(
@@ -5709,11 +5719,11 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     // Independent named view bookmarks survive both clients closing.
     let mut first = open(&root, "first")?;
     first.expect_workspace_ready("one_changed")?;
-    first.send(b"\x03")?;
+    first.send(b"\x03\x03")?;
     first.finish(true)?;
     let mut second = open(&root, "second")?;
     second.expect_workspace_ready("two_source")?;
-    second.send(b"\x03")?;
+    second.send(b"\x03\x03")?;
     second.finish(true)?;
     Ok(())
 }
@@ -5739,7 +5749,7 @@ fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<
     }
     terminal.resize(45, 16)?;
     terminal.expect_visible("CURRENT_FIXTURE")?;
-    terminal.send(b" di")?;
+    terminal.send(b":review_info\r")?;
     terminal.expect_visible("Comparison details")?;
     terminal.expect_visible("Baseline HEAD")?;
     terminal.send(b"\x1b")?;
@@ -5761,7 +5771,7 @@ fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<
     terminal.send(b"\x1b")?;
     terminal.expect_visible("CURRENT_FIXTURE")?;
     terminal.expect_visible("NORMAL  Main")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -5800,7 +5810,7 @@ fn multiline_directive_keeps_restarts_and_imports_external_editor_text() -> io::
     terminal.expect_visible("keep draft locally")?;
     terminal.send(b"\x13")?;
     terminal.expect_hidden("Discard draft?")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
 
@@ -5837,7 +5847,7 @@ fn multiline_directive_keeps_restarts_and_imports_external_editor_text() -> io::
         saved.state.directives[0].directive.instruction,
         "External body\nSecond line"
     );
-    restarted.send(b"\x03")?;
+    restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
 }
@@ -5925,7 +5935,7 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -5965,14 +5975,14 @@ fn jump_history_and_named_marks_restore_exact_source_in_independent_views() -> i
     first.expect_visible("MARK_TARGET")?;
     first.send(b"\x0f")?;
     first.expect_visible("SECOND_SOURCE")?;
-    first.send(b"\x03")?;
+    first.send(b"\x03\x03")?;
     first.finish(true)?;
 
     let mut second = open("second")?;
     second.expect_workspace_ready("No changed files")?;
     second.send(b":jump_mark entry\r")?;
     second.expect_visible("Unknown mark entry")?;
-    second.send(b"\x03")?;
+    second.send(b"\x03\x03")?;
     second.finish(true)?;
 
     let mut first = open("first")?;
@@ -5985,7 +5995,7 @@ fn jump_history_and_named_marks_restore_exact_source_in_independent_views() -> i
     first.send(b":jump_mark entry\r")?;
     first.expect_visible("changed")?;
     first.expect_visible("SECOND_SOURCE")?;
-    first.send(b"\x03")?;
+    first.send(b"\x03\x03")?;
     first.finish(true)?;
     first.restored()
 }
@@ -6019,7 +6029,7 @@ fn jump_marks_reopen_the_exact_historical_comparison_and_side() -> io::Result<()
     terminal.expect_hidden("Search in view")?;
     terminal.send(b":mark newer\r")?;
     terminal.expect_visible("Saved mark newer")?;
-    terminal.send(b"\t")?;
+    terminal.send(b":compare\r")?;
     terminal.expect_visible("LIVE_SOURCE")?;
     terminal.send(b":jump_mark older\r")?;
     terminal.expect_visible("OLD_SOURCE")?;
@@ -6029,7 +6039,7 @@ fn jump_marks_reopen_the_exact_historical_comparison_and_side() -> io::Result<()
     terminal.send(b":jump_mark newer\r")?;
     terminal.send(b"cNEW_MARK_TARGET\r")?;
     terminal.expect_visible("Directive saved")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
     let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
@@ -6109,7 +6119,7 @@ fn representative_terminal_widths_keep_help_and_source_reachable() -> io::Result
         terminal.expect_screen_at_size(&["Keys", "actions"], true, WAIT, dimensions)?;
         terminal.send(b"\x1b")?;
         terminal.expect_screen_at_size(&["NEW_SOURCE"], true, WAIT, dimensions)?;
-        terminal.send(b"\x03")?;
+        terminal.send(b"\x03\x03")?;
         terminal.finish(true)?;
         terminal.restored()?;
     }
@@ -6162,9 +6172,9 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     first.expect_visible("Preserve empty-list behavior.")?;
     first.send(b"jcPreserve the empty-list contract.\r")?;
     first.expect_visible("Directive saved")?;
-    first.send(b"R")?;
+    first.send(b" x")?;
     first.expect_visible("No changed files")?;
-    first.send(b"\x03")?;
+    first.send(b"\x03\x03")?;
     first.finish(true)?;
     first.restored()?;
 
@@ -6174,14 +6184,14 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     )?;
     let mut second = open()?;
     second.expect_workspace_ready("copied().sum()")?;
-    second.send(b"]c dv")?;
+    second.send(b"]c:review_projection\r")?;
     second.expect_visible("Base")?;
-    second.send(b" dv")?;
+    second.send(b":review_projection\r")?;
     second.expect_visible("copied().sum()")?;
     second.send(b"a")?;
     second.send(b":checkpoint first-round\r")?;
     second.expect_visible("Captured checkpoint")?;
-    second.send(b"\x03")?;
+    second.send(b"\x03\x03")?;
     second.finish(true)?;
     second.restored()?;
 
@@ -6194,10 +6204,10 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     assert!(fixture_git(&root, &["status", "--porcelain"])?.is_empty());
     let mut third = open()?;
     third.expect_workspace_ready("No changed files")?;
-    third.send(b"\t")?;
+    third.send(b":compare\r")?;
     third.expect_visible("sum::<i32>()")?;
     third.expect_visible("first-round")?;
-    third.send(b"\x03")?;
+    third.send(b"\x03\x03")?;
     third.finish(true)?;
     third.restored()?;
     let workspace = GitBackend.discover(&root)?.expect("fixture workspace");
@@ -6257,7 +6267,7 @@ fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Resu
             .cell(row, column)
             .is_some_and(|cell| cell.fgcolor() == vt100::Color::Rgb(18, 52, 86))
     })));
-    terminal.send(b"R")?;
+    terminal.send(b" x")?;
     terminal.expect_visible("first();")?;
     terminal.expect_visible("other();")?;
     let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
@@ -6281,7 +6291,7 @@ fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Resu
     };
     assert!(!has_token(base_row));
     assert!(has_token(head_row));
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -6316,7 +6326,7 @@ fn local_search_is_editable_and_works_in_explore_and_context() -> io::Result<()>
     terminal.expect_visible("1 matches")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("2:6")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -6348,7 +6358,7 @@ fn file_picker_reads_live_catalog_and_refreshes_without_reloading_review() -> io
     terminal.expect_hidden("new_first.rs")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("SECOND_SOURCE")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -6386,7 +6396,7 @@ fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Resu
     terminal.expect_visible("Executable")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LSP ready")?;
-    terminal.send(b" Nc")?;
+    terminal.send(b":hierarchy_callers\r")?;
     terminal.expect_visible("Call hierarchy")?;
     terminal.expect_visible("caller")?;
     terminal.expect_visible("alternative")?;
@@ -6406,11 +6416,11 @@ fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Resu
     terminal.expect_visible("1 marked")?;
     terminal.send(b"\x11")?;
     terminal.expect_visible("Quickfix")?;
-    terminal.send(b" Nl")?;
+    terminal.send(b":hierarchy_last\r")?;
     terminal.expect_visible("Call hierarchy")?;
     terminal.send(b"q")?;
     terminal.expect_hidden("Call hierarchy")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -6473,7 +6483,7 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     assert!(!rust_log.exists());
     first.send(b"\r")?;
     first.expect_visible("LSP ready")?;
-    first.send(b"\x03")?;
+    first.send(b"\x03\x03")?;
     first.finish(true)?;
     first.restored()?;
 
@@ -6498,7 +6508,7 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     assert!(c_log.exists());
     second.send(b":lsp_stop\r")?;
     second.expect_visible("Language servers stopped")?;
-    second.send(b"\x03")?;
+    second.send(b"\x03\x03")?;
     second.finish(true)?;
     second.restored()?;
 
@@ -6509,7 +6519,7 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     third.expect_visible("Server c-server")?;
     third.send(b"\x1b")?;
     third.expect_visible("Language server declined")?;
-    third.send(b"\x03")?;
+    third.send(b"\x03\x03")?;
     third.finish(true)?;
     third.restored()
 }
@@ -6561,16 +6571,16 @@ fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()>
     terminal.expect_visible("Executable")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LSP ready")?;
-    terminal.send(b" ND")?;
+    terminal.send(b":lsp_declaration\r")?;
     terminal.expect_visible("Main 2:1")?;
     terminal.send(b"[w")?;
     terminal.expect_visible("Main 1:1")?;
     terminal.send(b"]w")?;
     terminal.expect_visible("Main 2:1")?;
     assert!(fs::read_to_string(&log)?.contains("documentHighlight"));
-    terminal.send(b" Nt")?;
+    terminal.send(b":lsp_type_definition\r")?;
     terminal.expect_visible("Quickfix")?;
-    terminal.send(b"q Ns")?;
+    terminal.send(b"q:find_document_symbols\r")?;
     terminal.expect_visible("Document symbols")?;
     terminal.expect_visible("Outer::inner")?;
     terminal.send(b"inner")?;
@@ -6579,7 +6589,7 @@ fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()>
     terminal.expect_visible("Main 2:1")?;
     terminal.send(b":open lib.rs\r")?;
     terminal.expect_visible("syntax_only")?;
-    terminal.send(b" Ns")?;
+    terminal.send(b":find_document_symbols\r")?;
     terminal.expect_visible("syntax fallback")?;
     terminal.expect_visible("syntax_only")?;
     terminal.send(b"\x1b")?;
@@ -6591,12 +6601,12 @@ fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()>
     terminal.expect_hidden("Live grep · Repo")?;
     terminal.send(b":compare_commit HEAD^\r")?;
     terminal.expect_visible("historical_only")?;
-    terminal.send(b" Ns")?;
+    terminal.send(b":find_document_symbols\r")?;
     terminal.expect_visible("syntax fallback")?;
     terminal.expect_visible("historical_only")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("syntax fallback")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -6628,7 +6638,7 @@ fn search_tracked_open_sources_and_configured_todo_markers() -> io::Result<()> {
         .arg(&config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("untracked.txt")?;
-    terminal.send(b" Ngneedle")?;
+    terminal.send(b":search_tracked\rneedle")?;
     terminal.expect_visible("Tracked source")?;
     terminal.expect_visible("2 matches")?;
     terminal.expect_hidden("untracked.txt:")?;
@@ -6638,12 +6648,12 @@ fn search_tracked_open_sources_and_configured_todo_markers() -> io::Result<()> {
     terminal.expect_visible("needle main")?;
     terminal.send(b":context_file context.md\r")?;
     terminal.expect_visible("needle context")?;
-    terminal.send(b" Nbneedle")?;
+    terminal.send(b":search_open\rneedle")?;
     terminal.expect_visible("Open sources")?;
     terminal.expect_visible("2 matches")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("Open sources")?;
-    terminal.send(b" NT")?;
+    terminal.send(b":search_todos\r")?;
     terminal.expect_visible("TODO markers")?;
     terminal.expect_visible("1 matches")?;
     terminal.expect_visible("source.rs")?;
@@ -6652,7 +6662,7 @@ fn search_tracked_open_sources_and_configured_todo_markers() -> io::Result<()> {
     terminal.expect_visible("1 matches")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("TODO markers")?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
@@ -6684,7 +6694,7 @@ fn workspace_config_trust_is_asked_once_and_remembered_for_exact_contents() -> i
         Pty::spawn(&mut command, false)
     };
     let quit = |mut terminal: Pty| {
-        terminal.send(b"\x03")?;
+        terminal.send(b"\x03\x03")?;
         terminal.finish(true)
     };
     let question = b"[y] trust";
@@ -6774,6 +6784,45 @@ fn action_results_stay_readable_beside_a_connected_agent() -> io::Result<()> {
     terminal.expect_visible("Directive saved")?;
     terminal.send(b" g")?;
     terminal.expect_visible(instance)?;
-    terminal.send(b"\x03")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)
+}
+
+#[test]
+fn a_first_review_needs_no_vim_keys() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("orders.txt"), "first\nsecond\n")?;
+    fixture_git(&root, &["add", "orders.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("orders.txt"), "first\nCLASSIC_SOURCE\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .args(["--keys", "classic"])
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("CLASSIC_SOURCE")?;
+    terminal.send(b"j")?;
+    terminal.expect_visible("j does nothing here")?;
+    // The menu, its next change, and the actions for the line below it.
+    terminal.send(b" ")?;
+    terminal.expect_visible("Next change")?;
+    terminal.send(b"j")?;
+    terminal.expect_hidden("Next change")?;
+    terminal.send(b"\x1b[B\x1b[B\r")?;
+    terminal.expect_visible("Accept change")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Accept change")?;
+    // Shift with an arrow selects, and Ctrl-c copies through the terminal.
+    let after = terminal.output.len();
+    terminal.send(b"\x1b[1;2C\x03")?;
+    terminal.expect(b"\x1b]52;", after)?;
+    terminal.send(b" ")?;
+    terminal.expect_visible("Quit")?;
+    terminal.send(b"q")?;
+    terminal.finish(true)?;
+    terminal.restored()
 }

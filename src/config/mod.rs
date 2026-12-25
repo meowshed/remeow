@@ -12,6 +12,7 @@ pub(crate) mod load;
 mod project;
 mod schema;
 pub(crate) mod theme;
+pub use keys::KeySet;
 pub(crate) mod trust;
 
 use std::{
@@ -49,6 +50,7 @@ pub struct Options {
     pub backend: crate::vcs::BackendChoice,
     pub trust_workspace_config: bool,
     pub leader: Option<String>,
+    pub keys: Option<KeySet>,
     pub no_mouse: bool,
 }
 
@@ -60,6 +62,7 @@ pub struct Sources {
     config_dir: Option<PathBuf>,
     explicit_directory: Option<PathBuf>,
     leader: Option<String>,
+    keys: Option<KeySet>,
     no_mouse: bool,
 }
 
@@ -259,6 +262,7 @@ impl Sources {
             config_dir,
             explicit_directory,
             leader: options.leader,
+            keys: options.keys,
             no_mouse: options.no_mouse,
         })
     }
@@ -483,6 +487,10 @@ impl Sources {
             builder.leader = leader.clone();
             builder.origin("keymap.leader", &cli_origin());
         }
+        if let Some(keys) = self.keys {
+            builder.keys = keys;
+            builder.origin("keymap.keys", &cli_origin());
+        }
         if self.no_mouse {
             builder.settings.mouse.capture = false;
             builder.origin("mouse.capture", &cli_origin());
@@ -532,6 +540,7 @@ fn cli_origin() -> Origin {
 struct Builder {
     settings: Settings,
     leader: String,
+    keys: KeySet,
     hint_delay_ms: u16,
     context_hints: bool,
     chord_timeout_ms: Option<u16>,
@@ -552,6 +561,7 @@ impl Default for Builder {
             "theme.nerd_fonts",
             "theme.border_style",
             "keymap.leader",
+            "keymap.keys",
             "keymap.hint_delay_ms",
             "keymap.context_hints",
             "keymap.chord_timeout_ms",
@@ -582,6 +592,7 @@ impl Default for Builder {
         }
         Self {
             leader: settings.keymap.leader.clone(),
+            keys: settings.keymap.keys,
             hint_delay_ms: settings.keymap.hint_delay_ms,
             context_hints: settings.keymap.context_hints,
             chord_timeout_ms: settings.keymap.chord_timeout_ms,
@@ -701,6 +712,10 @@ impl Builder {
                 location: keymap.location,
                 ..origin.clone()
             };
+            if let Some(keys) = keymap.keys {
+                self.keys = keys;
+                self.origin("keymap.keys", &key_origin);
+            }
             if let Some(leader) = keymap.leader {
                 self.leader = leader;
                 self.origin("keymap.leader", &key_origin);
@@ -873,6 +888,7 @@ impl Builder {
     fn finish(mut self) -> Result<Settings> {
         self.settings.theme.resolve()?;
         self.settings.keymap = Keymap::build(
+            self.keys,
             self.leader,
             self.hint_delay_ms,
             self.chord_timeout_ms,
@@ -1070,6 +1086,7 @@ impl Settings {
                 "border_style": self.theme.border_style,
             },
             "keymap": {
+                "keys": self.keymap.keys,
                 "leader": self.keymap.leader,
                 "hint_delay_ms": self.keymap.hint_delay_ms,
                 "context_hints": self.keymap.context_hints,

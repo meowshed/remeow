@@ -63,7 +63,7 @@ remeow
 3. Press `p` to pin source context. Open `plan.md` through the same file picker.
    Use `c` on the requirement, write a short question, and save it with Enter
    or Ctrl-s. The directive is saved locally. `:directives` opens the checklist.
-4. Return to Review with `R`. Quit via `:quit` or Ctrl-c. The terminal restores
+4. Return to Review with `Space x`. Quit with `Space q` or by pressing Ctrl-c twice. The terminal restores
    its normal mode.
 
 ## Review two rounds
@@ -77,8 +77,8 @@ remeow
 ```
 
 1. Review shows the working-file diff from HEAD. Press `]c` to move to a hunk.
-   Press `Space d v` to switch unified and paired projections. Your logical
-   source coordinate survives the switch. `Space d i` shows comparison details.
+   Press `Space b` to switch unified and paired projections. Your logical
+   source coordinate survives the switch. `:review_info` shows comparison details.
 2. Press `a` on the hunk to mark it reviewed and fold it. `:activity` reports
    progress. The Git index is untouched. Reopen the fold with `za`.
 3. Run `:checkpoint first-round` to save a named checkpoint, or use `S` to publish a handoff
@@ -92,7 +92,7 @@ remeow
    remeow
    ```
 
-5. Press `Space b` to select the saved checkpoint. Inspect the remaining
+5. Press `Space d` to select the saved checkpoint. Inspect the remaining
    disk changes. A clean `git status` does not erase the changes relative to
    the selected checkpoint. Read the new edit, then accept it if correct.
 6. Open the saved directive and resolve it only after inspecting its source.
@@ -100,8 +100,8 @@ remeow
 
 For a real second round, follow the [OpenCode walkthrough](../GETTING_STARTED.md).
 Bind the existing native session, publish with `S`, receive a thread reply,
-use `Tab` or the checkpoint picker to inspect the changes after publication,
-then reply in General without changing terminal tabs. Use `Space T` if the
+use `:compare` or the checkpoint picker to inspect the changes after publication,
+then reply in General without changing terminal tabs. Use `:open_agent_terminal` if the
 agent needs a native permission decision.
 
 ## Clean up

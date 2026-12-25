@@ -102,6 +102,6 @@ profile preview. The [agent helper manual](../examples/agents/README.md)
 and [host presets](../examples/adapters/README.md) give the native arguments.
 
 The native Claude Code, Codex and AGY Rex profiles also retain a private
-terminal observation. Leader `T` focuses the verified live block associated
+terminal observation. `:open_agent_terminal` focuses the verified live block associated
 with the binding. A failed focus leaves queued feedback available to the
 provider's receiver. See the [native Rex focus contract](../project/specs/SPC-0063-native-rex-focus.md).

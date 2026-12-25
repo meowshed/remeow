@@ -82,8 +82,9 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         )),
         if let Some(target) = &repository.comparison.target {
             let target = &target.id[..12.min(target.id.len())];
+            let live = app.key_hint(crate::config::Command::CompareAgainst);
             Line::from(format!(
-                "{projection}Historical · {label} ({revision}) → {target} · Tab live"
+                "{projection}Historical · {label} ({revision}) → {target} · {live} live"
             ))
         } else if let Some(lens) = app.risk_lens() {
             Line::from(format!("{lens} · {projection}{label}"))
@@ -863,6 +864,7 @@ mod tests {
     #[test]
     fn unreviewed_file_jumps_skip_accepted_and_preserve_file_scope_and_risk_order() {
         let mut app = App::new("/demo", 100, 25);
+        app.use_keys(crate::config::KeySet::Vim);
         load(
             &mut app,
             vec![
@@ -884,7 +886,7 @@ mod tests {
         assert!(app.review.folded(app.review.cursor()));
         key(&mut app, KeyCode::Char('o'), KeyModifiers::CONTROL);
         assert_eq!(app.review.cursor().file, 0);
-        key(&mut app, KeyCode::Char('i'), KeyModifiers::ALT);
+        keys(&mut app, "gB");
         assert_eq!(app.review.cursor().file, 2);
         keys(&mut app, "[f");
         assert_eq!(app.review.cursor().file, 0);
@@ -917,6 +919,7 @@ mod tests {
     #[test]
     fn unified_and_paired_views_mark_exact_changed_tokens_without_moving_source() {
         let mut app = App::new("/demo", 100, 25);
+        app.use_keys(crate::config::KeySet::Vim);
         load(
             &mut app,
             vec![change(
@@ -946,7 +949,7 @@ mod tests {
         assert!(underlined(&terminal).is_empty());
         assert_eq!(app.review.cursor(), source);
         named(&mut app, "intraline");
-        keys(&mut app, " dv");
+        named(&mut app, "review_projection");
         terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
         let paired = underlined(&terminal);
         assert!(paired.contains("old_name"));
@@ -957,6 +960,7 @@ mod tests {
     #[test]
     fn hidden_context_expands_without_changing_review_marks_or_source_addresses() {
         let mut app = App::new("/demo", 100, 25);
+        app.use_keys(crate::config::KeySet::Vim);
         let original = (0..100)
             .map(|i| format!("line {i:03} 界\n"))
             .collect::<String>()
@@ -1056,6 +1060,7 @@ mod tests {
     #[test]
     fn wrapped_review_preserves_source_selection_and_segment_hit_targets() {
         let mut app = App::new("/demo", 40, 12);
+        app.use_keys(crate::config::KeySet::Vim);
         let text = format!("{}界e\u{301} TAIL_MARKER", "segment ".repeat(12));
         load(
             &mut app,
@@ -1116,6 +1121,7 @@ mod tests {
     #[test]
     fn local_search_previews_regex_word_matches_and_preserves_query_during_find() {
         let mut app = App::new("/demo", 100, 25);
+        app.use_keys(crate::config::KeySet::Vim);
         let text = "alpha alphabet alpha beta alpha";
         load(
             &mut app,
@@ -1148,6 +1154,7 @@ mod tests {
     #[test]
     fn source_caret_flash_and_visual_yank_are_character_exact() {
         let mut app = App::new("/demo", 94, 14);
+        app.use_keys(crate::config::KeySet::Vim);
         load(
             &mut app,
             vec![change("source.rs", "old\n", "alpha beta beta 東京\n")],
@@ -1172,17 +1179,18 @@ mod tests {
         assert_eq!(app.caret_byte(Pane::Main), 16);
         keys(&mut app, "l");
         assert_eq!(app.caret_byte(Pane::Main), 19);
-        keys(&mut app, "0  beta");
+        keys(&mut app, "0sbeta");
         assert!(render(&app, 94, 14).contains("Flash"));
         keys(&mut app, "a");
         assert_eq!(app.caret_byte(Pane::Main), 6);
-        keys(&mut app, " dv");
+        named(&mut app, "review_projection");
         assert_eq!(app.caret_byte(Pane::Main), 6);
     }
 
     #[test]
     fn backwards_word_end_crosses_to_the_last_word_on_the_previous_line() {
         let mut app = App::new("/demo", 94, 14);
+        app.use_keys(crate::config::KeySet::Vim);
         load(
             &mut app,
             vec![change("source.rs", "old\n", "alpha beta\n gamma\n")],
@@ -1200,6 +1208,7 @@ mod tests {
     #[test]
     fn nerd_font_mode_decorates_source_and_file_navigation_without_moving_caret() {
         let mut app = App::new("/demo", 94, 14);
+        app.use_keys(crate::config::KeySet::Vim);
         load(&mut app, sample());
         keys(&mut app, "]cjj");
         let cursor = app.review.cursor();
@@ -1222,11 +1231,12 @@ mod tests {
     #[test]
     fn paired_projection_keeps_the_source_side_through_switches_and_resize() {
         let mut app = App::new("/demo", 94, 14);
+        app.use_keys(crate::config::KeySet::Vim);
         load(&mut app, sample());
         keys(&mut app, "]cjj");
         let historical = app.review.cursor();
         assert_eq!(selected(&app), Some("old λ\n"));
-        keys(&mut app, " dv");
+        named(&mut app, "review_projection");
         assert!(app.review.paired());
         assert_eq!(app.review.cursor(), historical);
         let paired = render(&app, 94, 14);
@@ -1243,10 +1253,10 @@ mod tests {
             app.review.source_range(&view.review).unwrap().1,
             Side::Current
         );
-        keys(&mut app, " dv");
+        named(&mut app, "review_projection");
         assert!(!app.review.paired());
         assert_eq!(app.review.cursor(), current);
-        keys(&mut app, " dv");
+        named(&mut app, "review_projection");
         app.handle(Event::Resize(52, 14));
         assert!(render(&app, 52, 14).contains("Unified"));
         assert_eq!(app.review.cursor(), current);
@@ -1265,6 +1275,7 @@ mod tests {
             store::{DirectiveStatus, StoredDirective},
         };
         let mut app = App::new("/demo", 150, 25);
+        app.use_keys(crate::config::KeySet::Vim);
         load(&mut app, sample());
         let location = Location {
             path: RepoPath::from_relative(std::path::Path::new("alpha.rs")).unwrap(),
@@ -1290,7 +1301,9 @@ mod tests {
             },
             attached: Some(location),
         });
-        keys(&mut app, "]cjj dv e");
+        keys(&mut app, "]cjj");
+        named(&mut app, "review_projection");
+        named(&mut app, "toggle_sidebar");
         assert_eq!(app.focus, Pane::Sidebar);
         named(&mut app, "toggle_context");
         named(&mut app, "toggle_drawer");
@@ -1330,6 +1343,7 @@ mod tests {
     #[test]
     fn large_risk_summary_drills_to_old_and_current_evidence_and_keeps_the_cursor() {
         let mut app = App::new("/demo", 105, 23);
+        app.use_keys(crate::config::KeySet::Vim);
         app.settings.risk.summary_hunks = 120;
         let mut changes = (0..120)
             .map(|index| {
@@ -1367,7 +1381,7 @@ mod tests {
         assert!(!screen.contains("doc-000"));
         named(&mut app, "risk_resort");
         assert_eq!(app.review.cursor(), cursor);
-        keys(&mut app, " dv");
+        named(&mut app, "review_projection");
         assert_eq!(app.review.cursor(), cursor);
         named(&mut app, "review_all");
         assert_eq!(app.review.cursor(), cursor);
@@ -1380,6 +1394,7 @@ mod tests {
     #[test]
     fn golden_unified_folds_scope_and_compact_width() {
         let mut app = App::new("/demo", 58, 14);
+        app.use_keys(crate::config::KeySet::Vim);
         load(&mut app, sample());
         snapshot(
             &render(&app, 58, 14),
@@ -1387,7 +1402,8 @@ mod tests {
         );
         keys(&mut app, "]cjj");
         assert_eq!(selected(&app), Some("old λ\n"));
-        keys(&mut app, " dfza");
+        named(&mut app, "review_file_scope");
+        keys(&mut app, "za");
         assert_eq!(selected(&app), Some("old λ\n"));
         snapshot(
             &render(&app, 58, 14),
@@ -1400,7 +1416,8 @@ mod tests {
             &render(&app, 20, 10),
             include_str!("../../tests/fixtures/review/narrow.txt"),
         );
-        keys(&mut app, " dfzm");
+        named(&mut app, "review_file_scope");
+        keys(&mut app, "zm");
         let folded = render(&app, 20, 10);
         assert!(folded.contains("beta.bin"));
         assert!(!folded.contains("old λ"));
@@ -1411,6 +1428,7 @@ mod tests {
     #[test]
     fn stable_refresh_keeps_screen_row_and_contextual_relocation() {
         let mut app = App::new("/demo", 96, 12);
+        app.use_keys(crate::config::KeySet::Vim);
         let before = (0..20).map(|n| format!("line {n}\n")).collect::<String>();
         let after = before.replace("line 11\n", "selected λ\n");
         load(&mut app, vec![change("src.rs", &before, &after)]);
@@ -1432,9 +1450,9 @@ mod tests {
         assert!(app.review.in_selection(cursor, &original_file));
         app.review.restore_cursor(cursor, 7);
         app.review.clear_selection();
-        keys(&mut app, " e");
+        named(&mut app, "toggle_sidebar");
         assert_eq!(selected(&app), Some("selected λ\n"));
-        key(&mut app, KeyCode::Char('k'), KeyModifiers::CONTROL);
+        named(&mut app, "focus_main");
         let shifted = format!("intro a\nintro b\n{after}");
         load(&mut app, vec![change("src.rs", &before, &shifted)]);
         assert_eq!(selected(&app), Some("selected λ\n"));
@@ -1449,6 +1467,7 @@ mod tests {
     #[test]
     fn ambiguous_repeated_content_is_reported_as_a_fallback() {
         let mut app = App::new("/demo", 96, 12);
+        app.use_keys(crate::config::KeySet::Vim);
         let base = "above\nkeep-before\nold\nkeep-after\nlower\n";
         let after = base.replace("old\n", "selected\n");
         load(&mut app, vec![change("repeat.rs", base, &after)]);
@@ -1462,6 +1481,7 @@ mod tests {
     #[test]
     fn large_stream_projects_only_its_window_and_keeps_navigation_available() {
         let mut app = App::new("/demo", 70, 10);
+        app.use_keys(crate::config::KeySet::Vim);
         let changes = (0..2000)
             .rev()
             .map(|n| change(&format!("file-{n:04}.rs"), "old\n", "new\n"))
@@ -1481,6 +1501,7 @@ mod tests {
     #[test]
     fn review_progress_counts_entire_comparison_across_folds_filters_and_refresh() {
         let mut app = App::new("/demo", 100, 24);
+        app.use_keys(crate::config::KeySet::Vim);
         let changes = |after: &str| {
             let mut missing = change("z.rs", "old\n", "new\n");
             missing.kind = ChangeKind::Unavailable;
@@ -1509,7 +1530,7 @@ mod tests {
             (3, 2, 1, 1, 1)
         );
         assert!(render(&app, 100, 24).contains("1/3 files · 1/2 hunks"));
-        keys(&mut app, " df");
+        named(&mut app, "review_file_scope");
         let limited = app.review.progress();
         assert_eq!(
             (
@@ -1519,7 +1540,7 @@ mod tests {
             ),
             (2, 1, 1)
         );
-        keys(&mut app, " df");
+        named(&mut app, "review_file_scope");
         let review = Arc::clone(&app.repository.as_ref().unwrap().review);
         app.review.filter_risk(
             &review,
@@ -1552,6 +1573,7 @@ mod tests {
     #[test]
     fn acceptance_folds_and_reopens_a_changed_hunk() {
         let mut app = App::new("/demo", 72, 12);
+        app.use_keys(crate::config::KeySet::Vim);
         load(&mut app, sample());
         keys(&mut app, "]ca]u");
         assert_eq!(app.review.cursor().file, 1);
@@ -1575,6 +1597,7 @@ mod tests {
     #[test]
     fn cursor_follows_a_rename_and_hunk_motions_keep_source_positions() {
         let mut app = App::new("/demo", 78, 13);
+        app.use_keys(crate::config::KeySet::Vim);
         let before = (0..32).map(|n| format!("line {n}\n")).collect::<String>();
         let after = before
             .replace("line 4\n", "first replacement\n")
@@ -1596,6 +1619,7 @@ mod tests {
     #[test]
     fn uses_raw_line_endings_and_describes_unavailable_entries() {
         let mut app = App::new("/demo", 82, 16);
+        app.use_keys(crate::config::KeySet::Vim);
         let mut unavailable = change("sparse.rs", "", "");
         unavailable.kind = ChangeKind::Unavailable;
         unavailable.provenance.incomplete = true;

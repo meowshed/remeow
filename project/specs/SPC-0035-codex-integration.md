@@ -62,7 +62,7 @@ Session and turn hooks publish short-lived activity observations.
 A permission request reports `needs_attention` while Codex presents the
 normal approval prompt. The reviewer decides on the request in Codex.
 A queued item, activity report, and acknowledgement are separate events.
-Leader `T` focuses a verified live Rex tab opened through the preset.
+`:open_agent_terminal` focuses a verified live Rex tab opened through the preset.
 The [native Rex registry](SPC-0063-native-rex-focus.md) persists independently
 of the Codex thread identity. The focus helper rechecks the thread and original
 terminal process. Codex hooks invalidate a previous terminal observation when

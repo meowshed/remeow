@@ -2,7 +2,7 @@
 id: SPC-0011
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0008, REQ-0070]
 ---
 
@@ -35,7 +35,7 @@ source defers that retirement.
   directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
   multiline editing and external editor import. When the selection
   overlaps existing directives, choose one to edit or create a separate entry.
-- Leader `c` or `:directives` opens the checklist, including directives on
+- `:directives` opens the checklist, including directives on
   unchanged files. Use Enter to edit and `Alt-r` to resolve or reopen.
   `Alt-t` selects a directive for reattachment. Move to the desired source
   range and press `c`. Named commands can take an explicit directive ID,

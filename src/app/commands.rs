@@ -75,13 +75,19 @@ impl App {
         {
             return self.markdown_available(command).unwrap_or(false);
         }
+        if let Some(available) = self.menu_available(command) {
+            return available;
+        }
         if let Some(available) = self.history_available(command) {
             return available;
         }
         if super::caret::is_motion(command) {
             return self.caret_context()
-                && (!matches!(command, Command::VisualSwap | Command::VisualYank)
-                    || self.exact_visual());
+                && match command {
+                    Command::VisualSwap | Command::VisualYank => self.exact_visual(),
+                    Command::CopyLine => !self.exact_visual(),
+                    _ => true,
+                };
         }
 
         if command == Command::Help {
@@ -516,6 +522,23 @@ impl App {
         if let Some(update) = self.theme_action(&action) {
             self.hits = HitMap::default();
             return update;
+        }
+        if let Some(update) = self.menu_action(&action) {
+            self.hits = HitMap::default();
+            return update;
+        }
+        match command {
+            Command::Menu => return self.open_menu(),
+            Command::LineMenu => return self.open_line_menu(),
+            Command::Choose
+                if self.modal.is_none() && matches!(self.focus, Pane::Main | Pane::Context) =>
+            {
+                return self.choose_line();
+            }
+            Command::FocusNext | Command::FocusPrevious => {
+                return self.focus_step(command == Command::FocusNext);
+            }
+            _ => {}
         }
         if let Some(update) = self.help_action(&action) {
             self.hits = HitMap::default();

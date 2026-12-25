@@ -2,7 +2,7 @@
 id: SPC-0009
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0007]
 ---
 
@@ -32,24 +32,24 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
 
 ## Behaviour
 
-- `R` switches between Review and Explore. Leader `f` opens the [fuzzy file
+- Leader `x` switches between Review and Explore. Leader `f` opens the [fuzzy file
   picker](SPC-0028-search-and-quickfix.md). `:open PATH` takes a repository
   path and completes textual paths. Quote a path with spaces. Use `j/k`,
   `gg/G`, or `Ctrl-d/u` to move through a file. `/` and `g /` open
   [source search](SPC-0028-search-and-quickfix.md), with `n/N` to repeat.
 - `Ctrl-o` and `Ctrl-i` traverse jump history across Review and Explore.
-  `Alt-i` and `g I` are alternatives for forward jumps. A new jump from
+  `g b` and `g B` are alternatives that every terminal can send. A new jump from
   an older entry starts a new branch of history. A worktree switch resets
   the jump history.
 - `p` toggles a whole-file pin in Normal mode. `V` starts a linewise
   selection and `p` toggles a pin for those lines. Leader `p` or `:basket`
   opens the saved basket. Use `j/k` to select, Enter to open an active pin,
   and `x` to remove it. Pins survive a restart and stay isolated by worktree.
-- `Leader E` opens the current source location in `VISUAL`, `EDITOR`, or `vi`
+- `:open_editor` opens the current source location in `VISUAL`, `EDITOR`, or `vi`
   in that order. The editor receives the configured arguments, a source-position
   argument and the absolute file path. The TUI resumes and rereads the
   working source or comparison when the editor exits. From a historical
-  review line, `Leader E` asks to open the corresponding current source first.
+  review line, `:open_editor` asks to open the corresponding current source first.
 
 ## Failure paths
 

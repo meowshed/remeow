@@ -26,6 +26,7 @@ pub(crate) mod launch;
 pub(crate) mod layout;
 pub(crate) mod live_status;
 pub(crate) mod markdown;
+pub(crate) mod menu;
 mod pointer;
 mod popup;
 mod prompt;
@@ -97,6 +98,7 @@ pub enum Mode {
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Modal {
+    Menu(Box<menu::Dialog>),
     Hierarchy,
     Themes(Box<theme_picker::Picker>),
     Help(help::Dialog),
@@ -273,6 +275,9 @@ pub struct App {
     pub(crate) modal: Option<Modal>,
     pub(crate) zoom: bool,
     chord: Option<Chord>,
+    /// What the last key could not do. The next key clears it.
+    pub(crate) key_notice: Option<String>,
+    interrupt_at: Option<Instant>,
     pub(crate) hits: HitMap,
     popup_focus: Option<popup::Focus>,
     popup_menu: Option<popup::Menu>,
@@ -305,6 +310,8 @@ impl App {
             auxiliary: auxiliary::Auxiliary::default(),
             explore: Explore::default(),
             carets: caret::State::default(),
+            key_notice: None,
+            interrupt_at: None,
             reading_view: viewport::State::default(),
             search: search::State::default(),
             jumps: jumps::History::default(),
@@ -641,6 +648,11 @@ impl App {
             self.review
                 .set_paired(&view.review, paired, self.review_height());
         }
+    }
+
+    /// Use the default keys of a set, without a configuration.
+    pub fn use_keys(&mut self, keys: crate::config::KeySet) {
+        self.settings.keymap = crate::config::Keymap::for_set(keys);
     }
 
     pub(crate) fn pane_visible(&self, pane: Pane) -> bool {

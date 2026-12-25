@@ -53,6 +53,17 @@ pub enum Command {
     VisualBlock,
     VisualSwap,
     VisualYank,
+    CopyLine,
+    SelectLeft,
+    SelectRight,
+    SelectUp,
+    SelectDown,
+    SelectAll,
+    Menu,
+    LineMenu,
+    MenuRow,
+    FocusNext,
+    FocusPrevious,
     FlashJump,
     FlashAll,
     FlashSyntax,
@@ -429,6 +440,25 @@ impl Command {
         ),
         (Self::VisualSwap, "visual_swap", "Swap selection endpoints"),
         (Self::VisualYank, "visual_yank", "Yank selected text"),
+        (Self::CopyLine, "copy_line", "Copy the line"),
+        (Self::SelectLeft, "select_left", "Extend selection left"),
+        (Self::SelectRight, "select_right", "Extend selection right"),
+        (Self::SelectUp, "select_up", "Extend selection up"),
+        (Self::SelectDown, "select_down", "Extend selection down"),
+        (
+            Self::SelectAll,
+            "select_all",
+            "Select everything in the pane",
+        ),
+        (Self::Menu, "menu", "Open the menu"),
+        (Self::LineMenu, "line_menu", "Show actions for this line"),
+        (Self::MenuRow, "menu_row", "Choose a menu row"),
+        (Self::FocusNext, "focus_next", "Focus the next pane"),
+        (
+            Self::FocusPrevious,
+            "focus_previous",
+            "Focus the previous pane",
+        ),
         (Self::FlashJump, "flash_jump", "Flash jump in focused pane"),
         (Self::FlashAll, "flash_all", "Flash jump in visible panes"),
         (Self::FlashSyntax, "flash_syntax", "Flash syntax jump"),
@@ -1341,222 +1371,281 @@ impl Command {
     }
 }
 
-const DEFAULTS: &[(&str, Command)] = &[
-    ("q", Command::Close),
+/// Which keys the interface adds to the common ones.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeySet {
+    /// Arrows, Shift to select and the usual Ctrl shortcuts.
+    #[default]
+    Classic,
+    /// Motions, text objects and other keys known from Vim.
+    Vim,
+}
+
+impl std::str::FromStr for KeySet {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "classic" => Ok(Self::Classic),
+            "vim" => Ok(Self::Vim),
+            other => bail!("unknown key set {other:?}; use classic or vim"),
+        }
+    }
+}
+
+/// Keys of both sets.
+const COMMON: &[(&str, Command)] = &[
     ("?", Command::Help),
     ("F1", Command::Help),
-    ("F2", Command::PopupActions),
-    ("<Leader> ?", Command::Help),
-    ("<Leader> f", Command::FindFiles),
-    ("<Leader> /", Command::SearchText),
-    ("<Leader> s", Command::FindSymbols),
+    (":", Command::Prompt),
+    ("/", Command::SourceSearch),
     ("Enter", Command::Choose),
     ("Up", Command::ReviewUp),
     ("Down", Command::ReviewDown),
-    (":", Command::Prompt),
-    ("V", Command::Visual),
-    ("Ctrl-h", Command::FocusSidebar),
-    ("Ctrl-j", Command::FocusDrawer),
-    ("Ctrl-k", Command::FocusMain),
-    ("Ctrl-l", Command::FocusContext),
-    ("Ctrl-w h", Command::FocusSidebar),
-    ("Ctrl-w j", Command::FocusDrawer),
-    ("Ctrl-w k", Command::FocusMain),
-    ("Ctrl-w l", Command::FocusContext),
-    ("Ctrl-h", Command::FocusSidebar),
-    ("Ctrl-j", Command::FocusDrawer),
-    ("Ctrl-k", Command::FocusMain),
-    ("Ctrl-l", Command::FocusContext),
-    ("Ctrl-w v", Command::ToggleContext),
-    ("Ctrl-w s", Command::ToggleDrawer),
-    ("Ctrl-w z", Command::Zoom),
-    ("<Leader> e", Command::ToggleSidebar),
-    ("Tab", Command::Compare),
-    ("Ctrl-i", Command::JumpForward),
-    ("Alt-i", Command::JumpForward),
-    ("g I", Command::JumpForward),
-    ("r", Command::Refresh),
-    ("v", Command::VisualCharacter),
-    ("Ctrl-v", Command::VisualBlock),
-    ("o", Command::VisualSwap),
-    ("y", Command::VisualYank),
-    ("<Leader> <Leader>", Command::FlashJump),
-    ("<Leader> j a", Command::FlashAll),
-    ("<Leader> j h", Command::JumpHistory),
-    ("<Leader> j t", Command::FlashSyntax),
-    ("<Leader> j m", Command::FlashRemote),
-    ("g e", Command::CaretWordEndPrevious),
-    ("g E", Command::CaretBigWordEndPrevious),
-    ("%", Command::CaretMatch),
-    ("*", Command::CaretSearchWord),
-    ("#", Command::CaretSearchWordBack),
-    ("h", Command::CaretLeft),
     ("Left", Command::CaretLeft),
-    ("l", Command::CaretRight),
     ("Right", Command::CaretRight),
+    ("Home", Command::CaretStart),
+    ("End", Command::CaretEnd),
+    ("PageUp", Command::CaretPageUp),
+    ("PageDown", Command::CaretPageDown),
+    ("Tab", Command::FocusNext),
+    ("Shift-Tab", Command::FocusPrevious),
+    ("c", Command::Directive),
+    ("a", Command::ReviewAcceptHunk),
+    ("A", Command::ReviewAcceptFile),
+    ("x", Command::Reject),
+    ("S", Command::Send),
+    ("r", Command::Refresh),
+    ("u", Command::UndoReject),
+];
+
+/// One entry of the menu that Leader opens.
+pub(crate) struct MenuEntry {
+    pub section: &'static str,
+    pub key: &'static str,
+    pub command: Command,
+    pub label: &'static str,
+}
+
+const fn entry(
+    section: &'static str,
+    key: &'static str,
+    command: Command,
+    label: &'static str,
+) -> MenuEntry {
+    MenuEntry {
+        section,
+        key,
+        command,
+        label,
+    }
+}
+
+/// The menu in display order. Accepting and sending are left out so that typing
+/// ahead cannot trigger them.
+pub(crate) const MENU: &[MenuEntry] = &[
+    entry("Go to", "f", Command::FindFiles, "Files…"),
+    entry("Go to", "/", Command::SearchText, "Text…"),
+    entry("Go to", "s", Command::FindSymbols, "Symbols…"),
+    entry("Go to", "t", Command::Threads, "Threads…"),
+    entry("Go to", "v", Command::Worktrees, "Worktrees…"),
+    entry("Go to", "n", Command::Dashboard, "Dashboard…"),
+    entry("Review", "j", Command::ReviewNextHunk, "Next change"),
+    entry(
+        "Review",
+        "k",
+        Command::ReviewPreviousHunk,
+        "Previous change",
+    ),
+    entry(
+        "Review",
+        "u",
+        Command::ReviewNextUnreviewedFile,
+        "Unreviewed file",
+    ),
+    entry("Review", "d", Command::CompareAgainst, "Compare with…"),
+    entry("Review", "l", Command::Visual, "Select lines"),
+    entry("Review", "w", Command::ReviewRound, "Finish review…"),
+    entry("Look at", "x", Command::SwitchMode, "Whole files"),
+    entry("Look at", "b", Command::ReviewProjection, "Side by side"),
+    entry("Look at", "e", Command::ToggleSidebar, "File list"),
+    entry("Look at", "p", Command::Basket, "Pinned…"),
+    entry("Look at", "i", Command::RiskSummary, "Findings…"),
+    entry("Look at", "h", Command::Handoffs, "Sent reviews…"),
+    entry("Look at", "m", Command::Activity, "Messages…"),
+    entry("Agent and app", "g", Command::AgentStatus, "Agent…"),
+    entry("Agent and app", ",", Command::Themes, "Color scheme…"),
+    entry("Agent and app", "?", Command::Help, "All actions…"),
+    entry("Agent and app", "q", Command::Quit, "Quit"),
+];
+
+const CLASSIC: &[(&str, Command)] = &[
+    ("Shift-Left", Command::SelectLeft),
+    ("Shift-Right", Command::SelectRight),
+    ("Shift-Up", Command::SelectUp),
+    ("Shift-Down", Command::SelectDown),
+    ("Ctrl-a", Command::SelectAll),
+    ("Ctrl-Left", Command::CaretWordPrevious),
+    ("Ctrl-Right", Command::CaretWordNext),
+    ("Ctrl-z", Command::UndoReject),
+    ("Ctrl-f", Command::SourceSearch),
+    ("F3", Command::SearchNext),
+    ("F5", Command::Refresh),
+    ("Ctrl-q", Command::Quit),
+];
+
+const VIM: &[(&str, Command)] = &[
+    ("q", Command::Close),
+    ("h", Command::CaretLeft),
+    ("j", Command::ReviewDown),
+    ("k", Command::ReviewUp),
+    ("l", Command::CaretRight),
     ("w", Command::CaretWordNext),
     ("b", Command::CaretWordPrevious),
     ("e", Command::CaretWordEnd),
     ("W", Command::CaretBigWordNext),
     ("B", Command::CaretBigWordPrevious),
     ("E", Command::CaretBigWordEnd),
+    ("g e", Command::CaretWordEndPrevious),
+    ("g E", Command::CaretBigWordEndPrevious),
     ("0", Command::CaretStart),
-    ("Home", Command::CaretStart),
     ("^", Command::CaretFirstNonblank),
     ("$", Command::CaretEnd),
-    ("End", Command::CaretEnd),
+    ("|", Command::CaretColumn),
     ("f", Command::CaretFind),
     ("F", Command::CaretFindBack),
     ("t", Command::CaretTill),
     ("T", Command::CaretTillBack),
     (";", Command::CaretRepeatFind),
     (",", Command::CaretReverseFind),
-    ("Ctrl-b", Command::CaretPageUp),
-    ("Ctrl-f", Command::CaretPageDown),
+    ("}", Command::CaretParagraphNext),
+    ("{", Command::CaretParagraphPrevious),
+    ("g g", Command::ReviewFirst),
+    ("G", Command::ReviewLast),
     ("H", Command::CaretScreenTop),
     ("M", Command::CaretScreenMiddle),
     ("L", Command::CaretScreenBottom),
-    ("}", Command::CaretParagraphNext),
-    ("{", Command::CaretParagraphPrevious),
-    ("|", Command::CaretColumn),
-    ("k", Command::ReviewUp),
-    ("j", Command::ReviewDown),
-    ("Ctrl-u", Command::ReviewHalfUp),
-    ("Ctrl-d", Command::ReviewHalfDown),
-    ("g g", Command::ReviewFirst),
-    ("G", Command::ReviewLast),
-    ("[ c", Command::ReviewPreviousHunk),
-    ("] c", Command::ReviewNextHunk),
-    ("[ q", Command::QuickfixPrevious),
-    ("] q", Command::QuickfixNext),
-    ("<Leader> N c", Command::HierarchyCallers),
-    ("<Leader> N C", Command::HierarchyCallees),
-    ("<Leader> N h", Command::HierarchySubtypes),
-    ("<Leader> N H", Command::HierarchySupertypes),
-    ("<Leader> N l", Command::HierarchyLast),
-    ("<Leader> N D", Command::LanguageDeclaration),
-    ("<Leader> N t", Command::LanguageTypeDefinition),
-    ("<Leader> N s", Command::FindDocumentSymbols),
-    ("<Leader> N S", Command::FindSymbols),
-    ("<Leader> N g", Command::SearchTracked),
-    ("<Leader> N b", Command::SearchOpen),
-    ("<Leader> N T", Command::SearchTodos),
-    ("] w", Command::OccurrenceNext),
-    ("[ w", Command::OccurrencePrevious),
-    ("z C", Command::HierarchyCollapseAll),
-    ("g d", Command::LanguageDefinition),
-    ("g D", Command::LanguageContext),
-    ("g r", Command::LanguageReferences),
-    ("g i", Command::LanguageImplementations),
-    ("K", Command::LanguageHover),
-    ("[ d", Command::DiagnosticPrevious),
-    ("] d", Command::DiagnosticNext),
-    ("[ r", Command::RiskPrevious),
-    ("] r", Command::RiskNext),
-    ("<Leader> z", Command::RiskSummary),
-    ("<Leader> Z", Command::RiskDetails),
-    ("<Leader> B", Command::RiskBlast),
-    ("<Leader> o", Command::MarkdownOutline),
-    ("<Leader> M", Command::MarkdownToggle),
-    ("<Leader> A", Command::MarkdownAccept),
-    ("[ m", Command::MarkdownPrevious),
-    ("] m", Command::MarkdownNext),
-    ("[ u", Command::ReviewPreviousUnreviewed),
-    ("] u", Command::ReviewNextUnreviewed),
-    ("[ f", Command::ReviewPreviousUnreviewedFile),
-    ("] f", Command::ReviewNextUnreviewedFile),
-    ("<Leader> d f", Command::ReviewFileScope),
-    ("<Leader> d v", Command::ReviewProjection),
-    ("<Leader> d c", Command::ReviewPeekSource),
-    ("<Leader> d i", Command::ReviewInfo),
-    ("<Leader> d w", Command::InlineDiff),
-    ("<Leader> d a", Command::Activity),
-    ("Alt-z", Command::ActivityAcknowledge),
+    ("%", Command::CaretMatch),
+    ("*", Command::CaretSearchWord),
+    ("#", Command::CaretSearchWordBack),
+    ("n", Command::SearchNext),
+    ("N", Command::SearchPrevious),
+    ("g /", Command::SourceSearchBackward),
+    ("s", Command::FlashJump),
+    ("v", Command::VisualCharacter),
+    ("V", Command::Visual),
+    ("Ctrl-v", Command::VisualBlock),
+    ("o", Command::VisualSwap),
+    ("y", Command::VisualYank),
+    ("y y", Command::CopyLine),
     ("i w", Command::InnerWord),
     ("a w", Command::OuterWord),
     ("i f", Command::InnerFunction),
     ("a f", Command::OuterFunction),
     ("i h", Command::InnerHunk),
     ("a h", Command::OuterHunk),
+    ("[ c", Command::ReviewPreviousHunk),
+    ("] c", Command::ReviewNextHunk),
+    ("[ u", Command::ReviewPreviousUnreviewed),
+    ("] u", Command::ReviewNextUnreviewed),
+    ("[ f", Command::ReviewPreviousUnreviewedFile),
+    ("] f", Command::ReviewNextUnreviewedFile),
+    ("[ t", Command::ThreadPrevious),
+    ("] t", Command::ThreadNext),
+    ("[ T", Command::ThreadUnreadPrevious),
+    ("] T", Command::ThreadUnreadNext),
+    ("[ d", Command::DiagnosticPrevious),
+    ("] d", Command::DiagnosticNext),
+    ("[ q", Command::QuickfixPrevious),
+    ("] q", Command::QuickfixNext),
+    ("[ r", Command::RiskPrevious),
+    ("] r", Command::RiskNext),
+    ("[ m", Command::MarkdownPrevious),
+    ("] m", Command::MarkdownNext),
+    ("[ w", Command::OccurrencePrevious),
+    ("] w", Command::OccurrenceNext),
+    ("g d", Command::LanguageDefinition),
+    ("g D", Command::LanguageContext),
+    ("g r", Command::LanguageReferences),
+    ("g i", Command::LanguageImplementations),
+    ("K", Command::LanguageHover),
+    ("g c", Command::SourceThreads),
     ("g h", Command::ReviewBaseColumn),
     ("g l", Command::ReviewCurrentColumn),
+    ("Ctrl-o", Command::JumpBack),
+    ("Ctrl-i", Command::JumpForward),
+    ("g b", Command::JumpBack),
+    ("g B", Command::JumpForward),
+    ("Ctrl-u", Command::ReviewHalfUp),
+    ("Ctrl-d", Command::ReviewHalfDown),
+    ("Ctrl-b", Command::CaretPageUp),
+    ("Ctrl-f", Command::CaretPageDown),
+    ("Ctrl-y", Command::ReadingScrollUp),
+    ("Ctrl-e", Command::ReadingScrollDown),
     ("z w", Command::ReadingWrap),
     ("z n", Command::ReadingNumbers),
     ("z h", Command::ReadingScrollLeft),
     ("z l", Command::ReadingScrollRight),
     ("z z", Command::ReadingRecenter),
-    ("Ctrl-y", Command::ReadingScrollUp),
-    ("Ctrl-e", Command::ReadingScrollDown),
     ("z o", Command::ReviewGapExpand),
     ("z c", Command::ReviewGapCollapse),
     ("z O", Command::ReviewGapAll),
     ("z a", Command::ReviewToggleFold),
     ("z m", Command::ReviewFoldAll),
     ("z R", Command::ReviewUnfoldAll),
-    ("a", Command::ReviewAcceptHunk),
-    ("A", Command::ReviewAcceptFile),
-    ("c", Command::Directive),
-    ("<Leader> c", Command::Directives),
-    ("<Leader> a", Command::AgentConnect),
-    ("<Leader> g", Command::AgentStatus),
-    ("<Leader> n", Command::NewAgent),
-    ("<Leader> m", Command::WorkspaceTree),
-    ("<Leader> D", Command::Dashboard),
-    ("<Leader> R", Command::ReloadConfig),
-    ("<Leader> J", Command::WorkspaceSessions),
+    ("z C", Command::HierarchyCollapseAll),
+    ("Ctrl-w h", Command::FocusSidebar),
+    ("Ctrl-w j", Command::FocusDrawer),
+    ("Ctrl-w k", Command::FocusMain),
+    ("Ctrl-w l", Command::FocusContext),
+    ("Ctrl-w v", Command::ToggleContext),
+    ("Ctrl-w s", Command::ToggleDrawer),
+    ("Ctrl-w z", Command::Zoom),
+];
+
+/// Keys that belong to windows not yet redesigned. This list only shrinks.
+const WINDOWS: &[(&str, Command)] = &[
+    ("F2", Command::PopupActions),
     ("d", Command::WorkspaceDetach),
-    ("<Leader> v", Command::Worktrees),
-    ("<Leader> V", Command::PreviousWorktree),
-    ("<Leader> W", Command::NewWorktree),
-    ("<Leader> w", Command::NewIssueWorktree),
-    ("<Leader> F", Command::OpenFolder),
-    ("<Leader> S", Command::SendAgentTask),
-    ("<Leader> I", Command::Integrations),
-    ("Alt-x", Command::AgentDisconnect),
-    ("Alt-r", Command::DirectiveResolve),
-    ("Alt-t", Command::DirectiveReattach),
-    ("Alt-h", Command::DirectiveThread),
-    ("Alt-o", Command::Artifacts),
-    ("Ctrl-s", Command::KeepDraft),
-    ("Alt-k", Command::DirectiveKindNext),
-    ("Alt-a", Command::ReviewReopen),
     ("p", Command::Pin),
-    ("R", Command::SwitchMode),
-    ("<Leader> E", Command::OpenEditor),
-    ("S", Command::Send),
-    ("<Leader> h", Command::Handoffs),
-    ("<Leader> k", Command::Checks),
-    ("<Leader> t", Command::Threads),
-    ("g c", Command::SourceThreads),
-    ("] t", Command::ThreadNext),
-    ("[ t", Command::ThreadPrevious),
-    ("] T", Command::ThreadUnreadNext),
-    ("[ T", Command::ThreadUnreadPrevious),
-    ("<Leader> T", Command::OpenAgentTerminal),
-    ("<Leader> b", Command::CompareAgainst),
-    ("<Leader> C", Command::CreateCheckpoint),
-    ("Alt-p", Command::SendPins),
+    ("Alt-a", Command::ReviewReopen),
     ("Alt-d", Command::SendDirectives),
     ("Alt-e", Command::SendReferences),
-    ("Ctrl-o", Command::JumpBack),
-    ("<Leader> p", Command::Basket),
-    ("x", Command::Reject),
-    ("u", Command::UndoReject),
+    ("Alt-h", Command::DirectiveThread),
+    ("Alt-k", Command::DirectiveKindNext),
+    ("Alt-o", Command::Artifacts),
+    ("Alt-p", Command::SendPins),
+    ("Alt-r", Command::DirectiveResolve),
     ("Alt-s", Command::StageAccepted),
-    ("<Leader> L", Command::Protect),
-    ("<Leader> P", Command::Protections),
-    ("<Leader> d o", Command::ProtectionSource),
+    ("Alt-t", Command::DirectiveReattach),
+    ("Alt-x", Command::AgentDisconnect),
+    ("Alt-z", Command::ActivityAcknowledge),
     ("Ctrl-r", Command::RestoreRegion),
+    ("Ctrl-s", Command::KeepDraft),
     ("Ctrl-x", Command::Unprotect),
-    ("/", Command::SourceSearch),
-    ("g /", Command::SourceSearchBackward),
-    ("n", Command::SearchNext),
-    ("N", Command::SearchPrevious),
 ];
+
+/// Every default binding of a key set.
+fn defaults(set: KeySet) -> impl Iterator<Item = (String, Command)> {
+    let own = match set {
+        KeySet::Classic => CLASSIC,
+        KeySet::Vim => VIM,
+    };
+    let plain = |list: &'static [(&'static str, Command)]| {
+        list.iter()
+            .map(|(keys, command)| ((*keys).to_owned(), *command))
+    };
+    plain(COMMON).chain(plain(own)).chain(plain(WINDOWS)).chain(
+        MENU.iter()
+            .map(|entry| (format!("<Leader> {}", entry.key), entry.command)),
+    )
+}
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct KeymapPatch {
+    pub keys: Option<KeySet>,
     pub leader: Option<String>,
     pub hint_delay_ms: Option<u16>,
     pub context_hints: Option<bool>,
@@ -1620,7 +1709,9 @@ impl Stroke {
             return None;
         }
         let mut modifiers = event.modifiers;
-        if matches!(event.code, KeyCode::Char(_)) && modifiers == KeyModifiers::SHIFT {
+        if matches!(event.code, KeyCode::Char(_) | KeyCode::BackTab)
+            && modifiers == KeyModifiers::SHIFT
+        {
             modifiers = KeyModifiers::NONE;
         }
         Some(Self {
@@ -1647,6 +1738,7 @@ struct Binding {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Keymap {
+    pub keys: KeySet,
     pub leader: String,
     pub hint_delay_ms: u16,
     pub context_hints: bool,
@@ -1657,7 +1749,14 @@ pub struct Keymap {
 
 impl Default for Keymap {
     fn default() -> Self {
-        Self::build("Space".into(), 300, None, &BTreeMap::new()).expect("valid default keymap")
+        Self::build(
+            KeySet::default(),
+            "Space".into(),
+            300,
+            None,
+            &BTreeMap::new(),
+        )
+        .expect("valid default keymap")
     }
 }
 
@@ -1668,7 +1767,14 @@ struct Node {
 }
 
 impl Keymap {
+    /// The default keys of a set.
+    pub fn for_set(keys: KeySet) -> Self {
+        Self::build(keys, "Space".into(), 300, None, &BTreeMap::new())
+            .expect("valid default keymap")
+    }
+
     pub(super) fn build(
+        keys: KeySet,
         leader: String,
         hint_delay_ms: u16,
         chord_timeout_ms: Option<u16>,
@@ -1676,11 +1782,11 @@ impl Keymap {
     ) -> Result<Self> {
         let leader_key = parse_leader(&leader)?;
         let mut bindings = BTreeMap::new();
-        for (spelling, command) in DEFAULTS {
-            if parse_chord(spelling, leader_key)? == [leader_key] {
+        for (spelling, command) in defaults(keys) {
+            if parse_chord(&spelling, leader_key)? == [leader_key] {
                 continue;
             }
-            bindings.insert((*spelling).to_owned(), Invocation::plain(*command));
+            bindings.insert(spelling, Invocation::plain(command));
         }
         for (spelling, command) in overrides {
             if let Some(command) = command {
@@ -1705,7 +1811,7 @@ impl Keymap {
                     &spelling,
                     &keys,
                     chord_timeout_ms.is_some()
-                        || accept_and_text_object(existing.invocation.command, invocation.command),
+                        || only_one_applies(existing.invocation.command, invocation.command),
                 )?;
             }
             resolved.push(Binding {
@@ -1739,6 +1845,7 @@ impl Keymap {
             node.children.sort_by(|left, right| left.1.cmp(&right.1));
         }
         Ok(Self {
+            keys,
             leader,
             hint_delay_ms,
             context_hints: true,
@@ -1769,6 +1876,14 @@ impl Keymap {
             .find_map(|(stroke, label, next)| (*stroke == key).then_some((label.as_str(), *next)))
     }
 
+    /// The place in the key tree after Leader.
+    pub(crate) fn leader_node(&self) -> Option<usize> {
+        let leader = parse_leader(&self.leader).ok()?;
+        self.child(0, leader)
+            .map(|(_, node)| node)
+            .filter(|node| !self.trie[*node].children.is_empty())
+    }
+
     pub(crate) fn invocation(&self, node: usize) -> Option<&Invocation> {
         self.trie[node].invocation.as_ref()
     }
@@ -1788,7 +1903,8 @@ fn default_leader() -> Stroke {
     }
 }
 
-fn accept_and_text_object(left: Command, right: Command) -> bool {
+/// A selection decides between the two, so the shorter keys do not wait.
+fn only_one_applies(left: Command, right: Command) -> bool {
     let visual = |command| {
         matches!(
             command,
@@ -1802,6 +1918,10 @@ fn accept_and_text_object(left: Command, right: Command) -> bool {
     };
     left == Command::ReviewAcceptHunk && visual(right)
         || right == Command::ReviewAcceptHunk && visual(left)
+        || matches!(
+            (left, right),
+            (Command::VisualYank, Command::CopyLine) | (Command::CopyLine, Command::VisualYank)
+        )
 }
 
 fn validate_chords(
@@ -1847,9 +1967,26 @@ fn parse_stroke(label: &str) -> Result<Stroke> {
         (KeyModifiers::CONTROL, name)
     } else if let Some(name) = label.strip_prefix("Alt-") {
         (KeyModifiers::ALT, name)
+    } else if let Some(name) = label.strip_prefix("Shift-") {
+        (KeyModifiers::SHIFT, name)
     } else {
         (KeyModifiers::NONE, label)
     };
+    if modifiers == KeyModifiers::SHIFT {
+        ensure!(
+            matches!(
+                name,
+                "Tab" | "Up" | "Down" | "Left" | "Right" | "Home" | "End" | "PageUp" | "PageDown"
+            ),
+            "Shift is only supported with Tab, arrows, Home, End and Page keys"
+        );
+        if name == "Tab" {
+            return Ok(Stroke {
+                code: KeyCode::BackTab,
+                modifiers: KeyModifiers::NONE,
+            });
+        }
+    }
     let code = match name {
         "Space" => KeyCode::Char(' '),
         "Esc" => KeyCode::Esc,
@@ -1894,12 +2031,12 @@ mod tests {
 
     #[test]
     fn terminal_aliases_keep_tab_zoom_and_fold_distinct() {
-        let keys = Keymap::default();
+        let keys = Keymap::build(KeySet::Vim, "Space".into(), 300, None, &BTreeMap::new()).unwrap();
         for (binding, command) in [
-            ("Tab", Command::Compare),
+            ("Tab", Command::FocusNext),
+            ("Shift-Tab", Command::FocusPrevious),
             ("Ctrl-i", Command::JumpForward),
-            ("Alt-i", Command::JumpForward),
-            ("g I", Command::JumpForward),
+            ("g B", Command::JumpForward),
             ("Ctrl-w z", Command::Zoom),
             ("z a", Command::ReviewToggleFold),
             ("z R", Command::ReviewUnfoldAll),
@@ -1908,6 +2045,38 @@ mod tests {
                 keys.child(node, parse_stroke(key).unwrap()).unwrap().1
             });
             assert_eq!(keys.invocation(node).unwrap().command, command);
+        }
+    }
+
+    #[test]
+    fn a_key_has_one_action_in_each_set() {
+        for set in [KeySet::Classic, KeySet::Vim] {
+            let mut seen = BTreeMap::new();
+            for (keys, command) in defaults(set) {
+                if let Some(other) = seen.insert(keys.clone(), command) {
+                    panic!("{keys} means {other:?} and {command:?} in {set:?}");
+                }
+            }
+            Keymap::build(set, "Space".into(), 300, None, &BTreeMap::new()).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_menu_neither_accepts_nor_sends() {
+        for entry in MENU {
+            assert!(
+                !matches!(
+                    entry.command,
+                    Command::ReviewAcceptHunk
+                        | Command::ReviewAcceptFile
+                        | Command::Send
+                        | Command::Reject
+                        | Command::StageAccepted
+                ),
+                "{}",
+                entry.label
+            );
+            assert!(entry.label.chars().count() <= 16, "{}", entry.label);
         }
     }
 }

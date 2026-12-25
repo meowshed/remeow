@@ -2,25 +2,19 @@
 
 Generated from ReMeow 0.1.0-alpha with built-in settings. `config show` reports the effective keymap for your workspace. `?` displays available actions in the current mode and pane.
 
-The default Leader is Space. Terminal aliases are included where configured.
+The default Leader is Space. Choose a set with `keymap(keys = "vim")` or `--keys vim`. The classic set is the default.
+
+## Both sets
 
 ```text
-#                        caret_search_word_back
-$                        caret_end
-%                        caret_match
-*                        caret_search_word
-,                        caret_reverse_find
 /                        source_search
-0                        caret_start
 :                        prompt
-;                        caret_repeat_find
 ?                        help
 A                        review_accept_file
 Alt-a                    review_reopen
 Alt-d                    send_directives
 Alt-e                    send_references
 Alt-h                    directive_thread
-Alt-i                    jump_forward
 Alt-k                    directive_kind_next
 Alt-o                    artifacts
 Alt-p                    send_pins
@@ -29,19 +23,89 @@ Alt-s                    stage_accepted
 Alt-t                    directive_reattach
 Alt-x                    agent_disconnect
 Alt-z                    activity_acknowledge
+Ctrl-r                   restore_region
+Ctrl-s                   keep_draft
+Ctrl-x                   unprotect
+Down                     review_down
+End                      caret_end
+Enter                    choose
+F1                       help
+F2                       popup_actions
+Home                     caret_start
+Left                     caret_left
+PageDown                 caret_page_down
+PageUp                   caret_page_up
+Right                    caret_right
+S                        send
+Shift-Tab                focus_previous
+Space ,                  themes
+Space /                  search_text
+Space ?                  help
+Space b                  review_projection
+Space d                  compare_against
+Space e                  toggle_sidebar
+Space f                  find_files
+Space g                  agent_status
+Space h                  handoffs
+Space i                  risk_summary
+Space j                  review_next_hunk
+Space k                  review_previous_hunk
+Space l                  visual
+Space m                  activity
+Space n                  dashboard
+Space p                  basket
+Space q                  quit
+Space s                  find_symbols
+Space t                  threads
+Space u                  review_next_unreviewed_file
+Space v                  worktrees
+Space w                  review_round
+Space x                  switch_mode
+Tab                      focus_next
+Up                       review_up
+a                        review_accept_hunk
+c                        directive
+d                        workspace_detach
+p                        pin
+r                        refresh
+u                        undo_reject
+x                        reject
+```
+
+## Classic set
+
+```text
+Ctrl-Left                caret_word_previous
+Ctrl-Right               caret_word_next
+Ctrl-a                   select_all
+Ctrl-f                   source_search
+Ctrl-q                   quit
+Ctrl-z                   undo_reject
+F3                       search_next
+F5                       refresh
+Shift-Down               select_down
+Shift-Left               select_left
+Shift-Right              select_right
+Shift-Up                 select_up
+```
+
+## Vim set
+
+```text
+#                        caret_search_word_back
+$                        caret_end
+%                        caret_match
+*                        caret_search_word
+,                        caret_reverse_find
+0                        caret_start
+;                        caret_repeat_find
 B                        caret_big_word_previous
 Ctrl-b                   caret_page_up
 Ctrl-d                   review_half_down
 Ctrl-e                   reading_scroll_down
 Ctrl-f                   caret_page_down
-Ctrl-h                   focus_sidebar
 Ctrl-i                   jump_forward
-Ctrl-j                   focus_drawer
-Ctrl-k                   focus_main
-Ctrl-l                   focus_context
 Ctrl-o                   jump_back
-Ctrl-r                   restore_region
-Ctrl-s                   keep_draft
 Ctrl-u                   review_half_up
 Ctrl-v                   visual_block
 Ctrl-w h                 focus_sidebar
@@ -51,89 +115,16 @@ Ctrl-w l                 focus_context
 Ctrl-w s                 toggle_drawer
 Ctrl-w v                 toggle_context
 Ctrl-w z                 zoom
-Ctrl-x                   unprotect
 Ctrl-y                   reading_scroll_up
-Down                     review_down
 E                        caret_big_word_end
-End                      caret_end
-Enter                    choose
 F                        caret_find_back
-F1                       help
-F2                       popup_actions
 G                        review_last
 H                        caret_screen_top
-Home                     caret_start
 K                        lsp_hover
 L                        caret_screen_bottom
-Left                     caret_left
 M                        caret_screen_middle
 N                        search_previous
-R                        switch_mode
-Right                    caret_right
-S                        send
-Space /                  search_text
-Space ?                  help
-Space A                  accept_section
-Space B                  blast_radius
-Space C                  checkpoint
-Space D                  dashboard
-Space E                  open_editor
-Space F                  open_folder
-Space I                  integrations
-Space J                  workspace_sessions
-Space L                  protect
-Space M                  markdown_raw
-Space N C                hierarchy_callees
-Space N D                lsp_declaration
-Space N H                hierarchy_supertypes
-Space N S                find_symbols
-Space N T                search_todos
-Space N b                search_open
-Space N c                hierarchy_callers
-Space N g                search_tracked
-Space N h                hierarchy_subtypes
-Space N l                hierarchy_last
-Space N s                find_document_symbols
-Space N t                lsp_type_definition
-Space P                  protections
-Space R                  reload_config
-Space S                  send_agent_task
-Space Space              flash_jump
-Space T                  open_agent_terminal
-Space V                  previous_worktree
-Space W                  new_worktree
-Space Z                  risk_details
-Space a                  agent_connect
-Space b                  compare_against
-Space c                  directives
-Space d a                activity
-Space d c                review_source
-Space d f                review_file_scope
-Space d i                review_info
-Space d o                protection_source
-Space d v                review_projection
-Space d w                intraline
-Space e                  toggle_sidebar
-Space f                  find_files
-Space g                  agent_status
-Space h                  handoffs
-Space j a                flash_all
-Space j h                jumps
-Space j m                flash_remote
-Space j t                flash_syntax
-Space k                  checks
-Space m                  workspace_tree
-Space n                  new_agent
-Space o                  outline
-Space p                  basket
-Space s                  find_symbols
-Space t                  threads
-Space v                  worktrees
-Space w                  new_issue_worktree
-Space z                  risk_summary
 T                        caret_till_back
-Tab                      compare
-Up                       review_up
 V                        visual
 W                        caret_big_word_next
 [ T                      thread_unread_previous
@@ -157,19 +148,17 @@ W                        caret_big_word_next
 ] u                      review_next_unreviewed
 ] w                      occurrence_next
 ^                        caret_first_nonblank
-a                        review_accept_hunk
 a f                      outer_function
 a h                      outer_hunk
 a w                      outer_word
 b                        caret_word_previous
-c                        directive
-d                        workspace_detach
 e                        caret_word_end
 f                        caret_find
 g /                      source_search_backward
+g B                      jump_forward
 g D                      lsp_context
 g E                      caret_big_word_end_previous
-g I                      jump_forward
+g b                      jump_back
 g c                      source_threads
 g d                      lsp_definition
 g e                      caret_word_end_previous
@@ -187,15 +176,13 @@ k                        review_up
 l                        caret_right
 n                        search_next
 o                        visual_swap
-p                        pin
 q                        close
-r                        refresh
+s                        flash_jump
 t                        caret_till
-u                        undo_reject
 v                        visual_character
 w                        caret_word_next
-x                        reject
 y                        visual_yank
+y y                      copy_line
 z C                      hierarchy_collapse_all
 z O                      review_gap_all
 z R                      review_unfold_all

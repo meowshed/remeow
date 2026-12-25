@@ -99,6 +99,8 @@ pub(crate) struct State {
     pub(crate) explore: Caret,
     pub(crate) context: Caret,
     pub(super) count: Option<usize>,
+    /// Shift started the current selection.
+    pub(super) extending: bool,
     pending: Option<(Find, usize)>,
     last_find: Option<(Find, char)>,
     pub(super) selection: Option<Selection>,
@@ -157,10 +159,33 @@ pub(super) fn is_motion(command: Command) -> bool {
             | Command::VisualBlock
             | Command::VisualSwap
             | Command::VisualYank
+            | Command::CopyLine
+            | Command::SelectLeft
+            | Command::SelectRight
+            | Command::SelectUp
+            | Command::SelectDown
+            | Command::SelectAll
             | Command::FlashJump
             | Command::FlashAll
             | Command::FlashSyntax
             | Command::FlashRemote
+    )
+}
+
+/// Motions of both key sets that also work without a selection.
+fn plain_motion(command: Command) -> bool {
+    matches!(
+        command,
+        Command::CaretLeft
+            | Command::CaretRight
+            | Command::CaretStart
+            | Command::CaretEnd
+            | Command::CaretWordNext
+            | Command::CaretWordPrevious
+            | Command::CaretPageUp
+            | Command::CaretPageDown
+            | Command::ReviewUp
+            | Command::ReviewDown
     )
 }
 
@@ -390,6 +415,46 @@ impl App {
             return None;
         }
         let times = count.unwrap_or(1);
+        let extend = match command {
+            Command::SelectLeft => Some(Command::CaretLeft),
+            Command::SelectRight => Some(Command::CaretRight),
+            Command::SelectUp => Some(Command::ReviewUp),
+            Command::SelectDown => Some(Command::ReviewDown),
+            Command::SelectAll => Some(Command::ReviewLast),
+            _ => None,
+        };
+        if let Some(motion) = extend {
+            if command == Command::SelectAll {
+                self.clear_exact_selection();
+                self.invoke_once(Invocation::plain(Command::ReviewFirst));
+                if self.current_address().is_none() {
+                    self.move_text_row(false);
+                }
+            }
+            if self.current_address().is_none() {
+                return Some(Update::Unchanged);
+            }
+            if !self.exact_visual() {
+                self.begin_selection(if command == Command::SelectAll {
+                    SelectionKind::Line
+                } else {
+                    SelectionKind::Character
+                });
+            }
+            self.carets.extending = false;
+            if self.caret_action(motion, count).is_none() {
+                self.invoke_once(Invocation::plain(motion));
+            }
+            self.carets.extending = true;
+            return Some(Update::Redraw);
+        }
+        // Moving without Shift ends a selection that Shift started.
+        if std::mem::take(&mut self.carets.extending)
+            && self.exact_visual()
+            && plain_motion(command)
+        {
+            self.clear_exact_selection();
+        }
         match command {
             Command::VisualCharacter | Command::VisualBlock | Command::Visual
                 if self.current_address().is_some() =>
@@ -406,6 +471,14 @@ impl App {
                 return Some(Update::Redraw);
             }
             Command::VisualYank => return Some(self.yank_selection()),
+            Command::CopyLine => {
+                if self.current_address().is_none() {
+                    return Some(Update::Unchanged);
+                }
+                self.clear_exact_selection();
+                self.begin_selection(SelectionKind::Line);
+                return Some(self.yank_selection());
+            }
             Command::FlashJump
             | Command::FlashAll
             | Command::FlashSyntax
