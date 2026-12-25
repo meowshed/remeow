@@ -7089,6 +7089,8 @@ fn threads_list_comments_drafts_and_replies_and_return_to_the_same_row() -> io::
     terminal.send(b"u")?;
     terminal.expect_visible("Comment · a.txt:2")?;
     terminal.send(b"\x1b")?;
+    // The message is still there from before. A key right after Escape is Alt.
+    terminal.expect_hidden("[Enter Save]")?;
     terminal.expect_visible("Draft kept for a.txt:2.")?;
 
     // A reply waits in its thread.
