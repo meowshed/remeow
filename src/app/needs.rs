@@ -159,7 +159,7 @@ impl App {
         Some(Update::Redraw)
     }
 
-    fn open_need(&mut self, root: PathBuf) -> Update {
+    pub(super) fn open_need(&mut self, root: PathBuf) -> Update {
         self.modal = None;
         let here = self
             .repository

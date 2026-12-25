@@ -35,6 +35,8 @@ pub(crate) enum Action {
     Dismiss,
     Invoke(Invocation),
     OpenWorkspace(Workspace, Option<Command>),
+    /// Open a worktree at what waits there.
+    Need(std::path::PathBuf),
 }
 
 pub(crate) struct Panel {
@@ -172,11 +174,11 @@ impl Job {
                 return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into());
             }
             let title = match slot.widget.as_str() {
-                "worktrees" => "Recent worktrees",
-                "sessions" => "Saved sessions",
-                "review" => "Resume review",
-                "attention" => "Needs attention",
-                "workflow" => "Workspace and task",
+                "worktrees" => "Worktrees",
+                "sessions" => "Saved layouts",
+                "review" => "Where you were",
+                "attention" => "Needs you",
+                "workflow" => "This worktree",
                 id => self
                     .widgets
                     .get(id)
@@ -228,13 +230,13 @@ impl Job {
                         id: row.id.clone(),
                         text: format!(
                             "{}{}{}{}",
-                            if row.active { "* " } else { "" },
                             row.branch.as_deref().unwrap_or(&row.name),
                             if row.available {
                                 format!(" · {}", row.name)
                             } else {
-                                " · unavailable".into()
+                                " · folder is missing".into()
                             },
+                            if row.active { " (here)" } else { "" },
                             row.status
                                 .as_ref()
                                 .map_or_else(String::new, |label| format!(" · {label}")),
@@ -257,7 +259,7 @@ impl Job {
                                 text: session
                                     .name
                                     .as_deref()
-                                    .map_or_else(|| format!("Workspace {id}"), display_text),
+                                    .map_or_else(|| format!("Layout {}", session.id), display_text),
                                 action: Some(Action::Invoke(Invocation {
                                     command: Command::ResumeWorkspace,
                                     argument: Argument::Text(id),
@@ -454,6 +456,7 @@ impl App {
                 }
                 self.modal = Some(Modal::Dashboard);
                 self.dashboard.work = None;
+                self.live_status.look_at_worktrees();
                 return Some(Update::DashboardRefresh);
             }
             Command::DashboardProfile => {
@@ -466,7 +469,8 @@ impl App {
                         .map(String::as_str)
                 })?;
                 if !profiles.contains_key(id) {
-                    self.dashboard.notice = Some(format!("Unknown dashboard profile {id}"));
+                    self.dashboard.notice =
+                        Some(format!("There is no start page with the name {id}."));
                     self.modal = Some(Modal::Dashboard);
                     return Some(Update::Redraw);
                 }
@@ -518,6 +522,7 @@ impl App {
                 self.modal = None;
                 Some(match action {
                     Action::Dismiss => Update::Redraw,
+                    Action::Need(root) => self.open_need(root),
                     Action::OpenWorkspace(workspace, destination) => {
                         if self
                             .repository
@@ -535,7 +540,8 @@ impl App {
                             )))
                         } else {
                             self.modal = Some(Modal::Dashboard);
-                            self.dashboard.notice = Some("Workspace session changed".into());
+                            self.dashboard.notice =
+                                Some("The worktrees changed. Try it again.".into());
                             Update::Redraw
                         }
                     }
@@ -552,7 +558,7 @@ impl App {
                     }
                     Action::Invoke(_) => {
                         self.modal = Some(Modal::Dashboard);
-                        self.dashboard.notice = Some("Dashboard action is unavailable".into());
+                        self.dashboard.notice = Some("This cannot be done now.".into());
                         Update::Redraw
                     }
                 })
@@ -567,6 +573,18 @@ impl App {
         }
         match key.code {
             KeyCode::Esc if self.dashboard.editing => self.dashboard.editing = false,
+            KeyCode::Char('p')
+                if !self.dashboard.editing
+                    && key.modifiers == KeyModifiers::NONE
+                    && self.settings.dashboard.profiles.len() > 1 =>
+            {
+                return Some(self.invoke(Invocation::plain(Command::DashboardProfile)));
+            }
+            KeyCode::Char('r')
+                if !self.dashboard.editing && key.modifiers == KeyModifiers::NONE =>
+            {
+                return Some(self.invoke(Invocation::plain(Command::DashboardRefresh)));
+            }
             KeyCode::Char('/')
                 if !self.dashboard.editing && key.modifiers == KeyModifiers::NONE =>
             {
@@ -628,7 +646,7 @@ impl App {
         if let Some(id) = &only
             && !slots.iter().any(|slot| slot.widget == *id && slot.visible)
         {
-            self.dashboard.notice = Some(format!("Widget {id} is not visible in this profile"));
+            self.dashboard.notice = Some(format!("{id} is not on this start page."));
             return None;
         }
         let view = self.repository.as_ref()?;
@@ -730,12 +748,12 @@ impl App {
                 .map(|file| (&file.path, None))
         };
         let review_label = file.map_or_else(
-            || format!("Resume {}", display_path(&view.comparison.workspace.root)),
+            || format!("Go on in {}", display_path(&view.comparison.workspace.root)),
             |(path, line)| {
                 let location = display_path(path);
                 line.map_or_else(
-                    || format!("Resume {location}"),
-                    |line| format!("Resume {location}:{line}"),
+                    || format!("Go on with {location}"),
+                    |line| format!("Go on with {location}:{line}"),
                 )
             },
         );
@@ -778,15 +796,11 @@ impl App {
         } else {
             add(
                 "connect",
-                "Bind existing agent".into(),
+                "Use a running agent…".into(),
                 Command::AgentConnect,
             );
         }
-        add(
-            "launch",
-            "Start new agent in this checkout".into(),
-            Command::NewAgent,
-        );
+        add("launch", "Start an agent…".into(), Command::NewAgent);
         workflow.push(Item {
             id: "main-thread".into(),
             text: "Main thread".into(),
@@ -806,9 +820,9 @@ impl App {
             add(
                 "pending-launch",
                 if attempt.target.is_some() {
-                    "Resume previous agent binding".into()
+                    "Connect the last agent again…".into()
                 } else {
-                    "Interrupted launch · inspect or bind existing agent".into()
+                    "The start was interrupted. Use a running agent…".into()
                 },
                 if attempt.target.is_some() {
                     Command::NewAgent
@@ -821,12 +835,12 @@ impl App {
             add(
                 "delivery",
                 format!(
-                    "Round {} · {}",
+                    "Sent review {} · {}",
                     delivery.iteration,
                     if delivery.acknowledged {
-                        "acknowledged"
+                        "Received"
                     } else {
-                        "awaiting acknowledgement"
+                        "Not received yet"
                     }
                 ),
                 Command::Handoffs,
@@ -834,46 +848,77 @@ impl App {
         }
         add(
             "send",
-            "Start or resume task".into(),
+            "Give the agent a task…".into(),
             Command::SendAgentTask,
         );
         if view.comparison.workspace.is_git() {
-            add("worktree", "Create worktree".into(), Command::NewWorktree);
+            add("worktree", "New worktree…".into(), Command::NewWorktree);
             add(
                 "task-worktree",
-                "Create worktree and task".into(),
+                "New worktree with a task…".into(),
                 Command::NewTaskWorktree,
             );
             add(
                 "issue-worktree",
-                "Create worktree from issue".into(),
+                "New worktree from an issue…".into(),
                 Command::NewIssueWorktree,
             );
         }
         add(
             "checkpoint",
-            "Create checkpoint".into(),
+            "New checkpoint…".into(),
             Command::CreateCheckpoint,
         );
         if self.explore.mode == MajorMode::Review && !self.historical() {
-            add(
-                "outcome",
-                "Record review outcome".into(),
-                Command::ReviewRound,
-            );
+            add("outcome", "Finish review…".into(), Command::ReviewRound);
         }
-        if let Some((id, outcome)) = &view.latest_round {
+        if let Some((_, outcome)) = &view.latest_round {
             workflow.push(Item {
                 id: "last-outcome".into(),
                 text: format!(
-                    "Last outcome #{id} · {} · {}",
+                    "Last answer: {} · {}",
                     outcome.verdict.label(),
                     display_text(&outcome.summary)
                 ),
                 action: None,
             });
         }
-        self.dashboard.notice = Some("Refreshing dashboard…".into());
+        // The same worktrees as in "Needs you", and open ones of other projects.
+        let needs = self.needs_rows();
+        let mut attention: Vec<_> = needs
+            .iter()
+            .filter(|entry| entry.need().waits())
+            .map(|entry| {
+                let root = &entry.workspace.root;
+                let name = root.file_name().map_or_else(
+                    || display_path(root),
+                    |name| display_path(std::path::Path::new(name)),
+                );
+                let unread = entry.overview.inbox.unread;
+                let new = if unread > 0 {
+                    format!(" · {unread} new")
+                } else {
+                    String::new()
+                };
+                Item {
+                    id: display_path(root),
+                    text: format!("{name} · {}{new}", entry.need().label()),
+                    action: Some(Action::Need(root.clone())),
+                }
+            })
+            .collect();
+        attention.extend(
+            self.live_status
+                .attention(&view.comparison.workspace, &attached)
+                .into_iter()
+                .filter(|(workspace, _, _)| needs.iter().all(|entry| entry.workspace != *workspace))
+                .map(|(workspace, text, command)| Item {
+                    id: display_path(&workspace.root),
+                    text,
+                    action: Some(Action::OpenWorkspace(workspace, Some(command))),
+                }),
+        );
+        self.dashboard.notice = Some("Reading…".into());
         Some(Job {
             profile: self.dashboard.profile.clone(),
             slots,
@@ -882,16 +927,7 @@ impl App {
             data: Data {
                 registry: self.navigation.origin().cloned(),
                 worktrees,
-                attention: self
-                    .live_status
-                    .attention(&view.comparison.workspace, &attached)
-                    .into_iter()
-                    .map(|(workspace, text, command)| Item {
-                        id: display_path(&workspace.root),
-                        text,
-                        action: Some(Action::OpenWorkspace(workspace, Some(command))),
-                    })
-                    .collect(),
+                attention,
                 review: json!({"label": review_label, "base": view.git_base.label}),
                 review_label,
                 workflow,

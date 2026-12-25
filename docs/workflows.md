@@ -172,7 +172,7 @@ ordinary acceptance does not require it.
 - `:worktrees` switches among existing worktrees; `:previous_worktree` returns
   to a recent one. Configure GitHub access in the tracker profile. ReMeow
   shows the target and proposed operation before creating the checkout.
-- `:dashboard` opens tasks and workspaces, `:save_workspace NAME` saves a
+- `:dashboard` opens the start page with what waits for you, worktrees and tasks, `:save_workspace NAME` saves a
   layout and worktree membership, and `:resume_workspace NAME` reopens it.
   Use `:workspace_attach PATH` to add another project to a saved session.
 - Run two `remeow --workspace PATH --view NAME` instances simultaneously.
