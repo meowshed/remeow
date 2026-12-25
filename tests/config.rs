@@ -539,8 +539,7 @@ fn border_presets_and_custom_glyphs_apply_only_to_dialogs() {
             )));
             terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
             let buffer = terminal.backend().buffer();
-            let x = (width - width.min(90)) / 2;
-            let y = (height - height.min(23)) / 2;
+            let (x, y) = if width == 100 { (7, 1) } else { (0, 0) };
             assert_eq!(buffer[(x, y)].symbol(), corner, "{expression}");
             assert_eq!(buffer[(x, y + 1)].symbol(), edge, "{expression}");
         }

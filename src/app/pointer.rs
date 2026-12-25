@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::layout::{Position, Rect};
 
 use super::{
@@ -32,6 +34,8 @@ pub(crate) enum Hit {
     },
     Action(Invocation),
     Occluded,
+    /// Outside a popup, or its close control. Same as Escape.
+    Dismiss,
 }
 
 #[derive(Default)]
@@ -45,6 +49,18 @@ impl HitMap {
         if area.width > 0 && area.height > 0 {
             self.targets.push((area, hit));
         }
+    }
+
+    /// Where the content of the open popup starts.
+    pub(crate) fn popup_content(&self) -> Option<Position> {
+        self.targets.iter().rev().find_map(|(area, hit)| {
+            matches!(hit, Hit::Occluded).then(|| {
+                Position::new(
+                    area.x + 1.min(area.width - 1),
+                    area.y + 1.min(area.height - 1),
+                )
+            })
+        })
     }
 
     fn at(&self, x: u16, y: u16) -> Option<Hit> {
@@ -232,6 +248,9 @@ impl App {
                         } else {
                             selected
                         }
+                    }
+                    Some(Hit::Dismiss) => {
+                        self.handle(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))
                     }
                     None | Some(Hit::Occluded) => Update::Unchanged,
                 }

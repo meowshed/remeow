@@ -7,7 +7,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::Paragraph,
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -43,24 +43,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     let style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
     let accent = style.fg(theme.color(ThemeRole::Accent).resolve(app.truecolor));
     let muted = style.fg(theme.color(ThemeRole::Muted).resolve(app.truecolor));
-    frame.render_widget(Clear, panel);
-    hits.insert(panel, Hit::Occluded);
-    let frame_border = Block::default()
-        .border_set(theme.border_style.symbols())
-        .borders(Borders::ALL)
-        .border_style(accent)
-        .title(format!(
-            "{} hierarchy · {}",
-            if tree.direction.calls() {
-                "Call"
-            } else {
-                "Type"
-            },
-            tree.direction.label()
-        ))
-        .style(style);
-    let inner = frame_border.inner(panel);
-    frame.render_widget(frame_border, panel);
+    let title = format!(
+        "{} hierarchy · {}",
+        if tree.direction.calls() {
+            "Call"
+        } else {
+            "Type"
+        },
+        tree.direction.label()
+    );
+    let inner = super::popup::frame(frame, app, &title, panel, hits);
     let rows = tree.rows();
     let selected = tree
         .selected
