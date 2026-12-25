@@ -7,7 +7,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Block, Borders, Paragraph},
 };
 
 use crate::{
@@ -29,36 +29,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     if area.height < 6 || area.width < 12 {
         return;
     }
-    let width = area.width.min(108);
-    let height = area.height.min(23);
-    let panel = Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    );
-    frame.render_widget(Clear, panel);
-    hits.insert(panel, Hit::Occluded);
+    let panel = super::popup::place(area, super::popup::LARGE, (area.height * 4 / 5).max(23));
+    let title = if picker.scope == Scope::Tracked
+        && app
+            .repository
+            .as_ref()
+            .is_some_and(|view| !view.comparison.workspace.is_git())
+    {
+        "Live grep · Repo (tracked scope unavailable)"
+    } else {
+        picker.scope.label()
+    };
+    let inner = super::popup::frame(frame, app, title, panel, hits);
     let theme = &app.settings.theme;
-    let style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
-    let block = Block::default()
-        .border_set(app.settings.theme.border_style.symbols())
-        .borders(Borders::ALL)
-        .title(
-            if picker.scope == Scope::Tracked
-                && app
-                    .repository
-                    .as_ref()
-                    .is_some_and(|view| !view.comparison.workspace.is_git())
-            {
-                "Live grep · Repo (tracked scope unavailable)"
-            } else {
-                picker.scope.label()
-            },
-        )
-        .style(style);
-    let inner = block.inner(panel);
-    frame.render_widget(block, panel);
+    let style = Style::new().fg(theme.color(ThemeRole::FloatText).resolve(app.truecolor));
     let status = match &picker.status {
         Status::Working => format!("{} matches · searching…", picker.rows.len()),
         Status::Ready {

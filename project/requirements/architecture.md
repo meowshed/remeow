@@ -191,7 +191,7 @@ Verification and scope are specified in [#200](https://github.com/meowshed/remeo
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#227](https://github.com/meowshed/remeow/issues/227)
-- tests: [tests/config.rs, src/ui/review.rs, tests/shell.rs]
+- tests: [src/ui/popup.rs, src/app/tests.rs, tests/config.rs, src/ui/review.rs, tests/shell.rs]
 
 ReMeow MUST present the main workbench without enclosing pane frames and use
 single internal dividers for visible splits. It MUST use rounded popup

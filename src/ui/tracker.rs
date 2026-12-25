@@ -32,7 +32,7 @@ pub(super) fn dialog(
     area: Rect,
     actions: &mut Vec<(usize, Invocation)>,
 ) -> (&'static str, Vec<Line<'static>>) {
-    let width = area.width.min(86).saturating_sub(4);
+    let width = super::popup::content_width(area.width, super::popup::MEDIUM).saturating_sub(2);
     let mut lines = Vec::new();
     let title = match dialog {
         Dialog::Input(input, notice) => {
