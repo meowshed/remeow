@@ -202,6 +202,46 @@ else:
         full.extend_from_slice(args);
         invoke(&full, input)
     };
+    let stop = |pid: Option<u32>| {
+        let mut command = Command::new(&helper);
+        rex_native::configure(&mut command, &base);
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", base.join("state"))
+            .env("HOME", &home)
+            .env("REMEOW_AGY_WORKSPACE", &root)
+            .env_remove("REMEOW_AGY_PID")
+            .arg("hook")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        if let Some(pid) = pid {
+            command.env("REMEOW_AGY_PID", pid.to_string());
+        }
+        let mut child = command.spawn().unwrap();
+        let event = json!({"conversationId": id, "rootConversationId": id, "cwd": root,
+                           "workspacePaths": [root], "hookEventName": "Stop",
+                           "transcriptPath": transcript});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes())
+            .unwrap();
+        serde_json::from_slice::<Value>(&child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    assert_eq!(stop(Some(std::process::id())), json!({}));
+    // An unattended wake is reported as such, and the next Stop hook still picks it up.
+    execute(
+        &root,
+        &helper,
+        &["--workspace", workspace, "wake", id, delivery],
+        None,
+        false,
+    );
+    let resumed = stop(None);
+    assert_eq!(resumed["decision"], "continue");
+    assert!(resumed["reason"].as_str().unwrap().contains(delivery));
+    assert_eq!(stop(None), json!({}));
     receive(&["claim", delivery], None);
     let message = json!({"id":"agy-fixture-reply","target":{"kind":"general"},"body":"Verified","delivery_id":delivery}).to_string();
     let posted = receive(&["comments", "post", "--input", "-"], Some(&message));

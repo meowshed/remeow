@@ -22,8 +22,10 @@ sys.dont_write_bytecode = True
 
 from remeow_terminal import (capture_terminal, register_terminal, invalidate_terminal,
                              inherited_terminal, focus_terminal)
+import remeow_wake
 
 TERMINAL_ENV = "REMEOW_AGY_TERMINAL"
+PID_ENV = "REMEOW_AGY_PID"
 
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
@@ -97,6 +99,10 @@ def observation(root, identity):
     }
 
 
+def wake_target(root, identity):
+    return {"provider": "agy", "instance": identity, "workspace": str(root)}
+
+
 def discover(root):
     try:
         records = sorted(state().glob("*.json"), key=lambda path: path.lstat().st_mtime_ns, reverse=True)
@@ -127,6 +133,7 @@ def register(event, review):
     terminal = inherited_terminal(TERMINAL_ENV)
     if expected and expected != identity:
         invalidate_terminal(terminal)
+        remeow_wake.silence(wake_target(directory(expected_root), expected))
     require(not expected or expected == identity, "agy resumed a different conversation")
     root = directory(event["cwd"])
     require([directory(path) for path in event["workspacePaths"]] == [root],
@@ -159,13 +166,22 @@ def register(event, review):
         temp.unlink(missing_ok=True)
     if first_observation or event["hookEventName"] == "SessionStart":
         register_terminal(observation(root, identity), terminal)
+    pid = os.environ.get(PID_ENV, "")
+    if pid.isdecimal():
+        remeow_wake.listen(wake_target(root, identity), int(pid))
+    prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(root),
+                         "--review-session", review, "receive", identity])
+    waiter = shlex.join([str(Path(__file__).resolve()), "--workspace", str(root), "wait", identity])
     output = {}
+    if event["hookEventName"] == "Stop":
+        if deliveries := remeow_wake.take(wake_target(root, identity)):
+            output = {"decision": "continue", "reason": remeow_wake.announcement(deliveries)
+                      + "Use the /remeow skill with this exact receiver prefix: " + prefix + "."}
     if event["hookEventName"] == "SessionStart":
-        prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(root),
-                             "--review-session", review, "receive", identity])
         output = {"injectSteps": [{"systemMessage": {"systemMessage":
             "When the user invokes /remeow, use this exact local ReMeow receiver prefix: " + prefix
-            + ". Review is pull-only and requires the human to bind this conversation first."}}]}
+            + ". The human must bind this conversation first. After each pickup, start this command once as a"
+            + " background task and end your turn. It finishes when a new delivery arrives: " + waiter}}]}
     return output
 
 
@@ -187,7 +203,8 @@ def start(root, model, identity=None, token=None):
     if model != "default":
         command.extend(["--model", model])
     terminal = capture_terminal()
-    env = dict(os.environ, REMEOW_AGY_WORKSPACE=str(root))
+    # exec keeps this process ID for the native Antigravity process.
+    env = dict(os.environ, REMEOW_AGY_WORKSPACE=str(root), **{PID_ENV: str(os.getpid())})
     env.pop(TERMINAL_ENV, None)
     if terminal:
         env[TERMINAL_ENV] = json.dumps(terminal)
@@ -216,9 +233,7 @@ def launch(root, review, model, terminal):
     raise ValueError("the native agy tab opened before it reported an identity; finish setup or start a turn, then discover the session")
 
 
-def receive(root, review, identity, action):
-    require(action and action[0] in ("list", "claim", "ack", "comments"), "choose a ReMeow receiver operation")
-    observed = observation(root, identity)
+def verified_binding(root, review, observed):
     remeow = os.environ.get("REMEOW_BINARY", "remeow")
     status = subprocess.run([remeow, "agent", "--session", review, "--json", "status"],
                             cwd=root, capture_output=True, check=True, timeout=5)
@@ -227,6 +242,13 @@ def receive(root, review, identity, action):
     saved = binding["observation"]
     fields = ("version", "provider", "adapter", "instance", "workspace", "target")
     require(all(saved[key] == observed[key] for key in fields), "the ReMeow binding belongs to another session")
+    return remeow, binding
+
+
+def receive(root, review, identity, action):
+    require(action and action[0] in ("list", "claim", "ack", "comments"), "choose a ReMeow receiver operation")
+    observed = observation(root, identity)
+    remeow, binding = verified_binding(root, review, observed)
     with tempfile.TemporaryDirectory(prefix="remeow-agy-observation-") as temp:
         path = Path(temp) / "target.json"
         path.write_text(json.dumps(observed))
@@ -258,6 +280,11 @@ def main():
     focus = commands.add_parser("focus")
     focus.add_argument("identity")
     focus.add_argument("--transcript", required=True)
+    wake = commands.add_parser("wake")
+    wake.add_argument("identity")
+    wake.add_argument("delivery")
+    waiting = commands.add_parser("wait")
+    waiting.add_argument("identity")
     pickup = commands.add_parser("receive")
     pickup.add_argument("identity")
     pickup.add_argument("action", nargs=argparse.REMAINDER)
@@ -265,7 +292,7 @@ def main():
     if args.operation == "hook":
         print(json.dumps(register(read_object(sys.stdin.buffer), args.review_session)))
         return 0
-    require(args.workspace or args.operation == "focus", "supply --workspace from your ReMeow binding")
+    require(args.workspace or args.operation in ("focus", "wake"), "supply --workspace from your ReMeow binding")
     root = directory(args.workspace or str(Path.cwd()))
     if args.operation == "discover":
         print(json.dumps(discover(root)))
@@ -273,6 +300,15 @@ def main():
         print(json.dumps(observation(root, args.identity)))
     elif args.operation == "receive":
         return receive(root, args.review_session, args.identity, args.action)
+    elif args.operation == "wake":
+        observed = observation(root, args.identity)
+        verified_binding(root, args.review_session, observed)
+        # A plain hook cannot start an idle turn, so only report a wake that was picked up.
+        remeow_wake.signal(wake_target(root, args.identity), args.delivery, consumed_within=3)
+    elif args.operation == "wait":
+        observation(root, args.identity)
+        if deliveries := remeow_wake.wait(wake_target(root, args.identity)):
+            print(remeow_wake.announcement(deliveries) + "Use the /remeow skill.")
     elif args.operation == "focus":
         observed = observation(root, args.identity)
         require(observed["target"]["fields"]["transcript"] == args.transcript, "the agy transcript identity changed")

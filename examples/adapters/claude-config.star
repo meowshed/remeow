@@ -24,11 +24,15 @@ settings = config(
             env_allow = environment, parameters = {"model": "token"}),
         command_profile(id = "claude-focus", purpose = "focus", target_kind = "claude",
             argv = [helper, "--claude-home", "{target.home}", "focus", "{target.session}"], env_allow = environment),
+        command_profile(id = "claude-wake", purpose = "wake", target_kind = "claude",
+            argv = [helper, "--claude-home", "{target.home}", "wake", "{target.session}", "{arg.delivery}"],
+            env_allow = environment, parameters = {"delivery": "token"}),
     ],
     adapters = [
         adapter(id = "claude", module = "claude.star", review_delivery = False,
             agents = {"claude": {"provider": "claude", "models": models}},
             lifecycle = {"discover": "discover", "launch": "launch", "profiles": ["claude-discover", "claude-launch"],
-                "focus_profile": "claude-focus", "focus_from_binding": True}),
+                "focus_profile": "claude-focus", "focus_from_binding": True,
+                "chat_wake_profile": "claude-wake", "review_wake_profile": "claude-wake", "wake_from_binding": True}),
     ],
 )

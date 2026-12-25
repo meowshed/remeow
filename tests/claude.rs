@@ -271,3 +271,80 @@ fn claude_discovers_native_interactive_sessions_launches_and_round_trips_feedbac
     fs::remove_file(transcript).unwrap();
     fixture.native(&fixture.root, &["observe", id], None, false);
 }
+
+#[test]
+fn claude_background_hook_wakes_the_exact_live_session() {
+    let fixture = Fixture::new();
+    let target = fixture.lifecycle(&["adapter", "launch", "claude"])[0].clone();
+    let id = target["instance"].as_str().unwrap();
+    fixture.cli(&["agent", "connect", "-", "--json"], Some(&target));
+    let draft = fixture.cli(
+        &["handoff", "preview", "--goal", "Wake Claude", "--json"],
+        None,
+    );
+    let receipt = fixture.cli(
+        &[
+            "handoff",
+            "send",
+            "--goal",
+            "Wake Claude",
+            "--json",
+            "--approve",
+            draft["approval"].as_str().unwrap(),
+        ],
+        None,
+    );
+    let delivery = receipt["receipt"]["packet_id"].as_str().unwrap();
+    // Without a live process there is nobody to notify.
+    fixture.native(&fixture.root, &["wake", id, delivery], None, false);
+
+    let transcript = fixture
+        .home
+        .join("projects/workspace")
+        .join(format!("{id}.jsonl"));
+    let event = |session: &str, name: &str| {
+        json!({"session_id": session, "cwd": fixture.root, "transcript_path": transcript,
+               "hook_event_name": name})
+    };
+    let waiter = |session: &str| {
+        let mut child = fixture
+            .command(&fixture.helper, &fixture.root, &["wait"])
+            .env("REMEOW_CLAUDE_SESSION", id)
+            .env("REMEOW_CLAUDE_WORKSPACE", &fixture.root)
+            .env("REMEOW_CLAUDE_PID", std::process::id().to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event(session, "Stop").to_string().as_bytes())
+            .unwrap();
+        child
+    };
+    let foreign = waiter("10000000-0000-4000-8000-000000000000")
+        .wait_with_output()
+        .unwrap();
+    assert_eq!(foreign.status.code(), Some(0));
+
+    for _ in 0..2 {
+        let waiting = waiter(id);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !fixture
+            .command(&fixture.helper, &fixture.root, &["wake", id, delivery])
+            .output()
+            .unwrap()
+            .status
+            .success()
+        {
+            assert!(std::time::Instant::now() < deadline, "waiter did not start");
+        }
+        let woken = waiting.wait_with_output().unwrap();
+        assert_eq!(woken.status.code(), Some(2));
+        let message = String::from_utf8(woken.stderr).unwrap();
+        assert!(message.contains(delivery) && message.contains(&format!("receive {id}")));
+    }
+}
