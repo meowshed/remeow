@@ -90,8 +90,12 @@ and `review_wake_profile`. Set `focus_from_binding = True` with an explicit
 `focus_profile` when the trusted profile independently verifies native
 identity and terminal liveness from the bound provider fields. In that case
 an explicit focus action can pass the stored identity as the expected target
-without an external observation document. This authorizes focus only. A wake
-still requires a fresh observation document and the exact pending delivery.
+without an external observation document. This authorizes focus only.
+Set `wake_from_binding = True` with a wake profile when the trusted profile
+independently verifies the native identity and binding, then notifies through
+the provider's own message queue. The TUI can then request a wake using the
+stored identity and the exact pending delivery. Other wakes require a fresh
+observation document.
 The [native Rex focus registry](SPC-0063-native-rex-focus.md) implements this
 contract for native agent presets. The wake profiles declare a `delivery` token
 and use the bound target fields. Run

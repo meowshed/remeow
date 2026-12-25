@@ -261,6 +261,12 @@ fn validate_adapter(adapter: &Adapter) -> Result<()> {
             "focus_from_binding requires an explicit focus_profile"
         );
         ensure!(
+            !lifecycle.wake_from_binding
+                || lifecycle.chat_wake_profile.is_some()
+                || lifecycle.review_wake_profile.is_some(),
+            "wake_from_binding requires an explicit chat_wake_profile or review_wake_profile"
+        );
+        ensure!(
             lifecycle.launch.is_none() || !adapter.agents.is_empty(),
             "a launch adapter must declare its agents"
         );

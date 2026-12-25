@@ -384,3 +384,44 @@ fn codex_focus_rechecks_the_exact_rex_process_after_a_window_move() {
     assert_eq!(queue["queue"][0]["packet_id"], delivery);
     assert_eq!(queue["queue"][0]["acknowledged"], false);
 }
+
+#[test]
+fn codex_wake_queues_an_exact_pickup_in_the_bound_thread() {
+    let fixture = Fixture::new();
+    let primary = &fixture.primary;
+    let observed = fixture.lifecycle(primary, &["launch", "codex"]);
+    let id = observed[0]["instance"].as_str().unwrap();
+    respond_with(
+        &mut fixture.cli(primary, &["agent", "connect", "-", "--json"]),
+        &observed[0],
+    );
+    let packet = fixture.queue(primary, "Wake the idle agent");
+    let log = fixture.root.join("wake-log");
+    let wake = |thread: &str, delivery: &str| {
+        fixture
+            .receiver(primary, &["wake", thread, delivery])
+            .output()
+            .unwrap()
+    };
+
+    assert!(!wake(id, "not-a-delivery").status.success());
+    let other = fixture.lifecycle(&fixture.other, &["launch", "codex"]);
+    assert!(
+        !wake(other[0]["instance"].as_str().unwrap(), &packet)
+            .status
+            .success()
+    );
+    assert!(!log.exists());
+
+    checked(wake(id, &packet));
+    let entry: Value = serde_json::from_str(fs::read_to_string(&log).unwrap().trim()).unwrap();
+    assert_eq!(entry["thread"], id);
+    let message = entry["message"].as_str().unwrap();
+    assert!(message.contains(&packet) && message.contains("claim HANDOFF_ID"));
+    let queue = response(&mut fixture.receiver(primary, &["receive", id, "list"]));
+    assert_eq!(queue["queue"][0]["packet_id"], packet);
+    assert_eq!(queue["queue"][0]["acknowledged"], false);
+
+    fs::write(fixture.root.join("fault"), "queue").unwrap();
+    assert!(!wake(id, &packet).status.success());
+}

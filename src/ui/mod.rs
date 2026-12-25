@@ -1882,7 +1882,7 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 }
             }
             modal_actions.push((lines.len(), Invocation::plain(Command::NewAgent)));
-            lines.push(Line::raw("[New agent session] · <Leader>n"));
+            lines.push(Line::raw("[Start new agent in this checkout] · <Leader>n"));
             modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
             lines.push(Line::raw("Change agent · Leader a"));
             if app.current_agent().is_some() {
@@ -2478,20 +2478,11 @@ fn draw_handoff_preview(
         ),
         body,
     );
-    let publish =
-        if crate::adapter::wake_profile(&app.settings, &plan.binding.observation.adapter, false)
-            .is_some()
-            && plan
-                .binding
-                .observation
-                .target
-                .fields
-                .contains_key("observation_file")
-        {
-            "Enter publish and notify · j/k scroll · Esc cancel"
-        } else {
-            "Enter publish · j/k scroll · Esc cancel"
-        };
+    let publish = if crate::adapter::notifies(&app.settings, &plan.binding.observation, false) {
+        "Enter publish and notify · j/k scroll · Esc cancel"
+    } else {
+        "Enter publish · j/k scroll · Esc cancel"
+    };
     let publish = if footer.width < 45 {
         if publish.contains("notify") {
             "Enter publish+notify · Esc"

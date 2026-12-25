@@ -439,7 +439,7 @@ fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io:
     terminal.expect_workspace_ready("No changed files")?;
     terminal.expect_visible("[, f] Find files")?;
     terminal.expect_visible("Choose comparison")?;
-    terminal.expect_visible("General thread")?;
+    terminal.expect_visible("Main thread (General)")?;
     terminal.send(b"\x1b[<0;5;5M\x1b[<0;5;5m")?;
     terminal.expect_visible("source.rs")?;
     terminal.send(b"\x1b")?;
@@ -1807,6 +1807,75 @@ settings = config(
 }
 
 #[test]
+fn publishing_wakes_the_bound_native_agent_without_an_observation_file() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    let wake = area.path().join("wake.sh");
+    let log = area.path().join("woken");
+    let config = area.path().join("config.star");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "before\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("source"), "NATIVE_WAKE_SOURCE\n")?;
+    fs::write(
+        &wake,
+        "#!/bin/sh\nset -eu\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$3\"\n",
+    )?;
+    fs::set_permissions(&wake, fs::Permissions::from_mode(0o700))?;
+    fs::write(area.path().join("native.star"), "api_version = 1\n")?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(
+    command_profiles = [command_profile(id = "native-wake", purpose = "wake", target_kind = "native", parameters = {{"delivery": "token"}}, argv = [{:?}, "{{target.session}}", "{{arg.delivery}}", {:?}])],
+    adapters = [adapter(id = "native", module = "native.star", review_delivery = False, agents = {{"native": {{"provider": "native"}}}}, lifecycle = {{"review_wake_profile": "native-wake", "wake_from_binding": True}})],
+)
+"#,
+            wake.to_string_lossy(),
+            log.to_string_lossy()
+        ),
+    )?;
+    let workspace = GitBackend.discover(&root)?.expect("wake worktree");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    store
+        .open_session("default", &GitBackend.resolve_base(&workspace, "HEAD")?)
+        .map_err(io::Error::other)?;
+    let target = serde_json::json!({"version":1,"adapter":"native","provider":"native","instance":"native-session","label":"NATIVE_WAKE_AGENT","workspace":root,"target":{"id":"native-session","kind":"native","fields":{"session":"native-session"}}});
+    let observation = remeow::agent::Observation::read(serde_json::to_vec(&target)?.as_slice())
+        .map_err(io::Error::other)?;
+    store
+        .connect_agent("default", &observation)
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("NATIVE_WAKE_SOURCE")?;
+    terminal.send(b"SWake the native agent\r")?;
+    terminal.expect_visible("Enter publish and notify")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Wake requested")?;
+    let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
+    assert_eq!(queue.len(), 1);
+    assert!(!queue[0].acknowledged);
+    assert_eq!(
+        fs::read_to_string(log)?,
+        format!("native-session {}\n", queue[0].packet_id)
+    );
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");
@@ -2215,7 +2284,7 @@ fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<(
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("POPUP_MENU_SOURCE")?;
     terminal.send(b":agent_status\r")?;
-    terminal.expect_visible("> [New agent session]")?;
+    terminal.expect_visible("> [Start new agent in this checkout]")?;
     terminal.send(b"j")?;
     terminal.expect_visible("> Change agent")?;
     terminal.send(b"\r")?;

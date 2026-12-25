@@ -780,12 +780,27 @@ impl App {
                 "Bind existing agent".into(),
                 Command::AgentConnect,
             );
-            add(
-                "launch",
-                "Start interactive agent".into(),
-                Command::NewAgent,
-            );
         }
+        add(
+            "launch",
+            "Start new agent in this checkout".into(),
+            Command::NewAgent,
+        );
+        workflow.push(Item {
+            id: "main-thread".into(),
+            text: "Main thread (General)".into(),
+            action: Some(Action::Invoke(Invocation {
+                command: Command::OpenThread,
+                argument: Argument::Text("general".into()),
+            })),
+        });
+        let mut add = |id: &str, text: String, command: Command| {
+            workflow.push(Item {
+                id: id.into(),
+                text,
+                action: Some(Action::Invoke(Invocation::plain(command))),
+            });
+        };
         if let Some(attempt) = &view.pending_launch {
             add(
                 "pending-launch",

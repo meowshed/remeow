@@ -484,11 +484,11 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
 fn popup_actions_dispatch_the_visible_keyboard_selection() {
     let mut app = review_app();
     named(&mut app, "agent_status");
-    assert!(render(&mut app).contains("> [New agent session]"));
+    assert!(render(&mut app).contains("> [Start new agent in this checkout]"));
     press(&mut app, 'j');
     assert!(render(&mut app).contains("> Change agent"));
     input(&mut app, KeyCode::Up, KeyModifiers::NONE, Instant::now());
-    assert!(render(&mut app).contains("> [New agent session]"));
+    assert!(render(&mut app).contains("> [Start new agent in this checkout]"));
     input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
     assert!(matches!(app.modal, Some(Modal::Launch(_))));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
