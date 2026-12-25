@@ -389,9 +389,11 @@ impl App {
                 self.modal = None;
                 self.worktree_task_notice = Some(if let Some((issue, error)) = retry {
                     self.tracker.retry = Some((workspace.clone(), issue));
-                    format!("Checkout created. Issue link pending · :worktree_issue · {error}")
+                    format!(
+                        "Worktree created, but its issue is not saved. :worktree_issue tries again. {error}"
+                    )
                 } else if linked_issue {
-                    "Issue worktree created · :worktree_issue to inspect or send".into()
+                    "Worktree created. :worktree_issue shows its issue.".into()
                 } else {
                     "Worktree created".into()
                 });
@@ -498,7 +500,7 @@ impl App {
         self.open_launch(None);
         if matches!(&self.modal, Some(Modal::Launch(launch::Dialog::Start(form))) if form.choices.is_empty())
         {
-            self.launch_notice = Some("Attach an agent to finish sending the task".into());
+            self.launch_notice = Some("Start or connect an agent to send the task.".into());
         }
     }
 
