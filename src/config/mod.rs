@@ -11,6 +11,7 @@ pub(crate) mod keys;
 pub(crate) mod load;
 mod project;
 mod schema;
+pub(crate) mod theme;
 pub(crate) mod trust;
 
 use std::{
@@ -29,9 +30,9 @@ pub use keys::{Command, Keymap};
 pub use schema::{
     Adapter, AgentDefaults, AgentDefinition, Backend, BorderGlyphs, BorderPreset, BorderStyle,
     ColorDepth, ColorMode, CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse,
-    Parameter, Purpose, ReadingPreferences, SCHEMA_VERSION, Storage, Theme, ThemeColor,
-    ThemePreset, ThemeVariant,
+    Parameter, Purpose, ReadingPreferences, SCHEMA_VERSION, Storage, ThemePreset,
 };
+pub use theme::{Look, Theme, ThemeColor, ThemeRole, ThemeVariant};
 
 use schema::{Declaration, Layer};
 
@@ -550,14 +551,6 @@ impl Default for Builder {
             "reading.sidescrolloff",
             "theme.nerd_fonts",
             "theme.border_style",
-            "theme.text",
-            "theme.muted",
-            "theme.border",
-            "theme.active_border",
-            "theme.modal_border",
-            "theme.status",
-            "theme.diff_added",
-            "theme.diff_removed",
             "keymap.leader",
             "keymap.hint_delay_ms",
             "keymap.context_hints",
@@ -568,6 +561,17 @@ impl Default for Builder {
         ] {
             settings.provenance.insert(
                 field.into(),
+                Origin {
+                    layer: "built-in",
+                    source: None,
+                    location: None,
+                    guard: None,
+                },
+            );
+        }
+        for role in ThemeRole::ALL {
+            settings.provenance.insert(
+                format!("theme.colors.{}", role.name()),
                 Origin {
                     layer: "built-in",
                     source: None,
@@ -665,11 +669,13 @@ impl Builder {
             self.settings.select_theme(&id)?;
         }
         if let Some(theme) = layer.theme {
+            for role in theme.roles() {
+                self.origin(&format!("theme.colors.{}", role.name()), &origin);
+            }
             if let Some(scheme) = &theme.scheme {
                 self.settings.select_theme(scheme)?;
                 self.origin("theme.scheme", &origin);
             }
-            theme.apply(&mut self.settings.theme)?;
             if theme.nerd_fonts.is_some() {
                 self.origin("theme.nerd_fonts", &origin);
             }
@@ -688,9 +694,7 @@ impl Builder {
             if theme.ascii_glyphs.is_some() {
                 self.origin("theme.ascii_glyphs", &origin);
             }
-            for (field, _) in theme.values() {
-                self.origin(&format!("theme.{field}"), &origin);
-            }
+            theme.apply(&mut self.settings.theme);
         }
         if let Some(keymap) = layer.keymap {
             let key_origin = Origin {
@@ -867,6 +871,7 @@ impl Builder {
     }
 
     fn finish(mut self) -> Result<Settings> {
+        self.settings.theme.resolve()?;
         self.settings.keymap = Keymap::build(
             self.leader,
             self.hint_delay_ms,
@@ -1054,37 +1059,15 @@ impl Settings {
     /// Produce a diagnostic view of settings without process arguments,
     /// environment declarations, LSP payloads or extension paths.
     pub fn redacted(&self) -> Value {
-        let colors = |value: ThemeColor| json!({"color": value.color.to_string(), "fallback": value.fallback.to_string()});
         json!({
             "schema_version": SCHEMA_VERSION,
             "themes": self.themes.iter().map(|(id, entry)| (id, json!({"family": entry.value.family, "name": entry.value.name, "dark": entry.value.dark, "origin": entry.origin}))).collect::<BTreeMap<_,_>>(),
             "theme": {
                 "scheme": self.theme.scheme,
-                "syntax_keyword": self.theme.syntax_keyword.map(colors),
-                "syntax_string": self.theme.syntax_string.map(colors),
-                "syntax_comment": self.theme.syntax_comment.map(colors),
-                "syntax_constant": self.theme.syntax_constant.map(colors),
-                "syntax_type": self.theme.syntax_type.map(colors),
-                "syntax_function": self.theme.syntax_function.map(colors),
-                "syntax_heading": self.theme.syntax_heading.map(colors),
-                "syntax_variable": self.theme.syntax_variable.map(colors),
-                "syntax_parameter": self.theme.syntax_parameter.map(colors),
-                "syntax_property": self.theme.syntax_property.map(colors),
-                "syntax_namespace": self.theme.syntax_namespace.map(colors),
-                "syntax_operator": self.theme.syntax_operator.map(colors),
-                "syntax_macro": self.theme.syntax_macro.map(colors),
+                "colors": self.theme.describe(),
                 "nerd_fonts": self.theme.nerd_fonts,
                 "preset": self.theme.preset, "color_mode": self.theme.color_mode, "color_depth": self.theme.color_depth, "ascii_glyphs": self.theme.ascii_glyphs,
-                "background": colors(self.theme.background),
-                "caret_foreground": colors(self.theme.caret_foreground), "caret_background": colors(self.theme.caret_background),
-                "flash_foreground": colors(self.theme.flash_foreground), "flash_background": colors(self.theme.flash_background),
-                "risk": colors(self.theme.risk), "unread": colors(self.theme.unread),
-                "diagnostic": colors(self.theme.diagnostic), "disabled": colors(self.theme.disabled),
                 "border_style": self.theme.border_style,
-                "text": colors(self.theme.text), "muted": colors(self.theme.muted),
-                "border": colors(self.theme.border), "active_border": colors(self.theme.active_border),
-                "modal_border": colors(self.theme.modal_border), "status": colors(self.theme.status),
-                "diff_added": colors(self.theme.diff_added), "diff_removed": colors(self.theme.diff_removed),
             },
             "keymap": {
                 "leader": self.keymap.leader,

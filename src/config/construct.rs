@@ -21,9 +21,9 @@ use super::{
     keys::KeymapPatch,
     schema::{
         Adapter, Backend, CommandProfile, Declaration, LanguageServer, Layer, SCHEMA_VERSION,
-        StoragePatch, ThemePatch, ThemeVariant, relative, split_declaration, unique,
-        validate_module,
+        StoragePatch, relative, split_declaration, unique, validate_module,
     },
+    theme::{ThemePatch, ThemeVariant},
 };
 
 const MAX_NODES: usize = 8192;
@@ -78,6 +78,37 @@ pub(super) fn constructors(builder: &mut GlobalsBuilder) {
     ) -> anyhow::Result<Value<'v>> {
         theme_patch(json_fields(&fields)?)?;
         Ok(tag(heap, "theme", fields))
+    }
+
+    /// Use the look of another theme role.
+    fn link<'v>(
+        #[starlark(require = pos)] role: &str,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        Ok(heap.alloc(AllocDict([("link", role)])))
+    }
+
+    /// Mix two theme roles. The fallback applies when their colors are unknown.
+    fn mix<'v>(
+        #[starlark(require = pos)] base: &str,
+        #[starlark(require = pos)] with: &str,
+        #[starlark(require = pos)] percent: i32,
+        #[starlark(default = "none")] fallback: &str,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        Ok(heap.alloc(AllocDict([
+            ("mix", heap.alloc(vec![base, with])),
+            ("percent", heap.alloc(percent)),
+            ("fallback", heap.alloc(fallback)),
+        ])))
+    }
+
+    /// Set the foreground, background and attributes of a theme role.
+    fn style<'v>(
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        heap: Heap<'v>,
+    ) -> anyhow::Result<Value<'v>> {
+        Ok(heap.alloc(AllocDict([("style", heap.alloc(AllocDict(fields)))])))
     }
 
     fn theme_variant<'v>(
@@ -173,16 +204,7 @@ fn tag<'v>(heap: Heap<'v>, kind: &str, fields: SmallMap<String, Value<'v>>) -> V
 
 fn theme_patch(value: Json) -> Result<ThemePatch> {
     let patch: ThemePatch = serde_json::from_value(value)?;
-    ensure!(
-        patch.scheme.is_none() || patch.preset.is_none(),
-        "theme scheme and preset are mutually exclusive"
-    );
-    if let Some(style) = &patch.border_style {
-        style.validate()?;
-    }
-    for (role, color) in patch.values() {
-        color.map_err(|error| anyhow::anyhow!("theme role {role}: {error}"))?;
-    }
+    patch.validate()?;
     Ok(patch)
 }
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -39,7 +40,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     frame.render_widget(Clear, panel);
     hits.insert(panel, Hit::Occluded);
     let theme = &app.settings.theme;
-    let style = Style::new().fg(theme.text.resolve(app.truecolor));
+    let style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
     let block = Block::default()
         .border_set(app.settings.theme.border_style.symbols())
         .borders(Borders::ALL)

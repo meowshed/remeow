@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -39,9 +40,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         height,
     );
     let theme = &app.settings.theme;
-    let style = Style::new().fg(theme.text.resolve(app.truecolor));
-    let accent = style.fg(theme.active_border.resolve(app.truecolor));
-    let muted = style.fg(theme.muted.resolve(app.truecolor));
+    let style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
+    let accent = style.fg(theme.color(ThemeRole::Accent).resolve(app.truecolor));
+    let muted = style.fg(theme.color(ThemeRole::Muted).resolve(app.truecolor));
     frame.render_widget(Clear, panel);
     hits.insert(panel, Hit::Occluded);
     let frame_border = Block::default()
@@ -336,7 +337,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             if let Some(Children::Failed(error)) = tree.nodes.get(id).map(|node| &node.children) {
                 lines.push(Line::styled(
                     display_text(error),
-                    style.fg(theme.risk.resolve(app.truecolor)),
+                    style.fg(theme.color(ThemeRole::Warning).resolve(app.truecolor)),
                 ));
             }
             if let Some(notice) = &tree.notice {

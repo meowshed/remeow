@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -36,12 +37,13 @@ pub(super) fn draw(
     );
     frame.render_widget(Clear, rect);
     let theme = &app.settings.theme;
-    let text_style = Style::new().fg(theme.text.resolve(app.truecolor));
+    let text_style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
     let block = Block::default()
         .border_set(app.settings.theme.border_style.symbols())
         .title("Keys · actions")
         .borders(Borders::ALL)
-        .border_style(Style::new().fg(theme.modal_border.resolve(app.truecolor)));
+        .border_style(Style::new().fg(theme.color(ThemeRole::FloatBorder).resolve(app.truecolor)))
+        .title_style(Style::new().fg(theme.color(ThemeRole::FloatTitle).resolve(app.truecolor)));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let query_label = if dialog.editing { "? " } else { "/ " };
@@ -82,7 +84,7 @@ pub(super) fn draw(
         };
         let mut line = Line::raw(display_text(&label));
         let row_style = if entry.reason.is_some() {
-            text_style.fg(theme.disabled.resolve(app.truecolor))
+            text_style.fg(theme.color(ThemeRole::Disabled).resolve(app.truecolor))
         } else {
             text_style
         };

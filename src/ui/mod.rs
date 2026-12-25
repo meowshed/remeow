@@ -30,7 +30,7 @@ use crate::app::{
     App, Hit, HitMap, Modal, Pane, Prompt, explore::MajorMode, handoff::Dialog, watch,
 };
 use crate::config::{
-    Command,
+    Command, ThemeRole,
     invocation::{Argument, Invocation},
 };
 use crate::review::Row;
@@ -128,7 +128,11 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     {
         extra = format!("{failure} · {extra}");
     }
-    let style = Style::new().fg(app.settings.theme.status.resolve(app.truecolor));
+    let style = Style::new().fg(app
+        .settings
+        .theme
+        .color(ThemeRole::BarText)
+        .resolve(app.truecolor));
     let status_text = if !layout.compact
         && status.width < 65
         && app.chord_label().is_none()
@@ -265,10 +269,10 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             cell.modifier.remove(Modifier::DIM);
         } else {
             if cell.fg == Color::Reset {
-                cell.fg = theme.text.resolve(app.truecolor);
+                cell.fg = theme.color(ThemeRole::Text).resolve(app.truecolor);
             }
             if cell.bg == Color::Reset {
-                cell.bg = theme.background.resolve(app.truecolor);
+                cell.bg = theme.color(ThemeRole::Background).resolve(app.truecolor);
             }
             if !app.indexed_colors {
                 cell.fg = ansi16(cell.fg);
@@ -383,9 +387,9 @@ fn draw_pane(
     hits.insert(area, Hit::Pane(pane));
     let theme = &app.settings.theme;
     let border = if pane == app.focus {
-        theme.active_border
+        theme.color(ThemeRole::BorderActive)
     } else {
-        theme.border
+        theme.color(ThemeRole::Border)
     };
     let ascii_border = crate::config::BorderStyle::Preset(crate::config::BorderPreset::Ascii);
     let mut block = Block::default()
@@ -595,7 +599,8 @@ fn draw_pane(
     debug_assert_eq!(block.inner(area), content);
     frame.render_widget(block, area);
     frame.render_widget(
-        Paragraph::new(lines).style(Style::new().fg(theme.text.resolve(app.truecolor))),
+        Paragraph::new(lines)
+            .style(Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor))),
         content,
     );
 }
@@ -2371,7 +2376,13 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
     }
     frame.render_widget(Clear, rect);
     let paragraph = Paragraph::new(lines)
-        .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
+        .style(
+            Style::new().fg(app
+                .settings
+                .theme
+                .color(ThemeRole::Text)
+                .resolve(app.truecolor)),
+        )
         .block(
             Block::default()
                 .border_set(app.settings.theme.border_style.symbols())
@@ -2383,7 +2394,18 @@ fn draw_modal(frame: &mut Frame<'_>, app: &App, modal: &Modal, area: Rect, hits:
                 )
                 .borders(Borders::ALL)
                 .border_style(
-                    Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)),
+                    Style::new().fg(app
+                        .settings
+                        .theme
+                        .color(ThemeRole::FloatBorder)
+                        .resolve(app.truecolor)),
+                )
+                .title_style(
+                    Style::new().fg(app
+                        .settings
+                        .theme
+                        .color(ThemeRole::FloatTitle)
+                        .resolve(app.truecolor)),
                 ),
         );
     frame.render_widget(
@@ -2412,12 +2434,13 @@ fn draw_language_preview(frame: &mut Frame<'_>, app: &App, area: Rect, offset: u
         height,
     );
     let theme = &app.settings.theme;
-    let style = Style::new().fg(theme.text.resolve(app.truecolor));
+    let style = Style::new().fg(theme.color(ThemeRole::Text).resolve(app.truecolor));
     let border = Block::default()
         .border_set(app.settings.theme.border_style.symbols())
         .title("Start language server")
         .borders(Borders::ALL)
-        .border_style(Style::new().fg(theme.modal_border.resolve(app.truecolor)));
+        .border_style(Style::new().fg(theme.color(ThemeRole::FloatBorder).resolve(app.truecolor)))
+        .title_style(Style::new().fg(theme.color(ThemeRole::FloatTitle).resolve(app.truecolor)));
     let inner = border.inner(rect);
     frame.render_widget(Clear, rect);
     frame.render_widget(border, rect);
@@ -2480,7 +2503,20 @@ fn draw_handoff_preview(
         .border_set(app.settings.theme.border_style.symbols())
         .title("Review handoff")
         .borders(Borders::ALL)
-        .border_style(Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)));
+        .border_style(
+            Style::new().fg(app
+                .settings
+                .theme
+                .color(ThemeRole::FloatBorder)
+                .resolve(app.truecolor)),
+        )
+        .title_style(
+            Style::new().fg(app
+                .settings
+                .theme
+                .color(ThemeRole::FloatTitle)
+                .resolve(app.truecolor)),
+        );
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let [header, body, footer] = Layout::vertical([
@@ -2617,14 +2653,31 @@ fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
 fn popup(frame: &mut Frame<'_>, app: &App, title: &str, rect: Rect, lines: Vec<Line<'_>>) {
     frame.render_widget(
         Paragraph::new(lines)
-            .style(Style::new().fg(app.settings.theme.text.resolve(app.truecolor)))
+            .style(
+                Style::new().fg(app
+                    .settings
+                    .theme
+                    .color(ThemeRole::Text)
+                    .resolve(app.truecolor)),
+            )
             .block(
                 Block::default()
                     .border_set(app.settings.theme.border_style.symbols())
                     .title(title)
                     .borders(Borders::ALL)
                     .border_style(
-                        Style::new().fg(app.settings.theme.modal_border.resolve(app.truecolor)),
+                        Style::new().fg(app
+                            .settings
+                            .theme
+                            .color(ThemeRole::FloatBorder)
+                            .resolve(app.truecolor)),
+                    )
+                    .title_style(
+                        Style::new().fg(app
+                            .settings
+                            .theme
+                            .color(ThemeRole::FloatTitle)
+                            .resolve(app.truecolor)),
                     ),
             ),
         rect,

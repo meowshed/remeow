@@ -3,44 +3,25 @@
 # Palette sources and their licenses are recorded in README.md.
 
 def variant(id, family, name, dark, bg, fg, muted, red, green, yellow, blue, purple, cyan, orange):
-    background = [bg, "reset"]
-    text = [fg, "reset"]
-    subtle = [muted, "reset"]
-    accent = [blue, "cyan"]
-    added = [green, "green"]
-    removed = [red, "red"]
-    warning = [yellow, "yellow"]
+    # Every other role links to one of these.
     return theme_variant(id = id, family = family, name = name, dark = dark, palette = {
-        "background": background,
-        "text": text,
-        "muted": subtle,
-        "border": subtle,
-        "active_border": accent,
-        "modal_border": accent,
-        "status": text,
-        "diff_added": added,
-        "diff_removed": removed,
-        "risk": warning,
-        "unread": accent,
-        "diagnostic": warning,
-        "disabled": subtle,
-        "caret_foreground": background,
-        "caret_background": text,
-        "flash_foreground": background,
-        "flash_background": warning,
+        "background": [bg, "reset"],
+        "text": [fg, "reset"],
+        "muted": [muted, "reset"],
+        "accent": [blue, "cyan"],
+        "error": [red, "red"],
+        "warning": [yellow, "yellow"],
+        "success": [green, "green"],
         "syntax_keyword": [purple, "magenta"],
-        "syntax_string": added,
-        "syntax_comment": subtle,
         "syntax_constant": [orange, "yellow"],
         "syntax_type": [cyan, "cyan"],
-        "syntax_function": accent,
-        "syntax_heading": accent,
-        "syntax_variable": text,
-        "syntax_parameter": [orange, "yellow"],
-        "syntax_property": [cyan, "cyan"],
-        "syntax_namespace": warning,
-        "syntax_operator": [purple, "magenta"],
-        "syntax_macro": [purple, "magenta"],
+        "syntax_function": link("accent"),
+        "syntax_variable": link("text"),
+        "syntax_parameter": link("syntax_constant"),
+        "syntax_property": link("syntax_type"),
+        "syntax_namespace": link("warning"),
+        "syntax_operator": link("syntax_keyword"),
+        "syntax_macro": link("syntax_keyword"),
     })
 
 settings = config(themes = [

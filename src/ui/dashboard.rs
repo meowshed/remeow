@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -28,7 +29,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
     let border = Block::default()
         .title(format!("Dashboard · {}", display_text(&dashboard.profile)))
         .borders(Borders::NONE)
-        .title_style(Style::new().fg(color(theme.active_border)));
+        .title_style(Style::new().fg(color(theme.color(ThemeRole::Accent))));
     let inside = border.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(border, area);
@@ -47,7 +48,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         "/ filter · Enter open · Esc close".into()
     };
     frame.render_widget(
-        Paragraph::new(display_text(&filter)).style(Style::new().fg(color(theme.muted))),
+        Paragraph::new(display_text(&filter))
+            .style(Style::new().fg(color(theme.color(ThemeRole::Muted)))),
         header,
     );
     let columns = if body.width >= 98 && dashboard.panels.len() > 1 {
@@ -67,14 +69,15 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         lines.push((
             Line::from(panel.title.clone()).style(
                 Style::new()
-                    .fg(color(theme.active_border))
+                    .fg(color(theme.color(ThemeRole::Accent)))
                     .add_modifier(Modifier::BOLD),
             ),
             None,
         ));
         if let Some(error) = &panel.error {
             lines.push((
-                Line::from(display_text(error)).style(Style::new().fg(color(theme.diff_removed))),
+                Line::from(display_text(error))
+                    .style(Style::new().fg(color(theme.color(ThemeRole::Error)))),
                 None,
             ));
             continue;
@@ -105,7 +108,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             if active {
                 line = line.style(
                     Style::new()
-                        .fg(color(theme.active_border))
+                        .fg(color(theme.color(ThemeRole::Accent)))
                         .add_modifier(Modifier::BOLD),
                 );
             }
@@ -119,7 +122,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
                 } else {
                     "No matches"
                 })
-                .style(Style::new().fg(color(theme.muted))),
+                .style(Style::new().fg(color(theme.color(ThemeRole::Muted)))),
                 None,
             ));
         }
@@ -149,7 +152,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
             })
             .collect::<Vec<_>>();
         frame.render_widget(
-            Paragraph::new(lines).style(Style::new().fg(color(theme.text))),
+            Paragraph::new(lines).style(Style::new().fg(color(theme.color(ThemeRole::Text)))),
             rect,
         );
     }
@@ -159,7 +162,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         "[Profile] [Refresh] · j/k navigate".into()
     };
     frame.render_widget(
-        Paragraph::new(text).style(Style::new().fg(color(theme.muted))),
+        Paragraph::new(text).style(Style::new().fg(color(theme.color(ThemeRole::Muted)))),
         footer,
     );
     if dashboard.notice.is_none() {

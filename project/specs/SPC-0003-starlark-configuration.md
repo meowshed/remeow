@@ -88,11 +88,20 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   [theme catalog](SPC-0060-theme-catalog.md).
 - `theme(preset = "dark")` selects a complete semantic palette. Presets
   are `adaptive` (terminal default), `dark`, `light`, `high_contrast` and
-  `monochrome`. Individual roles override the preset. The `background`,
-  `caret_foreground`, `caret_background`, `flash_foreground`,
-  `flash_background`, `risk`, `unread`, `diagnostic` and `disabled` roles
-  supplement the existing review colors. A reset caret foreground chooses
-  a contrasting color for the resolved background.
+  `monochrome`. `colors` overrides individual roles of the preset or scheme.
+- A role value is a color name, an RGB string, an RGB string with an ANSI
+  fallback, `link(role)`, `mix(base, with, percent, fallback)` or
+  `style(foreground, background, bold, underline, reverse)`. An unset role
+  uses its default, which links or mixes the base roles `text`, `background`,
+  `muted`, `accent`, `error`, `warning` and `success`. Links and mixes are
+  resolved after all layers are merged, so a base role changed by a higher
+  layer reaches every role that follows it. A circle is a configuration error
+  that names its roles.
+- A mixed background uses the strongest mix up to its percentage that keeps
+  `text` at a contrast of 4.5:1. The fallback color or attribute applies when
+  either color has no RGB value or the terminal has no true color. A caret,
+  jump label or match without a foreground uses black or white, whichever
+  contrasts with its background.
 - `color_mode = "auto"` respects nonempty `NO_COLOR` and `TERM=dumb`;
   `always` or `never` explicitly override detection. `color_depth = "auto"`
   selects truecolor or 256 colors from terminal capability, with an ANSI-16

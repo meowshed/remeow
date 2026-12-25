@@ -6,12 +6,13 @@ settings = config(
     theme = theme(
         nerd_fonts = False,
         border_style = "rounded",
-        text = "reset",
-        active_border = ["#82C8FF", "cyan"],
-        modal_border = "lightcyan",
-        muted = "gray",
-        diff_added = "green",
-        diff_removed = "red",
+        colors = {
+            "text": "reset",
+            "muted": "gray",
+            "accent": ["#82C8FF", "cyan"],
+            "float_border": link("accent"),
+            "selection": mix("background", "accent", 30, fallback = "reverse"),
+        },
     ),
     keymap = keymap(
         leader = "Space",

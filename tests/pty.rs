@@ -1666,7 +1666,7 @@ fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result
         &source,
         r#"settings = config(
         keymap = keymap(bindings = {"x": "help", "?": None}),
-        theme = theme(active_border = "yellow"),
+        theme = theme(colors = {"accent": "yellow"}),
         mouse_capture = True,
     )"#,
     )?;
@@ -6230,7 +6230,7 @@ fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Resu
     fs::write(
         &config,
         format!(
-            r##"settings = config(theme = theme(color_mode = "always", color_depth = "truecolor", syntax_parameter = "#123456"), language_servers = [language_server(id = "semantic", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["c"], workspace_opt_in = [{:?}], initialization_options = {{"testSemantic": True}})])"##,
+            r##"settings = config(theme = theme(color_mode = "always", color_depth = "truecolor", colors = {{"syntax_parameter": "#123456"}}), language_servers = [language_server(id = "semantic", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["c"], workspace_opt_in = [{:?}], initialization_options = {{"testSemantic": True}})])"##,
             fixture.to_str().unwrap(),
             area.path().join("lsp.log").to_str().unwrap(),
             root.to_str().unwrap()

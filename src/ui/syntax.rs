@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::{ThemeRole, theme::relative_luminance};
 use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
@@ -48,7 +49,11 @@ fn highlighted_spans(
             .any(|heading| heading.bytes.start < offset + end && offset < heading.bytes.end);
         let style = if heading {
             style
-                .fg(app.settings.theme.active_border.resolve(app.truecolor))
+                .fg(app
+                    .settings
+                    .theme
+                    .color(ThemeRole::Accent)
+                    .resolve(app.truecolor))
                 .add_modifier(Modifier::BOLD)
         } else {
             style
@@ -126,7 +131,11 @@ pub(super) fn caret_spans(
             .any(|heading| heading.bytes.start < offset + text.len() && offset < heading.bytes.end)
     }) {
         style
-            .fg(app.settings.theme.active_border.resolve(app.truecolor))
+            .fg(app
+                .settings
+                .theme
+                .color(ThemeRole::Accent)
+                .resolve(app.truecolor))
             .add_modifier(Modifier::BOLD)
     } else {
         style
@@ -184,7 +193,11 @@ pub(super) fn caret_spans(
     let mut current = if app.settings.reading.wrap { left } else { 0 };
     let mut painted = begin;
     let mut result = Vec::new();
-    let muted = style.fg(app.settings.theme.muted.resolve(app.truecolor));
+    let muted = style.fg(app
+        .settings
+        .theme
+        .color(ThemeRole::Muted)
+        .resolve(app.truecolor));
     if leading {
         result.push(Span::styled("‹", muted));
     }
@@ -270,7 +283,11 @@ pub(super) fn caret_spans(
             .is_some_and(|range| range.start < byte + cluster.len() && byte < range.end)
         {
             cell_style = cell_style
-                .fg(app.settings.theme.risk.resolve(app.truecolor))
+                .fg(app
+                    .settings
+                    .theme
+                    .color(ThemeRole::Warning)
+                    .resolve(app.truecolor))
                 .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
         }
         if intraline
@@ -285,7 +302,11 @@ pub(super) fn caret_spans(
             {
                 cell_style = cell_style.add_modifier(Modifier::DIM);
             } else if app.colors_enabled {
-                cell_style = cell_style.fg(app.settings.theme.muted.resolve(app.truecolor));
+                cell_style = cell_style.fg(app
+                    .settings
+                    .theme
+                    .color(ThemeRole::Muted)
+                    .resolve(app.truecolor));
             }
         }
         if paint
@@ -310,7 +331,11 @@ pub(super) fn caret_spans(
             if range.contains(&column) {
                 cell_style = cell_style
                     .remove_modifier(Modifier::DIM)
-                    .fg(app.settings.theme.diff_added.resolve(app.truecolor))
+                    .fg(app
+                        .settings
+                        .theme
+                        .color(ThemeRole::DiffAdded)
+                        .resolve(app.truecolor))
                     .add_modifier(Modifier::BOLD);
                 if *label != ' ' && column == range.start {
                     symbol = label.to_string();
@@ -352,22 +377,23 @@ fn highlight_cell(app: &App, style: Style, flash: bool) -> Style {
         return style.add_modifier(Modifier::REVERSED);
     }
     let theme = &app.settings.theme;
-    let (foreground, background) = if flash {
-        (theme.flash_foreground, theme.flash_background)
+    let look = theme.look(if flash {
+        ThemeRole::JumpLabel
     } else {
-        (theme.caret_foreground, theme.caret_background)
-    };
-    let mut background = background.resolve(app.truecolor);
-    if background == Color::Reset {
-        background = theme.active_border.resolve(app.truecolor);
-    }
+        ThemeRole::Caret
+    });
+    let mut background = look
+        .background
+        .map_or(Color::Reset, |color| color.resolve(app.truecolor));
     if background == Color::Reset {
         return style.add_modifier(Modifier::REVERSED);
     }
     if !app.indexed_colors {
         background = super::ansi16(background);
     }
-    let mut foreground = foreground.resolve(app.truecolor);
+    let mut foreground = look
+        .foreground
+        .map_or(Color::Reset, |color| color.resolve(app.truecolor));
     if foreground == Color::Reset {
         foreground = contrast_text(background);
     }
@@ -400,38 +426,25 @@ fn contrast_text(background: Color) -> Color {
     }
 }
 
-fn relative_luminance(rgb: [u8; 3]) -> f64 {
-    rgb.into_iter()
-        .zip([0.2126, 0.7152, 0.0722])
-        .map(|(channel, weight)| {
-            let value = f64::from(channel) / 255.0;
-            let linear = if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            };
-            weight * linear
-        })
-        .sum()
-}
-
 fn role_style(app: &App, style: Style, role: Role) -> Style {
     let theme = &app.settings.theme;
-    let color = match role {
-        Role::Keyword => theme.syntax_keyword.or(Some(theme.active_border)),
-        Role::String => theme.syntax_string.or(Some(theme.diff_added)),
-        Role::Comment => theme.syntax_comment.or(Some(theme.muted)),
-        Role::Constant => theme.syntax_constant.or(Some(theme.diff_removed)),
-        Role::Type => theme.syntax_type.or(Some(theme.active_border)),
-        Role::Function => theme.syntax_function.or(None),
-        Role::Heading => theme.syntax_heading.or(Some(theme.active_border)),
-        Role::Variable => theme.syntax_variable,
-        Role::Parameter => theme.syntax_parameter.or(Some(theme.risk)),
-        Role::Property => theme.syntax_property.or(Some(theme.active_border)),
-        Role::Namespace => theme.syntax_namespace.or(Some(theme.active_border)),
-        Role::Operator => theme.syntax_operator,
-        Role::Macro => theme.syntax_macro.or(Some(theme.active_border)),
-    };
+    let color = theme
+        .look(match role {
+            Role::Keyword => ThemeRole::SyntaxKeyword,
+            Role::String => ThemeRole::SyntaxString,
+            Role::Comment => ThemeRole::SyntaxComment,
+            Role::Constant => ThemeRole::SyntaxConstant,
+            Role::Type => ThemeRole::SyntaxType,
+            Role::Function => ThemeRole::SyntaxFunction,
+            Role::Heading => ThemeRole::SyntaxHeading,
+            Role::Variable => ThemeRole::SyntaxVariable,
+            Role::Parameter => ThemeRole::SyntaxParameter,
+            Role::Property => ThemeRole::SyntaxProperty,
+            Role::Namespace => ThemeRole::SyntaxNamespace,
+            Role::Operator => ThemeRole::SyntaxOperator,
+            Role::Macro => ThemeRole::SyntaxMacro,
+        })
+        .foreground;
     let style = color.map_or(style, |color| style.fg(color.resolve(app.truecolor)));
     if matches!(role, Role::Keyword | Role::Function | Role::Heading) {
         style.add_modifier(Modifier::BOLD)
@@ -498,6 +511,48 @@ mod tests {
             let b = luminance(b);
             (a.max(b) + 0.05) / (a.min(b) + 0.05)
         };
+        let check = |name: &str, theme: &Theme| {
+            let color = |role| theme.color(role).color;
+            for role in ThemeRole::ALL {
+                let look = theme.look(*role);
+                if let Some(foreground) = look.foreground
+                    && look.background.is_none()
+                {
+                    assert!(
+                        contrast(foreground.color, color(ThemeRole::Background)) >= 4.5,
+                        "{name} {role:?}"
+                    );
+                }
+            }
+            for role in [
+                ThemeRole::CursorLine,
+                ThemeRole::Selection,
+                ThemeRole::Visual,
+                ThemeRole::FloatBackground,
+                ThemeRole::BarBackground,
+                ThemeRole::DiffAddedLine,
+                ThemeRole::DiffRemovedLine,
+                ThemeRole::DiffAddedWord,
+                ThemeRole::DiffRemovedWord,
+            ] {
+                assert!(
+                    contrast(color(ThemeRole::Text), color(role)) >= 4.5,
+                    "{name} text on {role:?}"
+                );
+            }
+            for role in [
+                ThemeRole::Caret,
+                ThemeRole::JumpLabel,
+                ThemeRole::Match,
+                ThemeRole::MatchCurrent,
+            ] {
+                let background = color(role);
+                assert!(
+                    contrast(contrast_text(background), background) >= 4.5,
+                    "{name} {role:?}"
+                );
+            }
+        };
         for preset in [
             ThemePreset::Dark,
             ThemePreset::Light,
@@ -505,26 +560,7 @@ mod tests {
         ] {
             let mut theme = Theme::default();
             theme.apply_preset(preset);
-            let background = theme.background.color;
-            for color in [
-                theme.text,
-                theme.muted,
-                theme.active_border,
-                theme.diff_added,
-                theme.diff_removed,
-                theme.risk,
-                theme.unread,
-                theme.diagnostic,
-                theme.disabled,
-            ] {
-                assert!(
-                    contrast(color.color, background) >= 4.5,
-                    "{preset:?} {:?}",
-                    color.color
-                );
-            }
-            let caret = theme.active_border.color;
-            assert!(contrast(contrast_text(caret), caret) >= 4.5);
+            check(&format!("{preset:?}"), &theme);
         }
         let dir = tempfile::tempdir().unwrap();
         let source =
@@ -536,31 +572,7 @@ mod tests {
         assert_eq!(ids.len(), 29);
         for id in ids {
             settings.select_theme(&id).unwrap();
-            let theme = &settings.theme;
-            for color in [
-                theme.text,
-                theme.muted,
-                theme.active_border,
-                theme.diff_added,
-                theme.diff_removed,
-                theme.risk,
-                theme.unread,
-                theme.diagnostic,
-                theme.disabled,
-                theme.syntax_keyword.unwrap(),
-                theme.syntax_string.unwrap(),
-                theme.syntax_comment.unwrap(),
-                theme.syntax_constant.unwrap(),
-                theme.syntax_type.unwrap(),
-                theme.syntax_function.unwrap(),
-                theme.syntax_heading.unwrap(),
-            ] {
-                assert!(
-                    contrast(color.color, theme.background.color) >= 4.5,
-                    "{id} {:?}",
-                    color.color
-                );
-            }
+            check(&id, &settings.theme);
         }
         for background in [Color::Rgb(0, 0, 0), Color::Rgb(250, 250, 250)] {
             assert!(contrast(contrast_text(background), background) >= 4.5);

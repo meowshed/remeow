@@ -360,7 +360,7 @@ historical references.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#221](https://github.com/meowshed/remeow/issues/221)
-- tests: [src/ui/syntax.rs, tests/config.rs, tests/store.rs, tests/pty.rs]
+- tests: [src/config/theme.rs, src/ui/syntax.rs, tests/config.rs, tests/store.rs, tests/pty.rs]
 
 ReMeow MUST preserve review meaning, source positions and visible focus
 through terminal color capabilities, monochrome presentation and optional
@@ -391,7 +391,7 @@ MUST remain visible in the evidence counts, including whitespace-only edits.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#246](https://github.com/meowshed/remeow/issues/246)
-- tests: [tests/config.rs, src/ui/syntax.rs, src/app/theme_picker.rs]
+- tests: [src/config/theme.rs, tests/config.rs, src/ui/syntax.rs, src/app/theme_picker.rs]
 
 ReMeow MUST embed an attributed catalog of named color schemes and variants,
 allow Starlark layers to declare and select additional palettes, and provide
