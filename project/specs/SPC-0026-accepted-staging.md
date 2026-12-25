@@ -12,7 +12,8 @@ states: [REQ-0013]
 
 On an accepted text hunk, use `Alt-s` or `:stage_accepted`. The
 dialog shows the exact index-to-result patch and whether that file
-already has staged changes. Enter stages the preview. Esc closes it.
+already has staged changes. `s` stages the preview. Enter and Esc cancel, so
+Git never changes by accident.
 Accept records a local review decision and folds the hunk.
 
 ## Boundary

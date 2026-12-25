@@ -4,6 +4,7 @@
 use std::{io, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio_util::sync::CancellationToken;
 
 use super::{App, Modal, Pane, Update, explore::MajorMode};
@@ -203,6 +204,22 @@ impl App {
         }
     }
 
+    /// Git changes only after its own key. Enter stands on Cancel.
+    pub(super) fn stage_key(&mut self, key: KeyEvent) -> Option<Update> {
+        if self.chord.is_some()
+            || key.modifiers != KeyModifiers::NONE
+            || !matches!(self.modal, Some(Modal::Reject(Dialog::Stage { .. })))
+        {
+            return None;
+        }
+        let command = match key.code {
+            KeyCode::Char('s') => Command::Choose,
+            KeyCode::Enter => Command::Close,
+            _ => return None,
+        };
+        Some(self.invoke(Invocation::plain(command)))
+    }
+
     pub(super) fn reject_action(&mut self, action: &Invocation) -> Option<Update> {
         let view = self.repository.as_ref()?;
         let workspace = &view.comparison.workspace;
@@ -224,7 +241,7 @@ impl App {
                 };
                 let Some((file, index)) = file.zip(index) else {
                     self.modal = Some(Modal::Reject(Dialog::Unavailable(
-                        "Select a regular text hunk".into(),
+                        "Put the cursor on a changed line first.".into(),
                     )));
                     return Some(Update::Redraw);
                 };

@@ -12,6 +12,7 @@ mod composer;
 mod conversations;
 mod dashboard;
 mod explore;
+mod finish;
 mod help;
 mod hierarchy;
 mod icons;
@@ -446,6 +447,22 @@ fn draw_modal(
             return None;
         }
         Modal::Historical(dialog) => return compare::draw_history(frame, app, dialog, area, hits),
+        Modal::Round(dialog) => {
+            finish::draw_round(frame, app, dialog, area, hits);
+            return None;
+        }
+        Modal::CheckpointName(name) => {
+            finish::draw_checkpoint(frame, app, name, area, hits);
+            return None;
+        }
+        Modal::Reject(dialog) => {
+            finish::draw_reject(frame, app, dialog, area, hits);
+            return None;
+        }
+        Modal::AcceptSection { .. } => {
+            finish::draw_section(frame, app, modal, area, hits);
+            return None;
+        }
         Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
         Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
@@ -533,171 +550,6 @@ fn draw_modal(
             "Protection evidence",
             protections::evidence(app, *selected, *offset, area.height, &mut modal_actions),
         ),
-        Modal::Round(dialog) => {
-            let mut rows = vec![Line::raw(app.review_progress_label())];
-            if let Some(view) = &app.repository {
-                rows.push(Line::raw(format!(
-                    "Workspace {}",
-                    crate::vcs::display_path(&view.comparison.workspace.root)
-                )));
-                rows.push(Line::raw(format!(
-                    "Base {}",
-                    display_text(&view.comparison.base.label)
-                )));
-                if let Some(checkpoint) = &view.checkpoint {
-                    rows.push(Line::raw(format!("Checkpoint #{} → disk", checkpoint.id)));
-                }
-                if let Some(delivery) = &view.latest_delivery {
-                    rows.push(Line::raw(format!(
-                        "Round {} · delivery {}",
-                        delivery.iteration,
-                        if delivery.acknowledged {
-                            "acknowledged"
-                        } else {
-                            "pending"
-                        }
-                    )));
-                }
-            }
-            // Keep the outcome control and summary reachable at compact heights.
-            let available = usize::from(area.height.saturating_sub(9));
-            rows.truncate(available);
-            let progress = app.review.progress();
-            rows.push(Line::raw(format!(
-                "{} unavailable · {} open directives",
-                progress.unavailable_files,
-                app.directives
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.actionable())
-                    .count()
-            )));
-            rows.push(Line::raw(app.checks_coverage_label()));
-            modal_actions.push((rows.len(), Invocation::plain(Command::RoundVerdict)));
-            rows.push(Line::raw(format!(
-                "Outcome: {} · Tab change",
-                dialog.verdict.label()
-            )));
-            rows.push(Line::raw("Summary (optional)"));
-            rows.extend(composer::lines(
-                &dialog.summary.editor,
-                &dialog.summary.text,
-                area.width.saturating_sub(2),
-                1,
-            ));
-            if let Some(notice) = &app.round_notice {
-                rows.push(Line::raw(display_text(notice)));
-            }
-            modal_actions.push((rows.len(), Invocation::plain(Command::Choose)));
-            rows.push(Line::raw("Enter record · Esc back"));
-            ("Review round", rows)
-        }
-        Modal::CheckpointName(name) => {
-            modal_actions.push((1, Invocation::plain(Command::Choose)));
-            (
-                "Create checkpoint",
-                vec![
-                    Line::raw(format!("Name › {}", display_text(name))),
-                    Line::raw("Enter capture · Esc cancel"),
-                ],
-            )
-        }
-        Modal::Reject(dialog) => {
-            use crate::app::reject::Dialog as Reject;
-            let visible = usize::from(area.height.saturating_sub(7)).max(1);
-            match dialog {
-                Reject::Loading => ("Reverse patch", vec![Line::raw("Checking source…")]),
-                Reject::Patch { offset } => {
-                    let mut lines = Vec::new();
-                    if let Some(plan) = &app.reject_preview {
-                        lines.push(Line::raw(format!(
-                            "File  {}",
-                            crate::vcs::display_path(&plan.path)
-                        )));
-                        lines.push(Line::raw(format!("Base  {}", display_text(&plan.base))));
-                        lines.push(Line::raw("Preview only · write coordination unavailable"));
-                        let patch = plan.patch.split_terminator('\n');
-                        let offset = (*offset).min(patch.clone().count().saturating_sub(visible));
-                        lines.extend(
-                            patch
-                                .skip(offset)
-                                .take(visible)
-                                .map(|line| Line::raw(display_text(line))),
-                        );
-                    }
-                    lines.push(Line::raw(":reject_patch PATH · j/k scroll · Esc return"));
-                    ("Reverse patch", lines)
-                }
-                Reject::History { records, offset } => {
-                    use crate::store::MutationState;
-                    let mut lines = vec![Line::raw(
-                        "Restore unavailable · write coordination required",
-                    )];
-                    if records.is_empty() {
-                        lines.push(Line::raw("No recorded file writes"));
-                    }
-                    lines.extend(records.iter().skip(*offset).take(visible).map(|record| {
-                        let state = match record.state {
-                            MutationState::Applied => "applied",
-                            MutationState::NotApplied => "not applied",
-                            MutationState::Pending => "pending",
-                            MutationState::NeedsAttention => "needs attention",
-                        };
-                        Line::raw(format!(
-                            "{} · checkpoints {} → {} · {state}",
-                            display_text(&record.id),
-                            record.before_id,
-                            record.after_id
-                        ))
-                    }));
-                    lines.push(Line::raw("Esc return"));
-                    ("Undo evidence", lines)
-                }
-                Reject::Exported(path) => (
-                    "Patch exported",
-                    vec![
-                        Line::raw(crate::vcs::display_path(path)),
-                        Line::raw("Esc return"),
-                    ],
-                ),
-                Reject::Unavailable(error) => (
-                    "Reverse patch unavailable",
-                    vec![Line::raw(display_text(error)), Line::raw("Esc return")],
-                ),
-                Reject::CheckingStage => {
-                    ("Stage accepted hunk", vec![Line::raw("Checking index…")])
-                }
-                Reject::Stage { plan, offset } => {
-                    let mut lines = vec![
-                        Line::raw(crate::vcs::display_path(&plan.path)),
-                        Line::raw(if plan.partly_staged {
-                            "Index → staging result · existing staged changes"
-                        } else {
-                            "Index → staging result"
-                        }),
-                    ];
-                    let patch = plan.preview.split_terminator('\n');
-                    let offset = (*offset).min(patch.clone().count().saturating_sub(visible));
-                    lines.extend(
-                        patch
-                            .skip(offset)
-                            .take(visible)
-                            .map(|row| Line::raw(display_text(row))),
-                    );
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw("Enter stage · j/k scroll · Esc cancel"));
-                    ("Stage accepted hunk", lines)
-                }
-                Reject::Staged => (
-                    "Hunk staged",
-                    vec![Line::raw("Git index updated · Esc return")],
-                ),
-                Reject::StageError(error) => (
-                    "Staging unavailable",
-                    vec![Line::raw(display_text(error)), Line::raw("Esc return")],
-                ),
-            }
-        }
         Modal::Handoff(Dialog::Waiting) => ("Send review", vec![Line::raw("One moment…")]),
         Modal::Handoff(_) => {
             unreachable!("send windows rendered above")
@@ -1019,35 +871,6 @@ fn draw_modal(
             }));
             ("Directive thread", lines)
         }
-        Modal::AcceptSection {
-            ids,
-            skipped,
-            path,
-            section,
-            ..
-        } => {
-            let mut lines = vec![Line::raw(display_path(path))];
-            lines.push(Line::raw(display_text(&section.title)));
-            lines.push(Line::raw(format!(
-                "{} eligible · {skipped} with open fixes · {} crossing the section",
-                ids.len(),
-                section.mixed
-            )));
-            let visible = usize::from(area.height.saturating_sub(6));
-            let start = section
-                .offset
-                .min(section.hunks.len().saturating_sub(visible));
-            lines.extend(
-                section
-                    .hunks
-                    .iter()
-                    .skip(start)
-                    .take(visible)
-                    .map(|row| Line::raw(row.clone())),
-            );
-            lines.push(Line::raw("Enter accept · j/k scroll · Esc cancel"));
-            ("Accept Markdown section", lines)
-        }
         Modal::AgentTarget { selected, path } => {
             modal_actions.push((2, Invocation::plain(Command::Choose)));
             let mut lines = vec![
@@ -1073,7 +896,11 @@ fn draw_modal(
         | Modal::Worktrees(_)
         | Modal::CompareAgainst { .. }
         | Modal::ReviewInfo { .. }
-        | Modal::Historical(_) => {
+        | Modal::Historical(_)
+        | Modal::Round(_)
+        | Modal::CheckpointName(_)
+        | Modal::Reject(_)
+        | Modal::AcceptSection { .. } => {
             unreachable!("agent windows rendered above")
         }
         Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
