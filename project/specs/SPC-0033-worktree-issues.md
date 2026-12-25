@@ -10,8 +10,8 @@ states: [REQ-0038]
 
 ## Scope
 
-Choose **New worktree from issue** in the worktree picker or in General.
-`:new_issue_worktree [ISSUE]` open the same flow.
+Press `i` in the worktree list, or choose it in the main thread.
+`:new_issue_worktree [ISSUE]` opens the same flow.
 **New worktree** and `:new_worktree [BRANCH]` use the
 [manual Git workflow](SPC-0021-worktree-task-workflow.md) and work offline.
 
@@ -21,7 +21,7 @@ Choose **New worktree from issue** in the worktree picker or in General.
 
 The picker starts with GitHub and detects the repository from the Git
 `origin` remote when possible. Enter a different `OWNER/REPO` in the
-Repository field. Tab changes fields and Ctrl-u clears the selected field.
+**Project** field. Tab changes fields and Ctrl-u clears the selected field.
 An empty query lists open issues. Enter title terms, a number, `#NUMBER`,
 or a full `https://github.com/OWNER/REPO/issues/NUMBER` link. A URL selects
 its own repository. Direct lookup can also open a closed issue. Select a
@@ -36,11 +36,11 @@ requested repository and verifies the returned identity before saving it.
 
 ### Create or attach a worktree
 
-Choose the issue, then edit the branch, base and checkout path in the Git
+Choose the issue, then edit the branch, the folder and where it starts from in the Git
 form. The draft derives its branch from the issue ID and title. Confirm
 the resolved Git preview to create a checkout and persist the issue link.
 If the issue is already linked to an available checkout in the repository,
-ReMeow offers to open that checkout. Cancelling an unconfirmed preview
+ReMeow says so and offers to open it. Cancelling an unconfirmed preview
 leaves the branch and filesystem untouched.
 
 In an existing checkout, use `:link_issue [ISSUE]` to attach a task.
@@ -59,7 +59,7 @@ Confirm the destination and the selected contents in the handoff preview.
 ### Configure another tracker
 
 Add a `tracker` capability to a trusted Starlark adapter. The picker
-uses its adapter ID as the Provider value. Enter its project identifier
+uses its adapter ID as the **Tracker** value. Enter its project identifier
 and a search term, or `=KEY` for direct lookup. This is a minimal fixture
 configuration and module.
 
