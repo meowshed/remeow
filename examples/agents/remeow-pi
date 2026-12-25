@@ -17,6 +17,10 @@ import tempfile
 import time
 import uuid
 
+sys.dont_write_bytecode = True
+
+import remeow_wake
+
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
 VERSION = re.compile(r"1\.8\.[0-9]+")
@@ -181,9 +185,7 @@ class Pi:
         finally:
             temp.unlink(missing_ok=True)
 
-    def receive(self, observation, action):
-        require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
-                "choose list, claim, ack, comments or activity")
+    def verified_binding(self, observation):
         status = subprocess.run([self.remeow, "agent", "--session", self.review_session,
                                  "--json", "status"], cwd=self.workspace,
                                 capture_output=True, check=True, timeout=5)
@@ -193,6 +195,16 @@ class Pi:
         require(all(saved[key] == observation[key] for key in
                     ("version", "adapter", "provider", "instance", "workspace", "target")),
                 "the active ReMeow binding belongs to another Pi session")
+        return binding
+
+    def wake(self, observation, delivery):
+        self.verified_binding(observation)
+        remeow_wake.signal(observation, delivery)
+
+    def receive(self, observation, action):
+        require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
+                "choose list, claim, ack, comments or activity")
+        binding = self.verified_binding(observation)
         with tempfile.TemporaryDirectory(prefix="remeow-pi-observation-") as temp:
             path = Path(temp) / "target.json"
             path.write_text(json.dumps(observation))
@@ -214,7 +226,7 @@ class Pi:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--workspace", default=str(Path.cwd()))
     parser.add_argument("--review-session", default="default")
     parser.add_argument("--agent-dir")
     parser.add_argument("--session-dir")
@@ -232,6 +244,12 @@ def main():
     receive = commands.add_parser("receive")
     receive.add_argument("identity")
     receive.add_argument("action", nargs=argparse.REMAINDER)
+    wake = commands.add_parser("wake")
+    wake.add_argument("identity")
+    wake.add_argument("delivery")
+    listen = commands.add_parser("listen")
+    listen.add_argument("identity")
+    listen.add_argument("pid", type=int)
     register = commands.add_parser("register")
     register.add_argument("identity")
     register.add_argument("file")
@@ -251,6 +269,13 @@ def main():
         observation = client.observation(args.identity)
         if args.operation == "receive":
             return client.receive(observation, args.action)
+        if args.operation == "wake":
+            client.wake(observation, args.delivery)
+            return 0
+        if args.operation == "listen":
+            remeow_wake.listen(observation, args.pid)
+            print(json.dumps({"spool": str(remeow_wake.spool(observation))}))
+            return 0
         if args.operation == "open":
             client.start(args.identity, args.model)
         print(json.dumps(observation))

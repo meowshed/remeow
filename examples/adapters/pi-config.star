@@ -22,10 +22,15 @@ settings = config(
         command_profile(id = "pi-launch", purpose = "launch", target_kind = "workspace",
             argv = common + ["launch", "--model", "{arg.model}", "--"] + terminal,
             env_allow = environment, parameters = {"model": "token"}),
+        command_profile(id = "pi-wake", purpose = "wake", target_kind = "pi",
+            argv = [helper, "--agent-dir", "{target.agent_dir}", "--session-dir", "{target.session_dir}",
+                "wake", "{target.session}", "{arg.delivery}"],
+            env_allow = environment, parameters = {"delivery": "token"}),
     ],
     adapters = [
         adapter(id = "pi", module = "pi.star", review_delivery = False,
             agents = {"pi": {"provider": "pi", "models": models}},
-            lifecycle = {"discover": "discover", "launch": "launch", "profiles": ["pi-discover", "pi-launch"]}),
+            lifecycle = {"discover": "discover", "launch": "launch", "profiles": ["pi-discover", "pi-launch"],
+                "chat_wake_profile": "pi-wake", "review_wake_profile": "pi-wake", "wake_from_binding": True}),
     ],
 )
