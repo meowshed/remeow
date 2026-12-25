@@ -134,6 +134,8 @@ pub(crate) struct PendingTask {
     workspace_id: Option<WorkspaceId>,
     auto_launch: bool,
     auto_send: bool,
+    /// The form that sends it takes it over.
+    once: bool,
 }
 
 impl Request {
@@ -423,7 +425,19 @@ impl App {
             workspace_id,
             auto_launch: true,
             auto_send: true,
+            once: false,
         });
+    }
+
+    /// A task that waits for the agent that is being started here.
+    pub(super) fn task_after_start(&mut self, root: PathBuf, instruction: String) {
+        let mut draft = HandoffDraft::new(crate::packet::Intent::Task);
+        draft.instruction = instruction;
+        self.set_pending_task(root, draft);
+        if let Some(task) = &mut self.pending_task {
+            task.auto_launch = false;
+            task.once = true;
+        }
     }
 
     pub(super) fn open_issue_worktree(&mut self, workspace: &Workspace, issue: LinkedTask) {
@@ -470,6 +484,9 @@ impl App {
             self.modal = Some(Modal::Handoff(handoff::Dialog::Draft(Box::new(
                 task.draft.clone().into(),
             ))));
+            if task.once {
+                self.pending_task = None;
+            }
             self.recover_draft();
         } else if !bound && task.auto_launch {
             task.auto_launch = false;
@@ -479,7 +496,7 @@ impl App {
 
     fn open_task_launcher(&mut self) {
         self.open_launch(None);
-        if matches!(&self.modal, Some(Modal::Launch(launch::Dialog::Select { choices, .. })) if choices.is_empty())
+        if matches!(&self.modal, Some(Modal::Launch(launch::Dialog::Start(form))) if form.choices.is_empty())
         {
             self.launch_notice = Some("Attach an agent to finish sending the task".into());
         }

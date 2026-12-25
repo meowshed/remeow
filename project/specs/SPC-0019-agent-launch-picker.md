@@ -10,12 +10,11 @@ states: [REQ-0032]
 
 ## Scope
 
-From an existing review worktree, run `:new_agent`, or
-choose **Start new agent in this checkout** in Agent Status, the dashboard or the
-main thread (General). It uses the open checkout and creates no worktree. ReMeow lists the
-launch-capable adapters, agents and model choices for that worktree.
-Configuration defaults appear first. An agent whose provider chooses the
-model appears with **provider default**.
+From an existing review worktree, run `:new_agent`, or choose **Start an
+agent…** in the agent window, **Start new agent in this checkout** on the
+dashboard or in the main thread, or start one while sending a review. It uses the
+open checkout and creates no worktree. The form lists the launch-capable
+adapters, agents and models. Configuration defaults come first.
 
 ## Boundary
 
@@ -27,26 +26,28 @@ provider profile returns a concrete observation scoped to that worktree.
 
 ## Behaviour
 
-Use j/k and Enter or click a row to preview. The preview identifies the
-worktree, selection, configured profile and current agent, when bound.
-Confirm **Launch** to run the approved plan. The ready receipt opens the
-normal binding confirmation with the concrete instance identity and previous
-binding. Confirm again to use the new instance in the current review session.
-Esc before launch returns to the choices. Esc in binding confirmation leaves
-the previous binding active.
+One form has the agent, the model, the place and an optional task. It names the
+agent that is replaced and says that the agent sets its own rights. Tab goes
+through the rows. The arrows or Space change the agent and the model. Letters go
+to the task. **New worktree…** leads to the form for a worktree with a task.
+Alt-`x` shows the exact command and starts nothing.
 
-Creating the session leaves the worktree and iteration checkpoint in place.
-Use `S` separately to send a task or review. A provider with an external
-session can be attached through `:agent_connect`.
+Enter starts the agent. This one approval covers the launch and the connection.
+ReMeow connects the returned session when the connection is still the one that the
+form showed. Otherwise it shows the session and asks. Escape while it waits goes
+on in the background, and the message line reports the result.
+
+A written task is kept in the worktree store until the agent is connected. Then
+the form that sends it opens with the text and everything else that would be sent.
+Closing the start form keeps the task for the next time.
 
 ## Failure paths
 
 A missing launcher or invalid provider choice gives an actionable status.
-A configuration, worktree or binding change can invalidate a pending launch
-preview. A failed launcher returns to the selected option and preserves the
-existing binding. Before binding, ReMeow again verifies the previous active
-binding. If it changed while the provider started, the newer binding is
-preserved.
+A failed launcher returns to the form with its choices and its task and preserves
+the existing binding. Before binding, ReMeow again verifies the previous active
+binding. If it changed while the provider started, the newer binding is preserved
+until the reviewer decides.
 
 ## Interrupted launch recovery
 

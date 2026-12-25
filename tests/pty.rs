@@ -788,11 +788,11 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("MAIN_WORKTREE_SOURCE")?;
     terminal.send(b":agent_connect\r")?;
-    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.expect_visible("Read a target file")?;
     terminal.send(b"\r")?;
     terminal.expect(b"Target", 0)?;
     terminal.send(format!("{}\r", area.join("MAIN_AGENT.json").display()).as_bytes())?;
-    terminal.expect(b"confirm", 0)?;
+    terminal.expect_visible("Connect this agent?")?;
     let after = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"MAIN_AGENT", after)?;
@@ -803,12 +803,11 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.send(b"\t")?;
     terminal.expect_visible("› Connect agent to selected worktree")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.expect_visible("Read a target file")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Target JSON")?;
-    let after = terminal.output.len();
     terminal.send(format!("{}\r", area.join("SECOND_REVIEWER.json").display()).as_bytes())?;
-    terminal.expect(b"confirm", after)?;
+    terminal.expect_visible("Connect this agent?")?;
     let after = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"SECOND_REVIEWER", after)?;
@@ -1904,7 +1903,7 @@ settings = config(
     terminal.send(b"\x1b")?;
     terminal.expect_visible("› Review 2   Waiting")?;
     terminal.send(b"\rs")?;
-    terminal.expect_visible("Enter target file")?;
+    terminal.expect_visible("Read a target file")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -2316,13 +2315,13 @@ fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<(
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("POPUP_MENU_SOURCE")?;
     terminal.send(b":agent_status\r")?;
-    terminal.expect_visible("› [Start new agent in this checkout]")?;
+    terminal.expect_visible("› Start an agent…")?;
     terminal.send(b"j")?;
-    terminal.expect_visible("› Change agent")?;
+    terminal.expect_visible("› Use a running agent…")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.expect_visible("Read a target file")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Enter target file (advanced)")?;
+    terminal.expect_hidden("Read a target file")?;
     terminal.send(b":worktrees\r")?;
     terminal.expect_visible("Worktrees · F2 actions")?;
     terminal.send(b"\x1bOQ")?;
@@ -2339,7 +2338,7 @@ fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<(
     terminal.send(b"\x1b[A")?;
     terminal.expect_visible("› Connect agent to selected worktree")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Enter target file (advanced)")?;
+    terminal.expect_visible("Read a target file")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -2402,22 +2401,18 @@ settings = config(
     terminal.send(b":thread general\r")?;
     terminal.expect_visible("› Connect agent")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("› local")?;
+    terminal.expect_visible("› Look for local sessions")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("[Discover]")?;
-    terminal.send(b"\r")?;
-    terminal.expect_visible("No sessions found for this worktree.")?;
+    terminal.expect_visible("No sessions found for this folder.")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("› local")?;
+    terminal.expect_visible("› Look for local sessions")?;
     fs::write(&log, serde_json::to_vec(&observations[..1])?)?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("[Discover]")?;
-    terminal.send(b"\r")?;
     terminal.expect_visible("FIRST_SESSION")?;
-    terminal.send(b"\r")?;
-    terminal.expect_visible("confirm binding")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("Connect agent")?;
+    terminal.expect_visible("› Look for local sessions")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("› Connect agent")?;
     assert!(
         store
             .active_agent("default")
@@ -2426,22 +2421,12 @@ settings = config(
     );
     fs::write(&log, serde_json::to_vec(&observations)?)?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("› local")?;
-    terminal.send(b"\r")?;
-    terminal.expect_visible("[Discover]")?;
+    terminal.expect_visible("› Look for local sessions")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("FIRST_SESSION")?;
     terminal.expect_visible("SECOND_SESSION")?;
     terminal.send(b"j\r")?;
-    terminal.expect_visible("confirm binding")?;
-    assert!(
-        store
-            .active_agent("default")
-            .map_err(io::Error::other)?
-            .is_none()
-    );
-    terminal.send(b"\r")?;
-    terminal.expect_hidden("confirm binding")?;
+    terminal.expect_hidden("FIRST_SESSION")?;
     terminal.expect_visible("SECOND_SESSION")?;
     assert_eq!(
         store
@@ -2458,8 +2443,8 @@ settings = config(
 }
 
 #[test]
-fn agent_picker_previews_selected_models_and_confirms_exact_binding_only_after_launch()
--> io::Result<()> {
+fn starting_an_agent_connects_it_and_keeps_the_task_and_the_old_agent_on_failure() -> io::Result<()>
+{
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");
     let state = area.path().join("state");
@@ -2491,6 +2476,7 @@ if [ "$2" = broken ]; then
     printf '%s\n' FIXTURE_PROVIDER_UNAVAILABLE >&2
     exit 7
 fi
+while [ -e "$3.hold" ]; do sleep 0.05; done
 case "$2" in
   chosen) label=BRAVO ;;
   second) label=ZULU ;;
@@ -2535,30 +2521,16 @@ settings = config(
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"LAUNCH_WORKTREE_SOURCE", 0)?;
     terminal.send(b":new_agent\r")?;
-    terminal.expect(b"New agent session", 0)?;
-    terminal.send(b"\r")?;
-    terminal.expect(b"[Launch]", 0)?;
+    terminal.expect_visible("Start an agent")?;
+    terminal.expect_visible("‹ chosen ›")?;
+    // The exact command is there to read and starts nothing.
+    terminal.send(b"\x1bx")?;
+    terminal.expect_visible("Start runs this command in the folder below.")?;
     assert!(!log.exists());
-    terminal.send(b"\r")?;
-    terminal.expect(b"BRAVO", 0)?;
-    assert!(
-        store
-            .active_agent("default")
-            .map_err(io::Error::other)?
-            .is_none()
-    );
-    terminal.send(b"\x03\x03")?;
-    terminal.finish(true)?;
-    let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect_visible("LAUNCH_WORKTREE_SOURCE")?;
-    terminal.send(b":new_agent\r")?;
-    terminal.expect_visible("BRAVO")?;
-    assert_eq!(
-        fs::read_to_string(&log)?,
-        format!("{} chosen\n", root.display())
-    );
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("[Enter Start]")?;
     let before_binding = terminal.output.len();
-    terminal.send(b"\r")?;
+    terminal.send(b"FIRST_TASK\r")?;
 
     let wait_binding = |terminal: &mut Pty, instance: &str| -> io::Result<i64> {
         let deadline = Instant::now() + WAIT;
@@ -2578,10 +2550,18 @@ settings = config(
     };
     let initial = wait_binding(&mut terminal, "chosen")?;
     terminal.expect(b"BRAVO", before_binding)?;
-    terminal.expect_visible("Connected BRAVO")?;
+    // The task comes back to be sent, with everything that goes with it.
+    terminal.expect_visible("Send review")?;
+    terminal.expect_visible("To        BRAVO")?;
+    terminal.expect_visible("FIRST_TASK")?;
+    assert_eq!(
+        fs::read_to_string(&log)?,
+        format!("{} chosen\n", root.display())
+    );
+    terminal.send(b"\x15\x1b")?;
+    terminal.expect_hidden("Send review")?;
     terminal.send(b":open base\r")?;
     terminal.expect_visible("Whole files")?;
-    terminal.expect_hidden("Connected BRAVO")?;
     terminal.send(b"cACTUAL_DIRECTIVE_FEEDBACK\r")?;
     terminal.expect_visible("Comment saved, not sent.")?;
     assert_eq!(
@@ -2592,43 +2572,80 @@ settings = config(
             .id,
         initial
     );
-    let after = terminal.output.len();
     terminal.send(b":new_agent\r")?;
-    terminal.expect_visible("New agent session")?;
-    terminal.send(b"j\r")?;
-    terminal.expect(b"[Launch]", after)?;
-    terminal.send(b"\r")?;
-    terminal.expect(b"ZULU", after)?;
-    assert_eq!(
-        store
-            .active_agent("default")
-            .map_err(io::Error::other)?
-            .unwrap()
-            .id,
-        initial
-    );
+    terminal.expect_visible("Replaces  BRAVO. It keeps its reviews.")?;
+    terminal.send(b"\x1b[Z\x1b[Z")?;
+    terminal.expect_visible("› Model")?;
+    terminal.send(b"\x1b[C")?;
+    terminal.expect_visible("‹ second ›")?;
     let before_binding = terminal.output.len();
     terminal.send(b"\r")?;
     let next = wait_binding(&mut terminal, "second")?;
     assert_ne!(initial, next);
     terminal.expect(b"ZULU", before_binding)?;
 
-    let after = terminal.output.len();
+    // Another agent was connected while this one started. That needs an answer.
+    let hold = area.path().join("launch-log.hold");
+    fs::write(&hold, "")?;
     terminal.send(b":new_agent\r")?;
-    terminal.expect_visible("New agent session")?;
-    terminal.send(b"jj\r")?;
-    terminal.expect(b"[Launch]", after)?;
+    terminal.expect_visible("Replaces  ZULU. It keeps its reviews.")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"FIXTURE_PROVIDER_UNAVAILABLE", after)?;
+    terminal.expect_visible("Waiting for the session of console")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Starting console…")?;
+    let deadline = Instant::now() + WAIT;
+    while fs::read_to_string(&log)?.lines().count() < 3 {
+        assert!(Instant::now() < deadline, "the launcher did not run");
+        terminal.receive(Duration::from_millis(20))?;
+    }
+    let other = serde_json::json!({"version":1,"adapter":"local","provider":"fixture","instance":"other","label":"OTHER_AGENT","workspace":root,"target":{"id":"other","kind":"terminal","fields":{"name":"other"}}});
+    let other = remeow::agent::Observation::read(serde_json::to_vec(&other)?.as_slice())
+        .map_err(io::Error::other)?;
+    let mut writer = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let next = writer
+        .connect_agent("default", &other)
+        .map_err(io::Error::other)?
+        .id;
+    fs::remove_file(&hold)?;
+    terminal.expect_visible("Connect this agent?")?;
+    terminal.expect_visible("The connection changed while this agent started.")?;
+    terminal.expect_visible("Replaces  OTHER_AGENT. It keeps its reviews.")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Connect this agent?")?;
+    assert_eq!(
+        store
+            .active_agent("default")
+            .map_err(io::Error::other)?
+            .unwrap()
+            .id,
+        next
+    );
+    writer
+        .connect_agent("default", &other)
+        .map_err(io::Error::other)?;
+    let next = store
+        .active_agent("default")
+        .map_err(io::Error::other)?
+        .unwrap()
+        .id;
+
+    terminal.send(b":new_agent\r")?;
+    terminal.expect_visible("[Enter Start]")?;
+    terminal.send(b"KEPT_TASK\x1b[Z\x1b[Z\x1b[D")?;
+    terminal.expect_visible("‹ broken ›")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("FIXTURE_PROVIDER_UNAVAILABLE")?;
+    terminal.expect_visible("KEPT_TASK")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect_visible("ZULU")?;
+    terminal.expect_visible("OTHER_AGENT")?;
     terminal.send(b":new_agent\r")?;
-    terminal.expect_visible("New agent session")?;
     terminal.expect_visible("Launch outcome unknown")?;
+    terminal.expect_visible("KEPT_TASK")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("New agent session")?;
+    terminal.expect_hidden("Start an agent")?;
     terminal.send(b":forget_launch confirm\r")?;
     terminal.expect_visible("Previous launch recovery cleared")?;
     assert_eq!(
@@ -2641,7 +2658,10 @@ settings = config(
     );
     assert_eq!(
         fs::read_to_string(&log)?,
-        format!("{0} chosen\n{0} second\n{0} broken\n", root.display())
+        format!(
+            "{0} chosen\n{0} second\n{0} chosen\n{0} broken\n",
+            root.display()
+        )
     );
     assert!(
         store
@@ -2879,15 +2899,12 @@ settings = config(
     terminal.expect_visible("Verify worktree")?;
     assert!(!linked.exists(), "worktree preview created files");
     terminal.send(b"\r")?;
-    terminal.expect_visible("New agent session")?;
+    terminal.expect_visible("Start an agent")?;
+    terminal.expect_visible("Task      Implement the synthetic task")?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, base);
     assert!(!linked.join("later").exists());
-    let after = terminal.output.len();
     terminal.send(b"\r")?;
-    terminal.expect(b"[Launch]", after)?;
-    terminal.send(b"\r")?;
-    terminal.expect(b"WORKTREE_FIXTURE_AGENT", after)?;
-    terminal.send(b"\r")?;
+    terminal.expect_visible("To        WORKTREE_FIXTURE_AGENT")?;
     terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
 

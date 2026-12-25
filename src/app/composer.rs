@@ -357,6 +357,9 @@ impl super::App {
             Some(Modal::Handoff(handoff::Dialog::Draft(draft))) => {
                 format!("handoff:{:?}", draft.intent)
             }
+            Some(Modal::Launch(super::launch::Dialog::Start(form))) if form.with_task => {
+                "start-agent".into()
+            }
             Some(Modal::WorktreeTask(worktree_tasks::Dialog::Draft(form))) => {
                 form.issue.as_ref().map_or_else(
                     || {
@@ -389,6 +392,9 @@ impl super::App {
             Some(Modal::Handoff(handoff::Dialog::Draft(draft))) => {
                 Some((&draft.instruction, &draft.editor))
             }
+            Some(Modal::Launch(super::launch::Dialog::Start(form))) if form.with_task => {
+                Some((&form.task, &form.editor))
+            }
             Some(Modal::WorktreeTask(worktree_tasks::Dialog::Draft(form))) => {
                 Some((&form.fields[3], &form.goal_editor))
             }
@@ -405,6 +411,9 @@ impl super::App {
             })) if self.chat.effect.is_none() => Some((&mut draft.body, &mut draft.editor)),
             Some(Modal::Handoff(handoff::Dialog::Draft(draft))) => {
                 Some((&mut draft.draft.instruction, &mut draft.editor))
+            }
+            Some(Modal::Launch(super::launch::Dialog::Start(form))) if form.with_task => {
+                Some((&mut form.task, &mut form.editor))
             }
             Some(Modal::WorktreeTask(worktree_tasks::Dialog::Draft(form))) => {
                 form.dirty = true;

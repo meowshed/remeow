@@ -34,6 +34,9 @@ impl App {
             Some(Modal::Conversation(conversations::Dialog::Thread {
                 draft: Some(draft), ..
             })) => self.chat.effect.is_none() && !draft.is_empty(),
+            Some(Modal::Launch(super::launch::Dialog::Start(form))) => {
+                form.with_task && !form.task.trim().is_empty()
+            }
             Some(Modal::WorktreeTask(worktree_tasks::Dialog::Draft(form))) => form.dirty,
             _ => false,
         }

@@ -172,14 +172,16 @@ Verification and scope are specified in [#41](https://github.com/meowshed/remeow
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-25
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [src/app/tests.rs, tests/pty.rs]
 
-ReMeow MUST let the reviewer select a configured agent and model, approve
-launch in the current worktree and confirm its returned instance as the
-session binding. A failed launch MUST preserve the existing binding.
+ReMeow MUST let the reviewer select a configured agent and model and approve its
+launch in the current worktree. This approval also covers binding the returned
+instance to the session. ReMeow MUST ask for confirmation when the binding changed
+since the approval or the instance comes from an earlier launch. A failed launch
+MUST preserve the existing binding.
 
 Verification and scope are specified in [#43](https://github.com/meowshed/remeow/issues/43).
 

@@ -121,7 +121,9 @@ pub enum Modal {
         selected: Option<PathBuf>,
         path: String,
     },
-    AgentStatus,
+    AgentStatus {
+        selected: usize,
+    },
     Launch(launch::Dialog),
     WorktreeTask(worktree_tasks::Dialog),
     Tracker(Box<tracker::Dialog>),
@@ -251,6 +253,8 @@ pub struct App {
     pub(crate) pending_task: Option<worktree_tasks::PendingTask>,
     pub(crate) tracker: tracker::State,
     pub(crate) launch_notice: Option<String>,
+    /// The kept task of an agent that is starting.
+    pub(crate) start_draft: Option<composer::RetainedDraft>,
     pub(crate) binding_notice: Option<String>,
     pub(crate) chat: conversations::State,
     pub(crate) handoff_ticket: Option<Ticket>,
@@ -352,6 +356,7 @@ impl App {
             tracker: tracker::State::default(),
             pending_task: None,
             launch_notice: None,
+            start_draft: None,
             binding_notice: None,
             handoff_ticket: None,
             handoff_check: None,
@@ -773,6 +778,13 @@ impl App {
                 }
                 if let Some(Modal::DirectiveDraft(draft)) = &mut self.modal {
                     draft.paste(&value);
+                    return Update::Redraw;
+                }
+                if let Some(Modal::Launch(launch::Dialog::Start(form))) = &mut self.modal {
+                    if form.with_task {
+                        form.field = launch::StartField::Task;
+                        form.editor.paste(&mut form.task, &value);
+                    }
                     return Update::Redraw;
                 }
                 if let Some(Modal::AgentTarget { path, .. }) = &mut self.modal {

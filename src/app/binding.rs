@@ -145,10 +145,14 @@ impl App {
                                 .is_some_and(|view| view.comparison.workspace.is_git()))),
             ),
             Some(Modal::AgentPreview(_)) => Some(can_update && command == Command::Choose),
-            Some(Modal::AgentStatus) => Some(
+            Some(Modal::AgentStatus { .. }) => Some(
                 can_update
                     && match command {
-                        Command::AgentConnect | Command::NewAgent => true,
+                        Command::AgentConnect
+                        | Command::NewAgent
+                        | Command::Choose
+                        | Command::ReviewUp
+                        | Command::ReviewDown => true,
                         Command::AgentDisconnect | Command::OpenAgentTerminal => {
                             self.current_agent().is_some()
                         }
@@ -203,6 +207,20 @@ impl App {
     }
 
     pub(super) fn binding_action(&mut self, action: &Invocation) -> Option<Update> {
+        if let Some(Modal::AgentStatus { selected }) = &self.modal {
+            let rows = self.agent_rows();
+            let selected = (*selected).min(rows.len() - 1);
+            let next = match action.command {
+                Command::Choose => return Some(self.run_agent_row(rows[selected])),
+                Command::ReviewUp => Some(selected.saturating_sub(1)),
+                Command::ReviewDown => Some((selected + 1).min(rows.len() - 1)),
+                _ => None,
+            };
+            if let Some(selected) = next {
+                self.modal = Some(Modal::AgentStatus { selected });
+                return Some(Update::Redraw);
+            }
+        }
         let view = self.repository.as_ref()?;
         let request = match action.command {
             Command::AgentConnect => {
@@ -228,7 +246,7 @@ impl App {
                 }
             }
             Command::AgentStatus => {
-                self.modal = Some(Modal::AgentStatus);
+                self.modal = Some(Modal::AgentStatus { selected: 0 });
                 return Some(Update::Redraw);
             }
             Command::AgentDisconnect => Request::Disconnect {
@@ -277,6 +295,7 @@ impl App {
                 } else if pending {
                     self.modal = None;
                 }
+                self.launch_notice = None;
                 self.binding_notice = Some(notice);
                 true
             }

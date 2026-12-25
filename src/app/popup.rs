@@ -39,13 +39,7 @@ impl App {
     }
 
     pub(super) fn popup_action_mode(&self) -> bool {
-        self.popup_focus.is_some()
-            && self.popup_selection(self.popup_actions()).is_some()
-            && !self.popup_default_actions()
-    }
-
-    pub(crate) fn popup_default_actions(&self) -> bool {
-        matches!(self.modal, Some(Modal::AgentStatus))
+        self.popup_focus.is_some() && self.popup_selection(self.popup_actions()).is_some()
     }
 
     pub(crate) fn popup_selection(&self, actions: &[Invocation]) -> Option<usize> {
@@ -59,7 +53,6 @@ impl App {
                     .position(|action| action == &focus.action)
                     .unwrap_or(0)
             })
-            .or_else(|| self.popup_default_actions().then_some(0))
     }
 
     fn focus_popup_action(&mut self, selected: usize) {
@@ -100,7 +93,7 @@ impl App {
             return Some(self.toggle_popup_actions());
         }
         let selected = self.popup_selection(self.popup_actions())?;
-        if key.code == KeyCode::Esc && !self.popup_default_actions() {
+        if key.code == KeyCode::Esc {
             self.popup_focus = None;
             self.chord = None;
             return Some(Update::Redraw);
