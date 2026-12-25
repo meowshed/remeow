@@ -46,7 +46,7 @@ choose their own border, colors or position.
 Escape is last. Its label says what Escape does. When they do not fit, the ones
 between go first. `popup::place_at` puts a popup under the row it is about, or
 above it, or in the center. The comment editor uses both. Threads, sending a review, the agent windows,
-the worktree overview, the worktree list and the search picker use the buttons. Other windows follow. Escape in a window that was opened from **Threads**
+the worktree overview, the worktree list, the comparison windows and the search picker use the buttons. Other windows follow. Escape in a window that was opened from **Threads**
 returns to the same row there.
 
 ## Leaving a popup

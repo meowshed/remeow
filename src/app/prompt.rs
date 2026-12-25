@@ -227,8 +227,8 @@ impl App {
                 Command::UseCheckpoint => self
                     .comparison_options()
                     .into_iter()
-                    .filter_map(|(detail, request)| {
-                        let value = match request? {
+                    .filter_map(|option| {
+                        let value = match option.action? {
                             super::checkpoints::ComparisonAction::Repository(
                                 crate::app::RepositoryRequest::Git,
                             ) => "git".to_owned(),
@@ -237,7 +237,10 @@ impl App {
                             ) => id.to_string(),
                             _ => return None,
                         };
-                        Some(Suggestion { value, detail })
+                        Some(Suggestion {
+                            value,
+                            detail: option.label,
+                        })
                     })
                     .collect(),
                 Command::Worktree => self

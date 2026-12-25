@@ -159,7 +159,9 @@ impl App {
                         && available)
                     || (command == Command::Choose && available);
             }
-            Some(Modal::Integrations { .. } | Modal::ReviewInfo { .. }) => {
+            Some(Modal::Integrations { .. } | Modal::ReviewInfo { .. })
+                if command != Command::Choose =>
+            {
                 return dialog_motion || matches!(command, Command::Close | Command::Help);
             }
             Some(Modal::ConfigError { .. }) => {
@@ -673,12 +675,12 @@ impl App {
         };
         if let Some(step) = step {
             let info_max = matches!(self.modal, Some(Modal::ReviewInfo { .. })).then(|| {
-                self.comparison_info_rows()
-                    .len()
-                    .saturating_sub(usize::from(self.height.saturating_sub(3)))
+                // The summary and the heading of the section stand above.
+                (self.comparison_info_rows().len() + self.comparison_summary().len() + 2)
+                    .saturating_sub(usize::from(self.height.min(24).saturating_sub(2)))
             });
             match &mut self.modal {
-                Some(Modal::ReviewInfo { offset }) => {
+                Some(Modal::ReviewInfo { offset, .. }) => {
                     *offset = offset
                         .saturating_add_signed(step)
                         .min(info_max.unwrap_or_default());
@@ -850,7 +852,12 @@ impl App {
         }
         match (command, action.argument) {
             (Command::Close | Command::Cancel, _) => return self.close(command == Command::Close),
-            (Command::ReviewInfo, _) => self.modal = Some(Modal::ReviewInfo { offset: 0 }),
+            (Command::ReviewInfo, _) => {
+                self.modal = Some(Modal::ReviewInfo {
+                    offset: 0,
+                    open: false,
+                })
+            }
             (Command::Integrations, _) => self.modal = Some(Modal::Integrations { offset: 0 }),
             (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
             (Command::Worktrees, _) => self.open_worktree_picker(),

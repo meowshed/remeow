@@ -7,6 +7,7 @@ mod artifacts;
 mod auxiliary;
 mod bar;
 mod comment;
+mod compare;
 mod composer;
 mod conversations;
 mod dashboard;
@@ -437,6 +438,14 @@ fn draw_modal(
         return draw_prompt(frame, app, prompt, area, hits);
     }
     match modal {
+        Modal::CompareAgainst { selected } => {
+            return compare::draw(frame, app, *selected, area, hits);
+        }
+        Modal::ReviewInfo { offset, open } => {
+            compare::draw_info(frame, app, *offset, *open, area, hits);
+            return None;
+        }
+        Modal::Historical(dialog) => return compare::draw_history(frame, app, dialog, area, hits),
         Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
         Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
@@ -492,19 +501,6 @@ fn draw_modal(
         }
         Modal::Conversation(_) => unreachable!("threads rendered above"),
         Modal::Activity(dialog) => activity::lines(app, dialog, area, &mut modal_actions),
-        Modal::ReviewInfo { offset } => {
-            let rows = app.comparison_info_rows();
-            let visible = usize::from(area.height.saturating_sub(3));
-            let start = (*offset).min(rows.len().saturating_sub(visible));
-            let mut lines: Vec<_> = rows
-                .into_iter()
-                .skip(start)
-                .take(visible)
-                .map(Line::raw)
-                .collect();
-            lines.push(Line::raw("j/k scroll · Esc back"));
-            ("Comparison details", lines)
-        }
         Modal::Hierarchy => unreachable!("hierarchy rendered above"),
         Modal::Help(_) => unreachable!("help rendered above"),
         Modal::Menu(_) => unreachable!("menu rendered above"),
@@ -529,141 +525,6 @@ fn draw_modal(
             ("Config error", lines)
         }
         Modal::Prompt(_) => unreachable!("prompt rendered above"),
-        Modal::Historical(dialog) => {
-            use crate::app::historical::Kind;
-            let mut lines = Vec::new();
-            let title = match dialog.kind {
-                Kind::Commit => {
-                    lines.push(Line::raw("Commit or revision"));
-                    lines.extend(composer::lines(
-                        &dialog.query.editor,
-                        &dialog.query.text,
-                        area.width.saturating_sub(2),
-                        1,
-                    ));
-                    let choices = app
-                        .repository
-                        .as_ref()
-                        .map_or_else(Vec::new, |view| dialog.choices(&view.commits));
-                    let visible = usize::from(area.height.saturating_sub(7)).max(1);
-                    let first = dialog.selected.saturating_sub(visible.saturating_sub(1));
-                    for (index, commit) in choices.iter().enumerate().skip(first).take(visible) {
-                        let marker = if index == dialog.selected { '›' } else { ' ' };
-                        let id = &commit.id[..12.min(commit.id.len())];
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::HistoryRow,
-                                argument: Argument::Number(index + 1),
-                            },
-                        ));
-                        lines.push(Line::raw(format!(
-                            "{marker} {id}  {} · {} parent(s)",
-                            display_text(&commit.subject),
-                            commit.parents.len()
-                        )));
-                    }
-                    if let Some(commit) = choices.get(dialog.selected) {
-                        modal_actions
-                            .push((lines.len(), Invocation::plain(Command::HistoryParent)));
-                        let age = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map_or(0, |time| time.as_secs() as i64)
-                            .saturating_sub(commit.timestamp)
-                            .max(0)
-                            / 86_400;
-                        lines.push(Line::raw(format!("Commit age: {age}d")));
-                        lines.push(Line::raw(if commit.parents.is_empty() {
-                            "Root commit · empty tree".into()
-                        } else {
-                            format!(
-                                "Parent {}/{} · Tab choose · {}",
-                                dialog.parent,
-                                commit.parents.len(),
-                                commit
-                                    .parents
-                                    .get(dialog.parent - 1)
-                                    .map(|id| &id[..12.min(id.len())])
-                                    .unwrap_or("")
-                            )
-                        }));
-                    }
-                    lines.push(Line::raw("Enter inspect · Esc back"));
-                    "Inspect commit"
-                }
-                Kind::Range | Kind::MergeBase => {
-                    for (index, (label, input)) in
-                        [("Base", &dialog.base), ("Target", &dialog.target)]
-                            .into_iter()
-                            .enumerate()
-                    {
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::HistoryField,
-                                argument: Argument::Number(index + 1),
-                            },
-                        ));
-                        lines.push(Line::raw(format!(
-                            "{} {label}",
-                            if index == dialog.field { "›" } else { " " }
-                        )));
-                        lines.extend(composer::lines(
-                            &input.editor,
-                            &input.text,
-                            area.width.saturating_sub(2),
-                            1,
-                        ));
-                    }
-                    lines.push(Line::raw("Tab field · Enter inspect · Esc back"));
-                    if dialog.kind == Kind::MergeBase {
-                        "Merge-base to target"
-                    } else {
-                        "Compare revisions"
-                    }
-                }
-            };
-            if let Some(error) = &dialog.error {
-                lines.push(Line::raw(display_text(error)));
-            }
-            (title, lines)
-        }
-        Modal::CompareAgainst { selected } => {
-            let options = app.comparison_options();
-            let visible = usize::from(area.height.saturating_sub(4)).max(1);
-            let first = selected.saturating_sub(visible.saturating_sub(1));
-            let mut lines = Vec::new();
-            for (index, (label, request)) in
-                options.into_iter().enumerate().skip(first).take(visible)
-            {
-                if let Some(request) = request {
-                    use crate::app::{RepositoryRequest, checkpoints::ComparisonAction};
-                    let invocation = match request {
-                        ComparisonAction::Repository(RepositoryRequest::Git) => Invocation {
-                            command: Command::UseCheckpoint,
-                            argument: Argument::Text("base".into()),
-                        },
-                        ComparisonAction::Repository(RepositoryRequest::Checkpoint(id)) => {
-                            Invocation {
-                                command: Command::UseCheckpoint,
-                                argument: Argument::Text(id.to_string()),
-                            }
-                        }
-                        ComparisonAction::Historical(kind) => Invocation::plain(kind.command()),
-                        ComparisonAction::ReturnLive => Invocation::plain(Command::HistoryReturn),
-                        _ => unreachable!("comparison picker options"),
-                    };
-                    modal_actions.push((lines.len(), invocation));
-                }
-                let marker = if index == *selected { "›" } else { " " };
-                lines.push(Line::raw(format!("{marker} {}", display_text(&label))));
-            }
-            if !app.historical() {
-                modal_actions.push((lines.len(), Invocation::plain(Command::CreateCheckpoint)));
-                lines.push(Line::raw("Create checkpoint"));
-            }
-            ("Compare against", lines)
-        }
         Modal::Protections { selected } => (
             "Protected regions",
             protections::list(app, *selected, area.height, &mut modal_actions),
@@ -1209,7 +1070,10 @@ fn draw_modal(
         | Modal::Launch(_)
         | Modal::AgentStatus { .. }
         | Modal::Needs { .. }
-        | Modal::Worktrees(_) => {
+        | Modal::Worktrees(_)
+        | Modal::CompareAgainst { .. }
+        | Modal::ReviewInfo { .. }
+        | Modal::Historical(_) => {
             unreachable!("agent windows rendered above")
         }
         Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
@@ -1605,7 +1469,6 @@ fn draw_modal(
         modal,
         Modal::Handoff(_)
             | Modal::Activity(_)
-            | Modal::ReviewInfo { .. }
             | Modal::WorkspaceSession(_)
             | Modal::Checks
             | Modal::References
