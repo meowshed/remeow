@@ -6148,10 +6148,14 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
         command
             .current_dir(&root)
             .env("XDG_STATE_HOME", &state)
+            .env("FIXTURE_FIRST_START", "1")
             .args(["--view", "manual"]);
         Pty::spawn(&mut command, false)
     };
     let mut first = open()?;
+    first.expect_visible("How do you want to work?")?;
+    first.send(b"v")?;
+    first.expect_hidden("How do you want to work?")?;
     first.expect_workspace_ready("No changed files")?;
     first.send(b" ftotal.rs")?;
     first.expect_visible("1 matches")?;
