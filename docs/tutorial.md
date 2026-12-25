@@ -58,7 +58,7 @@ remeow
 
 1. The clean workspace shows the pinned base and available actions. Press `?`
    to see the active bindings. Escape closes help.
-2. Press `Space f`, type `total.rs`, and press Enter. Explore opens the file
+2. Press `Space f`, type `total.rs`, and press Enter. Whole files opens the file
    at a read-only caret. Move with `j`, `k`, `w`, `b`, and `0`.
 3. Press `p` to pin source context. Open `plan.md` through the same file picker.
    Use `c` on the requirement, write a short question, and save it with Enter

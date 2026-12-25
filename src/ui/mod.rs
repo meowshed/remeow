@@ -206,7 +206,6 @@ fn draw_pane(
     };
     let ascii_border = crate::config::BorderStyle::Preset(crate::config::BorderPreset::Ascii);
     let mut block = Block::default()
-        .title(icons::Icons::new(app).pane(pane))
         .borders(layout.borders(pane))
         .border_set(if theme.ascii_glyphs {
             ascii_border.symbols()
@@ -228,34 +227,35 @@ fn draw_pane(
             Hit::Action(Invocation::plain(Command::Cancel)),
         );
     }
-    if pane == Pane::Main
-        && app.settings.editor.is_some()
-        && area.width >= 24
-        && app.command_available(Command::OpenEditor)
-    {
-        block = block.title(Line::raw("[Edit]").right_aligned());
+    if pane == Pane::Main {
+        let folder = area.width >= 24
+            && app
+                .repository
+                .as_ref()
+                .is_none_or(|view| view.comparison.workspace.is_directory());
+        let button = if folder { " [Open folder]" } else { "" };
+        let width = content.width - button.len() as u16;
+        let (title, about) = if app.explore.mode == MajorMode::Explore {
+            explore::title(app, width)
+        } else {
+            review::title(app, width)
+        };
+        let about_width = u16::try_from(Line::raw(about.as_str()).width()).unwrap_or(u16::MAX);
         hits.insert(
-            Rect::new(content.right() - 6, area.y, 6, 1),
-            Hit::Action(Invocation::plain(Command::OpenEditor)),
+            Rect::new(content.x + width - about_width, area.y, about_width, 1),
+            Hit::Action(Invocation::plain(Command::ReviewInfo)),
         );
-    } else if pane == Pane::Main
-        && area.width >= 24
-        && app
-            .repository
-            .as_ref()
-            .is_none_or(|view| view.comparison.workspace.is_directory())
-    {
-        block = block.title(Line::raw("[Open folder]").right_aligned());
-        hits.insert(
-            Rect::new(content.right() - 13, area.y, 13, 1),
-            Hit::Action(Invocation::plain(Command::OpenFolder)),
-        );
-    }
-    if pane == Pane::Main && app.command_available(Command::Worktrees) && content.height > 0 {
-        hits.insert(
-            Rect::new(content.x, content.y, content.width, 1),
-            Hit::Action(Invocation::plain(Command::Worktrees)),
-        );
+        if folder {
+            hits.insert(
+                Rect::new(content.right() - 13, area.y, 13, 1),
+                Hit::Action(Invocation::plain(Command::OpenFolder)),
+            );
+        }
+        block = block
+            .title(title)
+            .title(Line::raw(format!("{about}{button}")).right_aligned());
+    } else {
+        block = block.title(icons::Icons::new(app).pane(pane));
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         if app.repository.as_ref().is_some_and(|view| {
@@ -265,37 +265,16 @@ fn draw_pane(
             for (offset, (action, _)) in app
                 .starter_actions()
                 .into_iter()
-                .take(usize::from(content.height.saturating_sub(3)))
+                .take(usize::from(content.height.saturating_sub(1)))
                 .enumerate()
             {
                 hits.insert(
-                    Rect::new(content.x, content.y + 3 + offset as u16, content.width, 1),
+                    Rect::new(content.x, content.y + 1 + offset as u16, content.width, 1),
                     Hit::Action(action),
                 );
             }
         }
-        if app.repository.is_some() && content.width >= 34 && content.height > 0 {
-            let progress = app.review_progress_label();
-            let count_width =
-                u16::try_from(Line::raw(progress.as_str()).width()).unwrap_or(u16::MAX);
-            if count_width + 3 < content.width {
-                let lines = review::lines(app, content.width, 2);
-                if let Some(first) = lines.first() {
-                    let right = content.x + u16::try_from(first.width()).unwrap_or(u16::MAX);
-                    hits.insert(
-                        Rect::new(right.saturating_sub(count_width), content.y, count_width, 1),
-                        Hit::Action(Invocation::plain(Command::Activity)),
-                    );
-                }
-            }
-        }
-        if app.repository.is_some() && content.height > 1 {
-            hits.insert(
-                Rect::new(content.x, content.y + 1, content.width, 1),
-                Hit::Action(Invocation::plain(Command::ReviewInfo)),
-            );
-        }
-        let rows = usize::from(content.height.saturating_sub(2));
+        let rows = usize::from(content.height);
         for (offset, visual) in review::visual_rows(app, rows, content.width)
             .into_iter()
             .enumerate()
@@ -304,7 +283,6 @@ fn draw_pane(
             if let Some(number) = app.review.row_number(cursor) {
                 let y = content
                     .y
-                    .saturating_add(2)
                     .saturating_add(u16::try_from(offset).unwrap_or(u16::MAX));
                 let x = content.x;
                 let width = content.width;

@@ -446,7 +446,7 @@ fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io:
     terminal.expect_visible("[, f] Find files")?;
     terminal.expect_visible("Choose comparison")?;
     terminal.expect_visible("Main thread (General)")?;
-    terminal.send(b"\x1b[<0;5;5M\x1b[<0;5;5m")?;
+    terminal.send(b"\x1b[<0;5;4M\x1b[<0;5;4m")?;
     terminal.expect_visible("source.rs")?;
     terminal.send(b"\x1b")?;
     terminal.expect_visible("No changed files")?;
@@ -494,7 +494,7 @@ fn reading_long_lines_wraps_without_losing_source_position() -> io::Result<()> {
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("No changed files")?;
     terminal.send(b":open source.txt\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.resize(39, 12)?;
     terminal.send(b"$")?;
     terminal.expect_visible("WRAPTAIL")?;
@@ -683,17 +683,15 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     let after = terminal.output.len();
     terminal.send(b"r")?;
     terminal.expect(b"replacement diff content", after)?;
-    let after = terminal.output.len();
     terminal.send(b":base comp\t\r")?;
-    terminal.expect(b"comparison (", after)?;
+    terminal.expect_visible("Base comparison (")?;
     let after = terminal.output.len();
     terminal.resize(98, 25)?;
     terminal.expect(&earlier.as_bytes()[..12], after)?;
     terminal.send(b":worktrees\r")?;
     terminal.expect(b"Worktrees", after)?;
-    let after = terminal.output.len();
     terminal.send(b"j\r")?;
-    terminal.expect(b"HEAD (", after)?;
+    terminal.expect_visible("Base HEAD (")?;
     let after = terminal.output.len();
     terminal.resize(100, 25)?;
     terminal.expect(&head.as_bytes()[..12], after)?;
@@ -1024,7 +1022,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     terminal.send(b"\x10")?;
     terminal.expect(b"Pinned", 0)?;
     terminal.send(b":open design.md\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.expect_visible("WORKFLOW_FIXTURE")?;
     terminal.send(b"cVERIFY_WORKFLOW\r")?;
     let deadline = Instant::now() + WAIT;
@@ -1040,7 +1038,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
         terminal.receive(Duration::from_millis(20))?;
     }
     terminal.resize(45, 16)?;
-    terminal.expect_visible("Explore")?;
+    terminal.expect_visible("Whole files")?;
     let after = terminal.output.len();
     terminal.send(b"SMaintain the rule\r")?;
     terminal.expect(b"publish", after)?;
@@ -1092,7 +1090,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
         Some("# WORKFLOW_FIXTURE\n")
     );
     let mut restarted = Pty::spawn(&mut command, false)?;
-    restarted.expect_visible("Explore · read-only")?;
+    restarted.expect_visible("Whole files")?;
     restarted.expect_visible("WORKFLOW_FIXTURE")?;
     restarted.send(b" x")?;
     restarted.expect_visible(std::str::from_utf8(revision).map_err(io::Error::other)?)?;
@@ -1537,7 +1535,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.send(b"\x1br")?;
     terminal.expect(b"Resolved", after)?;
     terminal.send(b"q:open design.md\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.expect_visible("REWRITTEN_SECTION")?;
     let after = terminal.output.len();
     terminal.send(format!(":directive_reattach {id}\r").as_bytes())?;
@@ -2556,7 +2554,7 @@ settings = config(
     terminal.expect(b"BRAVO", before_binding)?;
     terminal.expect_visible("Connected BRAVO")?;
     terminal.send(b":open base\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.expect_hidden("Connected BRAVO")?;
     terminal.send(b"cACTUAL_DIRECTIVE_FEEDBACK\r")?;
     terminal.expect_visible("Directive saved")?;
@@ -2863,9 +2861,8 @@ settings = config(
     terminal.expect(b"[Launch]", after)?;
     terminal.send(b"\r")?;
     terminal.expect(b"WORKTREE_FIXTURE_AGENT", after)?;
-    let after = terminal.output.len();
     terminal.send(b"\r")?;
-    terminal.expect(b"Directives", after)?;
+    terminal.expect_visible("Directives")?;
     let after = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"publish", after)?;
@@ -2919,7 +2916,7 @@ settings = config(
     )));
     terminal.expect(b"awaiting", after)?;
     terminal.send(b":worktree 1\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.expect_visible("later")?;
     terminal.send(b" x")?;
     terminal.expect_visible("staged")?;
@@ -3013,7 +3010,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
         .arg("--config")
         .arg(&config);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"Directory", 0)?;
+    terminal.expect_visible("Directory")?;
     terminal.send(b":base HEAD\r")?;
     terminal.expect_visible("Command unavailable here")?;
     terminal.send(b"\x1b")?;
@@ -3607,9 +3604,8 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
         terminal.receive(Duration::from_millis(20))?;
     }
 
-    let after = terminal.output.len();
     terminal.send(b":open design.md\r")?;
-    terminal.expect(b"Explore", after)?;
+    terminal.expect_visible("Whole files")?;
     let after = terminal.output.len();
     terminal.send(b":outline\r")?;
     terminal.expect(b"Markdown outline", after)?;
@@ -3832,9 +3828,8 @@ fn syntax_objects_work_in_explore_and_keep_the_old_side_in_review() -> io::Resul
     command.current_dir(&root).env("XDG_STATE_HOME", &state);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CURRENT_RULE", 0)?;
-    let before = terminal.output.len();
     terminal.send(b":open source.rs\r")?;
-    terminal.expect(b"Explore", before)?;
+    terminal.expect_visible("Whole files")?;
     terminal.send(b"zajkzRVifp")?;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -4111,7 +4106,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     terminal.send(b":risk_filter\r")?;
     terminal.expect(b"hidden", 0)?;
     terminal.send(b":open details.md\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.send(b"cREVISIT_REQUIREMENT\r")?;
     terminal.expect_visible("Directive saved")?;
     let deadline = Instant::now() + WAIT;
@@ -5165,7 +5160,7 @@ fn workflow_references_created_headlessly_open_their_source_in_review() -> io::R
     terminal.expect_visible(&format!("Checked checkpoint #{checkpoint}"))?;
     terminal.send(b"\r")?;
     terminal.expect_visible("APPROVED_DESIGN_CONTEXT")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.send(b"\x0f")?;
     terminal.expect_visible("AGENT_CHANGE")?;
     terminal.send(b"\x03\x03")?;
@@ -5871,7 +5866,7 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     terminal.expect_visible("> engine.rs")?;
     terminal.expect_visible("1 matches")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Explore · read-only")?;
+    terminal.expect_visible("Whole files")?;
     terminal.expect_hidden("Repository files")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
     terminal.send(b" f\x1b[1;3A")?; // Alt-Up recalls the completed query.
@@ -6158,7 +6153,7 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     first.send(b" ftotal.rs")?;
     first.expect_visible("1 matches")?;
     first.send(b"\r")?;
-    first.expect_visible("Explore · read-only")?;
+    first.expect_visible("Whole files")?;
     first.expect_visible("values.iter().sum()")?;
     first.send(b"p")?;
     first.expect_visible("Pinned to Context Basket")?;
@@ -6772,7 +6767,7 @@ fn action_results_stay_readable_beside_a_connected_agent() -> io::Result<()> {
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("source.rs")?;
     terminal.expect_visible("? Help")?;
-    terminal.expect_visible("[Sample] [Threads]")?;
+    terminal.expect_visible("[Sample]  [Threads]")?;
     terminal.expect_hidden(instance)?;
     terminal.send(b"]cjjc")?;
     terminal.expect_visible("DRAFT")?;
