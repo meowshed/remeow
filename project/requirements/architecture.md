@@ -176,7 +176,7 @@ and [#181](https://github.com/meowshed/remeow/issues/181).
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Owner follow-up
-- tests: [tests/daemon.rs, tests/pty.rs]
+- tests: [src/daemon/mod.rs, src/app/watch/reconcile.rs, tests/daemon.rs, tests/pty.rs]
 
 ReMeow MUST support independent reviewer clients connected to one user-local
 service, with worktree-scoped observations, shared approved language servers,

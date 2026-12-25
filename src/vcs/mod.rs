@@ -88,6 +88,17 @@ impl Workspace {
         }
     }
 
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    pub(crate) fn source_fingerprints(
+        &self,
+    ) -> io::Result<std::collections::BTreeMap<PathBuf, Option<[i128; 8]>>> {
+        let tree = git::worktree::WorkingTree::open(&self.root)?;
+        self.source_paths()?
+            .into_iter()
+            .map(|path| tree.fingerprint(&path).map(|stamp| (path, stamp)))
+            .collect()
+    }
+
     pub(crate) fn is_control_name(&self, component: &std::ffi::OsStr) -> bool {
         is_repository_control_name(component)
             || self

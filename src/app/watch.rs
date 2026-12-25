@@ -5,12 +5,15 @@ use std::{
     collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use notify::{
-    Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    Config, Event, EventKind, PathOp, RecommendedWatcher, RecursiveMode, WatchPathConfig, Watcher,
     event::{CreateKind, ModifyKind, RemoveKind},
 };
 use tokio::sync::Notify;
@@ -21,6 +24,15 @@ use crate::vcs::{
 };
 
 const PATH_LIMIT: usize = 256;
+
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod reconcile;
+
+struct WatchHandle {
+    _native: RecommendedWatcher,
+    #[cfg(target_os = "macos")]
+    _reconciliation: Option<reconcile::Reconciler>,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Status {
@@ -119,7 +131,7 @@ impl Signals {
 }
 
 pub(crate) struct Monitor {
-    _watcher: Option<Mutex<RecommendedWatcher>>,
+    _watcher: Option<Mutex<WatchHandle>>,
     _remote: Option<crate::daemon::WatchConnection>,
     signals: Arc<Signals>,
 }
@@ -132,7 +144,7 @@ impl Monitor {
         let watcher = if remote.is_none() {
             let target = signals.clone();
             WatchPaths::for_workspace(workspace)
-                .and_then(|paths| paths.start(move |signal| target.receive(signal)))
+                .and_then(|paths| paths.start(workspace, move |signal| target.receive(signal)))
                 .ok()
         } else {
             None
@@ -237,27 +249,7 @@ impl WatchPaths {
         })
     }
 
-    fn start(self, receive: impl Fn(Signal) + Send + 'static) -> io::Result<RecommendedWatcher> {
-        let classifier = self.clone();
-        let mut watcher = RecommendedWatcher::new(
-            move |event: notify::Result<Event>| {
-                let signal = match event {
-                    Ok(event) => classifier.classify(event),
-                    Err(_) => Signal::Unknown { restart: true },
-                };
-                receive(signal);
-            },
-            Config::default().with_follow_symlinks(false),
-        )
-        .map_err(io::Error::other)?;
-        if let Some(parent) = self.root.parent() {
-            watcher
-                .watch(parent, RecursiveMode::NonRecursive)
-                .map_err(io::Error::other)?;
-        }
-        watcher
-            .watch(&self.root, RecursiveMode::NonRecursive)
-            .map_err(io::Error::other)?;
+    fn inventory(&self) -> io::Result<Vec<(PathBuf, RecursiveMode)>> {
         let mut paths = Vec::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
@@ -287,12 +279,77 @@ impl WatchPaths {
                     (path, mode)
                 }),
         );
+        if let Some(parent) = self.root.parent() {
+            paths.push((parent.to_owned(), RecursiveMode::NonRecursive));
+        }
+        paths.push((self.root.clone(), RecursiveMode::NonRecursive));
         paths.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         paths.dedup_by(|a, b| a.0 == b.0);
-        for (path, mode) in paths {
-            watcher.watch(&path, mode).map_err(io::Error::other)?;
+        Ok(paths)
+    }
+
+    fn start(
+        self,
+        _workspace: &Workspace,
+        receive: impl Fn(Signal) + Send + Sync + 'static,
+    ) -> io::Result<WatchHandle> {
+        let paths = self.inventory()?;
+        let classifier = self.clone();
+        let receive = Arc::new(receive);
+        let callback = receive.clone();
+        #[cfg(target_os = "macos")]
+        let reconciliation = if _workspace.script.is_none() {
+            reconcile::Reconciler::start(_workspace.clone(), self.clone(), receive.clone()).ok()
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let hint = reconciliation.as_ref().map(|worker| worker.hint.clone());
+        let mut watcher = RecommendedWatcher::new(
+            move |event: notify::Result<Event>| {
+                #[cfg(target_os = "macos")]
+                let lost = event.as_ref().map_or(true, Event::need_rescan);
+                let signal = match event {
+                    Ok(event) => classifier.classify(event),
+                    Err(_) => Signal::Unknown { restart: true },
+                };
+                #[cfg(target_os = "macos")]
+                if let Some(hint) = &hint {
+                    if !matches!(signal, Signal::Ignore) {
+                        let _ = hint.try_send(());
+                    }
+                    // Darwin can deliver events predating the watch's initial
+                    // scan. Only emit normal hints once metadata differs.
+                    // Explicit event loss still invalidates the subscription.
+                    if !lost {
+                        return;
+                    }
+                }
+                callback(signal);
+            },
+            Config::default().with_follow_symlinks(false),
+        )
+        .map_err(io::Error::other)?;
+        // FSEvents restarts its native stream for every individual watch call.
+        // Install the complete path inventory in one operation before scanning.
+        watcher
+            .update_paths(
+                paths
+                    .iter()
+                    .map(|(path, mode)| PathOp::Watch(path.clone(), WatchPathConfig::new(*mode)))
+                    .collect(),
+            )
+            .map_err(io::Error::other)?;
+        // The parent and root are armed now. If the inventory changed while
+        // preparing the registration, the next refresh must rebuild it.
+        if self.inventory()? != paths {
+            receive(Signal::Unknown { restart: true });
         }
-        Ok(watcher)
+        Ok(WatchHandle {
+            _native: watcher,
+            #[cfg(target_os = "macos")]
+            _reconciliation: reconciliation,
+        })
     }
 
     fn classify(&self, event: Event) -> Signal {
@@ -363,15 +420,21 @@ impl WatchPaths {
 }
 
 pub(crate) struct Feed {
-    _watcher: Mutex<RecommendedWatcher>,
+    _watcher: Mutex<WatchHandle>,
     events: tokio::sync::broadcast::Sender<Signal>,
+    restart: Arc<AtomicBool>,
 }
 
 impl Feed {
     pub(crate) fn new(workspace: &Workspace) -> anyhow::Result<Arc<Self>> {
         let (events, _) = tokio::sync::broadcast::channel(256);
         let sender = events.clone();
-        let watcher = WatchPaths::for_workspace(workspace)?.start(move |signal| {
+        let restart = Arc::new(AtomicBool::new(false));
+        let invalidated = Arc::clone(&restart);
+        let watcher = WatchPaths::for_workspace(workspace)?.start(workspace, move |signal| {
+            if matches!(signal, Signal::Unknown { restart: true }) {
+                invalidated.store(true, Ordering::Release);
+            }
             if !matches!(signal, Signal::Ignore) {
                 let _ = sender.send(signal);
             }
@@ -379,7 +442,12 @@ impl Feed {
         Ok(Arc::new(Self {
             _watcher: Mutex::new(watcher),
             events,
+            restart,
         }))
+    }
+
+    pub(crate) fn reusable(&self) -> bool {
+        !self.restart.load(Ordering::Acquire)
     }
 
     pub(crate) fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Signal> {

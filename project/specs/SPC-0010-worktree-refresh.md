@@ -2,7 +2,7 @@
 id: SPC-0010
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-25
 states: [REQ-0011]
 ---
 
@@ -29,6 +29,15 @@ the current review line budget.
   distinct reported paths. Duplicate notifications for a path share one
   entry. Directory changes, Git metadata and overflow can make the count
   unknown. The displayed generation stays in place until the user refreshes.
+- Native watch paths are registered as a batch, and the inventory is checked
+  again after registration. On macOS, filesystem event hints request a
+  rate-limited metadata reconciliation of the reviewable source inventory,
+  watched directory identities, and Git control metadata. A periodic check
+  also detects disk changes if FSEvents delays or omits notifications. The
+  minimum quiet sampling interval is one second and increases with the time
+  spent scanning; hints may request an earlier bounded scan. This avoids
+  treating older queued events as new edits and avoids traversing ignored
+  build outputs. A reported loss of events still invalidates the watch.
 - `r` or `:refresh` rereads the worktree against its pinned base. The
   existing view stays visible while the read runs. The latest request
   publishes its result for the selected worktree. The review viewport
@@ -45,6 +54,8 @@ the current review line budget.
 
 On watcher failure or loss of events the count becomes unknown. Refresh
 reattaches a failed watcher. If the watcher cannot start, the status
-line reports that manual refresh is available. Scan errors leave the last
+line reports that manual refresh is available. If macOS metadata
+reconciliation cannot initialize, the native watcher remains available.
+Scan errors leave the last
 rendered generation in place with a diagnostic. When a selection or
 cursor target is ambiguous or missing, the view reports the fallback.

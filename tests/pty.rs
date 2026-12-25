@@ -708,7 +708,8 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
     let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
     command.current_dir(root);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"ORIGINAL_VISIBLE", 0)?;
+    terminal.expect_visible("ORIGINAL_VISIBLE")?;
+    terminal.expect_hidden("FS changed")?;
 
     let after = terminal.output.len();
     let writer = thread::spawn(move || {
@@ -721,8 +722,9 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
     });
     terminal.send(&b"jk".repeat(128))?;
     writer.join().expect("worktree writer")?;
-    terminal.expect(b"changed", after)?;
-    assert!(position(&terminal.output[after..], b"RELOADED").is_none());
+    terminal.expect_visible("FS changed")?;
+    terminal.expect_visible("ORIGINAL_VISIBLE")?;
+    terminal.expect_hidden("RELOADED_ON_DEMAND")?;
     terminal.send(b"r")?;
     terminal.expect(b"RELOADED", after)?;
     fs::remove_file(root.join("live.txt"))?;
@@ -1531,9 +1533,8 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     let after = terminal.output.len();
     terminal.send(format!(":directive_reattach {id}\r").as_bytes())?;
     terminal.expect(b"attached", after)?;
-    let after = terminal.output.len();
     fs::write(root.join("implementation.rs"), "NEW_IMPLEMENTATION\n")?;
-    terminal.expect(b"FS", after)?;
+    terminal.expect_visible("FS changed")?;
     terminal.send(b"Rr")?;
     terminal.expect_visible("NEW_IMPLEMENTATION")?;
     terminal.send(b"\x03")?;
