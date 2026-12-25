@@ -13,19 +13,35 @@ states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082, REQ-0083, REQ-0088, REQ-0090]
 The shared picker searches file names, current source, review rows and saved
 directives and conversation messages in Explore and Review.
 
+## The picker window
+
+The window has a text field and the results. Tab goes from one to the other. In
+the field every letter is text, and Up and Down move through the results. The Vim
+keys add Ctrl-`n` and Ctrl-`p`.
+
+In the results, Space marks a row, `a` marks all of them, `p` pins, `v` opens the
+source beside the current one, `l` keeps the results as a list and `/` goes back
+to the field. The Vim keys add `j`, `k`, `g` and `G`. The border shows the buttons
+for the place that has the keys. Enter opens the selected result from both.
+
+The preview stands beside the results from 90 columns. Below that `o` in the
+results switches between them. A text search shows its options under the field as
+checkboxes that also take a click. The number of matches says when more exist or
+when not everything was searched.
+
 ## Behaviour
 
 Leader `f` loads a fresh regular-file catalog from the current workspace in
 a background worker. Case-insensitive ranking prefers exact basenames,
 basename prefixes and substrings, then contiguous or fuzzy path matches.
 The picker retains the catalog while the query changes. Ctrl-r refreshes
-it, including newly created paths and excluding deleted or ignored entries.
+it, as does `r` in the results, including newly created paths and excluding deleted or ignored entries.
 The best 200 results retain stable path identities. Results show review
 marks from the active comparison for changed, accepted and needs-fix files.
 
 Leader `/` searches a case-sensitive Unicode regular expression one line at
 a time. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
-Alt-r toggles literal/regex matching. The picker displays its active mode.
+Alt-r toggles literal/regex matching.
 
 | Scope         | Search input                                                                                                                                                                           |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,23 +55,22 @@ The query uses the shared [composer](SPC-0056-multiline-composer.md) in
 single-line mode. Left/Right, Home/End, Ctrl-word motions, Shift-selection,
 Delete, Ctrl-u, Ctrl-z and paste work at the query caret. Alt-Up and Alt-Down
 recall recent queries in the same scope during the worktree session.
-Use Up/Down, Ctrl-j/k or mouse selection to choose a result. In wide terminals the preview shows
-source context with syntax styling where a parser is available. Tab toggles
-preview; narrow terminals switch between the list and preview. Enter opens the
+Use Up/Down, Ctrl-j/k or mouse selection to choose a result. The preview shows
+source context with syntax styling where a parser is available. Enter opens the
 result. `Ctrl-v` opens source in the Context Split where terminal width permits.
 A diff jump unfolds its target without changing the saved acceptance mark. A
 working-tree text result opens only if its observed contents still match. A diff
 result is actionable for its original comparison generation.
 
-Ctrl-x marks or unmarks the selected result; Alt-a toggles all received
-marks. `Ctrl-p` adds the selected current file or exact source line to the
+Space in the results or Ctrl-x marks or unmarks the selected result; `a` or Alt-a
+toggles all received marks. `p` in the results adds the selected current file or exact source line to the
 context basket once its preview is ready, or atomically adds the marked
 current-source subset after validating its source coordinates. Remeow verifies the source catalog and file
 contents before persisting the pin. The pinned excerpt can be included in the
 next handoff. Historical results retain their source side and can be inspected
 in a split or in Review.
 
-`Ctrl-q` copies the marked subset into Quickfix, or all results currently
+`l` in the results or `Ctrl-q` copies the marked subset into Quickfix, or all results currently
 received when no mark is present. `]q` and `[q`
 cycle entries. The drawer also accepts Enter or mouse selection. Further
 searching leaves the saved list intact. `:quickfix_clear` returns the drawer

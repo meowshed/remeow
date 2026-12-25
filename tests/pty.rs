@@ -1021,7 +1021,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     terminal.expect(revision, 0)?;
     terminal.send(b" /WORKFLOW_FIXTURE")?;
     terminal.expect(b"Current", 0)?;
-    terminal.send(b"\x10")?;
+    terminal.send(b"\tp")?;
     terminal.expect(b"Pinned", 0)?;
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("Whole files")?;
@@ -2171,8 +2171,8 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
         terminal.receive(Duration::from_millis(20))?;
     }
     terminal.send(b" /\x13\x13\x13\x13SOURCE_LOCAL_REPLY")?;
-    terminal.expect_visible("Live grep · Threads")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("Find text · Threads")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("SOURCE_LOCAL_REPLY")?;
     let timestamp = std::time::SystemTime::now()
@@ -3963,7 +3963,7 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
     let before = terminal.output.len();
     terminal.send(b" /\x13\x13HISTORICAL_LINE")?;
     terminal.expect_visible("HISTORICAL_LINE")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\x11")?;
     terminal.expect(b"Quickfix", before)?;
     terminal.send(b"]qcCHECK_PICKER_HISTORY\r")?;
@@ -4395,7 +4395,7 @@ def decode(result, context):
     };
     let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let mut terminal = spawn(&root)?;
-    terminal.expect_visible(&head[..12])?;
+    terminal.expect_screen_for(&head[..12], true, WORKSPACE_READY_WAIT)?;
     terminal.send(b":new_issue_worktree\r")?;
     terminal.expect_visible("Provider")?;
     terminal.send(b"=task-7\t\x15fixture\texample\r")?;
@@ -4405,14 +4405,14 @@ def decode(result, context):
     terminal.send(b"\r")?;
     terminal.expect_visible("Verify worktree")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("created")?;
+    terminal.expect_screen_for("created", true, WORKSPACE_READY_WAIT)?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, head);
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 
     fs::write(&source, "CRITERIA_REFRESHED")?;
     let mut terminal = spawn(&linked)?;
-    terminal.expect_visible(&head[..12])?;
+    terminal.expect_screen_for(&head[..12], true, WORKSPACE_READY_WAIT)?;
     terminal.send(b":worktree_issue\r")?;
     terminal.expect_visible("CRITERIA_BEFORE_REFRESH")?;
     terminal.send(b"r")?;
@@ -4421,7 +4421,7 @@ def decode(result, context):
     terminal.finish(true)?;
 
     let mut terminal = spawn(&linked)?;
-    terminal.expect_visible(&head[..12])?;
+    terminal.expect_screen_for(&head[..12], true, WORKSPACE_READY_WAIT)?;
     terminal.send(b":worktree_issue\r")?;
     terminal.expect_visible("CRITERIA_REFRESHED")?;
     terminal.send(b"\x03\x03")?;
@@ -5586,9 +5586,9 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     if let Some(reader) = &mut concurrent {
         terminal.expect_visible("changed on disk")?;
         reader.send(b"\x1b")?;
-        reader.expect_hidden("Workspace symbols")?;
+        reader.expect_hidden("Find symbols")?;
         reader.send(b" /NEVER_MATCH_FIRST")?;
-        reader.expect_visible("Live grep")?;
+        reader.expect_visible("Find text")?;
     }
     for _ in 0..10 {
         if let Some(reader) = &mut concurrent {
@@ -5604,7 +5604,7 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     }
     if let Some(reader) = &mut concurrent {
         reader.send(b"\x1b")?;
-        reader.expect_hidden("Live grep")?;
+        reader.expect_hidden("Find text")?;
         reader.send(b"\x03\x03")?;
         reader.finish(true)?;
         reader.restored()?;
@@ -5865,9 +5865,8 @@ fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<
     terminal.send(b"\x1b")?;
     terminal.expect_visible("CURRENT_FIXTURE")?;
     terminal.send(b" fsource")?;
-    terminal.expect_visible("Repository files")?;
-    terminal.expect_visible("^v context")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("Find files")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\x16")?;
     terminal.expect_visible("Current source at open")?;
     terminal.expect_visible("CURRENT_FIXTURE")?;
@@ -5977,19 +5976,19 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("No changed files")?;
     terminal.send(b" fengin.rs")?;
-    terminal.expect_visible("> engin.rs")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("Search: engin.rs")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\x1b[D\x1b[D\x1b[De")?;
-    terminal.expect_visible("> engine.rs")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("Search: engine.rs")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Whole files")?;
-    terminal.expect_hidden("Repository files")?;
+    terminal.expect_hidden("Find files")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
     terminal.send(b" f\x1b[1;3A")?; // Alt-Up recalls the completed query.
-    terminal.expect_visible("> engine.rs")?;
+    terminal.expect_visible("Search: engine.rs")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Repository files")?;
+    terminal.expect_hidden("Find files")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
     terminal.send(b" /[")?;
     terminal.expect_visible("Invalid regex")?;
@@ -5997,18 +5996,21 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     terminal.expect_visible("No matches")?;
     terminal.send(b"\x1bc")?;
     terminal.expect_visible("3 matches")?;
-    terminal.expect_visible("Ignore case")?;
-    terminal.send(b"\x18\x0a\x18")?; // Mark the first two results with Ctrl-x and Ctrl-j.
+    terminal.expect_visible("Alt-c [ ] Match case")?;
+    terminal.expect_visible("Alt-r [ ] Regular expression")?;
+    // Space marks in the results. In the field it is a space.
+    terminal.send(b"\t j ")?;
     terminal.expect_visible("2 marked")?;
-    terminal.send(b"\x11")?;
+    terminal.expect_visible("[Space Mark]")?;
+    terminal.send(b"l")?;
     terminal.expect_visible("Quickfix")?;
     terminal.send(b"]q")?;
     terminal.expect_visible("[Needle]")?;
     terminal.send(b" f.txt")?;
     terminal.expect_visible("2 matches")?;
-    terminal.send(b"\x1ba")?;
+    terminal.send(b"\ta")?;
     terminal.expect_visible("2 marked")?;
-    terminal.send(b"\x10")?;
+    terminal.send(b"p")?;
     let workspace = GitBackend
         .discover(&root)?
         .expect("picker fixture workspace");
@@ -6040,7 +6042,10 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     terminal.send(b" fengine.rs")?;
     terminal.expect_visible("engine.rs")?;
     terminal.send(b"\t")?;
+    terminal.expect_visible("[o Preview]")?;
+    terminal.send(b"o")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
+    terminal.expect_visible("[o Results]")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
     terminal.send(b"\x03\x03")?;
@@ -6077,9 +6082,9 @@ fn jump_history_and_named_marks_restore_exact_source_in_independent_views() -> i
     first.expect_visible("SECOND_SOURCE")?;
     first.send(b":jumps\rentry")?;
     first.expect_visible("[entry] alpha.txt:2:8")?;
-    first.expect_visible("1 matches")?;
+    first.expect_visible("1 match")?;
     first.send(b"\r")?;
-    first.expect_hidden("Jump history and marks")?;
+    first.expect_hidden("Recent places and marks")?;
     first.expect_visible("MARK_TARGET")?;
     first.send(b"\x0f")?;
     first.expect_visible("SECOND_SOURCE")?;
@@ -6272,14 +6277,14 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     first.expect_hidden("How do you want to work?")?;
     first.expect_workspace_ready("No changed files")?;
     first.send(b" ftotal.rs")?;
-    first.expect_visible("1 matches")?;
+    first.expect_visible("1 match")?;
     first.send(b"\r")?;
     first.expect_visible("Whole files")?;
     first.expect_visible("values.iter().sum()")?;
     first.send(b"p")?;
     first.expect_visible("Pinned to Context Basket")?;
     first.send(b" fplan.md")?;
-    first.expect_visible("1 matches")?;
+    first.expect_visible("1 match")?;
     first.send(b"\r")?;
     first.expect_visible("Preserve empty-list behavior.")?;
     first.send(b"jcPreserve the empty-list contract.\r")?;
@@ -6427,7 +6432,7 @@ fn local_search_is_editable_and_works_in_explore_and_context() -> io::Result<()>
     terminal.expect_visible("alpha BETA alpha")?;
     terminal.send(b"/bta\x1b[D\x1b[D")?;
     terminal.send(b"e")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\x1bc")?;
     terminal.expect_visible("2 matches")?;
     terminal.send(b"\r")?;
@@ -6435,7 +6440,7 @@ fn local_search_is_editable_and_works_in_explore_and_context() -> io::Result<()>
     terminal.send(b":context_file source.rs\r")?;
     terminal.expect_visible("Context")?;
     terminal.send(b"/ALPHA")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("2:6")?;
     terminal.send(b"\x03\x03")?;
@@ -6693,31 +6698,31 @@ fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()>
     terminal.send(b":lsp_type_definition\r")?;
     terminal.expect_visible("Quickfix")?;
     terminal.send(b"q:find_document_symbols\r")?;
-    terminal.expect_visible("Document symbols")?;
+    terminal.expect_visible("Symbols in this file")?;
     terminal.expect_visible("Outer::inner")?;
     terminal.send(b"inner")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Main 2:1")?;
     terminal.send(b":open lib.rs\r")?;
     terminal.expect_visible("syntax_only")?;
     terminal.send(b":find_document_symbols\r")?;
-    terminal.expect_visible("syntax fallback")?;
+    terminal.expect_visible("no language server")?;
     terminal.expect_visible("syntax_only")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("syntax fallback")?;
+    terminal.expect_hidden("no language server")?;
     terminal.send(b" ssyntax_only")?;
-    terminal.expect_visible("Live grep · Repo")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("Find text · All files")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Live grep · Repo")?;
+    terminal.expect_hidden("Find text · All files")?;
     terminal.send(b":compare_commit HEAD^\r")?;
     terminal.expect_visible("historical_only")?;
     terminal.send(b":find_document_symbols\r")?;
-    terminal.expect_visible("syntax fallback")?;
+    terminal.expect_visible("no language server")?;
     terminal.expect_visible("historical_only")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("syntax fallback")?;
+    terminal.expect_hidden("no language server")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -6751,29 +6756,29 @@ fn search_tracked_open_sources_and_configured_todo_markers() -> io::Result<()> {
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("untracked.txt")?;
     terminal.send(b":search_tracked\rneedle")?;
-    terminal.expect_visible("Tracked source")?;
+    terminal.expect_visible("Files in version control")?;
     terminal.expect_visible("2 matches")?;
     terminal.expect_hidden("untracked.txt:")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Tracked source")?;
+    terminal.expect_hidden("Files in version control")?;
     terminal.send(b":open source.rs\r")?;
     terminal.expect_visible("needle main")?;
     terminal.send(b":context_file context.md\r")?;
     terminal.expect_visible("needle context")?;
     terminal.send(b":search_open\rneedle")?;
-    terminal.expect_visible("Open sources")?;
+    terminal.expect_visible("Find text · Open files")?;
     terminal.expect_visible("2 matches")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Open sources")?;
+    terminal.expect_hidden("Find text · Open files")?;
     terminal.send(b":search_todos\r")?;
-    terminal.expect_visible("TODO markers")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("To-do notes")?;
+    terminal.expect_visible("1 match")?;
     terminal.expect_visible("source.rs")?;
     terminal.expect_hidden("context.md:")?;
     terminal.send(b"tracked")?;
-    terminal.expect_visible("1 matches")?;
+    terminal.expect_visible("1 match")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("TODO markers")?;
+    terminal.expect_hidden("To-do notes")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
