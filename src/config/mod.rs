@@ -1075,6 +1075,7 @@ impl Settings {
             "dark" => ThemePreset::Dark,
             "light" => ThemePreset::Light,
             "high_contrast" => ThemePreset::HighContrast,
+            "high_contrast_light" => ThemePreset::HighContrastLight,
             "monochrome" => ThemePreset::Monochrome,
             _ => return None,
         })

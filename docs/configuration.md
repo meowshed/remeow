@@ -26,7 +26,8 @@ settings = config(
 ```
 
 Set `nerd_fonts = False` unless your terminal font contains the required
-icons. Use `preset = "high_contrast"`, `"monochrome"`, or `ascii_glyphs = True`
+icons. Use `preset = "high_contrast"`, `"high_contrast_light"`,
+`"monochrome"`, or `ascii_glyphs = True`
 for limited terminal capabilities. `color_mode` accepts `auto`, `always`,
 or `never`; `color_depth` accepts `auto`, `ansi16`, `ansi256`, or `truecolor`.
 The popup `border_style` accepts `rounded`, `single`, `double`, `bold`, `ascii`,
@@ -36,7 +37,7 @@ internal separators using the Unicode or ASCII marker preference. See the
 
 ## Choose a color scheme
 
-Run `:themes` to filter and preview the 29 bundled variants. Up and Down
+Run `:themes` to filter and preview the 59 bundled variants. Up and Down
 preview a row, Enter uses it and saves it for the next start, and Escape
 restores your previous palette. `:theme catppuccin-mocha` selects it directly.
 `:mouse_toggle` is saved in the same way. A scheme or mouse setting in the
@@ -57,6 +58,10 @@ settings = config(theme = theme(
     light = "catppuccin-latte",
 ))
 ```
+
+With red-green color blindness, use `github-dark-colorblind` and
+`github-light-colorblind`. They show added code in blue and removed code in
+orange.
 
 `transparent = True` leaves the background to the terminal. ReMeow then cannot
 check that text is readable on it. For a reversed cursor row in any scheme, set

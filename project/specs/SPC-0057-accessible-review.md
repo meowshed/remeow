@@ -8,7 +8,7 @@ states: [REQ-0075]
 
 # Accessible review presentation
 
-Use `theme(preset = "light")`, `dark`, `high_contrast`, `monochrome` or
+Use `theme(preset = "light")`, `dark`, `high_contrast`, `high_contrast_light`, `monochrome` or
 `adaptive` and the color capabilities described in
 [SPC-0003](SPC-0003-starlark-configuration.md). Color augments the explicit
 change signs, review decisions, thread markers, diagnostic signs, visible

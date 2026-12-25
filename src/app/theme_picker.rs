@@ -80,9 +80,16 @@ impl App {
     pub(super) fn theme_action(&mut self, action: &Invocation) -> Option<Update> {
         match action.command {
             Command::Themes => {
-                let mut all = ["adaptive", "dark", "light", "high_contrast", "monochrome"]
-                    .map(str::to_owned)
-                    .to_vec();
+                let mut all = [
+                    "adaptive",
+                    "dark",
+                    "light",
+                    "high_contrast",
+                    "high_contrast_light",
+                    "monochrome",
+                ]
+                .map(str::to_owned)
+                .to_vec();
                 all.extend(self.settings.themes.keys().cloned());
                 let original = self.settings.theme.clone();
                 let active = original.scheme.clone().unwrap_or_else(|| {

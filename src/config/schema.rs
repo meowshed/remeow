@@ -278,6 +278,7 @@ pub enum ThemePreset {
     Dark,
     Light,
     HighContrast,
+    HighContrastLight,
     Monochrome,
 }
 

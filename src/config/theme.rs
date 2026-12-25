@@ -766,6 +766,10 @@ impl Theme {
             ThemePreset::HighContrast => Some([
                 0x000000, 0xFFFFFF, 0xD4D4D4, 0x00FFFF, 0x00FF00, 0xFF8080, 0xFFFF00,
             ]),
+            // Every color has a contrast of at least 7:1 on white.
+            ThemePreset::HighContrastLight => Some([
+                0xFFFFFF, 0x000000, 0x3A3A3A, 0x00449E, 0x00530F, 0x9B0000, 0x6B4300,
+            ]),
         };
         if let Some(values) = palette {
             let roles = [

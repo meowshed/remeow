@@ -8,8 +8,8 @@ states: [REQ-0080, REQ-0075]
 
 # Named color schemes
 
-The [embedded Starlark catalog](../../themes/catalog.star) provides 29
-variants across eight families, with source attribution retained in
+The [embedded Starlark catalog](../../themes/catalog.star) provides 59
+variants across 15 families, with source attribution retained in
 [the theme record](../../themes/README.md). Every declared variant has an ID,
 family, name, dark/light base and color-role dictionary. Theme variants use
 the existing registry precedence and validation. Built-in preset IDs are

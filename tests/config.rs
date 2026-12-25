@@ -773,7 +773,7 @@ fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
     fs::write(&user, "settings = config(theme = theme(scheme = 'catppuccin-mocha', nerd_fonts = True, border_style = 'double'))").unwrap();
     let source = Sources::new(options.clone(), temp.path()).unwrap();
     let settings = source.load(temp.path(), &CancellationToken::new()).unwrap();
-    assert_eq!(settings.themes.len(), 29);
+    assert_eq!(settings.themes.len(), 59);
     assert_eq!(settings.theme.scheme.as_deref(), Some("catppuccin-mocha"));
     assert_eq!(
         settings.theme.color(ThemeRole::Background).color,
@@ -787,7 +787,7 @@ fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
     assert_eq!(settings.redacted()["theme"]["border_style"], "double");
     fs::write(&user, r##"settings = config(themes = [theme_variant(id = "custom", family = "Local", name = "Custom", dark = False, palette = {"background": "#ffffff", "syntax_function": "blue"})], theme = theme(scheme = "custom"))"##).unwrap();
     let settings = source.load(temp.path(), &CancellationToken::new()).unwrap();
-    assert_eq!(settings.themes.len(), 30);
+    assert_eq!(settings.themes.len(), 60);
     assert_eq!(
         settings.theme.color(ThemeRole::SyntaxFunction).color,
         Color::Blue
