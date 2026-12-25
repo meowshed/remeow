@@ -539,6 +539,27 @@ impl App {
         }
     }
 
+    /// Another comment for the lines that already have some.
+    pub(super) fn new_comment_here(&mut self) -> Option<Update> {
+        let Some(Modal::Directives {
+            matching: Some(capture),
+            ..
+        }) = self.modal.take_if(|modal| {
+            matches!(
+                modal,
+                Modal::Directives {
+                    matching: Some(_),
+                    ..
+                }
+            )
+        })
+        else {
+            return None;
+        };
+        self.modal = Some(Modal::DirectiveDraft(Box::new(Draft::new(*capture))));
+        Some(Update::Redraw)
+    }
+
     pub(super) fn directive_action(&mut self, action: &Invocation) -> Option<Update> {
         let command = action.command;
         let update = match command {
@@ -729,7 +750,7 @@ impl App {
                 let count = self
                     .directive_entries(matching.as_ref().map(|capture| &capture.location))
                     .count();
-                let last = count.saturating_sub(usize::from(matching.is_none()));
+                let last = count.saturating_sub(1);
                 let next = if command == Command::ReviewDown {
                     selected.saturating_add(1).min(last)
                 } else {

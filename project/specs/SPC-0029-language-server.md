@@ -33,7 +33,8 @@ argument vector with only the declared variables in the child environment.
 Remeow uses the nearest matching root marker within the workspace or the
 workspace root when no marker matches.
 
-Enter approves the launch and Escape declines it. Both choices are committed
+Enter approves the launch and `n` refuses it for this worktree. Escape means "not now": nothing is stored,
+and the question comes back in the next run. An approval and a refusal are committed
 to the private per-worktree database, scoped to the exact profile, root,
 configuration, executable fingerprint and declared environment. Only a
 digest of launch evidence and the decision are persisted. An unchanged

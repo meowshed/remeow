@@ -63,12 +63,6 @@ impl App {
         if let Some(update) = self.menu_key(key, stroke, now) {
             return update;
         }
-        if let Some(update) = self.popup_key(key, stroke) {
-            return update;
-        }
-        if self.popup_action_mode() {
-            return self.keymap_key(key, stroke, now);
-        }
         if let Some(update) = self.help_key(key) {
             return update;
         }

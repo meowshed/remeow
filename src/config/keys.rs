@@ -13,7 +13,6 @@ use super::invocation::Invocation;
 pub enum Command {
     Close,
     Help,
-    PopupActions,
     HelpSelect,
     Prompt,
     Visual,
@@ -322,11 +321,6 @@ pub enum Command {
 impl Command {
     const ALL: &[(Self, &str, &str)] = &[
         (Self::Close, "close", "Close pane or quit"),
-        (
-            Self::PopupActions,
-            "popup_actions",
-            "Select actions in the current popup",
-        ),
         (Self::Help, "help", "Search actions and key bindings"),
         (
             Self::HelpSelect,
@@ -1666,7 +1660,6 @@ const VIM: &[(&str, Command)] = &[
 
 /// Keys that belong to windows not yet redesigned. This list only shrinks.
 const WINDOWS: &[(&str, Command)] = &[
-    ("F2", Command::PopupActions),
     ("d", Command::WorkspaceDetach),
     ("p", Command::Pin),
     ("Alt-a", Command::ReviewReopen),

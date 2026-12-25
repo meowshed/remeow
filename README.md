@@ -139,7 +139,7 @@ settings = config(
 Save it as `.remeow/config.star` in the project and start `remeow`. It lists
 the programs in the config and asks whether to trust it, then remembers your
 answer until a file in `.remeow` changes. When you first open a Rust file, approve
-or decline the proposed server. ReMeow remembers the choice for that
+or refuse the proposed server, or press Escape to decide later. ReMeow remembers the choice for that
 worktree and profile. Unchanged approved servers reconnect automatically.
 
 Use `:themes` to preview the built-in color schemes. A local daemon shares
