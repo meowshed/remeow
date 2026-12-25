@@ -107,9 +107,7 @@ defaults to 300 milliseconds and can be set to zero.
 - Popups with several commands expose their available actions through
   `:popup_actions` (F2 by default). In an action list, `j/k` and arrows
   move the marked selection and Enter invokes the exact same command as a
-  click. Static agent status opens with an action selected. In the worktree
-  picker, Tab moves between the worktree list and its contextual actions for
-  the selected worktree. Esc returns from the action list to the popup.
+  click. Esc returns from the action list to the popup.
   The action list scrolls to the selected row even if a footer action was
   hidden in the ordinary view. Actions unavailable in the current context
   are excluded from selection. Existing editing and picker commands remain

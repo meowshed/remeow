@@ -12,6 +12,7 @@ use super::{
     repository::RepositoryView,
 };
 use crate::{
+    config::{Command, invocation::Invocation},
     review::{Cursor, Row, Side},
     store::{Store, decode_path, encode_path},
     vcs::{BackendChoice, Baseline, Workspace, configured_repository, display_text},
@@ -28,6 +29,28 @@ pub struct Picker {
 }
 
 impl Picker {
+    /// The letters that act on the list, with the words on their buttons.
+    pub(crate) const ACTIONS: [(char, &'static str); 6] = [
+        ('n', "New"),
+        ('t', "New with a task"),
+        ('i', "New from an issue"),
+        ('u', "Connect agent"),
+        ('s', "Send a task"),
+        ('o', "Show issue"),
+    ];
+
+    pub(crate) fn command(key: char) -> Option<Command> {
+        Some(match key {
+            'n' => Command::NewWorktree,
+            't' => Command::NewTaskWorktree,
+            'i' => Command::NewIssueWorktree,
+            'u' => Command::AgentConnect,
+            's' => Command::SendAgentTask,
+            'o' => Command::WorktreeIssue,
+            _ => return None,
+        })
+    }
+
     pub(crate) fn number(&self) -> Option<usize> {
         self.rows.get(self.selected).map(|row| row + 1)
     }
@@ -308,12 +331,18 @@ impl App {
             return None;
         };
         match key.code {
-            KeyCode::Esc if picker.editing => picker.editing = false,
+            KeyCode::Tab | KeyCode::BackTab => picker.editing = !picker.editing,
             KeyCode::Char('/') if !picker.editing && key.modifiers == KeyModifiers::NONE => {
                 picker.editing = true;
             }
             _ if picker.editing && picker.query.edit(key) => {
                 picker.refresh(view, &self.navigation, None);
+            }
+            KeyCode::Char(letter) if !picker.editing && key.modifiers == KeyModifiers::NONE => {
+                let command = Picker::command(letter)?;
+                return self
+                    .command_available(command)
+                    .then(|| self.invoke(Invocation::plain(command)));
             }
             _ => return None,
         }
