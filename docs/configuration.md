@@ -119,6 +119,22 @@ resolved role.
 See the
 [full palette catalog](../themes/README.md) for all families and variants.
 
+## Use a screen reader
+
+Run `:screen_reader`, or set it in the configuration:
+
+```python
+settings = config(screen_reader = True)
+```
+
+ReMeow then shows one pane or one window at a time, in one column and without
+borders or previews. The title comes first and the keys last. Counts and times
+that change all the time are left out, and the number of selected lines is in
+the message line. `:describe_line` says in words what colors and marks show: the
+kind of the change, the line number, comments, changed words and problems. You
+can bind it to a key. The command `remeow state review` prints a review without
+the interface.
+
 ## Trust a workspace config
 
 A checked-in `.remeow/config.star` can declare programs, so ReMeow uses it only
@@ -252,7 +268,8 @@ The `reading` dictionary accepts `wrap` (false), `intraline` (true),
 `sidescrolloff` (4). Both scroll margins accept integers 0–100.
 `mouse_capture` and `mouse_scroll_lines` are fields of `config`. The mouse is
 captured by default. Set `mouse_capture = False`, start with `--no-mouse` or press
-`Space o` to select text with the terminal instead.
+`Space o` to select text with the terminal instead. `screen_reader` (false)
+is described below.
 
 `theme` accepts the preset, color mode and depth, Nerd Font preference,
 ASCII glyph preference, popup border style and `colors` described above. A custom popup

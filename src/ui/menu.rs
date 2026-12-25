@@ -42,13 +42,14 @@ pub(super) fn draw(
     let theme = &app.settings.theme;
     let color = |role| Style::new().fg(theme.color(role).resolve(app.truecolor));
     let height = usize::from(inner.height - 1);
-    let rows = dialog.rows(inner.width, inner.height - 1);
+    let grid = app.menu_width(inner.width);
+    let rows = dialog.rows(grid, inner.height - 1);
     let selected = rows
         .iter()
         .position(|row| matches!(row, MenuRow::Items(items) if items.contains(&dialog.selected)))
         .unwrap_or(0);
     let first = (selected + 1).saturating_sub(height);
-    let columns = u16::try_from(dialog.columns(inner.width)).unwrap_or(1);
+    let columns = u16::try_from(dialog.columns(grid)).unwrap_or(1);
     let cell = inner.width / columns;
     let mut cursor = None;
     for (offset, row) in rows.iter().skip(first).take(height).enumerate() {

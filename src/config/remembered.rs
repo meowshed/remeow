@@ -13,12 +13,14 @@ use super::KeySet;
 const KEYS: &str = "keys";
 const SCHEME: &str = "scheme";
 const MOUSE: &str = "mouse";
+const SCREEN_READER: &str = "screen-reader";
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Remembered {
     pub keys: Option<KeySet>,
     pub scheme: Option<String>,
     pub mouse: Option<bool>,
+    pub screen_reader: Option<bool>,
 }
 
 impl Remembered {
@@ -27,11 +29,8 @@ impl Remembered {
         Self {
             keys: read(KEYS).and_then(|value| value.parse().ok()),
             scheme: read(SCHEME).filter(|id| !id.is_empty()),
-            mouse: read(MOUSE).and_then(|value| match value.as_str() {
-                "on" => Some(true),
-                "off" => Some(false),
-                _ => None,
-            }),
+            mouse: read_switch(MOUSE),
+            screen_reader: read_switch(SCREEN_READER),
         }
     }
 
@@ -47,13 +46,30 @@ impl Remembered {
 
     pub(crate) fn keep_mouse(&mut self, on: bool) -> Result<()> {
         self.mouse = Some(on);
-        write(MOUSE, if on { "on" } else { "off" })
+        write_switch(MOUSE, on)
+    }
+
+    pub(crate) fn keep_screen_reader(&mut self, on: bool) -> Result<()> {
+        self.screen_reader = Some(on);
+        write_switch(SCREEN_READER, on)
     }
 }
 
 fn read(name: &str) -> Option<String> {
     let path = crate::store::choice_path(name, false).ok()?;
     Some(std::fs::read_to_string(path).ok()?.trim().to_owned())
+}
+
+fn read_switch(name: &str) -> Option<bool> {
+    match read(name)?.as_str() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn write_switch(name: &str, on: bool) -> Result<()> {
+    write(name, if on { "on" } else { "off" })
 }
 
 fn write(name: &str, value: &str) -> Result<()> {

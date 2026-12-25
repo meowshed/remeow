@@ -271,6 +271,8 @@ pub enum Command {
     RiskNext,
     RiskPrevious,
     MouseToggle,
+    ScreenReader,
+    DescribeLine,
     Directive,
     Directives,
     DirectiveResolve,
@@ -1133,6 +1135,16 @@ impl Command {
             Self::MouseToggle,
             "mouse_toggle",
             "Toggle terminal mouse capture",
+        ),
+        (
+            Self::ScreenReader,
+            "screen_reader",
+            "Screen reader mode on or off",
+        ),
+        (
+            Self::DescribeLine,
+            "describe_line",
+            "Describe this line in words",
         ),
         (
             Self::Directive,

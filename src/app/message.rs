@@ -49,7 +49,7 @@ pub(crate) struct Button {
     pub available: bool,
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
+pub(super) fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
@@ -61,7 +61,11 @@ impl App {
         if let Some(prefix) = self.chord_label() {
             return Some(Message::new(format!("{prefix} … · Esc cancel")));
         }
-        if let Some(text) = self.caret_hint().or_else(|| self.key_notice.clone()) {
+        if let Some(text) = self
+            .caret_hint()
+            .or_else(|| self.key_notice.clone())
+            .or_else(|| self.selection_label())
+        {
             return Some(Message::new(text));
         }
         // Until the workspace is read again, commands still act on the old one.

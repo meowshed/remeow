@@ -86,6 +86,8 @@ fn synonyms(command: Command) -> &'static str {
         Command::Activity => "messages notifications log",
         Command::Threads => "comments conversation chat replies",
         Command::MouseToggle => "terminal selection",
+        Command::ScreenReader => "accessibility voice blind one column",
+        Command::DescribeLine => "accessibility read aloud words",
         Command::UseKeys => "keyboard vim classic keymap",
         _ => "",
     }

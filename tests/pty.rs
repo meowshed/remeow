@@ -6619,6 +6619,8 @@ fn a_chosen_scheme_and_mouse_setting_survive_a_restart() -> io::Result<()> {
     second.expect_workspace_ready("No changed files")?;
     second.expect(nord, 0)?;
     assert!(position(&second.output, mouse).is_none());
+    second.send(b":screen_reader\r")?;
+    second.expect_visible("Screen reader mode on. Saved for the next start.")?;
     second.send(b"\x03\x03")?;
     second.finish(true)?;
     second.restored()?;
@@ -6630,6 +6632,12 @@ fn a_chosen_scheme_and_mouse_setting_survive_a_restart() -> io::Result<()> {
     third.send(b":theme nord\r")?;
     third.expect_visible("Color scheme nord until you quit.")?;
     third.expect(nord, 0)?;
+    // The screen reader mode was saved as well.
+    third.send(b":comparison\r")?;
+    third.expect_visible("Comparing")?;
+    third.expect_hidden("╭")?;
+    third.send(b"\x1b")?;
+    third.expect_hidden("Comparing")?;
     third.send(b"\x03\x03")?;
     third.finish(true)?;
     third.restored()

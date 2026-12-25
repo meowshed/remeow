@@ -52,6 +52,8 @@ pub(super) fn draw(
     let theme = &app.settings.theme;
     let style = Style::new().fg(theme.color(ThemeRole::FloatText).resolve(app.truecolor));
     let status = match &picker.status {
+        // A count that changes would be read again and again.
+        Status::Working if app.settings.screen_reader => "Searching…".into(),
         Status::Working => format!("{} · searching…", matches(picker.rows.len())),
         Status::Ready {
             result_limit,
@@ -150,7 +152,7 @@ pub(super) fn draw(
         top = 3;
     }
     let content_height = inner.height.saturating_sub(top);
-    let wide = area.width >= PREVIEW;
+    let wide = area.width >= PREVIEW && !app.settings.screen_reader;
     let preview_width = if picker.rows.is_empty() {
         0
     } else if wide && !picker.preview_toggled {

@@ -31,6 +31,7 @@ pub(super) struct Layer {
     pub todo_markers: Option<Vec<String>>,
     pub keymap: Option<KeymapPatch>,
     pub mouse_capture: Option<bool>,
+    pub screen_reader: Option<bool>,
     pub mouse_scroll_lines: Option<u8>,
     pub language_servers: Vec<Declaration<LanguageServer>>,
     pub command_profiles: Vec<Declaration<CommandProfile>>,

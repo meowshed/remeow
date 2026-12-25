@@ -7,7 +7,7 @@
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     Frame,
-    layout::{Position, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Modifier, Style},
     text::Line,
     widgets::{Block, Borders, Clear},
@@ -89,6 +89,7 @@ pub(super) fn buttons(
     buttons: &[(&str, &str, KeyCode, KeyModifiers)],
     hits: &mut HitMap,
 ) {
+    let rect = surface(frame, app, rect);
     let mut shown: Vec<_> = buttons
         .iter()
         .map(|(key, label, code, modifiers)| (format!("[{key} {label}]"), *code, *modifiers))
@@ -103,23 +104,29 @@ pub(super) fn buttons(
     if rect.height < 2 {
         return;
     }
+    let plain = app.settings.screen_reader;
     let style = Style::new().fg(app
         .settings
         .theme
         .color(ThemeRole::FloatTitle)
         .resolve(app.truecolor));
-    let row = Rect::new(
-        rect.x + 1,
-        rect.bottom() - 1,
-        rect.width.saturating_sub(2),
-        1,
-    );
-    let mut x = row.x + 1;
+    let row = if plain {
+        Rect::new(rect.x, rect.bottom() - 1, rect.width, 1)
+    } else {
+        Rect::new(
+            rect.x + 1,
+            rect.bottom() - 1,
+            rect.width.saturating_sub(2),
+            1,
+        )
+    };
+    let mut x = if plain { row.x } else { row.x + 1 };
     for (text, code, modifiers) in shown {
         let button = Rect::new(x, row.y, cells(&text), 1).intersection(row);
         x += cells(&text) + 1;
         // A space on both sides separates the buttons from the border line.
-        let padded = Rect::new(button.x - 1, row.y, button.width + 2, 1).intersection(row);
+        let padded =
+            Rect::new(button.x.saturating_sub(1), row.y, button.width + 2, 1).intersection(row);
         frame.render_widget(Line::raw(" ".repeat(usize::from(padded.width))), padded);
         frame.render_widget(Line::styled(text, style), button);
         hits.insert(button, Hit::Key(code, modifiers));
@@ -147,6 +154,15 @@ pub(crate) fn prose(text: &str, width: u16) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// A screen reader gets every popup as a whole screen without borders.
+fn surface(frame: &Frame<'_>, app: &App, rect: Rect) -> Rect {
+    if app.settings.screen_reader {
+        frame.area()
+    } else {
+        rect
+    }
+}
+
 /// Draw the empty frame and return the area for the content.
 pub(super) fn frame(
     frame: &mut Frame<'_>,
@@ -156,6 +172,10 @@ pub(super) fn frame(
     hits: &mut HitMap,
 ) -> Rect {
     let inner = open_frame(frame, app, title, rect, hits);
+    if app.settings.screen_reader {
+        // The buttons in the last row have Escape.
+        return inner;
+    }
     let close = if app.settings.theme.ascii_glyphs {
         "[x]"
     } else {
@@ -185,6 +205,23 @@ pub(super) fn open_frame(
 ) -> Rect {
     let theme = &app.settings.theme;
     let color = |role| theme.color(role).resolve(app.truecolor);
+    if app.settings.screen_reader {
+        let rect = frame.area();
+        hits.insert(rect, Hit::Occluded);
+        frame.render_widget(Clear, rect);
+        let style = Style::new()
+            .fg(color(ThemeRole::FloatText))
+            .bg(color(ThemeRole::FloatBackground));
+        frame.render_widget(Block::default().style(style), rect);
+        let [top, inner, _] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(0),
+            Constraint::Length(1),
+        ])
+        .areas(rect);
+        frame.render_widget(Line::raw(title.trim().to_owned()), top);
+        return inner;
+    }
     let block = Block::default()
         .border_set(theme.border_style.symbols())
         .title(title)
