@@ -35,7 +35,7 @@ instance and original child process, then focuses the full block using its
 current session and window from Rex. This allows moving a live block between
 windows or sessions without changing the saved agent binding.
 
-Leader `T` in the workbench or conversation invokes the configured focus
+`:open_agent_terminal` in the workbench or conversation invokes the configured focus
 profile. Focus performs only the Rex block focus action; it has no terminal
 input, submission or permission behavior. The native receiver retains the
 same pull queue. The [Codex](SPC-0035-codex-integration.md),

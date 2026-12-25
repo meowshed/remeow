@@ -55,7 +55,7 @@ A stopped session observed by the preset can reopen via `remeow-claude
 --workspace "$PWD" open UUID` using its exact native transcript. An already
 running session can be connected through discovery and must not be duplicated
 by the resume helper. A verified Rex launch or resume can be focused through
-Leader `T`. See [the terminal registry](SPC-0063-native-rex-focus.md).
+`:open_agent_terminal`. See [the terminal registry](SPC-0063-native-rex-focus.md).
 
 ## Failure paths
 

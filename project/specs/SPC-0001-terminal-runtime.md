@@ -2,7 +2,7 @@
 id: SPC-0001
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-25
 states: [REQ-0001]
 ---
 
@@ -28,9 +28,9 @@ through its typed result interface.
   bottom drawer occupy fixed regions when opened. Narrow terminals collapse the
   side panes and short terminals collapse the drawer. Focus returns to Main
   when the focused region collapses.
-- `?` opens key help. `Leader e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
-  toggle the context pane and drawer. `Ctrl-w h/j/k/l` focuses a visible
-  region and `Ctrl-w z` zooms it. `V` enters Visual mode. `:` opens the
+- `?` opens all actions and Leader opens the menu. Leader `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
+  toggle the context pane and drawer. Tab and Shift-Tab walk the open panes. The Vim set also has
+  `Ctrl-w h/j/k/l` to focus a region, `Ctrl-w z` to zoom it and `V` for Visual mode. `:` opens the
   command prompt and accepts `help`, `quit`, the repository commands in
   [SPC-0002](SPC-0002-git-comparison.md), and the configuration reload in
   [SPC-0003](SPC-0003-starlark-configuration.md), and named review commands in
@@ -38,8 +38,8 @@ through its typed result interface.
   [SPC-0008](SPC-0008-command-ergonomics.md) for chords, completion and mouse input.
   `Esc` cancels a dialog or
   leaves Visual mode. `q` closes a focused auxiliary pane or exits from Main.
-  `Ctrl-c` exits. The reducer distinguishes Tab from an enhanced Ctrl-i and
-  recognizes Alt-i as the legacy jump-forward binding for future source history.
+  `Ctrl-c` copies a selection. Without a selection, a second `Ctrl-c` within
+  two seconds exits. The reducer distinguishes Tab from an enhanced Ctrl-i.
 - Rendering occurs on invalidation at up to 60 frames per second. Blocking
   reads run away from the terminal loop. Refresh, search, and config reload each retain one
   running and one pending job. A replacement cancels the running request

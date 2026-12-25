@@ -2,7 +2,7 @@
 id: SPC-0024
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0036]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-0036]
 
 ## Scope
 
-Use Leader `L` or `:protect` to preserve current source in a worktree
+Use `:protect` to preserve current source in a worktree
 or plain directory. In Review, the default range spans changed current
 lines in the selected hunk. A Visual selection supplies a precise range.
 Explore uses the selected current lines or the line under the cursor.
@@ -27,9 +27,9 @@ separate evidence about the writer.
 
 ## Behaviour
 
-Leader `P` or `:protections` lists protections with observed changes
+`:protections` lists protections with observed changes
 first. Enter shows the saved and current text where the current range is
-known. Use `Leader d o` to open source and `Ctrl-x` to remove the selected protection.
+known. Use `:protection_source` to open source and `Ctrl-x` to remove the selected protection.
 The command prompt accepts an ID in `:protection ID`, `:unprotect ID`
 and `:restore_region ID`.
 

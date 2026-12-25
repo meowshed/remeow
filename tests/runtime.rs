@@ -45,6 +45,7 @@ async fn keyboard_input_reaches_the_reducer_while_blocking_work_is_running() {
         panic!("input must be delivered while refresh is blocked");
     };
     let mut app = App::new("workspace", 90, 24);
+    app.use_keys(remeow::config::KeySet::Vim);
     assert_eq!(app.handle(event), Update::Redraw);
     release_tx.send(()).unwrap();
     let RuntimeEvent::Worker(result) = runtime.next(&mut idle).await.unwrap() else {

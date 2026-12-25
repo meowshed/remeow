@@ -2,7 +2,7 @@
 id: SPC-0020
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0033]
 ---
 
@@ -10,7 +10,7 @@ states: [REQ-0033]
 
 ## Scope
 
-Press `Leader E` or run `:open_editor` from Explore or Review. When an editor
+Run `:open_editor` from Explore or Review. When an editor
 adapter is configured, the source pane also exposes **Edit**. From
 a historical position, the usual current-counterpart confirmation applies.
 Without an adapter, ReMeow uses `VISUAL`, `EDITOR` or vi.

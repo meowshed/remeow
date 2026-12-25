@@ -19,6 +19,7 @@ use crate::{
 
 fn review_app() -> App {
     let mut app = App::new("/demo", 100, 19);
+    user_config(&mut app, "settings = config()");
     let version = |text: &str| FileVersion {
         mode: Some(FileMode::Regular),
         content: Content::Text(Arc::from(text.as_bytes())),
@@ -165,9 +166,10 @@ fn user_config(app: &mut App, text: &str) {
     fs::write(&path, text).unwrap();
     let options = Options {
         user_config: Some(path),
+        keys: Some(crate::config::KeySet::Vim),
         ..Options::default()
     };
-    let settings = Sources::new(options, &app.workspace)
+    let settings = Sources::new(options, dir.path())
         .unwrap()
         .load(&app.workspace, &CancellationToken::new())
         .unwrap();
@@ -179,7 +181,6 @@ fn delay_and_popup_cover_every_prefix_with_contextual_hints() {
     let mut app = review_app();
     let now = Instant::now();
     for (prefix, mods, continuation) in [
-        (' ', KeyModifiers::NONE, "?"),
         ('g', KeyModifiers::NONE, "g"),
         ('z', KeyModifiers::NONE, "a"),
         ('[', KeyModifiers::NONE, "c"),
@@ -204,7 +205,7 @@ fn delay_and_popup_cover_every_prefix_with_contextual_hints() {
         );
         assert_eq!(
             hints.iter().any(|(label, _, _)| *label == "/"),
-            matches!(prefix, ' ' | 'g')
+            prefix == 'g'
         );
         let screen = render(&mut app);
         assert!(screen.contains(app.chord_label().unwrap()));
@@ -735,7 +736,7 @@ fn checkpoint_picker_selects_the_requested_comparison_and_bounds_manual_names() 
     ];
     view.previous_handoff = Some(5);
     assert_eq!(
-        input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now()),
+        named(&mut app, "compare"),
         Update::Repository(RepositoryRequest::Checkpoint(5))
     );
     assert_eq!(named(&mut app, "use_checkpoint 99"), Update::Redraw);
@@ -759,7 +760,7 @@ fn checkpoint_picker_selects_the_requested_comparison_and_bounds_manual_names() 
         unavailable: 0,
     });
     assert_eq!(
-        input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now()),
+        named(&mut app, "compare"),
         Update::Repository(RepositoryRequest::Git)
     );
 
@@ -1268,6 +1269,8 @@ fn picker_retains_result_identity_across_batches_and_rejects_old_queries() {
 fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
     for (width, height) in [(50, 16), (60, 18), (79, 24), (80, 24), (120, 36)] {
         for name in [
+            "menu",
+            "line_menu",
             "agent_status",
             "worktrees",
             "help",
@@ -1363,4 +1366,151 @@ fn clicking_outside_a_popup_closes_it_but_not_a_draft_or_a_language_question() {
     render(&mut app);
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 0);
     assert!(matches!(app.modal, Some(Modal::LanguagePreview { .. })));
+}
+
+fn text_line(app: &mut App) {
+    // The first changed line of the first file.
+    for ch in "]cjj".chars() {
+        press(app, ch);
+    }
+}
+
+#[test]
+fn the_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    press(&mut app, ' ');
+    let screen = render(&mut app);
+    for text in ["Go to", "f Files…", "q Quit", "Enter open"] {
+        assert!(screen.contains(text), "{text}");
+    }
+    press(&mut app, 'v');
+    assert!(matches!(app.modal, Some(Modal::Worktrees(_))));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    // The menu does not have to be drawn before the next key.
+    press(&mut app, ' ');
+    press(&mut app, 'g');
+    assert!(matches!(app.modal, Some(Modal::AgentStatus)));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    press(&mut app, ' ');
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(matches!(app.modal, Some(Modal::Picker)));
+    app.modal = None;
+    press(&mut app, ' ');
+    press(&mut app, '~');
+    assert!(render(&mut app).contains("~ is not in this menu"));
+    assert_eq!(press(&mut app, 'q'), Update::Quit);
+}
+
+#[test]
+fn own_leader_keys_are_in_the_menu() {
+    let mut app = review_app();
+    user_config(
+        &mut app,
+        r#"settings = config(keymap = keymap(bindings = {
+            "<Leader> y": "mouse_toggle", "<Leader> z z": "reading_wrap",
+            "<Leader> v": None,
+        }))"#,
+    );
+    press(&mut app, ' ');
+    let screen = render(&mut app);
+    assert!(screen.contains("Your keys"));
+    assert!(!screen.contains("Worktrees…"));
+    let capture = app.settings.mouse.capture;
+    press(&mut app, 'y');
+    assert_ne!(app.settings.mouse.capture, capture);
+    let wrap = app.settings.reading.wrap;
+    for ch in [' ', 'z', 'z'] {
+        press(&mut app, ch);
+    }
+    assert_ne!(app.settings.reading.wrap, wrap);
+}
+
+#[test]
+fn enter_lists_actions_for_a_line_and_says_why_one_is_unavailable() {
+    let mut app = review_app();
+    text_line(&mut app);
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    let screen = render(&mut app);
+    assert!(screen.contains("c Comment…"));
+    assert!(screen.contains("a Accept change"));
+    press(&mut app, 'a');
+    assert!(app.modal.is_none());
+    assert!(app.review.progress().reviewed_hunks > 0);
+    let mut app = review_app();
+    text_line(&mut app);
+    press(&mut app, 'k');
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    if render(&mut app).contains("This line has not changed") {
+        press(&mut app, 'a');
+        assert!(app.modal.is_some(), "the menu stays and explains");
+    }
+    assert_eq!(app.review.progress().reviewed_hunks, 0);
+}
+
+#[test]
+fn unknown_keys_and_the_first_interrupt_explain_themselves() {
+    let mut app = review_app();
+    let now = Instant::now();
+    press(&mut app, 'Q');
+    assert!(render(&mut app).contains("Q does nothing here."));
+    press(&mut app, 'j');
+    assert!(!render(&mut app).contains("does nothing here"));
+    let interrupt = |app: &mut App, at| input(app, KeyCode::Char('c'), KeyModifiers::CONTROL, at);
+    assert_eq!(interrupt(&mut app, now), Update::Redraw);
+    assert!(render(&mut app).contains("Press Ctrl-c again to quit"));
+    assert_eq!(
+        interrupt(&mut app, now + Duration::from_secs(3)),
+        Update::Redraw,
+        "a late second press starts again"
+    );
+    assert_eq!(
+        interrupt(&mut app, now + Duration::from_secs(4)),
+        Update::Quit
+    );
+}
+
+#[test]
+fn classic_keys_select_with_shift_and_copy_with_ctrl_c() {
+    let mut app = review_app();
+    text_line(&mut app);
+    app.use_keys(crate::config::KeySet::Classic);
+    let now = Instant::now();
+    let row = app.review.cursor();
+    press(&mut app, 'j');
+    assert_eq!(app.review.cursor(), row, "letters do not move");
+    assert!(app.key_notice.is_some());
+    input(&mut app, KeyCode::Right, KeyModifiers::SHIFT, now);
+    assert!(app.exact_visual());
+    let Update::Yank(text) = input(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL, now) else {
+        panic!("Ctrl-c copies the selection");
+    };
+    assert!(!text.is_empty());
+    input(&mut app, KeyCode::Home, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Right, KeyModifiers::SHIFT, now);
+    assert!(app.exact_visual());
+    input(&mut app, KeyCode::Left, KeyModifiers::NONE, now);
+    assert!(!app.exact_visual(), "moving without Shift ends it");
+    // A selection from the menu stays while the arrows extend it.
+    press(&mut app, ' ');
+    press(&mut app, 'l');
+    input(&mut app, KeyCode::Down, KeyModifiers::NONE, now);
+    assert!(app.exact_visual());
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Char('a'), KeyModifiers::CONTROL, now);
+    assert!(app.exact_visual());
+}
+
+#[test]
+fn tab_walks_the_open_panes() {
+    let mut app = review_app();
+    let now = Instant::now();
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert!(render(&mut app).contains("No other pane is open"));
+    named(&mut app, "toggle_sidebar");
+    assert_eq!(app.focus, Pane::Sidebar);
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert_eq!(app.focus, Pane::Main);
+    input(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT, now);
+    assert_eq!(app.focus, Pane::Sidebar);
 }

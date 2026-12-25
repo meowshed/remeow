@@ -2,7 +2,7 @@
 id: SPC-0029
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0017, REQ-0081, REQ-0086, REQ-0087, REQ-0088, REQ-0089]
 ---
 
@@ -77,18 +77,18 @@ must match that observation's contents before the gutter displays a report.
 
 ### Additional navigation
 
-Leader `N D` requests the declaration and Leader `N t` the type definition
+`:lsp_declaration` requests the declaration and `:lsp_type_definition` the type definition
 under the caret. Single decoded destinations jump directly; multiple
 locations appear in Quickfix. The server capability and negotiated positions
 apply to both location and location-link results. Historical source keeps
 syntax navigation.
 
-Leader `N s` opens document symbols. Hierarchical symbols retain qualified
+`:find_document_symbols` opens document symbols. Hierarchical symbols retain qualified
 parent names; flat symbol information retains its container. The picker
 shows symbol kinds and exact selection coordinates. If the provider is
 unavailable, the same picker searches the Rust or Markdown syntax scopes
 for the focused source. Historical snapshots use their inspected syntax.
-Leader `s` and Leader `N S` search workspace symbols. An unavailable
+Leader `s` searches workspace symbols. An unavailable
 provider switches to local literal text search while retaining the query.
 
 On a settled source caret, an idle language client requests

@@ -151,7 +151,7 @@ become available according to server capabilities. See
 
 Use `VISUAL` or `EDITOR` for the default editor. For an external Rex tab,
 copy [the editor preset](../examples/editors/rex-config.star) and its module,
-configure your host/session and use `Space E`. Foreground and detached
+configure your host/session and use `:open_editor`. Foreground and detached
 editor profiles expose the exact caret position and observed editor result.
 
 ## Connect native agents
@@ -213,7 +213,7 @@ project overlays for personal host settings. Running `:reload` with invalid
 configuration preserves the current valid configuration. Refer to the
 [default keymap](keys.md) and [CLI reference](cli.md) for public commands.
 
-For the TODO picker (`Space N T`), set `todo_markers` at the top level of
+For the TODO picker (`:search_todos`), set `todo_markers` at the top level of
 `config()`. The default markers are TODO, FIXME, HACK, BUG and NOTE.
 Markers match whole words in repository source lines and use case-sensitive
 spelling. The picker query filters matching lines.
@@ -237,8 +237,8 @@ border dictionary provides `top_left`, `top_right`, `bottom_left`,
 `vertical_right` as single-cell graphemes. Check exact values with
 `config show`.
 
-The `keymap` constructor accepts `leader`, `hint_delay_ms`,
-`context_hints`, `chord_timeout_ms`, and `bindings`, a dictionary from key
+The `keymap` constructor accepts `keys` (`"classic"` or `"vim"`), `leader`,
+`hint_delay_ms`, `context_hints`, `chord_timeout_ms`, and `bindings`, a dictionary from key
 sequences to command invocations. Set a binding to `None` to remove it.
 The `storage` constructor accepts `include`, `exclude`, `observe_editor`,
 `file_bytes`, `capture_bytes`, `capture_paths`, `retained_snapshots`,

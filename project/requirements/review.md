@@ -211,7 +211,7 @@ Verification and scope are specified in
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#217](https://github.com/meowshed/remeow/issues/217)
-- tests: [src/app/tests.rs, tests/shell.rs, tests/config.rs, tests/pty.rs]
+- tests: [src/config/keys.rs, src/app/menu.rs, src/app/tests.rs, tests/shell.rs, tests/config.rs, tests/pty.rs]
 
 ReMeow MUST expose searchable, executable contextual actions with effective
 key bindings, argument entry, and capability explanations. First-use actions

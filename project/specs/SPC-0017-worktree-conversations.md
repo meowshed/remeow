@@ -93,7 +93,7 @@ scoped to the active instance. Sequences increase with observation time.
 Expired or absent evidence displays `unknown`. File changes appear in the
 filesystem status independently.
 
-Leader `T`, the conversation and Agent Status provide the **Open agent
+`:open_agent_terminal`, the conversation and Agent Status provide the **Open agent
 terminal** action. `:open_agent_terminal TARGET_FILE` accepts an explicit
 provider observation path. The default comes from the bound target's
 `observation_file` field. For a provider lifecycle with `focus_from_binding`

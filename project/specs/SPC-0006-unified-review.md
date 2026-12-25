@@ -2,7 +2,7 @@
 id: SPC-0006
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-25
 states: [REQ-0006, REQ-0067, REQ-0068]
 ---
 
@@ -63,7 +63,7 @@ Risk-filtered and collapsed files omit the gap rows until their regular
 projection is visible again. Expanded context has both source coordinates
 and supports source reading, caret movement, selection and annotations.
 It is independent of the original hunk fingerprints, acceptance, staging
-and reverse patches. `Leader d c` opens the full selected endpoint in the
+and reverse patches. `:review_source` opens the full selected endpoint in the
 Context pane at the current source coordinate. An unchanged source revision
 retains its expanded ranges on refresh; changed context falls back to the
 file header when identity is uncertain. Binary and unavailable sources do
@@ -78,8 +78,8 @@ not create text gaps.
 | `gg` / `G`          | `:review_first` / `:review_last`                          | Go to the first or last visible row                                                |
 | `]c` / `[c`         | `:review_next_hunk` / `:review_previous_hunk`             | Jump between visible changes                                                       |
 | `]u` / `[u`         | `:review_next_unreviewed` / `:review_previous_unreviewed` | Jump between unreviewed changes                                                    |
-| `Leader d f`        | `:review_file_scope`                                      | Toggle between all files and the current file                                      |
-| `Leader d v`        | `:review_projection`                                      | Toggle between unified and side-by-side                                            |
+| All actions         | `:review_file_scope`                                      | Toggle between all files and the current file                                      |
+| Leader `b`          | `:review_projection`                                      | Toggle between unified and side-by-side                                            |
 | `za`                | `:review_toggle_fold`                                     | Toggle the active file or hunk fold                                                |
 | `zm` / `zR`         | `:review_fold_all` / `:review_unfold_all`                 | Collapse or expand the stream                                                      |
 | `a` / `A`           | `:review_accept_hunk` / `:review_accept_file`             | Mark and collapse the hunk or file                                                 |

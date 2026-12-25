@@ -2,7 +2,7 @@
 id: SPC-0039
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0044, REQ-0064]
 ---
 
@@ -10,13 +10,13 @@ states: [REQ-0044, REQ-0064]
 
 ## Scope
 
-Leader `m` shows unread replies, unacknowledged deliveries, failed handoffs,
+`:workspace_tree` shows unread replies, unacknowledged deliveries, failed handoffs,
 observed agent activity and filesystem changes for attached worktrees.
 Groups summarize unread replies and current attention requests. The
 dashboard shows the same signals in Recent worktrees. Its Needs attention
 widget opens Threads for unread replies or Agent Status for an active
 attention request. Agent Status offers the configured terminal focus command.
-Leader `T` uses that command directly for the current agent.
+`:open_agent_terminal` uses that command directly for the current agent.
 
 ## Behaviour
 
@@ -75,7 +75,7 @@ filtered files and hunks, open directives and stale anchors are distinct
 counts. A changed accepted hunk returns to the pending count. Neither
 acceptance nor filtering changes the Git index or resolves threads.
 
-Leader `d a` or `:activity` opens the activity view. The progress figures
+Leader `m` or `:activity` opens the activity view. The progress figures
 are also a pointer target. It lists complete comparison identity and
 progress, filesystem observation and last path, binding and observed
 activity, pending and failed deliveries, unread replies and the current

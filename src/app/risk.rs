@@ -860,7 +860,7 @@ impl App {
             Some(BlastResult::Unavailable(error)) => {
                 format!("BLAST unavailable · {name} · {}", display_text(error))
             }
-            None => format!("BLAST unknown · {name} · Leader B to count references"),
+            None => format!("BLAST unknown · {name} · :risk_blast counts references"),
         }
     }
 }

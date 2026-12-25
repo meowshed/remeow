@@ -2,7 +2,7 @@
 id: SPC-0061
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0017, REQ-0085]
 ---
 
@@ -23,24 +23,24 @@ are required for source previews, jumps and Quickfix.
 
 ## Interaction
 
-| Binding                      | Action                                                                  |
-| ---------------------------- | ----------------------------------------------------------------------- |
-| Leader `N c` / `N C`         | Callers / callees under the caret                                       |
-| Leader `N h` / `N H`         | Subtypes / supertypes under the caret                                   |
-| Leader `N l`                 | Reopen the last hierarchy for the same source observation and server    |
-| `j` / `k`                    | Next / previous visible node                                            |
-| Tab, `l` / `h`, Left / Right | Toggle, expand, collapse or move to parent                              |
-| `zO` / `zC`                  | Bounded expansion / collapse all                                        |
-| `K` / `J`                    | Reroot on the selected node in the super/caller or sub/callee direction |
-| Backspace                    | Restore the previous root, tree, selected node, filter and marks        |
-| `/`, Enter, Escape           | Filter loaded nodes, retain ancestors, confirm or restore filter        |
-| `s`                          | Cycle server, name and file sort order                                  |
-| Space                        | Mark node and move down                                                 |
-| Enter / Ctrl-v / Ctrl-q      | Jump or open selected list / Context / Quickfix                         |
-| `o`                          | Cycle among definition and individual call sites                        |
-| `y`                          | Copy the selected source location                                       |
-| Ctrl-d / Ctrl-u              | Scroll preview                                                          |
-| `q` / Escape                 | Close, or clear marks/filter before closing                             |
+| Binding                                         | Action                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------- |
+| `:hierarchy_callers` / `:hierarchy_callees`     | Callers / callees under the caret                                       |
+| `:hierarchy_subtypes` / `:hierarchy_supertypes` | Subtypes / supertypes under the caret                                   |
+| `:hierarchy_last`                               | Reopen the last hierarchy for the same source observation and server    |
+| `j` / `k`                                       | Next / previous visible node                                            |
+| Tab, `l` / `h`, Left / Right                    | Toggle, expand, collapse or move to parent                              |
+| `zO` / `zC`                                     | Bounded expansion / collapse all                                        |
+| `K` / `J`                                       | Reroot on the selected node in the super/caller or sub/callee direction |
+| Backspace                                       | Restore the previous root, tree, selected node, filter and marks        |
+| `/`, Enter, Escape                              | Filter loaded nodes, retain ancestors, confirm or restore filter        |
+| `s`                                             | Cycle server, name and file sort order                                  |
+| Space                                           | Mark node and move down                                                 |
+| Enter / Ctrl-v / Ctrl-q                         | Jump or open selected list / Context / Quickfix                         |
+| `o`                                             | Cycle among definition and individual call sites                        |
+| `y`                                             | Copy the selected source location                                       |
+| Ctrl-d / Ctrl-u                                 | Scroll preview                                                          |
+| `q` / Escape                                    | Close, or clear marks/filter before closing                             |
 
 Named commands are exposed through the shared keymap and action help. The
 preview uses the same cancellable source reader as the file picker. Selection

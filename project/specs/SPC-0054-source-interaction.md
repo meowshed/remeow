@@ -2,7 +2,7 @@
 id: SPC-0054
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0058, REQ-0059, REQ-0060, REQ-0082]
 ---
 
@@ -17,19 +17,22 @@ characters and escaped control characters.
 
 ## Behaviour
 
-| Keys                                           | Action                                                                                                          |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `h/l`, `j/k`                                   | Move by character or visible source row.                                                                        |
-| `w/b/e`, `W/B/E`, `ge/gE`                      | Move through words and whitespace-separated WORDs.                                                              |
-| `0`, `^`, `$`, `N\|`                           | Move to a line boundary or numbered column.                                                                     |
-| `gg/G`, `H/M/L`, `Ctrl-f/b`, `Ctrl-d/u`, `{/}` | Navigate the document or viewport.                                                                              |
-| `f/F/t/T`, `;`, `,`                            | Find or move beside a character, select a labelled farther match, repeat or reverse the motion.                 |
-| `%`, `*/#`, `/n/N`                             | Match delimiters and search source text.                                                                        |
-| `v/V/Ctrl-v`                                   | Enter character, line or rectangular Visual selection.                                                          |
-| `o`, `y`, Escape                               | Swap selection endpoints, copy the selected source to the terminal clipboard, or cancel.                        |
-| Leader Leader                                  | Search and jump within the focused code pane.                                                                   |
-| Leader `ja`, `jt`, `jm`                        | Search across visible code panes, select enclosing syntax nodes, or select a remote target for a review action. |
-| Leader `dv`, `df`, `e`, `E`                    | Change diff projection, file scope, sidebar visibility or open the editor.                                      |
+This table lists the Vim key set. [Command ergonomics](SPC-0008-command-ergonomics.md)
+describes the classic set.
+
+| Keys                                                         | Action                                                                                                          |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `h/l`, `j/k`                                                 | Move by character or visible source row.                                                                        |
+| `w/b/e`, `W/B/E`, `ge/gE`                                    | Move through words and whitespace-separated WORDs.                                                              |
+| `0`, `^`, `$`, `N\|`                                         | Move to a line boundary or numbered column.                                                                     |
+| `gg/G`, `H/M/L`, `Ctrl-f/b`, `Ctrl-d/u`, `{/}`               | Navigate the document or viewport.                                                                              |
+| `f/F/t/T`, `;`, `,`                                          | Find or move beside a character, select a labelled farther match, repeat or reverse the motion.                 |
+| `%`, `*/#`, `/n/N`                                           | Match delimiters and search source text.                                                                        |
+| `v/V/Ctrl-v`                                                 | Enter character, line or rectangular Visual selection.                                                          |
+| `o`, `y`, Escape                                             | Swap selection endpoints, copy the selected source to the terminal clipboard, or cancel.                        |
+| `s`                                                          | Search and jump within the focused code pane.                                                                   |
+| `:flash_all`, `:flash_syntax`, `:flash_remote`               | Search across visible code panes, select enclosing syntax nodes, or select a remote target for a review action. |
+| Leader `b`, Leader `e`, `:review_file_scope`, `:open_editor` | Change diff projection, file scope, sidebar visibility or open the editor.                                      |
 
 A numeric prefix applies to repeatable motions. Vertical motion preserves the
 preferred column when crossing a short line. Source navigation and search

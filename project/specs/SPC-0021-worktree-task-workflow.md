@@ -2,7 +2,7 @@
 id: SPC-0021
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states: [REQ-0034]
 ---
 
@@ -14,7 +14,7 @@ From the worktree picker, choose **New worktree**, **Create worktree and
 send task**, or **Send task to selected worktree**. The corresponding
 commands are `:new_worktree [BRANCH]`,
 `:new_task_worktree [BRANCH]`, and `:send_agent_task [WORKTREE]`.
-Leader `W` opens worktree creation. Leader `S` or the button in General
+`:new_worktree` opens worktree creation. `:send_agent_task` or the button in General
 starts a task in the current worktree. A worktree argument can be an
 available worktree's number or absolute path. Choose **New worktree from
 issue** for the separate [tracker workflow](SPC-0033-worktree-issues.md).

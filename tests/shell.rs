@@ -38,6 +38,7 @@ fn render(app: &App, width: u16, height: u16) -> String {
 #[test]
 fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
     let mut app = App::new("test-workspace", 100, 24);
+    app.use_keys(remeow::config::KeySet::Vim);
     normal(&mut app, ' ');
     normal(&mut app, 'e');
     window(&mut app, 'v');
@@ -72,6 +73,7 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
 #[test]
 fn visual_and_prompt_do_not_turn_text_input_into_global_commands() {
     let mut app = App::new("workspace", 80, 20);
+    app.use_keys(remeow::config::KeySet::Vim);
     normal(&mut app, 'V');
     assert!(render(&app, 80, 20).contains("VISUAL"));
     key(&mut app, KeyCode::Esc, KeyModifiers::NONE);

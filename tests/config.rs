@@ -366,7 +366,7 @@ fn source_diagnostics_cover_schema_roles_keys_and_id_collisions() {
             "duplicate or ambiguous",
         ),
         (
-            "settings = config(keymap = keymap(bindings = {\"q x\": \"help\"}))",
+            "settings = config(keymap = keymap(bindings = {\"c x\": \"help\"}))",
             "duplicate or ambiguous",
         ),
         (

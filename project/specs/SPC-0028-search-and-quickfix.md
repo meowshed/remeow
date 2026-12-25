@@ -2,7 +2,7 @@
 id: SPC-0028
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082, REQ-0083, REQ-0088, REQ-0090]
 ---
 
@@ -27,13 +27,13 @@ Leader `/` searches a case-sensitive Unicode regular expression one line at
 a time. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
 Alt-r toggles literal/regex matching. The picker displays its active mode.
 
-| Scope         | Search input                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Repo          | Regular working files from the current source catalog                                                                                                                          |
-| Changed files | Working files in that catalog and in the active comparison                                                                                                                     |
-| Diff only     | Removed and added rows on their respective sides of the active comparison, including folds and off-screen rows. The `Leader d f` filter limits this scope to the current file. |
-| Directives    | Stored directive text, including resolved directives. Each hit opens the directive history.                                                                                    |
-| Threads       | Saved conversation messages, including General and resolved code threads. Each hit opens its stable conversation.                                                              |
+| Scope         | Search input                                                                                                                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repo          | Regular working files from the current source catalog                                                                                                                                  |
+| Changed files | Working files in that catalog and in the active comparison                                                                                                                             |
+| Diff only     | Removed and added rows on their respective sides of the active comparison, including folds and off-screen rows. The `:review_file_scope` filter limits this scope to the current file. |
+| Directives    | Stored directive text, including resolved directives. Each hit opens the directive history.                                                                                            |
+| Threads       | Saved conversation messages, including General and resolved code threads. Each hit opens its stable conversation.                                                                      |
 
 The query uses the shared [composer](SPC-0056-multiline-composer.md) in
 single-line mode. Left/Right, Home/End, Ctrl-word motions, Shift-selection,
@@ -75,24 +75,24 @@ Review, use the Diff only scope.
 
 ### Additional source scopes
 
-Leader `N g` searches Git-tracked working source using the index catalog;
+`:search_tracked` searches Git-tracked working source using the index catalog;
 the repository catalog is the fallback on non-Git workspaces, with a
-visible scope label. Leader `N b` searches the Main and open Context
+visible scope label. `:search_open` searches the Main and open Context
 sources, deduplicating identical observations. It preserves the exact
 displayed snapshot and source identity, including historical source.
-Leader `N T` lists lines containing a configured TODO-style marker. The
+`:search_todos` lists lines containing a configured TODO-style marker. The
 default set is TODO, FIXME, HACK, BUG and NOTE. The top-level Starlark
 `todo_markers` list replaces the defaults. An additional query filters
 marker lines. These scopes are also available in the live-grep cycle.
 Historical comparisons retain historical diff, directives and threads.
 
-Leader `N s` opens the focused source's document symbols through LSP or
+`:find_document_symbols` opens the focused source's document symbols through LSP or
 syntax fallback. The same preview, splitting, and current-source pinning
 and Quickfix rules apply to these results.
 
 ### Jump history
 
-Leader `j h` or `:jumps` opens the same picker with recent significant source
+`:jumps` opens the same picker with recent significant source
 visits and named marks. Fuzzy search matches the displayed path, line, column,
 revision side and saved excerpt. Enter jumps to the exact source location;
 Ctrl-v opens it in Context. A changed or unavailable source produces an explicit
