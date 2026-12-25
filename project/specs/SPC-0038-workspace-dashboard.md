@@ -103,11 +103,11 @@ resuming a task, opening the agent and capturing a checkpoint. The clean
 review's starter actions include checkpoint creation and the workspace dashboard.
 The workflow widget is independently configurable in dashboard profiles.
 
-`:review_round` opens an explicit outcome form in live Review. It identifies
+`Space w` or `:review_round` opens **Finish review** in live Review. It identifies
 the comparison, checkpoint when selected, latest published iteration,
-reviewed and unavailable changes, open directives and check coverage label.
-Tab changes the outcome between **Reviewed** and **Request changes**. Enter
-records the selected verdict with an optional summary. Reviewed requires all
+reviewed and unavailable changes, open comments and what the checks cover.
+Tab changes the answer between **Approve** and **Ask for changes**. Enter
+records the answer with an optional message. Approve requires all
 visible comparison changes to be accepted, no unavailable changes and no open
 directives. The record includes a digest of the complete compared change set,
 base and observed revision, selected checkpoint, persisted accepted IDs, counts,

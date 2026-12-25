@@ -47,7 +47,7 @@ impl Request {
             observed.base == self.comparison.base
                 && observed.head == self.comparison.head
                 && observed.changes == self.comparison.changes,
-            "Reviewed comparison changed; refresh before recording an outcome"
+            "The files changed. Close this, refresh and look at them first."
         );
         if store.session(DEFAULT_SESSION)?.is_none() {
             store.open_session(DEFAULT_SESSION, &self.session_base)?;
@@ -155,12 +155,13 @@ impl App {
         if dialog.generation != self.repository_version
             || version != self.directives.version.unwrap_or(0)
         {
-            self.round_notice = Some("Review changed; reopen the round summary".into());
+            self.round_notice = Some("The review changed. Close this and open it again.".into());
             return Some(Update::Redraw);
         }
         if verdict == Verdict::Reviewed && !self.round_fully_reviewed() {
-            self.round_notice =
-                Some("Review remaining or unavailable changes and open directives first".into());
+            self.round_notice = Some(
+                "Accept every change and settle every open comment before you approve.".into(),
+            );
             return Some(Update::Redraw);
         }
         let view = self.repository.as_ref()?;
@@ -202,7 +203,7 @@ impl App {
                     .collect()
             },
         };
-        self.round_notice = Some("Verifying the reviewed comparison…".into());
+        self.round_notice = Some("Checking that the files are the same…".into());
         Some(Update::Round(Box::new(Request {
             comparison: Arc::clone(&view.comparison),
             session_base: view.git_base.clone(),
@@ -251,7 +252,7 @@ impl App {
         }
         let success = result.is_ok();
         self.round_notice = Some(match result {
-            Ok(id) => format!("Recorded review outcome #{id}"),
+            Ok(id) => format!("Review {id} is finished."),
             Err(error) => error.to_string(),
         });
         if success && matches!(self.modal, Some(Modal::Round(_))) {

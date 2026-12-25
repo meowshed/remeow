@@ -1135,11 +1135,11 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("FIRST_ROUND")?;
     terminal.send(b":review_round\r")?;
-    terminal.expect_visible("Outcome: Request changes")?;
+    terminal.expect_visible("(*) Ask for changes")?;
     terminal.send(b"\t\r")?;
-    terminal.expect_visible("Review remaining")?;
+    terminal.expect_visible("before you approve.")?;
     terminal.send(b"\tNEEDS_ANOTHER_PASS\r")?;
-    terminal.expect_visible("Recorded review outcome")?;
+    terminal.expect_visible(" is finished.")?;
     let (first, record) = store
         .latest_round("default")
         .map_err(io::Error::other)?
@@ -1162,10 +1162,10 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
     terminal.send(format!(":use_checkpoint {checkpoint}\r").as_bytes())?;
     terminal.expect_visible("SECOND_ROUND")?;
     terminal.send(b":review_round\r")?;
-    terminal.expect_visible("Outcome: Request changes")?;
+    terminal.expect_visible("(*) Ask for changes")?;
     fs::write(&file, "THIRD_ROUND\n")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Reviewed comparison changed")?;
+    terminal.expect_visible("The files changed.")?;
     assert_eq!(
         store
             .latest_round("default")
@@ -1175,15 +1175,15 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
         first
     );
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Review round")?;
+    terminal.expect_hidden("Finish review")?;
     terminal.send(b"r")?;
     terminal.expect_visible("THIRD_ROUND")?;
     terminal.send(b"]ca")?;
     terminal.expect_visible("Accepted. Your files are not changed.")?;
     terminal.send(b":review_round\r")?;
-    terminal.expect_visible("Outcome: Reviewed")?;
+    terminal.expect_visible("(*) Approve")?;
     terminal.send(b"VERIFIED_ROUND\r")?;
-    terminal.expect_visible("Recorded review outcome")?;
+    terminal.expect_visible(" is finished.")?;
     let (second, record) = store
         .latest_round("default")
         .map_err(io::Error::other)?
@@ -1386,7 +1386,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     restarted.expect(b":reject_patch", before)?;
     let patch = temp.path().join("iteration.patch");
     restarted.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
-    restarted.expect(b"Patch exported", before)?;
+    restarted.expect(b"Patch saved", before)?;
     let contents = fs::read_to_string(&patch)?;
     assert!(contents.contains("-# NEW_AGENT_REVISION\n+# BEFORE_CHECKPOINT\n"));
     fixture_git(&root, &["apply", "--check", patch.to_str().unwrap()])?;
@@ -3174,7 +3174,7 @@ fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io:
     terminal.expect(b":reject_patch", 0)?;
     let export = format!(":reject_patch {}\r", patch.display());
     terminal.send(export.as_bytes())?;
-    terminal.expect(b"Patch exported", 0)?;
+    terminal.expect(b"Patch saved", 0)?;
     let contents = fs::read_to_string(&patch)?;
     assert!(contents.contains("-CURRENT_VERSION\r\n+BEFORE_VERSION\r\n"));
     assert!(!contents.contains("changed tail"));
@@ -3202,7 +3202,7 @@ fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io:
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("source changed since the preview")?;
     terminal.send(b":undo_reject\r")?;
-    terminal.expect_visible("Undo evidence")?;
+    terminal.expect_visible("Files written by ReMeow")?;
     assert_eq!(fs::read(root.join(".git/index"))?, index);
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
@@ -3239,7 +3239,7 @@ fn reverse_patch_can_describe_whole_file_changes() -> io::Result<()> {
         terminal.send(b"]c:reject\r")?;
         terminal.expect(b":reject_patch", before)?;
         terminal.send(format!(":reject_patch {}\r", path.display()).as_bytes())?;
-        terminal.expect(b"Patch exported", before)?;
+        terminal.expect(b"Patch saved", before)?;
         let patch = fs::read_to_string(&path)?;
         assert!(patch.contains(mode));
         assert!(patch.contains("\\ No newline at end of file\n"));
@@ -3378,7 +3378,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     terminal.expect(b":reject_patch", before)?;
     let patch = area.path().join("restore.patch");
     terminal.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
-    terminal.expect(b"Patch exported", before)?;
+    terminal.expect(b"Patch saved", before)?;
     let contents = fs::read_to_string(&patch)?;
     assert!(contents.contains("-INCORRECT_REQUIREMENT\n+KEEP_THIS_REQUIREMENT\n"));
     assert!(!contents.contains("-UNRELATED_NOTE"));
@@ -3395,7 +3395,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     let before = terminal.output.len();
     let stale = area.path().join("stale-restore.patch");
     terminal.send(format!(":reject_patch {}\r", stale.display()).as_bytes())?;
-    terminal.expect(b"Reverse patch unavailable", before)?;
+    terminal.expect(b"This change cannot be reversed", before)?;
     assert!(!stale.exists());
     assert_eq!(fs::read_to_string(&spec)?, updated);
     terminal.send(b"\x1b")?;
@@ -3641,7 +3641,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"REVIEW_NEW_RULE", 0)?;
     terminal.send(b"/REVIEW_NEW_RULE\r:accept_section\r")?;
-    terminal.expect_visible("eligible")?;
+    terminal.expect_visible("Accepts 1 change")?;
     terminal.send(b"\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -3819,9 +3819,8 @@ fn explicit_stage_preserves_existing_index_and_neighboring_worktree_changes() ->
     terminal.expect(b"+ACCEPT_THIS_CHANGE", 0)?;
     let changed = current.replace("ACCEPT_THIS_CHANGE", "EXTERNAL_WORKTREE_EDIT");
     fs::write(&source, &changed)?;
-    let before = terminal.output.len();
-    terminal.send(b"\r")?;
-    terminal.expect(b"unavailable", before)?;
+    terminal.send(b"s")?;
+    terminal.expect_visible("Not staged")?;
     assert_eq!(fs::read(root.join(".git/index"))?, index);
     assert_eq!(fs::read_to_string(&source)?, changed);
     assert!(
@@ -3841,7 +3840,15 @@ fn explicit_stage_preserves_existing_index_and_neighboring_worktree_changes() ->
     let before = terminal.output.len();
     terminal.send(b":stage_accepted\r")?;
     terminal.expect(b"+ACCEPT_THIS_CHANGE", before)?;
+    // Enter stands on Cancel, so it never changes Git.
+    terminal.expect_visible("[s Stage]")?;
     terminal.send(b"\r")?;
+    terminal.expect_hidden("[s Stage]")?;
+    assert_eq!(fs::read(root.join(".git/index"))?, index);
+    terminal.send(b":stage_accepted\r")?;
+    terminal.expect_visible("[s Stage]")?;
+    terminal.send(b"s")?;
+    terminal.expect_visible("Staged in Git")?;
     let deadline = Instant::now() + WAIT;
     loop {
         if fixture_git(&root, &["show", ":source file.txt"])? == final_index {
@@ -4501,7 +4508,7 @@ fn jujutsu_review_previews_reverse_patch_and_preserves_a_stale_workspace() -> io
     terminal.expect_visible(":reject_patch")?;
     let patch = area.path().join("reverse.patch");
     terminal.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
-    terminal.expect_visible("Patch exported")?;
+    terminal.expect_visible("Patch saved")?;
     assert!(fs::read_to_string(patch)?.contains("-JJ_CURRENT_VERSION\n+JJ_BASE_VERSION"));
     assert_eq!(
         fs::read_to_string(linked.join("tracked.txt"))?,
