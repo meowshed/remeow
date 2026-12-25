@@ -52,6 +52,10 @@ impl External {
         })
     }
 
+    pub(super) fn trust(self) -> super::trust::Store {
+        super::trust::Store::new(self.worktree, self.project, self.key)
+    }
+
     pub(super) fn path(&self) -> PathBuf {
         self.config_dir
             .join("projects")

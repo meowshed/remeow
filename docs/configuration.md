@@ -5,12 +5,12 @@
 The load order is built-in defaults, user file, trusted workspace file,
 private user project overlay, and CLI overrides.
 
-| Layer           | Location                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------- |
-| User            | `$XDG_CONFIG_HOME/remeow/config.star` or `~/.config/remeow/config.star`; override with `--config PATH`. |
-| Workspace       | `.remeow/config.star` at the selected workspace root. Enable with `--trust-workspace-config`.           |
-| Private project | Run `remeow config project-path` from the project. Linked Git worktrees share its ID.                   |
-| CLI             | `--leader KEY`, `--no-mouse`, and other invocation flags.                                               |
+| Layer           | Location                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------- |
+| User            | `$XDG_CONFIG_HOME/remeow/config.star` or `~/.config/remeow/config.star`; override with `--config PATH`.       |
+| Workspace       | `.remeow/config.star` at the selected workspace root. Loaded after you [trust it](#trust-a-workspace-config). |
+| Private project | Run `remeow config project-path` from the project. Linked Git worktrees share its ID.                         |
+| CLI             | `--leader KEY`, `--no-mouse`, and other invocation flags.                                                     |
 
 Create a file using the following small configuration. Use `:reload` from
 the TUI or run `remeow config check` and `remeow config show` in the shell.
@@ -64,6 +64,30 @@ Independent syntax colors are `syntax_keyword`, `syntax_string`,
 `syntax_namespace`, `syntax_operator`, and `syntax_macro`. See the
 [full palette catalog](../themes/README.md) for all families and variants.
 
+## Trust a workspace config
+
+A checked-in `.remeow/config.star` can declare programs, so ReMeow uses it only
+after you trust it. On startup it lists those programs and asks. Answer `y` to
+trust the config, `n` to refuse this version, or press Enter to decide later.
+
+The answer is stored outside the repository and applies to all linked worktrees
+of the project. ReMeow asks again when any file in `.remeow` is changed, added
+or removed. Versions you already trusted stay trusted, so switching between
+branches does not ask again. Trust does not cover programs on PATH or scripts
+elsewhere in the repository.
+
+Use these commands without the TUI:
+
+```sh
+remeow config trust
+remeow config untrust
+```
+
+`config trust` prints the programs and trusts the current contents immediately.
+In a running TUI, use `:reload` afterwards. `config untrust` forgets every
+answer for the project. Pass `--trust-workspace-config` to trust the config for
+one invocation without remembering it.
+
 ## Keep profile scripts beside the config
 
 A command profile can run a script stored with its `config.star`. Start the
@@ -72,7 +96,7 @@ The path is relative to the directory of that file and cannot leave it.
 
 This repository keeps its own agent setup in `.remeow/config.star`.
 Put the `remeow-codex`, `remeow-claude`, `remeow-agy` and `remeow-pi` helpers on
-PATH and run `remeow --trust-workspace-config` to use it. Settings in a private
+PATH and run `remeow config trust` to use it. Settings in a private
 project overlay take precedence over it.
 
 ## Add a language server and editor

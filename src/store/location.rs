@@ -51,6 +51,29 @@ pub(crate) fn backend_approval_path(
     Ok(directory.join(key.finalize().to_hex().as_str()))
 }
 
+pub(crate) fn workspace_trust_path(
+    root: &Path,
+    project: &Path,
+    key: &str,
+    create: bool,
+) -> Result<PathBuf> {
+    let directory = resolve_missing(&default_home()?.join("workspace-trust"))?;
+    outside_workspace(&directory, root, project)?;
+    if create {
+        create_private(&directory, false)?;
+    }
+    if directory.try_exists()? {
+        let metadata = fs::symlink_metadata(&directory)?;
+        ensure!(
+            metadata.is_dir(),
+            "workspace trust store must be a directory"
+        );
+        #[cfg(unix)]
+        check_private(&metadata)?;
+    }
+    Ok(directory.join(format!("{key}.json")))
+}
+
 pub(super) fn database(data: &Path, workspace: &Workspace) -> Result<PathBuf> {
     ensure!(
         data.is_absolute() && !data.components().any(|part| part == Component::ParentDir),
