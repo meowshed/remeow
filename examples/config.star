@@ -19,7 +19,7 @@ settings = config(
         hint_delay_ms = 250,
         bindings = {"<Leader> r": "reload_config"},
     ),
-    mouse_capture = False,
+    mouse_capture = True,
     mouse_scroll_lines = 3,
     storage = storage(file_bytes = 8 * 1024 * 1024, retained_snapshots = 64),
     language_servers = [

@@ -101,7 +101,7 @@ struct DirectiveCompletion {
 pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
     let backend_choice = options.backend.clone();
-    let (sources, mut config_root, mut directory_mode, loaded, navigation) =
+    let (mut sources, mut config_root, mut directory_mode, loaded, navigation) =
         tokio::task::spawn_blocking({
             let workspace = workspace.clone();
             let backend_choice = backend_choice.clone();
@@ -176,6 +176,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     if loaded.undecided {
         app.config_notice = Some(config::UNTRUSTED_NOTICE.into());
     }
+    app.ask_keys();
     let mut runtime = Runtime::new(Workers::<ReadResult>::new(Default::default()));
     let initial = if directory_mode {
         RepositoryRequest::OpenFolder(config_root.clone())
@@ -232,6 +233,18 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 Update::Quit => break Ok(()),
                 Update::MouseCapture(enabled) => {
                     terminal.mouse_capture(enabled)?;
+                    runtime.invalidate();
+                }
+                Update::RememberKeys(keys) => {
+                    sources.remembered_keys = Some(keys);
+                    app.keys_remembered(keys, keys.remember());
+                    request_config(
+                        &mut app,
+                        &mut runtime,
+                        &sources,
+                        &config_root,
+                        directory_mode,
+                    );
                     runtime.invalidate();
                 }
                 Update::Repository(request) => request_repository(&mut app, &mut runtime, request),

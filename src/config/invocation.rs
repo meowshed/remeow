@@ -36,6 +36,7 @@ impl Command {
     pub(crate) fn argument(self) -> ArgumentKind {
         match self {
             Self::ThemeSelect
+            | Self::UseKeys
             | Self::Base
             | Self::Worktree
             | Self::WorkspaceAttach

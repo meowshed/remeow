@@ -2,7 +2,7 @@
 
 Generated from ReMeow 0.1.0-alpha with built-in settings. `config show` reports the effective keymap for your workspace. `?` displays available actions in the current mode and pane.
 
-The default Leader is Space. Choose a set with `keymap(keys = "vim")` or `--keys vim`. The classic set is the default.
+The default Leader is Space. The Vim set is the default. Choose the other one with `keymap(keys = "classic")` or `--keys classic`. Alt is Option on macOS.
 
 ## Both sets
 
@@ -12,9 +12,13 @@ The default Leader is Space. Choose a set with `keymap(keys = "vim")` or `--keys
 :                        prompt
 ?                        help
 A                        review_accept_file
+Alt-Left                 caret_word_previous
+Alt-Right                caret_word_next
 Alt-a                    review_reopen
+Alt-b                    caret_word_previous
 Alt-d                    send_directives
 Alt-e                    send_references
+Alt-f                    caret_word_next
 Alt-h                    directive_thread
 Alt-k                    directive_kind_next
 Alt-o                    artifacts
@@ -24,6 +28,10 @@ Alt-s                    stage_accepted
 Alt-t                    directive_reattach
 Alt-x                    agent_disconnect
 Alt-z                    activity_acknowledge
+Ctrl-End                 review_last
+Ctrl-Home                review_first
+Ctrl-Left                caret_word_previous
+Ctrl-Right               caret_word_next
 Ctrl-r                   restore_region
 Ctrl-s                   keep_draft
 Ctrl-x                   unprotect
@@ -38,7 +46,13 @@ PageDown                 caret_page_down
 PageUp                   caret_page_up
 Right                    caret_right
 S                        send
+Shift-Down               select_down
+Shift-End                select_end
+Shift-Home               select_start
+Shift-Left               select_left
+Shift-Right              select_right
 Shift-Tab                focus_previous
+Shift-Up                 select_up
 Space ,                  themes
 Space /                  search_text
 Space ?                  help
@@ -54,6 +68,7 @@ Space k                  review_previous_hunk
 Space l                  visual
 Space m                  activity
 Space n                  dashboard
+Space o                  mouse_toggle
 Space p                  basket
 Space q                  quit
 Space s                  find_symbols
@@ -73,23 +88,6 @@ u                        undo_reject
 x                        reject
 ```
 
-## Classic set
-
-```text
-Ctrl-Left                caret_word_previous
-Ctrl-Right               caret_word_next
-Ctrl-a                   select_all
-Ctrl-f                   source_search
-Ctrl-q                   quit
-Ctrl-z                   undo_reject
-F3                       search_next
-F5                       refresh
-Shift-Down               select_down
-Shift-Left               select_left
-Shift-Right              select_right
-Shift-Up                 select_up
-```
-
 ## Vim set
 
 ```text
@@ -107,6 +105,7 @@ Ctrl-e                   reading_scroll_down
 Ctrl-f                   caret_page_down
 Ctrl-i                   jump_forward
 Ctrl-o                   jump_back
+Ctrl-q                   visual_block
 Ctrl-u                   review_half_up
 Ctrl-v                   visual_block
 Ctrl-w h                 focus_sidebar
@@ -199,4 +198,22 @@ z z                      reading_recenter
 {                        caret_paragraph_previous
 |                        caret_column
 }                        caret_paragraph_next
+```
+
+## Classic set
+
+```text
+Alt-Down                 review_next_hunk
+Alt-Up                   review_previous_hunk
+Backspace                jump_back
+Ctrl-a                   select_all
+Ctrl-f                   source_search
+Ctrl-g                   search_next
+Ctrl-q                   quit
+Ctrl-z                   undo_reject
+F3                       search_next
+F5                       refresh
+F7                       review_next_hunk
+Shift-F3                 search_previous
+Shift-F7                 review_previous_hunk
 ```

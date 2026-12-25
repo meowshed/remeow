@@ -42,7 +42,7 @@ choose their own border, colors or position.
 
 ## Leaving a popup
 
-With mouse capture, a click on `[×]` or outside the popup does the same as
+A click on `[×]` or outside the popup does the same as
 Escape. In a filter, the first Escape can finish typing. A draft with text asks
 before it is discarded. The language server question has no `[×]` and ignores
 clicks outside, because Escape there records a refusal.

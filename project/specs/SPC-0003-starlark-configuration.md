@@ -70,7 +70,7 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   Git common directory. Separate repositories have separate IDs, including
   repositories with the same basename. A plain directory uses its canonical
   root. Moving the canonical project identity changes its ID.
-- The load order is built-ins, global user file, trusted worktree file,
+- The load order is built-ins, the remembered key set, global user file, trusted worktree file,
   external project overlay, then `--leader KEY`, `--keys SET` and `--no-mouse`. The external
   overlay applies even when the checked-in overlay is untrusted. Theme roles replace
   individual colors. The optional `theme(nerd_fonts = True)` setting follows

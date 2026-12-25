@@ -14,7 +14,7 @@ mod history;
 mod launches;
 mod location;
 pub(crate) use launches::PendingLaunch;
-pub(crate) use location::{backend_approval_path, workspace_trust_path};
+pub(crate) use location::{backend_approval_path, key_choice_path, workspace_trust_path};
 pub(crate) mod notifications;
 mod operations;
 mod references;

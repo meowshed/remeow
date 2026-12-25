@@ -228,7 +228,9 @@ The `reading` dictionary accepts `wrap` (false), `intraline` (true),
 `semantic_tokens` (true),
 `relative_numbers` (false), `position` (true), `scrolloff` (2) and
 `sidescrolloff` (4). Both scroll margins accept integers 0–100.
-`mouse_capture` and `mouse_scroll_lines` are fields of `config`.
+`mouse_capture` and `mouse_scroll_lines` are fields of `config`. The mouse is
+captured by default. Set `mouse_capture = False`, start with `--no-mouse` or press
+`Space o` to select text with the terminal instead.
 
 `theme` accepts the preset, color mode and depth, Nerd Font preference,
 ASCII glyph preference, popup border style and `colors` described above. A custom popup
@@ -237,9 +239,24 @@ border dictionary provides `top_left`, `top_right`, `bottom_left`,
 `vertical_right` as single-cell graphemes. Check exact values with
 `config show`.
 
-The `keymap` constructor accepts `keys` (`"classic"` or `"vim"`), `leader`,
-`hint_delay_ms`, `context_hints`, `chord_timeout_ms`, and `bindings`, a dictionary from key
-sequences to command invocations. Set a binding to `None` to remove it.
+The `keymap` constructor accepts `keys` (`"vim"`, the default, or `"classic"`),
+`leader`, `hint_delay_ms`, `context_hints`, `chord_timeout_ms`, and three
+dictionaries from key sequences to command invocations: `bindings` for both key
+sets, `vim` and `classic` for one of them. Set a key to `None` to remove it.
+
+```python
+keymap = keymap(
+    keys = "vim",
+    bindings = {"F6": "refresh"},
+    vim = {"s": None, "g s": "flash_jump"},
+    classic = {"Alt-Left": "jump_back", "Alt-Right": "jump_forward"},
+)
+```
+
+[The key reference](keys.md) lists the default keys and command names. Terminals
+do not pass Cmd to programs, so use Ctrl, Alt (Option on macOS) or a sequence.
+On macOS a terminal may need its "Option as Alt" or "Option as Meta" setting.
+
 The `storage` constructor accepts `include`, `exclude`, `observe_editor`,
 `file_bytes`, `capture_bytes`, `capture_paths`, `retained_snapshots`,
 `manifest_rows`, and `blob_bytes`. Limits apply to observations and retained
