@@ -910,7 +910,7 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     terminal.send(b"SWake the bound OpenCode review")?;
     terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Wake requested")?;
+    terminal.expect_visible("Review sent to")?;
     let handoff = store.queued_handoffs("default").map_err(io::Error::other)?;
     assert_eq!(handoff.len(), 1);
     assert!(!handoff[0].acknowledged);
@@ -920,7 +920,7 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     terminal.send(b"cFollow up from the workbench\r")?;
     terminal.expect_visible("Follow up from the workbench")?;
     terminal.expect_visible("[r Notify again] chat-")?;
-    terminal.expect_visible("Wake requested")?;
+    terminal.expect_visible("Sent. The agent was told.")?;
     let first = store
         .conversation("default", remeow::store::GENERAL_THREAD)
         .map_err(io::Error::other)?;
@@ -934,7 +934,7 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
 
     fs::write(base.join("fault"), "permission")?;
     terminal.send(b"cQueue while a permission is pending\r")?;
-    terminal.expect_visible("notification unavailable")?;
+    terminal.expect_visible("Not delivered:")?;
     terminal.expect_visible("Queue while a permission is pending")?;
     let conversation = store
         .conversation("default", remeow::store::GENERAL_THREAD)
@@ -1097,7 +1097,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     restarted.send(b" x")?;
     restarted.expect_visible(std::str::from_utf8(revision).map_err(io::Error::other)?)?;
     restarted.send(b":handoffs\r")?;
-    restarted.expect_visible("claimed")?;
+    restarted.expect_visible("Being read")?;
     restarted.send(b"\x03\x03")?;
     restarted.finish(true)?;
     restarted.restored()
@@ -1831,7 +1831,7 @@ fn publishing_wakes_the_bound_native_agent_without_an_observation_file() -> io::
     fs::write(root.join("source"), "NATIVE_WAKE_SOURCE\n")?;
     fs::write(
         &wake,
-        "#!/bin/sh\nset -eu\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$3\"\n",
+        "#!/bin/sh\nset -eu\n[ ! -e \"$3.fault\" ] || { echo 'WAKE_FAULT' >&2; exit 3; }\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$3\"\n",
     )?;
     fs::set_permissions(&wake, fs::Permissions::from_mode(0o700))?;
     fs::write(area.path().join("native.star"), "api_version = 1\n")?;
@@ -1871,14 +1871,40 @@ settings = config(
     terminal.send(b"SWake the native agent")?;
     terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Wake requested")?;
+    terminal.expect_visible("Review sent to")?;
     let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
     assert_eq!(queue.len(), 1);
     assert!(!queue[0].acknowledged);
     assert_eq!(
-        fs::read_to_string(log)?,
+        fs::read_to_string(&log)?,
         format!("native-session {}\n", queue[0].packet_id)
     );
+
+    // A review that did not arrive gives the reason and can be sent again.
+    let fault = area.path().join("woken.fault");
+    fs::write(&fault, "")?;
+    terminal.send(b"SSecond review")?;
+    terminal.expect_visible("Second review")?;
+    terminal.expect_visible("[Enter Send now]")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Review not delivered")?;
+    terminal.send(b" h")?;
+    terminal.expect_visible("› Review 2   Not delivered  NATIVE_WAKE_AGENT  Second review")?;
+    terminal
+        .expect_visible("Review 1   Waiting        NATIVE_WAKE_AGENT  Wake the native agent")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Failed: ")?;
+    terminal.expect_visible("[r Retry]")?;
+    fs::remove_file(&fault)?;
+    terminal.send(b"r")?;
+    terminal.expect_visible("NATIVE_WAKE_AGENT was told about this review")?;
+    let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
+    assert_eq!(queue.len(), 2);
+    assert!(fs::read_to_string(&log)?.ends_with(&format!("{}\n", queue[1].packet_id)));
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("› Review 2   Waiting")?;
+    terminal.send(b"\rs")?;
+    terminal.expect_visible("Enter target file")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -2863,7 +2889,6 @@ settings = config(
     terminal.expect(b"WORKTREE_FIXTURE_AGENT", after)?;
     terminal.send(b"\r")?;
     terminal.expect_visible("[Enter Send now]")?;
-    let after = terminal.output.len();
     terminal.send(b"\r")?;
 
     let destination = GitBackend.discover(&linked)?.expect("created worktree");
@@ -2912,7 +2937,7 @@ settings = config(
         remeow::packet::Exclusion::Item { reason: remeow::packet::OmissionReason::Stale, path: Some(path), .. }
             if path.display() == "later"
     )));
-    terminal.expect(b"awaiting", after)?;
+    terminal.expect_visible("Review saved for")?;
     terminal.send(b":worktree 1\r")?;
     terminal.expect_visible("Whole files")?;
     terminal.expect_visible("later")?;
@@ -3652,7 +3677,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
         assert!(Instant::now() < deadline, "spec handoff was not published");
         terminal.receive(Duration::from_millis(20))?;
     };
-    terminal.expect(b"awaiting", 0)?;
+    terminal.expect_visible("Review saved for")?;
     let claim = store
         .claim_handoff("default", binding.id, &observed, &receipt.packet_id, "spec")
         .map_err(io::Error::other)?;
@@ -7064,6 +7089,8 @@ fn threads_list_comments_drafts_and_replies_and_return_to_the_same_row() -> io::
     terminal.send(b"u")?;
     terminal.expect_visible("Comment · a.txt:2")?;
     terminal.send(b"\x1b")?;
+    // The message is still there from before. A key right after Escape is Alt.
+    terminal.expect_hidden("[Enter Save]")?;
     terminal.expect_visible("Draft kept for a.txt:2.")?;
 
     // A reply waits in its thread.

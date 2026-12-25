@@ -10,7 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{App, Modal, Update};
 use crate::{
-    adapter::{HostRequest, notify_queued},
+    adapter::{HostRequest, notify_queued, told},
     config::{
         Command, Settings,
         invocation::{Argument, Invocation},
@@ -222,7 +222,7 @@ impl Request {
                     )
                 })
                 .await??;
-                let notice = notify_queued(
+                let result = notify_queued(
                     sender_workspace,
                     &recipient,
                     receipt.delivery_id.clone(),
@@ -230,15 +230,8 @@ impl Request {
                     settings,
                     cancel,
                 )
-                .await
-                .unwrap_or_else(|| "Queued for pickup".into());
-                (
-                    format!(
-                        "{notice} · {} · binding #{}",
-                        receipt.delivery_id, receipt.binding,
-                    ),
-                    true,
-                )
+                .await;
+                (told(result), true)
             }
             Self::Retry { workspace, message } => {
                 (retry(workspace, message, settings, cancel).await?, false)
@@ -334,27 +327,22 @@ async fn retry(
         }
     })
     .await??;
-    let state = if receipt.acknowledged {
-        "Acknowledged".to_owned()
-    } else {
-        let binding = binding
-            .filter(|binding| binding.id == receipt.binding)
-            .context("Original target unavailable; message remains queued for that binding")?;
-        notify_queued(
-            workspace,
-            &binding,
-            receipt.delivery_id.clone(),
-            true,
-            settings,
-            cancel,
-        )
-        .await
-        .unwrap_or_else(|| "Queued for pickup · use the receiver to replay".into())
-    };
-    Ok(format!(
-        "{} · {state} · binding #{}",
-        receipt.delivery_id, receipt.binding
-    ))
+    if receipt.acknowledged {
+        return Ok("The agent has received this message.".into());
+    }
+    let binding = binding
+        .filter(|binding| binding.id == receipt.binding)
+        .context("That agent is not connected now. The message waits for it")?;
+    let result = notify_queued(
+        workspace,
+        &binding,
+        receipt.delivery_id,
+        true,
+        settings,
+        cancel,
+    )
+    .await;
+    Ok(told(result))
 }
 
 pub fn read(workspace: &Workspace, view: View) -> anyhow::Result<Reading> {

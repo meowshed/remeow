@@ -1735,7 +1735,7 @@ fn sending_continues_after_an_agent_was_connected_for_it() {
     };
     // Leaving the window ends it.
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
-    app.send_after_agent = true;
+    app.send_after_agent = Some(0);
     app.continue_send();
     assert!(app.modal.is_none());
 
@@ -1755,7 +1755,7 @@ fn sending_continues_after_an_agent_was_connected_for_it() {
         app.modal,
         Some(Modal::Handoff(handoff::Dialog::Draft(_)))
     ));
-    assert!(!app.send_after_agent);
+    assert!(app.send_after_agent.is_none());
     // The form asks what it would send exactly once.
     assert!(app.handoff_contents().is_some());
     assert!(app.handoff_contents().is_none());

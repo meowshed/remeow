@@ -51,7 +51,7 @@ pub use self::{
         Activity, ActivityReport, Conversation, ConversationLine, ConversationPreview,
         ConversationReceipt, ImportedReply,
     },
-    handoff::{QueueClaim, QueueReceipt},
+    handoff::{QueueClaim, QueueReceipt, SentReview},
     history::{CaptureOutcome, Snapshot, SnapshotInfo, StorageStats},
     operations::{
         Attempt, DeliveryOutcome, DeliveryState, Mutation, MutationGuard, MutationState,

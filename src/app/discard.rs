@@ -68,6 +68,11 @@ impl App {
             self.modal = Some(Modal::Handoff(handoff::Dialog::Draft(draft.clone())));
             return Some(Update::Redraw);
         }
+        if let Some(Modal::Handoff(handoff::Dialog::Queue { open, .. })) = &mut self.modal
+            && std::mem::take(open)
+        {
+            return Some(Update::Redraw);
+        }
         let dirty = self.dirty_draft();
         if dirty && (self.external_draft_pending() || self.draft_scope().is_none()) {
             self.modal = self

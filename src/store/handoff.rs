@@ -27,6 +27,19 @@ pub struct QueueClaim {
     pub replayed: bool,
 }
 
+/// One sent review with everything the reviewer needs to follow it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SentReview {
+    pub receipt: QueueReceipt,
+    pub recipient: Observation,
+    pub packet: ReviewPacket,
+    /// The state of the last attempt to tell the agent, and why it failed.
+    pub notification: Option<(String, Option<String>)>,
+}
+
+/// Older reviews stay in the store.
+const SENT: i64 = 50;
+
 const COLUMNS: &str =
     "q.packet_id, b.binding_id, p.snapshot_id, q.iteration, q.consumer, q.acknowledged";
 const TABLES: &str = "queued_handoff q JOIN outbox_packet p ON p.id = q.packet_id JOIN outbox_binding b ON b.packet_id = q.packet_id";
@@ -38,6 +51,35 @@ impl Store {
         ))?;
         let rows = query.query_map([session], receipt_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The latest reviews, newest first.
+    pub(crate) fn sent_reviews(&self, session: &str) -> Result<Vec<SentReview>> {
+        let mut query = self.connection.prepare(&format!(
+            "SELECT {COLUMNS}, a.target, p.packet, n.state, n.detail FROM {TABLES}
+             JOIN agent_binding a ON a.id = b.binding_id
+             LEFT JOIN receiver_notification n ON n.packet_id = q.packet_id
+             WHERE q.session_id = ?1 ORDER BY q.iteration DESC LIMIT ?2"
+        ))?;
+        let rows = query.query_map(params![session, SENT], |row| {
+            Ok((
+                receipt_row(row)?,
+                row.get::<_, Vec<u8>>(6)?,
+                row.get::<_, Vec<u8>>(7)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, Option<String>>(9)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (receipt, recipient, packet, state, detail) = row?;
+            Ok(SentReview {
+                receipt,
+                recipient: serde_json::from_slice(&recipient)?,
+                packet: ReviewPacket::read_json(packet.as_slice())?,
+                notification: state.map(|state| (state, detail)),
+            })
+        })
+        .collect()
     }
 
     pub fn queued_handoff(&self, session: &str, packet: &str) -> Result<Option<QueueReceipt>> {
