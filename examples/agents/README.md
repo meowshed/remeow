@@ -29,8 +29,8 @@ acknowledge deliveries. [Codex non-interactive mode](https://learn.chatgpt.com/d
 
 The [Claude preset](../adapters/claude-config.star) discovers ordinary local
 interactive Claude Code sessions and launches a selected model in your
-terminal. Put `remeow-claude`, `remeow_terminal.py` and `remeow-receiver.sh`
-together on PATH and load `claude-config.star` with `claude.star`. The helper
+terminal. Put `remeow-claude`, `remeow_terminal.py`, `remeow_wake.py` and
+`remeow-receiver.sh` together on PATH and load `claude-config.star` with `claude.star`. The helper
 requires Claude Code 2.1.356 or later in the 2.1 series. It supplies scoped
 hooks when launching and leaves the CLI's settings and approval prompts
 intact. Existing interactive sessions appear through native discovery.

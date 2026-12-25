@@ -24,10 +24,15 @@ settings = config(
             env_allow = environment, parameters = {"model": "token"}),
         command_profile(id = "agy-focus", purpose = "focus", target_kind = "agy",
             argv = [helper, "focus", "{target.conversation}", "--transcript", "{target.transcript}"], env_allow = environment),
+        command_profile(id = "agy-wake", purpose = "wake", target_kind = "agy",
+            argv = [helper, "wake", "{target.conversation}", "{arg.delivery}"],
+            env_allow = environment, parameters = {"delivery": "token"}),
     ],
     adapters = [
         adapter(id = "agy", module = "agy.star", review_delivery = False,
             agents = {"agy": {"provider": "agy", "models": models}},
-            lifecycle = {"discover": "discover", "launch": "launch", "profiles": ["agy-discover", "agy-launch"], "focus_profile": "agy-focus", "focus_from_binding": True}),
+            lifecycle = {"discover": "discover", "launch": "launch", "profiles": ["agy-discover", "agy-launch"],
+                "focus_profile": "agy-focus", "focus_from_binding": True,
+                "chat_wake_profile": "agy-wake", "review_wake_profile": "agy-wake", "wake_from_binding": True}),
     ],
 )

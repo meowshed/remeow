@@ -17,7 +17,7 @@ conversation identity. The native plugin was validated with 1.5.25.
 ## Boundary
 
 Keep the executable `examples/agents/remeow-agy` and
-`remeow-receiver.sh` and `remeow_terminal.py` together on your terminal PATH. Install the plugin
+`remeow-receiver.sh`, `remeow_terminal.py` and `remeow_wake.py` together on your terminal PATH. Install the plugin
 with `agy plugin install /path/to/agy-plugin`. Load
 `examples/adapters/agy-config.star` and `agy.star` from a trusted ReMeow
 config. Set the helper path, terminal host and models configured in agy.
@@ -34,6 +34,15 @@ conversation. The hook rejects a substitute conversation ID. Leader `T`
 uses the [native Rex registry](SPC-0063-native-rex-focus.md) to focus the live
 terminal observed by the launch hook. The native conversation identity stays
 stable if its terminal is reopened.
+
+After publication the preset runs `remeow-agy wake`. The `Stop` hook continues
+a working conversation with the delivery before it becomes idle. Antigravity
+hooks cannot start an idle turn. The skill therefore asks the agent to leave
+`remeow-agy wait` running as a native background task after each pickup, and
+its completion starts the next turn. The wake is reported as requested only
+when a hook or waiting task takes the signal. Otherwise the status says that
+the agent was not reached, and the signal remains for the next `Stop` hook.
+Run `/remeow` once after binding to start the first wait.
 
 Use `/remeow` in the native agent session after binding it. The skill
 uses the scoped receiver prefix provided by the hook. The local CLI

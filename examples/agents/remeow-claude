@@ -24,6 +24,7 @@ sys.dont_write_bytecode = True
 from remeow_terminal import (UUID, require, private_directory, read_record, write_record,
                              capture_terminal, register_terminal, invalidate_terminal,
                              inherited_terminal, focus_terminal)
+import remeow_wake
 
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
 VERSION = re.compile(r"2\.1\.(\d+) \(Claude Code\)")
@@ -32,6 +33,10 @@ STATES = {"SessionStart": "idle", "UserPromptSubmit": "working", "PostToolUse": 
           "PermissionRequest": "needs_attention", "Stop": "idle", "SessionEnd": "offline"}
 NOTIFICATIONS = {"permission_prompt": "needs_attention", "idle_prompt": "idle"}
 TERMINAL_ENV = "REMEOW_CLAUDE_TERMINAL"
+PID_ENV = "REMEOW_CLAUDE_PID"
+# Claude runs these in the background and starts a turn when one exits with code 2.
+WAKE_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop")
+WAKE_TIMEOUT = 7 * 24 * 60 * 60
 
 
 def directory(value):
@@ -178,6 +183,10 @@ class Claude:
                   for event in STATES}
         events["Notification"] = [{"matcher": "permission_prompt|idle_prompt", "hooks": [
             {"type": "command", "command": command, "timeout": 8}]}]
+        for event in WAKE_EVENTS:
+            events[event].append({"hooks": [{
+                "type": "command", "command": shlex.join([str(Path(__file__).resolve()), "wait"]),
+                "asyncRewake": True, "timeout": WAKE_TIMEOUT}]})
         return json.dumps({"hooks": events})
 
     def launch(self, model, terminal):
@@ -215,6 +224,8 @@ class Claude:
         register_terminal(self.target(identity), terminal)
         env = dict(self.env, REMEOW_CLAUDE_SESSION=identity, REMEOW_CLAUDE_WORKSPACE=str(self.workspace),
                    REMEOW_CLAUDE_REVIEW_SESSION=self.review, REMEOW_CLAUDE_BINARY=self.binary)
+        # exec keeps this process ID for the native Claude process.
+        env[PID_ENV] = str(os.getpid())
         env.pop(TERMINAL_ENV, None)
         if terminal:
             env[TERMINAL_ENV] = json.dumps(terminal)
@@ -229,6 +240,11 @@ class Claude:
             env.pop("REMEOW_DIRECTORY", None)
             return subprocess.run(["bash", Path(__file__).resolve().with_name("remeow-receiver.sh"), *action],
                                   cwd=self.workspace, env=env).returncode
+
+    def wake(self, identity, delivery):
+        observation = self.observe(identity)
+        with self.binding(observation):
+            remeow_wake.signal(observation, delivery)
 
     def event(self, identity, event):
         hook = event.get("hook_event_name")
@@ -254,6 +270,34 @@ class Claude:
         return None
 
 
+def wait():
+    """Hold one background hook open until ReMeow has a delivery for this session."""
+    identity = os.environ.get("REMEOW_CLAUDE_SESSION")
+    workspace = os.environ.get("REMEOW_CLAUDE_WORKSPACE")
+    pid = os.environ.get(PID_ENV, "")
+    if not identity or not workspace or not pid.isdecimal():
+        return 0
+    try:
+        raw = sys.stdin.buffer.read(MAX_NATIVE + 1)
+        if len(raw) > MAX_NATIVE:
+            while sys.stdin.buffer.read(16384):
+                pass
+            return 0
+        event = json.loads(raw)
+        if event.get("session_id") != identity or directory(event["cwd"]) != directory(workspace):
+            return 0
+        client = Claude(workspace, os.environ.get("REMEOW_CLAUDE_REVIEW_SESSION", "default"))
+        target = client.target(identity)
+        remeow_wake.listen(target, int(pid))
+        deliveries = remeow_wake.wait(target)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, subprocess.SubprocessError):
+        return 0
+    if not deliveries:
+        return 0
+    print(remeow_wake.announcement(deliveries) + client.instructions(identity), file=sys.stderr)
+    return 2
+
+
 def hook():
     identity = os.environ.get("REMEOW_CLAUDE_SESSION")
     workspace = os.environ.get("REMEOW_CLAUDE_WORKSPACE")
@@ -276,9 +320,11 @@ def hook():
                 client.target(event["session_id"])
                 client.transcript(event["session_id"], event["transcript_path"])
                 invalidate_terminal(terminal)
+                remeow_wake.silence(client.target(identity))
             return
         if event.get("hook_event_name") == "SessionEnd":
             invalidate_terminal(terminal)
+            remeow_wake.silence(client.target(identity))
         result = client.event(identity, event)
         if result:
             print(json.dumps(result))
@@ -290,6 +336,8 @@ def main():
     if sys.argv[1:] == ["hook"]:
         hook()
         return 0
+    if sys.argv[1:] == ["wait"]:
+        return wait()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace")
     parser.add_argument("--review-session", default="default")
@@ -300,15 +348,17 @@ def main():
     launch = commands.add_parser("launch")
     launch.add_argument("--model", default="default")
     launch.add_argument("terminal", nargs=argparse.REMAINDER)
-    for name in ("observe", "start", "open", "receive", "focus"):
+    for name in ("observe", "start", "open", "receive", "focus", "wake"):
         command = commands.add_parser(name)
         command.add_argument("identity")
         if name in ("start", "open"):
             command.add_argument("--model", default="default")
         if name == "receive":
             command.add_argument("action", nargs=argparse.REMAINDER)
+        if name == "wake":
+            command.add_argument("delivery")
     args = parser.parse_args()
-    require(args.workspace or args.operation == "focus", "supply --workspace from your ReMeow binding")
+    require(args.workspace or args.operation in ("focus", "wake"), "supply --workspace from your ReMeow binding")
     client = Claude(args.workspace or str(Path.cwd()), args.review_session, args.claude_home, args.claude_binary)
     client.check_version()
     if args.operation == "discover":
@@ -322,6 +372,8 @@ def main():
         return client.receive(args.identity, args.action)
     elif args.operation == "focus":
         focus_terminal(client.observe(args.identity))
+    elif args.operation == "wake":
+        client.wake(args.identity, args.delivery)
     else:
         print(json.dumps(client.observe(args.identity)))
     return 0

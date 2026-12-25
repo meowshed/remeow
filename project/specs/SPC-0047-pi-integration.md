@@ -19,7 +19,8 @@ same UUID to continue that conversation and retain its unread cursor.
 ## Boundary
 
 1. Keep the executable `examples/agents/remeow-pi`, the file
-   `remeow-pi-extension.ts` and `remeow-receiver.sh` in the same directory.
+   `remeow-pi-extension.ts`, `remeow_terminal.py`, `remeow_wake.py` and
+   `remeow-receiver.sh` in the same directory.
 2. Copy `examples/adapters/pi-config.star` and `pi.star` into a trusted
    ReMeow config directory. Set `helper` to the helper's absolute path,
    select your available Pi models and configure the terminal launcher.
@@ -37,6 +38,11 @@ through the local CLI. The user can retry after enabling any permissions
 Pi needs. The shared receiver uses stable request IDs for replay and only
 advances the reader cursor after an explicit checkpoint. The reviewer
 resolves directives.
+
+After a review or chat message is published, the preset runs `remeow-pi wake`.
+The extension receives the private signal for its exact session and starts a
+turn, or queues a follow-up message while Pi is working. A session that has
+exited or was opened without the extension reports an unavailable notification.
 
 The extension records the exact native session under the private ReMeow
 state directory. The receiver verifies the saved file header, Pi settings

@@ -128,6 +128,26 @@ else:
         full.extend_from_slice(args);
         invoke(&full, input)
     };
+    let wake = ["--workspace", workspace, "wake", id, delivery];
+    execute(&root, &helper, &wake, None, false);
+    let pid = std::process::id().to_string();
+    let spool = invoke(&["listen", id, &pid], None)["spool"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        Command::new(&helper)
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", base.join("state"))
+            .env("PI_CODING_AGENT_DIR", &agent)
+            .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
+            .env("REMEOW_BINARY", remeow)
+            .args(wake)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(Path::new(&spool).join(delivery).is_file());
     receive(&["claim", delivery], None);
     let message = json!({"id":"pi-fixture-reply","target":{"kind":"general"},"body":"Verified","delivery_id":delivery}).to_string();
     let posted = receive(&["comments", "post", "--input", "-"], Some(&message));
