@@ -59,12 +59,12 @@ remeow
 1. ReMeow asks once how you want to work. Press `v` for Vim keys. This tutorial
    uses them, and arrows work too. `:use_keys classic` changes the answer later.
    The clean workspace shows the pinned base and available actions. Press `?`
-   to see the active bindings. Escape closes help.
+   to see the active keys. Escape closes help.
 2. Press `Space f`, type `total.rs`, and press Enter. Whole files opens the file
    at a read-only caret. Move with `j`, `k`, `w`, `b`, and `0`.
 3. Press `p` to pin source context. Open `plan.md` through the same file picker.
    Use `c` on the requirement, write a short question, and save it with Enter
-   or Ctrl-s. The directive is saved locally. `Space t` lists it.
+   or Ctrl-s. The comment is saved locally. `Space t` lists it.
 4. Return to Review with `Space x`. Quit with `Space q` or by pressing Ctrl-c twice. The terminal restores
    its normal mode.
 
@@ -78,14 +78,14 @@ printf 'fn total(values: &[i32]) -> i32 {\n    values.iter().copied().sum()\n}\n
 remeow
 ```
 
-1. Review shows the working-file diff from HEAD. Press `]c` to move to a hunk.
+1. Review shows the working-file diff from HEAD. Press `]c` to move to a change.
    Press `Space b` to switch unified and paired projections. Your logical
-   source coordinate survives the switch. `:review_info` shows comparison details.
-2. Press `a` on the hunk to mark it reviewed and fold it. `:activity` reports
+   source coordinate survives the switch. `:comparison` shows comparison details.
+2. Press `a` on the change to mark it reviewed and fold it. `:messages` reports
    progress. The Git index is untouched. Reopen the fold with `za`.
-3. Run `:checkpoint first-round` to save a named checkpoint, or use `S` to publish a handoff
+3. Run `:checkpoint first-round` to save a named checkpoint, or use `S` to send the review
    once an agent is bound. Confirm capture for this simulated review. Quit the TUI.
-4. Simulate an agent's next round and commit it.
+4. Simulate an agent's next turn and commit it.
 
    ```sh
    printf 'fn total(values: &[i32]) -> i32 {\n    values.iter().copied().sum::<i32>()\n}\n' > total.rs
@@ -97,10 +97,10 @@ remeow
 5. Press `Space d` to select the saved checkpoint. Inspect the remaining
    disk changes. A clean `git status` does not erase the changes relative to
    the selected checkpoint. Read the new edit, then accept it if correct.
-6. Open the saved directive and resolve it only after inspecting its source.
-   Run `:review_round` to inspect the outcome and record your decision.
+6. Open the saved comment and resolve it only after inspecting its source.
+   Run `:finish_review` to read the summary and record your answer.
 
-For a real second round, follow the [OpenCode walkthrough](../GETTING_STARTED.md).
+For a real second turn, follow the [OpenCode walkthrough](../GETTING_STARTED.md).
 Bind the existing native session, publish with `S`, receive a thread reply,
 use `:compare` or the checkpoint picker to inspect the changes after publication,
 then reply in General without changing terminal tabs. Use `:open_agent_terminal` if the

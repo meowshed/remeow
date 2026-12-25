@@ -181,7 +181,7 @@ impl App {
                     .take(MAX_SUGGESTIONS)
                     .map(|id| Suggestion {
                         value: id.clone(),
-                        detail: "Directive ID".into(),
+                        detail: "Comment".into(),
                     })
                     .collect(),
                 Command::Unprotect

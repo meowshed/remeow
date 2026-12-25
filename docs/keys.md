@@ -16,18 +16,18 @@ Alt-Left                 caret_word_previous
 Alt-Right                caret_word_next
 Alt-a                    review_reopen
 Alt-b                    caret_word_previous
-Alt-d                    send_directives
+Alt-d                    send_comments
 Alt-e                    send_references
 Alt-f                    caret_word_next
-Alt-h                    directive_thread
-Alt-k                    directive_kind_next
+Alt-h                    comment_history
+Alt-k                    comment_kind_next
 Alt-o                    artifacts
 Alt-p                    send_pins
-Alt-r                    directive_resolve
+Alt-r                    comment_done
 Alt-s                    stage_accepted
-Alt-t                    directive_reattach
+Alt-t                    comment_move
 Alt-x                    agent_disconnect
-Alt-z                    activity_acknowledge
+Alt-z                    message_remove
 Ctrl-End                 review_last
 Ctrl-Home                review_first
 Ctrl-Left                caret_word_previous
@@ -54,32 +54,32 @@ Shift-Up                 select_up
 Space ,                  themes
 Space /                  search_text
 Space ?                  help
-Space b                  review_projection
+Space b                  side_by_side
 Space d                  compare_against
 Space e                  toggle_sidebar
 Space f                  find_files
 Space g                  agent_status
-Space h                  handoffs
+Space h                  sent_reviews
 Space i                  risk_summary
-Space j                  review_next_hunk
-Space k                  review_previous_hunk
+Space j                  review_next_change
+Space k                  review_previous_change
 Space l                  visual
-Space m                  activity
+Space m                  messages
 Space n                  needs_you
 Space o                  mouse_toggle
-Space p                  basket
+Space p                  pinned
 Space q                  quit
 Space s                  find_symbols
 Space t                  threads
 Space u                  review_next_unreviewed_file
 Space v                  worktrees
-Space w                  review_round
+Space w                  finish_review
 Space x                  switch_mode
 Tab                      focus_next
 Up                       review_up
-a                        review_accept_hunk
-c                        directive
-d                        workspace_detach
+a                        review_accept_change
+c                        comment
+d                        layout_remove
 p                        pin
 r                        refresh
 u                        undo
@@ -126,7 +126,7 @@ T                        caret_till_back
 V                        visual
 W                        caret_big_word_next
 [ T                      thread_unread_previous
-[ c                      review_previous_hunk
+[ c                      review_previous_change
 [ d                      diagnostic_previous
 [ f                      review_previous_unreviewed_file
 [ m                      heading_previous
@@ -136,7 +136,7 @@ W                        caret_big_word_next
 [ u                      review_previous_unreviewed
 [ w                      occurrence_previous
 ] T                      thread_unread_next
-] c                      review_next_hunk
+] c                      review_next_change
 ] d                      diagnostic_next
 ] f                      review_next_unreviewed_file
 ] m                      heading_next
@@ -147,7 +147,7 @@ W                        caret_big_word_next
 ] w                      occurrence_next
 ^                        caret_first_nonblank
 a f                      outer_function
-a h                      outer_hunk
+a h                      outer_change
 a w                      outer_word
 b                        caret_word_previous
 e                        caret_word_end
@@ -167,7 +167,7 @@ g l                      review_current_column
 g r                      lsp_references
 h                        caret_left
 i f                      inner_function
-i h                      inner_hunk
+i h                      inner_change
 i w                      inner_word
 j                        review_down
 k                        review_up
@@ -201,8 +201,8 @@ z z                      reading_recenter
 ## Classic set
 
 ```text
-Alt-Down                 review_next_hunk
-Alt-Up                   review_previous_hunk
+Alt-Down                 review_next_change
+Alt-Up                   review_previous_change
 Backspace                jump_back
 Ctrl-a                   select_all
 Ctrl-f                   source_search
@@ -211,7 +211,7 @@ Ctrl-q                   quit
 Ctrl-z                   undo
 F3                       search_next
 F5                       refresh
-F7                       review_next_hunk
+F7                       review_next_change
 Shift-F3                 search_previous
-Shift-F7                 review_previous_hunk
+Shift-F7                 review_previous_change
 ```

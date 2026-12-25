@@ -76,13 +76,13 @@ not create text gaps.
 | `j` / `k`           | `:review_down` / `:review_up`                             | Move by a visible row                                                              |
 | `Ctrl-d` / `Ctrl-u` | `:review_half_down` / `:review_half_up`                   | Move by half a viewport                                                            |
 | `gg` / `G`          | `:review_first` / `:review_last`                          | Go to the first or last visible row                                                |
-| `]c` / `[c`         | `:review_next_hunk` / `:review_previous_hunk`             | Jump between visible changes                                                       |
+| `]c` / `[c`         | `:review_next_change` / `:review_previous_change`         | Jump between visible changes                                                       |
 | `]u` / `[u`         | `:review_next_unreviewed` / `:review_previous_unreviewed` | Jump between unreviewed changes                                                    |
 | All actions         | `:review_file_scope`                                      | Toggle between all files and the current file                                      |
-| Leader `b`          | `:review_projection`                                      | Toggle between unified and side-by-side                                            |
+| Leader `b`          | `:side_by_side`                                           | Toggle between unified and side-by-side                                            |
 | `za`                | `:review_toggle_fold`                                     | Toggle the active file or hunk fold                                                |
 | `zm` / `zR`         | `:review_fold_all` / `:review_unfold_all`                 | Collapse or expand the stream                                                      |
-| `a` / `A`           | `:review_accept_hunk` / `:review_accept_file`             | Mark and collapse the hunk or file                                                 |
+| `a` / `A`           | `:review_accept_change` / `:review_accept_file`           | Mark and collapse the hunk or file                                                 |
 | `x`                 | `:ask_revert`                                             | Write a [directive](SPC-0011-review-directives.md) that asks to revert the hunk    |
 |                     | `:reject`                                                 | Show a [reverse patch](SPC-0023-reverse-patch.md) for the hunk                     |
 | `u`                 | `:undo`                                                   | Take back the last accept, resolution, unpin or discarded draft                    |

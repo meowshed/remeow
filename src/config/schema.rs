@@ -38,8 +38,8 @@ pub(super) struct Layer {
     pub agent_defaults: Option<AgentDefaults>,
     pub editor: Option<EditorAdapter>,
     pub backends: Vec<Declaration<Backend>>,
-    pub dashboard: Option<super::dashboard::DashboardPatch>,
-    pub dashboard_widgets: Vec<Declaration<super::dashboard::Widget>>,
+    pub start_page: Option<super::dashboard::DashboardPatch>,
+    pub start_page_widgets: Vec<Declaration<super::dashboard::Widget>>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

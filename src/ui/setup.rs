@@ -281,7 +281,7 @@ pub(super) fn draw_layouts(
     let layouts = matches!(dialog, workspace_sessions::Dialog::Sessions { .. });
     if rows.is_empty() {
         window.prose(if layouts {
-            "No layouts are saved. :save_workspace saves the open worktrees and panes."
+            "No layouts are saved. :save_layout saves the open worktrees and panes."
         } else {
             "This layout has no worktrees."
         });

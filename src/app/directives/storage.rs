@@ -906,7 +906,7 @@ impl Request {
                     let raw = workspace.source_text(&path)?;
                     ensure!(
                         blake3::hash(&raw) == candidate.identity,
-                        "Candidate source changed; reopen the directive thread"
+                        "The code changed. Open the comment again."
                     );
                     let text = std::str::from_utf8(&raw)?;
                     let syntax = Syntax::analyse(&path, text, cancel);
@@ -965,9 +965,9 @@ impl Request {
                 Self::Resolution {
                     status: DirectiveStatus::Resolved,
                     ..
-                } => Some("Directive resolved"),
-                Self::Resolution { .. } => Some("Directive reopened"),
-                Self::Reattach { .. } => Some("Directive reattached"),
+                } => Some("Comment done."),
+                Self::Resolution { .. } => Some("Comment open again."),
+                Self::Reattach { .. } => Some("Comment moved."),
                 Self::Mark { .. } => Some("No longer accepted"),
                 Self::Expire { .. } if retired => {
                     Some("Changed accepted content returned to review")
@@ -989,10 +989,10 @@ impl Request {
             let index = entries
                 .iter()
                 .position(|entry| entry.directive.id == id)
-                .context("Directive no longer exists")?;
+                .context("The comment is gone")?;
             ensure!(
                 entries[index].delivery_version == version,
-                "Directive changed in another process; refresh before editing"
+                "The comment was changed somewhere else. Refresh first."
             );
             Ok(index)
         };
@@ -1003,7 +1003,7 @@ impl Request {
                 let instruction = draft.instruction.trim();
                 ensure!(
                     !instruction.is_empty() && instruction.len() <= MAX_INSTRUCTION_BYTES,
-                    "Directive text must be nonblank and fit the packet limit"
+                    "A comment needs text and must fit into one message"
                 );
                 if let Some((id, version)) = &draft.existing {
                     let index = find(entries, id, *version)?;
@@ -1021,12 +1021,9 @@ impl Request {
                 } else {
                     ensure!(
                         entries.len() < MAX_DIRECTIVES,
-                        "The session reached its directive limit"
+                        "There are too many comments"
                     );
-                    let capture = draft
-                        .capture
-                        .as_ref()
-                        .context("Directive requires a source range")?;
+                    let capture = draft.capture.as_ref().context("The comment has no lines")?;
                     let serial = session
                         .version
                         .checked_add(1)
@@ -1034,7 +1031,7 @@ impl Request {
                     let id = format!("d-{serial}");
                     ensure!(
                         !entries.iter().any(|entry| entry.directive.id == id),
-                        "Directive ID already exists"
+                        "This comment already exists"
                     );
                     entries.push(StoredDirective {
                         directive: Directive {

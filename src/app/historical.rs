@@ -317,7 +317,7 @@ impl App {
                     self.modal = None;
                     return Some(Update::Repository(RepositoryRequest::Historical(selection)));
                 }
-                dialog.error = Some("Select both revision endpoints".into());
+                dialog.error = Some("Choose both versions".into());
             }
             _ => return None,
         }

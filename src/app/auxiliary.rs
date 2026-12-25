@@ -236,8 +236,7 @@ impl App {
         }
         let anchor = self.drawer_entries().nth(index)?.location().clone();
         if !self.anchor_in_comparison(&anchor) {
-            self.explore.notice =
-                Some("Open the matching source comparison to inspect this directive".into());
+            self.explore.notice = Some("This comment belongs to another comparison.".into());
             return Some(Update::Redraw);
         }
         let path = anchor.path.to_native().ok()?;
@@ -271,7 +270,7 @@ impl App {
             );
         } else {
             self.explore.notice =
-                Some("Open the directive history to inspect this earlier source".into());
+                Some("This comment is about an older version. See its history.".into());
         }
         Some(Update::Redraw)
     }

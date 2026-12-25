@@ -447,7 +447,7 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
 #[test]
 fn workspace_tree_groups_toggle_through_pointer_actions_at_compact_width() {
     let mut app = review_app();
-    named(&mut app, "workspace_tree");
+    named(&mut app, "layout");
     assert!(render(&mut app).contains("* demo"));
     click_dialog_row(&mut app, "− demo");
     assert!(!render(&mut app).contains("* demo"));
@@ -686,7 +686,7 @@ fn dashboard_layers_widget_task_data_and_keeps_focus_on_refresh() {
     let user = area.path().join("user.star");
     std::fs::write(
         &user,
-        r#"settings = config(dashboard = {
+        r#"settings = config(start_page = {
         "profile": "triage",
         "profiles": {"triage": [
             {"widget": "tasks", "rows": 2},
@@ -697,9 +697,9 @@ fn dashboard_layers_widget_task_data_and_keeps_focus_on_refresh() {
     })"#,
     )
     .unwrap();
-    std::fs::write(project.join("config.star"), r#"settings = config(dashboard_widgets = [
-        dashboard_widget(id = "tasks", title = "Tracker tasks", module = "tasks.star", inputs = ["task", "worktrees"]),
-        dashboard_widget(id = "invalid", title = "Broken widget", module = "invalid.star"),
+    std::fs::write(project.join("config.star"), r#"settings = config(start_page_widgets = [
+        start_page_widget(id = "tasks", title = "Tracker tasks", module = "tasks.star", inputs = ["task", "worktrees"]),
+        start_page_widget(id = "invalid", title = "Broken widget", module = "invalid.star"),
     ])"#).unwrap();
     std::fs::write(
         project.join("tasks.star"),
@@ -762,7 +762,7 @@ def render(data, context):
             .map_err(std::io::Error::other);
         app.dashboard_finished(ticket, result);
     };
-    assert_eq!(named(&mut app, "dashboard"), Update::DashboardRefresh);
+    assert_eq!(named(&mut app, "start_page"), Update::DashboardRefresh);
     evaluate(&mut app, 1);
     let screen = render(&mut app);
     assert!(screen.contains("Tracker tasks"));
@@ -784,7 +784,7 @@ def render(data, context):
     )
     .unwrap();
     assert_eq!(
-        named(&mut app, "dashboard_refresh tasks"),
+        named(&mut app, "start_page_refresh tasks"),
         Update::DashboardRefresh
     );
     evaluate(&mut app, 2);
@@ -796,7 +796,7 @@ def render(data, context):
         Update::Repository(RepositoryRequest::Worktree(2)),
     );
 
-    named(&mut app, "dashboard");
+    named(&mut app, "start_page");
     evaluate(&mut app, 3);
     assert_eq!(
         click_dialog_row(&mut app, "CHECK_BEFORE_MERGE"),
@@ -1159,15 +1159,15 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
     assert_eq!(named(&mut app, "thread_unread_previous"), Update::Redraw);
     assert_eq!(app.review.cursor().file, 0);
     assert!(
-        matches!(named(&mut app, "thread_resolve 3"), Update::Conversation(request) if matches!(*request, conversations::Request::Resolution { id: 3, resolve: true, .. }))
+        matches!(named(&mut app, "thread_done 3"), Update::Conversation(request) if matches!(*request, conversations::Request::Resolution { id: 3, resolve: true, .. }))
     );
     assert!(
-        matches!(named(&mut app, "thread_resolve 2"), Update::Conversation(request) if matches!(*request, conversations::Request::Resolution { id: 2, resolve: false, .. }))
+        matches!(named(&mut app, "thread_done 2"), Update::Conversation(request) if matches!(*request, conversations::Request::Resolution { id: 2, resolve: false, .. }))
     );
-    assert_eq!(named(&mut app, "thread_resolve 99"), Update::Redraw);
+    assert_eq!(named(&mut app, "thread_done 99"), Update::Redraw);
     assert_eq!(named(&mut app, "thread_source 99"), Update::Redraw);
     assert_eq!(
-        named(&mut app, "thread_anchor 4"),
+        named(&mut app, "thread_place 4"),
         Update::ConversationRefresh
     );
     assert!(app.chat.anchor_details);
@@ -1182,7 +1182,7 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
     assert_eq!(named(&mut app, "thread_source 6"), Update::Redraw);
     assert_eq!(
         app.chat.notice.as_deref(),
-        Some("Thread anchor needs reattachment")
+        Some("The code of this thread changed. Choose its new place first.")
     );
     assert_eq!(named(&mut app, "threads"), Update::ConversationRefresh);
     for (filter, count) in [("Needs you", 2), ("Open", 4), ("Done", 1), ("All", 5)] {
@@ -1261,7 +1261,7 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
     assert_eq!(candidates.len(), 2);
     app.chat.source_threads = projected;
     assert_eq!(
-        named(&mut app, "thread_anchor 8"),
+        named(&mut app, "thread_place 8"),
         Update::ConversationRefresh
     );
     let generation = app.repository.as_ref().unwrap().review.generation;
@@ -1288,7 +1288,7 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
     assert!(matches!(named(&mut app, "thread_source 8"), Update::Redraw));
     assert_eq!(
         app.chat.notice.as_deref(),
-        Some("Thread anchor needs reattachment")
+        Some("The code of this thread changed. Choose its new place first.")
     );
 }
 
@@ -1396,10 +1396,10 @@ fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
             "help",
             "themes",
             "find_files",
-            "integrations",
+            "agent_setup",
             "threads",
-            "activity",
-            "review_info",
+            "messages",
+            "comparison",
             "compare_against",
             "references",
             "checks",
@@ -1474,7 +1474,7 @@ fn clicking_outside_a_popup_closes_it_but_not_a_draft() {
     assert!(app.modal.is_none());
     press(&mut app, 'j');
     press(&mut app, 'j');
-    named(&mut app, "directive");
+    named(&mut app, "comment");
     assert!(app.modal.is_some(), "{:?}", app.directives.notice);
     app.handle(Event::Paste("keep this text".into()));
     render(&mut app);
