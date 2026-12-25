@@ -38,6 +38,7 @@ pub use theme::{Look, Theme, ThemeColor, ThemeRole, ThemeVariant};
 use schema::{Declaration, Layer};
 
 const OVERLAY: &str = ".remeow/config.star";
+pub const KEPT_NOTICE: &str = "Previous configuration kept";
 pub const UNTRUSTED_NOTICE: &str =
     ".remeow/config.star is not trusted and was not loaded; review it with remeow config trust";
 

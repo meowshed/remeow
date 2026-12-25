@@ -58,5 +58,5 @@ message and leaves the current view usable. A pin becomes inactive if its
 source is unavailable or its contents differ from the captured document.
 Inactive pins remain visible and can be removed. When the disk contents
 changed after the current view loaded, refresh the source before pinning
-it. An editor launch or exit error appears in the status line when the
+it. An editor launch or exit error appears in the message line when the
 terminal restores its previous interaction mode.

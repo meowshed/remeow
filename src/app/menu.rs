@@ -133,7 +133,7 @@ impl App {
             Command::Choose if idle && matches!(self.focus, Pane::Main | Pane::Context) => {
                 Some(self.line_menu_possible())
             }
-            Command::FocusNext | Command::FocusPrevious => Some(idle),
+            Command::FocusNext | Command::FocusPrevious | Command::MessageAction => Some(idle),
             _ => None,
         }
     }
@@ -474,9 +474,19 @@ impl App {
         {
             return Update::Unchanged;
         }
-        self.key_notice = Some(format!(
-            "{ch} does nothing here. Press {} for all actions.",
-            self.key_hint(Command::Help)
+        // A key with an action that does not apply here says why.
+        let reason = Stroke::new(key)
+            .and_then(|stroke| self.settings.keymap.child(0, stroke))
+            .and_then(|(_, node)| self.settings.keymap.invocation(node))
+            .and_then(|action| self.action_reason(action.command));
+        self.key_notice = Some(reason.map_or_else(
+            || {
+                format!(
+                    "{ch} does nothing here. Press {} for all actions.",
+                    self.key_hint(Command::Help)
+                )
+            },
+            |reason| format!("{ch}: {reason}."),
         ));
         Update::Redraw
     }

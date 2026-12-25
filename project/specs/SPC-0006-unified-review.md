@@ -40,7 +40,7 @@ margin preserves the offset; explicit `zh` and `zl` scroll one cell. The
 `‹` and `›` markers identify clipped source at either edge. `zw` toggles soft
 wrap, `zn` toggles relative line numbers, `zz` recenters the logical row,
 and `Ctrl-y` / `Ctrl-e` scroll the viewport vertically. The selected line
-keeps its absolute number in relative mode. Wide status bars show the current
+keeps its absolute number in relative mode. A wide message line shows the current
 one-based line and terminal column; `reading.position` controls the indicator.
 
 Wrapped display rows share the original source row identity. Their starting
@@ -109,7 +109,7 @@ where space allows.
 ## Failure paths
 
 When a source line or hunk disappears or has multiple equally good matches,
-the status line reports the fallback to the nearest visible change or file.
+the message line reports the fallback to the nearest visible change or file.
 When refresh fails, the current generation stays on screen and shows the
 failure. Changing worktrees opens a separate review state.
 

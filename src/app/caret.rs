@@ -678,7 +678,13 @@ impl App {
             }
             Pane::Context => {
                 if let Some(source) = &self.auxiliary.context {
-                    let height = usize::from(self.height.saturating_sub(4)).max(1);
+                    let height = usize::from(
+                        self.layout()
+                            .content(Pane::Context)
+                            .height
+                            .saturating_sub(2),
+                    )
+                    .max(1);
                     let first = self
                         .auxiliary
                         .context_line

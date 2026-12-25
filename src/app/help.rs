@@ -450,36 +450,6 @@ impl App {
         }
         actions
     }
-
-    pub(crate) fn reading_hints(&self) -> Vec<(Command, String)> {
-        use super::{Mode, Pane, explore::MajorMode};
-        if !self.settings.keymap.context_hints || self.modal.is_some() {
-            return Vec::new();
-        }
-        let commands = match (self.focus, self.mode, self.explore.mode) {
-            (Pane::Main | Pane::Context, Mode::Visual, _) => [
-                (Command::Directive, "thread"),
-                (Command::VisualYank, "copy"),
-            ],
-            (Pane::Main, _, MajorMode::Review) if !self.review.is_empty() => [
-                (Command::ReviewAcceptHunk, "accept"),
-                (Command::Directive, "thread"),
-            ],
-            (Pane::Main, _, _) => [(Command::FindFiles, "files"), (Command::SwitchMode, "mode")],
-            (Pane::Context, _, _) => [
-                (Command::LanguageDefinition, "definition"),
-                (Command::Close, "back"),
-            ],
-            (Pane::Sidebar | Pane::Drawer, _, _) => {
-                [(Command::Choose, "open"), (Command::Close, "back")]
-            }
-        };
-        commands
-            .into_iter()
-            .filter(|(command, _)| self.command_available(*command))
-            .map(|(command, label)| (command, format!("{} {label}", self.key_hint(command))))
-            .collect()
-    }
 }
 
 impl App {

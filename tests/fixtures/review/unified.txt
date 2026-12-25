@@ -10,5 +10,5 @@ git · Base HEAD (0123456789ab) → current · all
       4    3 │ end
  ▾ beta.bin · untracked [UNTRACKED]
    Base: absent · Current: binary (3 bytes)
-
-NORMAL  Main  ? help                       [Connect agent]
+                              NORMAL  Main [Connect agent]
+[c Comment] [a Accept]      [S Send] [Space Menu] [? Help]

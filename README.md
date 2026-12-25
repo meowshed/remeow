@@ -35,7 +35,8 @@ being prepared.
    +    return Err(ParseError::Invalid);
         ↑ Thread #3 · Agent: added an explicit error and test
  ──────────────────────────────────────────────────────────────
- NORMAL   Iteration 2   LSP ready   [S] Send review
+ 1 new message. [! Open]                      NORMAL  Main:disk
+ [c Comment] [a Accept]      [S Send 1] [Space Menu] [? Help]
 ```
 
 ## Getting started

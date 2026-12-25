@@ -7,6 +7,7 @@ The default Leader is Space. Choose a set with `keymap(keys = "vim")` or `--keys
 ## Both sets
 
 ```text
+!                        message_action
 /                        source_search
 :                        prompt
 ?                        help

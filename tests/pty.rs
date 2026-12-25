@@ -382,7 +382,7 @@ fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
     terminal.expect_visible("Esc back")?;
     terminal.expect_visible("Sidebar")?;
     terminal.send(b"\x17k")?;
-    terminal.expect_visible("NORMAL  Main")?;
+    terminal.expect_hidden("Sidebar")?;
     terminal.send(b"?")?;
     terminal.expect_visible("Keys")?;
     terminal.send(b"\x03\x03")?;
@@ -612,7 +612,7 @@ fn terminal_disconnect_exits_the_shell() -> io::Result<()> {
         .current_dir(&workspace)
         .env("XDG_STATE_HOME", area.path().join("state"));
     let mut terminal = Pty::spawn(&mut command, true)?;
-    terminal.expect(b"\x1b[25;9HMain", 0)?;
+    terminal.expect_visible("NORMAL  Main")?;
     // This fixture has no controlling terminal to deliver SIGHUP.
     drop(terminal.master.take());
     terminal.finish(true)
@@ -715,7 +715,7 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
     command.current_dir(root);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("ORIGINAL_VISIBLE")?;
-    terminal.expect_hidden("FS changed")?;
+    terminal.expect_hidden("changed on disk")?;
 
     let after = terminal.output.len();
     let writer = thread::spawn(move || {
@@ -728,7 +728,7 @@ fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> 
     });
     terminal.send(&b"jk".repeat(128))?;
     writer.join().expect("worktree writer")?;
-    terminal.expect_visible("FS changed")?;
+    terminal.expect_visible("changed on disk")?;
     terminal.expect_visible("ORIGINAL_VISIBLE")?;
     terminal.expect_hidden("RELOADED_ON_DEMAND")?;
     terminal.send(b"r")?;
@@ -963,9 +963,7 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
             },
         )
         .map_err(io::Error::other)?;
-    terminal.expect_visible("!1 failed")?;
-    terminal.expect_visible("FS changed")?;
-    terminal.expect_visible("1 new")?;
+    terminal.expect_visible("Failed: 1 delivery to the agent.")?;
     terminal.send(b":activity\r")?;
     terminal.expect_visible("Workspace activity")?;
     terminal.expect_visible("Delivery · 3 pending · 1 failed")?;
@@ -974,11 +972,12 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     terminal.resize(40, 12)?;
     terminal.expect_visible("Workspace activity")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("!1")?;
+    terminal.expect_visible("Failed: 1")?;
     store
         .acknowledge_message(&access, &failed.delivery_id)
         .map_err(io::Error::other)?;
-    terminal.expect_hidden("!1")?;
+    terminal.expect_hidden("Failed: 1")?;
+    terminal.expect_visible("1 new message.")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -1544,7 +1543,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.send(format!(":directive_reattach {id}\r").as_bytes())?;
     terminal.expect(b"attached", after)?;
     fs::write(root.join("implementation.rs"), "NEW_IMPLEMENTATION\n")?;
-    terminal.expect_visible("FS changed")?;
+    terminal.expect_visible("changed on disk")?;
     terminal.send(b" xr")?;
     terminal.expect_visible("NEW_IMPLEMENTATION")?;
     terminal.send(b"\x03\x03")?;
@@ -1687,7 +1686,7 @@ fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result
         .arg(&source);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"\x1b[?1000h", 0)?;
-    terminal.expect(b"\x1b[25;9HMain", 0)?;
+    terminal.expect_visible("NORMAL  Main")?;
 
     std::fs::write(&source, "settings = config(version = 99)")?;
     let after = terminal.output.len();
@@ -2189,9 +2188,8 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     let mut stale = target.clone();
     stale["instance"] = serde_json::json!("replacement");
     fs::write(&observed, serde_json::to_vec(&stale)?)?;
-    let after = terminal.output.len();
     terminal.send(b":open_agent_terminal\r")?;
-    terminal.expect(b"instance", after)?;
+    terminal.expect_visible("saved agent instance")?;
     assert_eq!(fs::read_to_string(&focused)?, "%27\n");
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
@@ -2572,7 +2570,7 @@ settings = config(
     );
     let after = terminal.output.len();
     terminal.send(b":new_agent\r")?;
-    terminal.expect(b"New agent session", after)?;
+    terminal.expect_visible("New agent session")?;
     terminal.send(b"j\r")?;
     terminal.expect(b"[Launch]", after)?;
     terminal.send(b"\r")?;
@@ -2593,7 +2591,7 @@ settings = config(
 
     let after = terminal.output.len();
     terminal.send(b":new_agent\r")?;
-    terminal.expect(b"New agent session", after)?;
+    terminal.expect_visible("New agent session")?;
     terminal.send(b"jj\r")?;
     terminal.expect(b"[Launch]", after)?;
     terminal.send(b"\r")?;
@@ -2857,7 +2855,7 @@ settings = config(
     terminal.expect_visible("Verify worktree")?;
     assert!(!linked.exists(), "worktree preview created files");
     terminal.send(b"\r")?;
-    terminal.expect(b"New agent session", after)?;
+    terminal.expect_visible("New agent session")?;
     assert_eq!(fixture_git(&linked, &["rev-parse", "HEAD"])?, base);
     assert!(!linked.join("later").exists());
     let after = terminal.output.len();
@@ -3592,9 +3590,8 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     command.current_dir(&root).env("XDG_STATE_HOME", &state);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"REVIEW_NEW_RULE", 0)?;
-    let after = terminal.output.len();
     terminal.send(b"/REVIEW_NEW_RULE\r:accept_section\r")?;
-    terminal.expect(b"eligible", after)?;
+    terminal.expect_visible("eligible")?;
     terminal.send(b"\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -3617,9 +3614,8 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     terminal.send(b":outline\r")?;
     terminal.expect(b"Markdown outline", after)?;
     terminal.send(b"j\r")?;
-    let after = terminal.output.len();
     terminal.send(b":pin_section\r")?;
-    terminal.expect(b"to Context Basket", after)?;
+    terminal.expect_visible("to Context Basket")?;
     let pin = store
         .session("default")
         .map_err(io::Error::other)?
@@ -4015,8 +4011,8 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     fs::create_dir(root.join(".remeow"))?;
     fs::write(root.join(".remeow/config.star"), declaration(r#"["."]"#))?;
     terminal.send(b":reload\r")?;
-    terminal.expect(b"Configuration", 0)?;
-    terminal.expect(b"Executable", 0)?;
+    terminal.expect_visible("Configuration")?;
+    terminal.expect_visible("Executable")?;
     assert!(!log.exists());
     let before = terminal.output.len();
     terminal.send(b"\r")?;
@@ -5474,7 +5470,7 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
     terminal.expect_hidden(&last)?;
     let mut picker_samples = Vec::new();
     if let Some(reader) = &mut concurrent {
-        terminal.expect_visible("FS changed")?;
+        terminal.expect_visible("changed on disk")?;
         reader.send(b"\x1b")?;
         reader.expect_hidden("Workspace symbols")?;
         reader.send(b" /NEVER_MATCH_FIRST")?;
@@ -5689,9 +5685,9 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     status("2 watched workspaces · 2 language servers")?;
 
     fs::write(root.join("one.c"), "one_changed();\n")?;
-    first.expect_visible("FS changed")?;
-    second.expect_visible("FS changed")?;
-    foreign.expect_hidden("FS changed")?;
+    first.expect_visible("changed on disk")?;
+    second.expect_visible("changed on disk")?;
+    foreign.expect_hidden("changed on disk")?;
 
     first.send(b"\x03\x03")?;
     first.finish(true)?;
@@ -6775,7 +6771,7 @@ fn action_results_stay_readable_beside_a_connected_agent() -> io::Result<()> {
     command.current_dir(&root).env("XDG_STATE_HOME", &state);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("source.rs")?;
-    terminal.expect_visible("? help")?;
+    terminal.expect_visible("? Help")?;
     terminal.expect_visible("[Sample] [Threads]")?;
     terminal.expect_hidden(instance)?;
     terminal.send(b"]cjjc")?;

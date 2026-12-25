@@ -55,6 +55,36 @@ no key at all. Every action is in All actions. Keys of windows that are not
 redesigned yet are in the `WINDOWS` list, which only shrinks. `:` stays in the
 classic set while these windows name commands instead of keys.
 
+## Message line
+
+One line below the panes shows one message with at most one button. `!` presses
+it. The first of these is shown:
+
+1. A pending key sequence, or the answer to the last key.
+2. A refresh of the workspace that is still running.
+3. The result of the last action. The next action clears it.
+4. Failed deliveries, with **Check**, and then a configuration error, with
+   **Reload**, and a failed refresh, with **Retry**.
+5. New messages from the agent, with **Open**.
+6. Files that changed on disk, with **Refresh**.
+7. The state of the workspace, the diagnostic under the cursor and protected
+   regions.
+
+Items 4 and 5 come before a result when they are newer than it. Otherwise they
+return when the result is cleared. Changed files join a result without a button,
+because an agent at work changes files all the time. Work in progress ends with `…` and keeps its message.
+Leader `m` lists earlier messages. A message that does not fit loses its end,
+not its button. The mode, the focused pane, the agent and **Threads** use the
+space that is left.
+
+## Action bar
+
+The last line has buttons for the focused pane on the left, and **Send**,
+**Menu** and **Help** on the right. Each button names its key. Send counts the
+comments that were not sent yet. When space is short, the left buttons go first,
+from the right, then Send, then Help. A button whose action does not apply is
+muted, and its key says why. `src/app/message.rs` holds both lines.
+
 ## Terminal cursor
 
 The terminal cursor is on the text position of a focused field, otherwise on

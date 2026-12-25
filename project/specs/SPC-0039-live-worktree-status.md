@@ -88,7 +88,7 @@ receiver delivery or a thread.
 
 The TUI retains the most recent bounded notice per source in its local
 workspace navigation state. A notice remains accessible after another action
-clears the status line. Another notice from the same source replaces it;
+clears the message line. Another notice from the same source replaces it;
 acknowledging a saved notice removes it without changing queue state.
 Bookmarks preserve these notices on a normal exit and restart, independently
 for each named view. Binding-scoped notifications and receipts are stored

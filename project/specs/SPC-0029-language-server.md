@@ -71,7 +71,7 @@ converted to the negotiated encoding. Definitions and symbol results reuse
 source navigation and its jump
 history. Search results retain verified workspace paths and source
 fingerprints. Diagnostics appear as `!` in the current source gutter. A
-focused diagnostic is available in the status line. Reports require the
+focused diagnostic is available in the message line. Reports require the
 server's document version to match an open observation. The rendered source
 must match that observation's contents before the gutter displays a report.
 
