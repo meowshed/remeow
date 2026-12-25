@@ -3,7 +3,7 @@
 Open a specific checkout with `remeow --workspace PATH`; choose a named view
 with `--view NAME`. Space, the default Leader key, opens the menu.
 Enter lists the actions for a line. The keys below with `g`, `]` or `[` belong
-to the Vim set (`remeow --keys vim`). `?` or F1 shows actions
+to the Vim keys, which are the default. `?` or F1 shows actions
 that are available in your current context, including overridden bindings.
 The command prompt starts with `:` and completes named operations. In a popup
 with an action list, F2 focuses its available actions. Use `j/k` or arrows to

@@ -56,7 +56,9 @@ git commit -m 'Initial fixture'
 remeow
 ```
 
-1. The clean workspace shows the pinned base and available actions. Press `?`
+1. ReMeow asks once how you want to work. Press `v` for Vim keys. This tutorial
+   uses them, and arrows work too. `:use_keys classic` changes the answer later.
+   The clean workspace shows the pinned base and available actions. Press `?`
    to see the active bindings. Escape closes help.
 2. Press `Space f`, type `total.rs`, and press Enter. Whole files opens the file
    at a read-only caret. Move with `j`, `k`, `w`, `b`, and `0`.

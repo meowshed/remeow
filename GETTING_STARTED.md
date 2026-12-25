@@ -29,11 +29,12 @@ From a source checkout, use `cargo install --locked --path .` and add
 the checkout's `examples/agents` directory to PATH for the remaining
 steps.
 
-Press `R` to alternate between Explore and Review. In Explore,
-`Space f` finds a file and `Space /` searches its text. Press `p`
-to pin useful context and `c` to start a directive. In Review,
-`]c` and `[c` move between hunks, `a` marks the displayed hunk
-reviewed, and `Leader d v` changes the diff layout.
+ReMeow asks once whether you want Vim or classic keys. The keys below
+belong to the Vim set. Press `Space x` to alternate between whole files and
+the review. `Space f` finds a file and `Space /` searches the text of all
+files. Press `p` to pin useful context and `c` to start a directive. In the
+review, `]c` and `[c` move between hunks, `a` marks the displayed hunk
+reviewed, and `Space b` changes the diff layout.
 
 ## Set up one native OpenCode session
 
