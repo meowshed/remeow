@@ -977,6 +977,9 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
             },
         )
         .map_err(io::Error::other)?;
+    // The result of the message says the same until the next action. It stays
+    // when the count of failed deliveries came before the thread was closed.
+    terminal.send(b"k")?;
     terminal.expect_visible("Failed: 1 delivery to the agent.")?;
     terminal.send(b":messages\r")?;
     terminal.expect_visible("╭Messages")?;
