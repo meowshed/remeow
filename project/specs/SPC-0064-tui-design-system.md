@@ -45,16 +45,16 @@ choose their own border, colors or position.
 `popup::buttons` puts buttons into the bottom border. The main one is first and
 Escape is last. Its label says what Escape does. When they do not fit, the ones
 between go first. `popup::place_at` puts a popup under the row it is about, or
-above it, or in the center. The comment editor uses both. Threads, sending a review, the agent windows,
-the worktree overview, the worktree list, the comparison windows and the search picker use the buttons. Other windows follow. Escape in a window that was opened from **Threads**
+above it, or in the center. The comment editor uses both. Every window made of rows is drawn by
+`window::Window`, which adds the pointer, the clicks and the buttons. Escape in a window that was opened from **Threads**
 returns to the same row there.
 
 ## Leaving a popup
 
 A click on `[×]` or outside the popup does the same as
 Escape. In a filter, the first Escape can finish typing. Closing an editor keeps its draft and
-says so. Only a draft that is open in an external editor asks first. The language server question has no `[×]` and ignores
-clicks outside, because Escape there records a refusal.
+says so. Only a draft that is open in an external editor asks first. Escape never answers a question about
+starting a program: the language server question comes back in the next run.
 
 ## Keys
 

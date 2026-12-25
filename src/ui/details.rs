@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Lists that show more about the selected row below it.
+//! Lists and texts about the code and its comments.
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
+    text::Line,
 };
 
 use super::{
@@ -14,7 +15,7 @@ use super::{
     window::{Button, CLOSE, PLAIN, Window, enter, letter, seconds_ago},
 };
 use crate::{
-    app::{App, HitMap, activity, source_search},
+    app::{App, HitMap, activity, directives, layout::wrap_cells, markdown, source_search},
     config::{Command, invocation::Argument},
     vcs::display_text,
 };
@@ -263,5 +264,219 @@ pub(super) fn draw_discard(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &
         letter("d", "Discard", 'd'),
         ("Esc", "Keep editing", KeyCode::Esc, PLAIN),
     ];
+    window.draw(frame, &buttons, area, hits);
+}
+
+/// The headings of a document, or the links at the caret.
+pub(super) fn draw_outline(
+    frame: &mut Frame<'_>,
+    app: &App,
+    picker: &markdown::Picker,
+    area: Rect,
+    hits: &mut HitMap,
+) -> Option<Position> {
+    let title = if picker.outline { "Outline" } else { "Links" };
+    let mut window = Window::new(app, area, title, popup::MEDIUM);
+    let path = display_text(&app.markdown_path().unwrap_or_default());
+    window.row(&super::conversations::fit_place(
+        &path,
+        usize::from(window.columns),
+    ));
+    window.space();
+    if picker.rows.is_empty() {
+        window.row("This document has no headings.");
+        return window.draw(frame, &[CLOSE], area, hits);
+    }
+    let width = usize::from(window.columns).saturating_sub(12);
+    let rows: Vec<_> = picker
+        .rows
+        .iter()
+        .map(|choice| match choice {
+            markdown::Choice::Heading(heading) => {
+                let text = format!(
+                    "{}{}",
+                    "  ".repeat(heading.level.saturating_sub(1)),
+                    display_text(&heading.title)
+                );
+                let text = super::conversations::fit(&text, width);
+                let gap = width.saturating_sub(Line::raw(text.as_str()).width());
+                format!("{text}{} line {}", " ".repeat(gap), heading.line + 1)
+            }
+            markdown::Choice::Link(link) => format!(
+                "{} · {}",
+                display_text(&link.title),
+                display_text(&link.destination)
+            ),
+        })
+        .collect();
+    let room = window.room(0);
+    window.list(&rows, picker.selected, room, Command::Choose);
+    window.draw(frame, &[enter("Go to"), CLOSE], area, hits)
+}
+
+/// What the language server says about the name at the caret.
+pub(super) fn draw_symbol(
+    frame: &mut Frame<'_>,
+    app: &App,
+    text: &str,
+    offset: usize,
+    area: Rect,
+    hits: &mut HitMap,
+) {
+    let mut window = Window::new(app, area, "About this name", popup::MEDIUM);
+    let columns = window.columns;
+    let rows: Vec<_> = text
+        .lines()
+        .skip(offset)
+        .flat_map(|line| wrap_cells(&display_text(line), columns))
+        .collect();
+    let room = window.room(0);
+    let more = rows.len() > room;
+    window
+        .rows
+        .extend(rows.into_iter().take(room).map(Line::raw));
+    let mut buttons = Vec::new();
+    if more {
+        buttons.push(letter("j", "More", 'j'));
+    }
+    if offset > 0 {
+        buttons.push(letter("k", "Up", 'k'));
+    }
+    buttons.push(CLOSE);
+    window.draw(frame, &buttons, area, hits);
+}
+
+/// Several comments belong to the same lines.
+pub(super) fn draw_comments(
+    frame: &mut Frame<'_>,
+    app: &App,
+    selected: usize,
+    matching: Option<&directives::Capture>,
+    area: Rect,
+    hits: &mut HitMap,
+) -> Option<Position> {
+    let mut window = Window::new(app, area, "Comments on these lines", popup::MEDIUM);
+    let entries: Vec<_> = app
+        .directive_entries(matching.map(|capture| &capture.location))
+        .collect();
+    if entries.is_empty() {
+        window.row("There are no comments.");
+    }
+    let room = window.room(0);
+    let first = (selected + 1).saturating_sub(room);
+    for (index, entry) in entries.iter().enumerate().skip(first).take(room) {
+        let directive = &entry.saved.directive;
+        window.click(Command::Directive, Argument::Text(directive.id.clone()));
+        let pointer = if index == selected { ">" } else { " " };
+        let text = directive.instruction.lines().next().unwrap_or_default();
+        window.row(&format!(
+            "{pointer} {:<16} {}",
+            display_text(&entry.location().place()),
+            display_text(text)
+        ));
+    }
+    let mut buttons = Vec::new();
+    if !entries.is_empty() {
+        buttons.extend([
+            enter("Edit"),
+            letter("d", "Done", 'd'),
+            letter("h", "History", 'h'),
+        ]);
+    }
+    if matching.is_some() {
+        buttons.push(letter("n", "New comment", 'n'));
+    }
+    buttons.push(CLOSE);
+    window.draw(frame, &buttons, area, hits)
+}
+
+/// The messages of a comment, and where its code may be now.
+pub(super) fn draw_history(
+    frame: &mut Frame<'_>,
+    app: &App,
+    history: &directives::History,
+    (offset, candidate): (usize, usize),
+    area: Rect,
+    hits: &mut HitMap,
+) {
+    let mut window = Window::new(app, area, "Comment history", popup::MEDIUM);
+    let columns = window.columns;
+    let id = history.thread.directive_id.as_deref().unwrap_or_default();
+    let place = app
+        .directives
+        .entries
+        .iter()
+        .find(|entry| entry.saved.directive.id == id)
+        .and_then(|entry| entry.attached.as_ref());
+    if let Some(place) = place {
+        window.row(&display_text(&place.place()));
+    } else if let Some(anchor) = &history.thread.confirmed_anchor {
+        window.prose(&format!(
+            "The code changed. The comment was at {}.",
+            display_text(&anchor.location.place())
+        ));
+        if let Some(proposed) = history.candidates.get(candidate) {
+            window.row(&format!(
+                "Possible place {} of {}: {}:{}",
+                candidate + 1,
+                history.candidates.len(),
+                display_text(&proposed.path.display().to_string()),
+                if proposed.range.start == proposed.range.end {
+                    proposed.range.start.to_string()
+                } else {
+                    format!("{}–{}", proposed.range.start, proposed.range.end)
+                },
+            ));
+            window.row(&format!("Why: {}", proposed.reason));
+            window.space();
+            let half = usize::from(columns.saturating_sub(3)) / 2;
+            let before = anchor.location.excerpt.as_deref().unwrap_or_default();
+            let left = std::iter::once("Before").chain(before.lines());
+            let right = std::iter::once("Now").chain(proposed.context.lines());
+            let count = left.clone().count().max(right.clone().count()).min(6);
+            let left = left.chain(std::iter::repeat(""));
+            let right = right.chain(std::iter::repeat(""));
+            for (old, new) in left.zip(right).take(count) {
+                let old = super::conversations::fit(&display_text(old), half);
+                let gap = half.saturating_sub(Line::raw(old.as_str()).width());
+                window.row(&format!("{old}{} │ {}", " ".repeat(gap), display_text(new)));
+            }
+        }
+    }
+    window.space();
+    let messages: Vec<_> = history
+        .messages
+        .iter()
+        .flat_map(|message| {
+            let author = if message.agent_binding_id.is_some() {
+                "Agent"
+            } else {
+                "You"
+            };
+            std::iter::once(author.to_owned()).chain(
+                message
+                    .body
+                    .lines()
+                    .map(|line| format!("  {}", display_text(line))),
+            )
+        })
+        .skip(offset)
+        .collect();
+    let room = window.room(0);
+    let more = messages.len() > room;
+    for row in messages.iter().take(room) {
+        window.row(row);
+    }
+    let mut buttons = vec![enter("Open thread")];
+    if history.candidates.len() > 1 {
+        buttons.push(("Tab", "Next place", KeyCode::Tab, PLAIN));
+    }
+    if app.command_available(Command::DirectiveReattach) {
+        buttons.push(letter("m", "Move here", 'm'));
+    }
+    if more {
+        buttons.push(letter("j", "More", 'j'));
+    }
+    buttons.push(CLOSE);
     window.draw(frame, &buttons, area, hits);
 }

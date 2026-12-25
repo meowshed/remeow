@@ -803,7 +803,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.send(b":agent_connect\r")?;
     terminal.expect_visible("Read a target file")?;
     terminal.send(b"\r")?;
-    terminal.expect(b"Target", 0)?;
+    terminal.expect_visible("Target file:")?;
     terminal.send(format!("{}\r", area.join("MAIN_AGENT.json").display()).as_bytes())?;
     terminal.expect_visible("Connect this agent?")?;
     let after = terminal.output.len();
@@ -817,7 +817,7 @@ fn agent_binding_connects_from_worktree_picker_and_survives_restart() -> io::Res
     terminal.send(b"u")?;
     terminal.expect_visible("Read a target file")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Target JSON")?;
+    terminal.expect_visible("Target file:")?;
     terminal.send(format!("{}\r", area.join("SECOND_REVIEWER.json").display()).as_bytes())?;
     terminal.expect_visible("Connect this agent?")?;
     let after = terminal.output.len();
@@ -1540,9 +1540,8 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.expect(b"[accepted]", 0)?;
     terminal.send(b":directives\r")?;
     terminal.expect_visible("Code changed: Not sent: CHECK_DIRECTIVE")?;
-    let after = terminal.output.len();
     terminal.send(format!("q:directive_thread {id}\r").as_bytes())?;
-    terminal.expect(b"Reviewer", after)?;
+    terminal.expect_visible("Comment history")?;
     terminal.send(b"q:directives\r")?;
     terminal.expect_visible("CHECK_DIRECTIVE")?;
     terminal.send(b"jd")?;
@@ -2323,7 +2322,7 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
 }
 
 #[test]
-fn popup_action_focus_works_with_keyboard_and_compact_terminal() -> io::Result<()> {
+fn popups_work_with_the_keyboard_in_a_compact_terminal() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");
     let state = area.path().join("state");
@@ -3660,9 +3659,8 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
 
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("Whole files")?;
-    let after = terminal.output.len();
     terminal.send(b":outline\r")?;
-    terminal.expect(b"Markdown outline", after)?;
+    terminal.expect_visible("Outline")?;
     terminal.send(b"j\r")?;
     terminal.send(b":pin_section\r")?;
     terminal.expect_visible("Pinned. It goes with")?;
@@ -3735,9 +3733,8 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     terminal.expect_visible("AGENT_REVISED_CONTRACT")?;
     let checkpoint = after + position(&terminal.output[after..], b"Checkpoint").unwrap();
     assert!(position(&terminal.output[checkpoint..], b"OTHER_NEW_RULE").is_none());
-    let after = terminal.output.len();
     terminal.send(format!(":directive_thread {id}\r").as_bytes())?;
-    terminal.expect(b"boundaries", after)?;
+    terminal.expect_visible("New text between the same lines")?;
     terminal.send(b"\x1bt")?;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -4068,7 +4065,7 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
     fs::write(root.join(".remeow/config.star"), declaration(r#"["."]"#))?;
     terminal.send(b":reload\r")?;
     terminal.expect_visible("Configuration")?;
-    terminal.expect_visible("Executable")?;
+    terminal.expect_visible("Program    ")?;
     assert!(!log.exists());
     let before = terminal.output.len();
     terminal.send(b"\r")?;
@@ -4154,7 +4151,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("Public interface")?;
-    terminal.expect(b"Executable", 0)?;
+    terminal.expect_visible("Program    ")?;
     let before = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"ready", before)?;
@@ -4713,20 +4710,20 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":save_workspace Alpha\r")?;
-    terminal.expect_visible("Workspace saved")?;
+    terminal.expect_visible("Layout saved")?;
     terminal.send(b":worktree missing-topic\r")?;
     terminal.expect_workspace_ready("MISSING_WORKTREE_CONTENT")?;
     terminal.send(b":worktree linked-topic\r")?;
     terminal.expect_workspace_ready("LINKED_WORKTREE_CONTENT")?;
     terminal.expect_visible("SAVED_AGENT")?;
     terminal.send(b":save_workspace Beta\r")?;
-    terminal.expect_visible("Workspace saved · Beta")?;
+    terminal.expect_visible("Layout saved · Beta")?;
     terminal.send(format!(":workspace_attach {}\r", separate.display()).as_bytes())?;
     terminal.expect_visible("SEPARATE_WORKTREE_CONTENT")?;
     terminal.send(format!(":workspace_attach {}\r", root.display()).as_bytes())?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":workspace_tree\r")?;
-    terminal.expect_visible("Workspace tree · Beta")?;
+    terminal.expect_visible("Layout · Beta")?;
     terminal.expect_visible("* main")?;
     terminal.expect_visible("separate-project")?;
     terminal.send(b"k\r")?;
@@ -4741,28 +4738,28 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     let mut resumed = Pty::spawn(&mut command, false)?;
     resumed.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     resumed.send(b":workspace_sessions\r")?;
-    resumed.expect_visible("Saved workspaces")?;
+    resumed.expect_visible("Saved layouts")?;
     resumed.expect_visible("Beta")?;
     resumed.expect_visible("Alpha")?;
     resumed.send(b"\r")?;
-    resumed.expect_visible("Workspace tree · Beta")?;
+    resumed.expect_visible("Layout · Beta")?;
     resumed.expect_visible("+ ")?;
     resumed.expect_visible("separate-project")?;
     resumed.send(b"\x1b")?;
-    resumed.expect_hidden("Workspace tree · Beta")?;
+    resumed.expect_hidden("Layout · Beta")?;
     resumed.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     resumed.send(b":resume_workspace Alpha\r")?;
     resumed.expect_visible("LINKED_WORKTREE_CONTENT")?;
     resumed.expect_visible("SAVED_AGENT")?;
     resumed.send(b":workspace_tree\r")?;
-    resumed.expect_visible("Workspace tree · Alpha")?;
+    resumed.expect_visible("Layout · Alpha")?;
     resumed.expect_visible("unavailable · missing-topic")?;
     resumed.expect_visible("* linked-topic")?;
     resumed.expect_hidden("separate-project")?;
     let before_resize = resumed.output.len();
     resumed.resize(48, 14)?;
     resumed.expect(b"missing-topic", before_resize)?;
-    resumed.expect_visible("Workspace tree · Alpha")?;
+    resumed.expect_visible("Layout · Alpha")?;
     resumed.expect_visible("missing-topic")?;
     assert_eq!(
         store.active_agent("default").map_err(io::Error::other)?,
@@ -4771,7 +4768,7 @@ fn saved_workspace_sessions_restore_independent_layouts_and_missing_rows() -> io
     let before_close = resumed.output.len();
     resumed.send(b"\x1b")?;
     resumed.expect(b"LINKED_WORKTREE_CONTENT", before_close)?;
-    resumed.expect_hidden("Workspace tree · Alpha")?;
+    resumed.expect_hidden("Layout · Alpha")?;
     resumed.send(b":")?;
     resumed.expect_visible("Tab complete")?;
     resumed.send(b"thread general\r")?;
@@ -4994,7 +4991,7 @@ def render(data, context):
     terminal.expect_hidden("Status needs_attention")?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":workspace_tree\r")?;
-    terminal.expect_visible("Workspace tree")?;
+    terminal.expect_visible("Layout")?;
     terminal.expect_visible("1 need attention")?;
     // The native watcher can lose the exact count after observing the file change.
     terminal.expect_visible_any(&[
@@ -5021,7 +5018,7 @@ def render(data, context):
     terminal.expect_visible_any(&["unknown · +1 files", "unknown · files changed"])?;
     terminal.expect_hidden("stale working")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Workspace tree")?;
+    terminal.expect_hidden("Layout")?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":dashboard_profile attention\r")?;
     terminal.expect_visible("Needs attention")?;
@@ -5560,7 +5557,7 @@ fn release_probe_measures_review_cursor_picker_and_checkpoints() -> io::Result<(
         reader.expect_screen_for("benchmark_000_000", true, Duration::from_secs(45))?;
         reader.send(b":open load.c\r")?;
         reader.expect_visible("void load")?;
-        reader.expect_visible("Executable")?;
+        reader.expect_visible("Program    ")?;
         reader.send(b"\r")?;
         reader.expect_visible("LSP ready")?;
         reader.send(b" shold")?;
@@ -5753,7 +5750,7 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     first.expect_workspace_ready("No changed files")?;
     first.send(b":open one.c\r")?;
     first.expect_visible("one_source")?;
-    first.expect_visible("Executable")?;
+    first.expect_visible("Program    ")?;
     first.send(b"\r")?;
     first.expect_visible("LSP ready")?;
 
@@ -5815,7 +5812,7 @@ fn shared_daemon_keeps_two_readers_and_one_language_server_for_a_worktree() -> i
     foreign.expect_hidden("SHARED_REVIEW_DIRECTIVE")?;
     foreign.send(b"q:open one.c\r")?;
     foreign.expect_visible("one_source")?;
-    foreign.expect_visible("Executable")?;
+    foreign.expect_visible("Program    ")?;
     foreign.send(b"\r")?;
     foreign.expect_visible("LSP ready")?;
     status("2 watched workspaces · 2 language servers")?;
@@ -6395,7 +6392,7 @@ fn semantic_tokens_color_only_current_source_through_shared_daemon() -> io::Resu
         .arg("--config")
         .arg(&config);
     let mut terminal = Pty::spawn_with_color(&mut command, false, Some("truecolor"))?;
-    terminal.expect_visible("Executable")?;
+    terminal.expect_visible("Program    ")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LSP ready")?;
     terminal.send(b":open source.c\r")?;
@@ -6535,7 +6532,7 @@ fn yarn_hierarchy_explores_calls_with_preview_history_and_quickfix() -> io::Resu
     terminal.expect_visible("No changed files")?;
     terminal.send(b":open source.c\r")?;
     terminal.expect_visible("first();")?;
-    terminal.expect_visible("Executable")?;
+    terminal.expect_visible("Program    ")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LSP ready")?;
     terminal.send(b":hierarchy_callers\r")?;
@@ -6616,12 +6613,12 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     let mut first = open("first-choices")?;
     first.expect_workspace_ready("No changed files")?;
     first.send(b":open one.c\r")?;
-    first.expect_visible("Server c-server")?;
+    first.expect_visible("Server     c-server")?;
     assert!(!c_log.exists());
-    first.send(b"\x1b")?;
-    first.expect_visible("Language server declined")?;
+    first.send(b"n")?;
+    first.expect_visible("does not start here")?;
     first.send(b":open lib.rs\r")?;
-    first.expect_visible("Server rust-server")?;
+    first.expect_visible("Server     rust-server")?;
     assert!(!rust_log.exists());
     first.send(b"\r")?;
     first.expect_visible("LSP ready")?;
@@ -6644,7 +6641,7 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     second.send(b":open two.c\r")?;
     second.expect_visible("two_source")?;
     second.send(b":lsp_start\r")?;
-    second.expect_visible("Server c-server")?;
+    second.expect_visible("Server     c-server")?;
     second.send(b"\r")?;
     second.expect_visible("LSP ready · c-server")?;
     assert!(c_log.exists());
@@ -6658,9 +6655,19 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
     let mut third = open("changed-profile")?;
     third.expect_workspace_ready("No changed files")?;
     third.send(b":open one.c\r")?;
-    third.expect_visible("Server c-server")?;
+    third.expect_visible("Server     c-server")?;
     third.send(b"\x1b")?;
-    third.expect_visible("Language server declined")?;
+    third.expect_visible("Not started.")?;
+    // The question comes back when it is asked for, and not by itself.
+    third.send(b":open two.c\r")?;
+    third.expect_visible("two_source")?;
+    third.send(b":open one.c\r")?;
+    third.expect_visible("one_source")?;
+    third.expect_hidden("Start language server")?;
+    third.send(b":lsp_start\r")?;
+    third.expect_visible("Server     c-server")?;
+    third.send(b"n")?;
+    third.expect_visible("does not start here")?;
     third.send(b"\x03\x03")?;
     third.finish(true)?;
     third.restored()
@@ -6710,7 +6717,7 @@ fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()>
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("No changed files")?;
     terminal.send(b":open source.c\r")?;
-    terminal.expect_visible("Executable")?;
+    terminal.expect_visible("Program    ")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LSP ready")?;
     terminal.send(b":lsp_declaration\r")?;

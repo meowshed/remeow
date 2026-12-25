@@ -14,9 +14,6 @@ use crate::{
 
 impl App {
     pub(crate) fn command_available(&self, command: Command) -> bool {
-        if command == Command::PopupActions {
-            return self.modal.is_some() && !self.popup_actions().is_empty();
-        }
         if let Some(available) = self.hierarchy_available(command) {
             return available;
         }
@@ -414,10 +411,6 @@ impl App {
         if self.modal.is_none() && action.command != Command::MessageAction {
             self.clear_results();
         }
-        if action.command != Command::PopupActions && self.action_available(&action) {
-            self.popup_focus = None;
-            self.popup_menu = None;
-        }
         let count = self.carets.count.take();
         if self.action_available(&action)
             && let Some(update) = self.caret_action(action.command, count)
@@ -495,9 +488,6 @@ impl App {
             return Update::Unchanged;
         }
         let command = action.command;
-        if command == Command::PopupActions {
-            return self.toggle_popup_actions();
-        }
         if command == Command::Quit {
             if matches!(self.modal, Some(Modal::Help(_)))
                 && let Some(Modal::Help(help)) = self.modal.take()
@@ -654,7 +644,7 @@ impl App {
         if matches!(self.modal, Some(Modal::LanguagePreview { .. }))
             && matches!(command, Command::Cancel | Command::Close)
         {
-            return self.remember_language(false);
+            return self.postpone_language();
         }
         if self.modal.is_some()
             && matches!(command, Command::Cancel | Command::Close | Command::Help)
