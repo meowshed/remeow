@@ -11,7 +11,7 @@ use std::{
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{App, watch};
+use super::{App, needs, watch};
 use crate::{
     config::Command,
     domain::Ticket,
@@ -20,6 +20,8 @@ use crate::{
 };
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// The other worktrees are read less often.
+const WORKTREES_INTERVAL: Duration = Duration::from_secs(6);
 
 #[derive(Default)]
 pub(crate) struct LiveStatus {
@@ -27,6 +29,9 @@ pub(crate) struct LiveStatus {
     next_poll: Option<Instant>,
     entries: Vec<Entry>,
     pub dashboard_dirty: bool,
+    /// Every worktree of this repository, attached or not.
+    pub worktrees: Vec<needs::Worktree>,
+    worktrees_due: Option<Instant>,
 }
 
 struct Entry {
@@ -40,9 +45,10 @@ struct Entry {
 
 pub(crate) struct Job {
     targets: Vec<(Workspace, Option<Arc<watch::Monitor>>)>,
+    worktrees: Option<(Vec<PathBuf>, Workspace, Vec<needs::Worktree>)>,
 }
 
-pub(crate) struct ResultView(Vec<Reading>);
+pub(crate) struct ResultView(Vec<Reading>, Option<Vec<needs::Worktree>>);
 
 struct Reading {
     workspace: Workspace,
@@ -95,7 +101,10 @@ impl Job {
                 observed_at: unix_now(),
             });
         }
-        Ok(ResultView(results))
+        let worktrees = self
+            .worktrees
+            .map(|(roots, active, known)| needs::read(roots, &active, &known));
+        Ok(ResultView(results, worktrees))
     }
 }
 
@@ -203,7 +212,30 @@ impl App {
                     (workspace, monitor)
                 }),
         );
-        Some(Job { targets })
+        let seen = |root: &PathBuf| {
+            self.live_status
+                .worktrees
+                .iter()
+                .any(|entry| &entry.workspace.root == root)
+        };
+        let due =
+            self.live_status.worktrees_due.is_none_or(|due| due <= now) || !seen(&active.root);
+        let worktrees = due.then(|| {
+            let mut roots: Vec<_> = view
+                .worktrees
+                .iter()
+                .filter(|entry| entry.available)
+                .map(|entry| entry.root.clone())
+                .collect();
+            if !roots.contains(&active.root) {
+                roots.insert(0, active.root.clone());
+            }
+            (roots, active.clone(), self.live_status.worktrees.clone())
+        });
+        if due {
+            self.live_status.worktrees_due = Some(now + WORKTREES_INTERVAL);
+        }
+        Some(Job { targets, worktrees })
     }
 
     pub(crate) fn live_status_finished(
@@ -215,7 +247,7 @@ impl App {
             return false;
         }
         self.live_status.ticket = None;
-        let Ok(ResultView(readings)) = outcome else {
+        let Ok(ResultView(readings, worktrees)) = outcome else {
             return false;
         };
         let attached = self.sessions.attached_workspaces();
@@ -230,7 +262,23 @@ impl App {
             .into_iter()
             .map(|entry| (identity(&entry.workspace), entry))
             .collect::<HashMap<_, _>>();
-        let mut changed = false;
+        let before = self.live_status.worktrees.clone();
+        if let Some(worktrees) = worktrees {
+            self.live_status.worktrees = worktrees;
+        }
+        // The attached ones were read just now.
+        for reading in &readings {
+            if let Some(inbox) = &reading.inbox
+                && let Some(entry) = self
+                    .live_status
+                    .worktrees
+                    .iter_mut()
+                    .find(|entry| entry.workspace == reading.workspace)
+            {
+                entry.overview.inbox = inbox.clone();
+            }
+        }
+        let mut changed = before != self.live_status.worktrees;
         for reading in readings {
             if &reading.workspace != active && !attached.contains(&reading.workspace) {
                 continue;
@@ -277,6 +325,12 @@ impl App {
 }
 
 impl LiveStatus {
+    /// Read every worktree at the next chance.
+    pub(super) fn look_at_worktrees(&mut self) {
+        self.next_poll = None;
+        self.worktrees_due = None;
+    }
+
     fn entry(&self, workspace: &Workspace) -> Option<&Entry> {
         self.entries
             .iter()

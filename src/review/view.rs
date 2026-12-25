@@ -666,6 +666,22 @@ impl ReviewView {
         count
     }
 
+    pub(crate) fn awaits_review(&self, index: usize) -> bool {
+        let marks = &self.marks[index];
+        match &self.risk_filter {
+            Some(filter) => filter.rows.get(&index).is_some_and(|hunks| {
+                if marks.hunks.is_empty() {
+                    !marks.file.accepted
+                } else {
+                    hunks
+                        .iter()
+                        .any(|&hunk| marks.hunks.get(hunk).is_some_and(|mark| !mark.accepted))
+                }
+            }),
+            None => !marks.accepted(),
+        }
+    }
+
     pub(crate) fn unreviewed_file(&self, backwards: bool) -> Option<usize> {
         let order = self
             .risk_filter
@@ -676,21 +692,7 @@ impl ReviewView {
         let current = candidates
             .iter()
             .position(|index| *index == self.cursor.file)?;
-        let pending = |&index: &usize| {
-            let marks = &self.marks[index];
-            match &self.risk_filter {
-                Some(filter) => filter.rows.get(&index).is_some_and(|hunks| {
-                    if marks.hunks.is_empty() {
-                        !marks.file.accepted
-                    } else {
-                        hunks
-                            .iter()
-                            .any(|&hunk| marks.hunks.get(hunk).is_some_and(|mark| !mark.accepted))
-                    }
-                }),
-                None => !marks.accepted(),
-            }
-        };
+        let pending = |index: &usize| self.awaits_review(*index);
         if backwards {
             candidates[..current].iter().rev().copied().find(pending)
         } else {

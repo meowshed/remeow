@@ -197,6 +197,9 @@ impl App {
         if let Some(available) = self.directive_available(command) {
             return available;
         }
+        if let Some(available) = self.needs_available(command) {
+            return available;
+        }
         if let Some(available) = self.binding_available(command) {
             return available;
         }
@@ -740,6 +743,10 @@ impl App {
             return update;
         }
         if let Some(update) = self.directive_action(&action) {
+            return update;
+        }
+        if let Some(update) = self.needs_action(&action) {
+            self.hits = HitMap::default();
             return update;
         }
         if let Some(update) = self.binding_action(&action) {

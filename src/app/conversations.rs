@@ -593,6 +593,19 @@ impl App {
         Update::ConversationRefresh
     }
 
+    /// The list for a worktree that waits. Without a reply it shows everything.
+    pub(super) fn show_waiting_threads(&mut self, replied: bool) -> Update {
+        self.chat.scope = ListScope::All;
+        self.chat.filter = if replied {
+            ThreadFilter::NeedsYou
+        } else {
+            ThreadFilter::All
+        };
+        self.chat.notice = None;
+        self.chat.back = None;
+        self.show_list(None)
+    }
+
     /// Escape in a window that the list opened goes back to the list.
     pub(super) fn return_to_threads(&mut self) -> Option<Update> {
         let (scope, filter, row) = self.chat.back.take()?;

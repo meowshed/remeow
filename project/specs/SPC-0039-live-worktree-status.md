@@ -18,6 +18,19 @@ widget opens Threads for unread replies or Agent Status for an active
 attention request. Agent Status offers the configured terminal focus command.
 `:open_agent_terminal` uses that command directly for the current agent.
 
+## Worktrees that need the reviewer
+
+Leader `n`, `:needs_you` or a click on **Needs you** in the top line lists the
+worktrees of the repository, whether they were opened before or not. Each row has
+the worktree, its agent, its state, the unread replies and the open comments that
+are not sent. A failed delivery comes first, then a reply, then an agent that asks
+for something. The top line counts these worktrees and says nothing when there are
+none.
+
+Move with `j/k` or arrows. Enter or a click opens the worktree and then the sent
+review that failed, the threads that wait, the agent window or the next unreviewed
+file. ReMeow reads at most 40 worktrees, about every six seconds.
+
 ## Behaviour
 
 - ReMeow samples local state on a background worker every two to three

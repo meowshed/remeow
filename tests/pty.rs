@@ -5013,6 +5013,87 @@ def render(data, context):
 }
 
 #[test]
+fn needs_you_finds_a_reply_in_a_worktree_that_was_never_opened() -> io::Result<()> {
+    use remeow::store::{GENERAL_THREAD, MessageDraft};
+
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = root.with_file_name("other-topic");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "ORIGINAL_SOURCE\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "needs fixture"])?;
+    fixture_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "other-topic",
+            linked.to_str().unwrap(),
+        ],
+    )?;
+    fs::write(root.join("source"), "PRIMARY_WORKTREE_CONTENT\n")?;
+    fs::write(linked.join("source"), "LINKED_WORKTREE_CONTENT\n")?;
+
+    let workspace = GitBackend.discover(&linked)?.expect("linked workspace");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    store
+        .open_session("default", &GitBackend.resolve_base(&workspace, "HEAD")?)
+        .map_err(io::Error::other)?;
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "version": 1, "adapter": "fixture", "provider": "tmux", "instance": "first",
+        "label": "OTHER_AGENT", "workspace": linked,
+        "target": {"id": "other-agent", "kind": "pane", "fields": {"pane": "%27"}}
+    }))?;
+    let observed = remeow::agent::Observation::read(bytes.as_slice()).map_err(io::Error::other)?;
+    let binding = store
+        .connect_agent("default", &observed)
+        .map_err(io::Error::other)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b" n")?;
+    terminal.expect_visible("Needs you")?;
+    terminal.expect_visible("repo (here)")?;
+    terminal.expect_visible("No agent")?;
+    terminal.expect_visible("OTHER_AGENT")?;
+    terminal.expect_hidden("Replied")?;
+    terminal.expect_hidden("[Needs you 1]")?;
+
+    store
+        .post_agent_message(
+            "default",
+            binding.id,
+            &observed,
+            GENERAL_THREAD,
+            &MessageDraft {
+                body: "A reply nobody has seen".into(),
+                reply_to: None,
+                delivery_id: None,
+            },
+        )
+        .map_err(io::Error::other)?;
+    terminal.expect_screen_for("[Needs you 1]", true, WORKSPACE_READY_WAIT)?;
+    terminal.expect_visible("Replied")?;
+    // The worktree that waits comes first, so Enter opens it.
+    terminal.send(b"\r")?;
+    terminal.expect_screen_for("Threads", true, WORKSPACE_READY_WAIT)?;
+    terminal.expect_visible("LINKED_WORKTREE_CONTENT")?;
+    terminal.expect_visible("Main thread")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("A reply nobody has seen")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn checks_keep_git_commits_distinct_from_working_files_and_local_evidence() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");

@@ -24,7 +24,9 @@ mod threads;
 mod tracker;
 mod workspace_sessions;
 pub use artifacts::{Artifact, ArtifactInput, ArtifactMedia, ArtifactSource};
-pub(crate) use conversations::WorkspaceInbox;
+#[cfg(test)]
+pub(crate) use conversations::ObservedActivity;
+pub(crate) use conversations::{WorkspaceInbox, WorktreeOverview};
 pub(crate) use workspace_sessions::WorkspaceSessionEntry;
 
 use std::{

@@ -66,7 +66,7 @@ Space j                  review_next_hunk
 Space k                  review_previous_hunk
 Space l                  visual
 Space m                  activity
-Space n                  dashboard
+Space n                  needs_you
 Space o                  mouse_toggle
 Space p                  basket
 Space q                  quit

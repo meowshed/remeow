@@ -434,6 +434,81 @@ fn workspace_tree_groups_toggle_through_pointer_actions_at_compact_width() {
 }
 
 #[test]
+fn needs_you_puts_the_urgent_worktrees_first_and_opens_them_by_mouse() {
+    use super::needs::{Need, Worktree};
+    use crate::store::{Activity, ObservedActivity, WorkspaceInbox, WorktreeOverview};
+
+    let mut app = review_app();
+    let here = app
+        .repository
+        .as_ref()
+        .unwrap()
+        .comparison
+        .workspace
+        .clone();
+    let entry = |root: &str, unread, failed, activity: Option<(Activity, bool)>| {
+        let mut workspace = here.clone();
+        workspace.root = PathBuf::from(root);
+        Worktree {
+            workspace,
+            overview: WorktreeOverview {
+                inbox: WorkspaceInbox {
+                    unread,
+                    failed,
+                    binding: activity.is_some().then_some(1),
+                    activity: activity.map(|(state, stale)| ObservedActivity {
+                        state,
+                        observed_at: 0,
+                        expires_at: 0,
+                        stale,
+                        detail: None,
+                    }),
+                    ..WorkspaceInbox::default()
+                },
+                ..WorktreeOverview::default()
+            },
+        }
+    };
+    app.live_status.worktrees = vec![
+        entry("/demo", 0, 0, None),
+        entry("/works", 0, 0, Some((Activity::Working, false))),
+        entry("/quiet", 0, 0, Some((Activity::NeedsAttention, true))),
+        entry("/asks", 0, 0, Some((Activity::NeedsAttention, false))),
+        entry("/demo/other tree", 1, 0, Some((Activity::Working, false))),
+        entry("/failed", 1, 1, Some((Activity::Idle, false))),
+    ];
+    let needs: Vec<_> = app.needs_rows().iter().map(|entry| entry.need()).collect();
+    assert_eq!(
+        needs,
+        [
+            Need::Failed,
+            Need::Replied,
+            Need::Asks,
+            Need::Working,
+            Need::Unknown,
+            Need::NoAgent,
+        ]
+    );
+    assert!(render(&mut app).contains("[Needs you 3]"));
+    press(&mut app, ' ');
+    press(&mut app, 'n');
+    assert_eq!(
+        click_dialog_row(&mut app, "other tree"),
+        Update::Repository(RepositoryRequest::Worktree(2)),
+    );
+    // It could not be opened, so a later visit starts normally.
+    app.scanned(Err(std::io::Error::other("gone")));
+    assert_eq!(app.needs_next, None);
+
+    // At a file that waits for review nothing moves.
+    let before = app.review.cursor();
+    named(&mut app, "needs_you");
+    click_dialog_row(&mut app, "demo (here)");
+    assert!(app.modal.is_none());
+    assert_eq!(app.review.cursor(), before);
+}
+
+#[test]
 fn worktree_search_keeps_the_original_number_for_pointer_actions() {
     let mut app = review_app();
     app.repository.as_mut().unwrap().worktrees[1].branch = Some("refs/heads/another-topic".into());

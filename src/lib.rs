@@ -676,6 +676,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if !changed {
                             app.continue_task();
                             app.continue_send();
+                            continue_need(&mut app, &mut runtime);
                         }
                         if let Some(request) = app.expire_review_marks() {
                             request_directive(&mut app, &mut runtime, request);
@@ -727,6 +728,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         });
                         app.continue_task();
                         app.continue_send();
+                        continue_need(&mut app, &mut runtime);
                     }
                     (Lane::Read(ReadKind::Config), Err(error)) => {
                         app.config_notice = Some(config::KEPT_NOTICE.into());
@@ -1456,6 +1458,14 @@ fn request_checks(app: &mut App, runtime: &mut Runtime<ReadResult>, force: bool)
             });
         app.checks.ticket = Some(ticket);
         runtime.invalidate();
+    }
+}
+
+fn continue_need(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    match app.continue_need() {
+        Some(Update::ConversationRefresh) => request_conversation(app, runtime),
+        Some(Update::Handoff(request)) => request_handoff(app, runtime, *request),
+        _ => {}
     }
 }
 
