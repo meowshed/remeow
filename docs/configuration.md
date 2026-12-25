@@ -37,13 +37,30 @@ internal separators using the Unicode or ASCII marker preference. See the
 ## Choose a color scheme
 
 Run `:themes` to filter and preview the 29 bundled variants. Up and Down
-preview a row, Enter retains it for this run, and Escape restores your
-previous palette. `:theme catppuccin-mocha` selects it directly. To persist
-it, select the scheme in Starlark. `config show` lists every available ID.
+preview a row, Enter uses it and saves it for the next start, and Escape
+restores your previous palette. `:theme catppuccin-mocha` selects it directly.
+`:mouse_toggle` is saved in the same way. A scheme or mouse setting in the
+configuration wins over a saved one, and a choice in the interface then lasts
+until you quit. `config show` lists every available ID.
 
 ```python
 settings = config(theme = theme(scheme = "catppuccin-mocha"))
 ```
+
+Set `dark` and `light` instead of `scheme` to follow the terminal. ReMeow asks
+the terminal for its background color once. A terminal that does not answer
+keeps its own colors, and so does every terminal on Windows.
+
+```python
+settings = config(theme = theme(
+    dark = "catppuccin-mocha",
+    light = "catppuccin-latte",
+))
+```
+
+`transparent = True` leaves the background to the terminal. ReMeow then cannot
+check that text is readable on it. For a reversed cursor row in any scheme, set
+`colors = {"cursor_line": style(reverse = True)}`.
 
 Add a custom variant in any configuration layer. Its palette takes the same
 roles and values as `colors`.

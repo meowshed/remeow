@@ -23,8 +23,17 @@ roles and its syntax colors, and the remaining roles link to them. Terminal capa
 Nerd Font options and popup frame shape remain independent.
 
 `:themes` opens a filterable list. Changing the selected row previews the
-scheme immediately. Enter selects it for this run, Escape restores the exact
-prior palette. `:theme ID` selects by stable ID. A configuration reload
-applies the configured default again. `config show` exposes declared IDs,
+scheme immediately. Enter uses it, Escape restores the exact
+prior palette. `:theme ID` selects by stable ID. The scheme and the mouse setting chosen
+this way are saved in private files in the state directory, like the key set. A value in
+the configuration wins, and the choice then lasts until ReMeow quits or reloads the
+configuration. Configured color overrides apply on top of a saved scheme, and a saved
+scheme that no longer exists is left out.
+
+`theme(dark = ID, light = ID)` selects by the background of the terminal. ReMeow asks for
+it with OSC 11 followed by a device question, only when a pair is configured and only
+once. It waits at most 200 ms and drops a later answer. Without an answer the pair uses
+the terminal colors. `transparent = True` resets the main, popup and bar backgrounds after
+the mixes are calculated. `config show` exposes declared IDs,
 metadata, origins and selected colors. The candidate package carries the
 catalog and upstream notices.

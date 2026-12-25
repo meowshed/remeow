@@ -200,6 +200,8 @@ pub enum Update {
     Repository(RepositoryRequest),
     ReloadConfig,
     MouseCapture(bool),
+    /// Save the color scheme for the next start.
+    RememberScheme(String),
     RememberKeys(crate::config::KeySet),
     Explore(explore::Request),
     Search(search::Work),

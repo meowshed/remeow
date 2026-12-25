@@ -13,6 +13,7 @@ use std::{
     },
 };
 
+use crate::config::Background;
 #[cfg(unix)]
 use crossterm::event::{
     KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
@@ -118,6 +119,15 @@ impl TerminalSession {
         Ok(())
     }
 
+    /// Ask the terminal for its background color. The caller must stop its
+    /// Crossterm event stream before, because the answer comes as input.
+    pub fn background(&mut self) -> Background {
+        #[cfg(unix)]
+        return background::ask().unwrap_or(Background::Unknown);
+        #[cfg(not(unix))]
+        Background::Unknown
+    }
+
     /// Run a foreground operation in cooked mode. The caller must stop its
     /// Crossterm event stream before handing input to an editor or child.
     pub fn suspend<T>(&mut self, run: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
@@ -139,6 +149,148 @@ impl Drop for TerminalSession {
         let _ = leave_modes();
         OWNS_TERMINAL.set(false);
         SESSION.store(false, Ordering::Release);
+    }
+}
+
+/// OSC 11 asks for the background. Every terminal answers the device question
+/// after it, so one that does not know OSC 11 costs no waiting.
+#[cfg(unix)]
+mod background {
+    use std::{
+        io::{self, Write as _, stdin, stdout},
+        time::{Duration, Instant},
+    };
+
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+    use crate::config::Background;
+
+    const LIMIT: Duration = Duration::from_millis(200);
+
+    pub(super) fn ask() -> io::Result<Background> {
+        let mut output = stdout();
+        output.write_all(b"\x1b]11;?\x1b\\\x1b[c")?;
+        output.flush()?;
+        let deadline = Instant::now() + LIMIT;
+        let mut answer = Vec::new();
+        let input = stdin();
+        while !finished(&answer) && answer.len() < 1024 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let wait = Timespec {
+                tv_sec: 0,
+                tv_nsec: left.subsec_nanos().into(),
+            };
+            if poll(&mut [PollFd::new(&input, PollFlags::IN)], Some(&wait))? == 0 {
+                break;
+            }
+            let mut chunk = [0; 256];
+            let count = rustix::io::read(&input, &mut chunk)?;
+            if count == 0 {
+                break;
+            }
+            answer.extend_from_slice(&chunk[..count]);
+        }
+        Ok(parse(&answer).unwrap_or(Background::Unknown))
+    }
+
+    /// The device answer is `ESC [ ? … c`.
+    fn finished(answer: &[u8]) -> bool {
+        answer
+            .windows(3)
+            .position(|bytes| bytes == b"\x1b[?")
+            .is_some_and(|start| answer[start..].contains(&b'c'))
+    }
+
+    fn parse(answer: &[u8]) -> Option<Background> {
+        let answer = String::from_utf8_lossy(answer);
+        let color = answer.split_once("\x1b]11;rgb")?.1;
+        let color = color.strip_prefix('a').unwrap_or(color).strip_prefix(':')?;
+        let end = color.find(['\x07', '\x1b'])?;
+        let mut channels = color[..end].split('/').map(|digits| {
+            let value = u32::from_str_radix(digits, 16).ok()?;
+            let most = 16_u32.checked_pow(digits.len().try_into().ok()?)? - 1;
+            (digits.len() <= 4).then(|| (value * 255 / most) as u8)
+        });
+        let rgb = [channels.next()??, channels.next()??, channels.next()??];
+        // Black and white text have the same contrast at this luminance.
+        Some(if crate::config::relative_luminance(rgb) > 0.179 {
+            Background::Light
+        } else {
+            Background::Dark
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn background_answers_are_read_in_every_common_form() {
+            for (answer, expected) in [
+                (
+                    "\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\\x1b[?62;c",
+                    Some(Background::Dark),
+                ),
+                (
+                    "\x1b]11;rgb:ef/f1/f5\x07\x1b[?1;2c",
+                    Some(Background::Light),
+                ),
+                (
+                    "\x1b]11;rgba:ffff/ffff/ffff/ffff\x07",
+                    Some(Background::Light),
+                ),
+                ("\x1b[?62;c", None),
+                ("\x1b]11;rgb:zz/00/00\x07", None),
+                ("\x1b]11;rgb:ffff/ffff", None),
+                ("\x1b]11;rgb://\x07", None),
+            ] {
+                assert_eq!(parse(answer.as_bytes()), expected, "{answer:?}");
+            }
+            assert!(finished(b"\x1b]11;rgb:0/0/0\x07\x1b[?62;c"));
+            assert!(!finished(b"\x1b]11;rgb:cc/cc/cc\x07"));
+        }
+    }
+}
+
+/// Drops an answer that comes after the time limit, so that it is not read as
+/// keys.
+#[derive(Debug, Default)]
+pub(crate) struct LateAnswer {
+    left: usize,
+    inside: bool,
+}
+
+impl LateAnswer {
+    /// Expect one answer that did not come in time.
+    pub(crate) fn expect(&mut self) {
+        self.left = 64;
+    }
+
+    /// Whether this input belongs to the answer.
+    pub(crate) fn takes(&mut self, event: &crossterm::event::Event) -> bool {
+        use crossterm::event::{Event, KeyCode, KeyModifiers};
+        let Event::Key(key) = event else {
+            return false;
+        };
+        if self.left == 0 {
+            return false;
+        }
+        if !self.inside {
+            self.inside =
+                key.code == KeyCode::Char(']') && key.modifiers.contains(KeyModifiers::ALT);
+            return self.inside;
+        }
+        self.left -= 1;
+        let end = (key.code == KeyCode::Char('\\') && key.modifiers.contains(KeyModifiers::ALT))
+            || (key.code == KeyCode::Char('g') && key.modifiers.contains(KeyModifiers::CONTROL));
+        if end {
+            self.left = 0;
+        }
+        self.inside = self.left > 0;
+        true
     }
 }
 
