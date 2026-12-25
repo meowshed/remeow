@@ -350,14 +350,14 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
     let mut app = review_app();
     assert_eq!(named(&mut app, "mouse_toggle"), Update::MouseCapture(true));
     render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 1, 4);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 1, 3);
     assert!(app.review.folded(app.review.cursor()));
     named(&mut app, "review_toggle_fold");
     assert!(!app.review.folded(app.review.cursor()));
 
     render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 23, 5);
-    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 16, 7);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 23, 4);
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 16, 6);
     assert_eq!(app.mode, Mode::Visual);
     let cursor = app.review.cursor();
     let file = &app.repository.as_ref().unwrap().review.files[cursor.file];
@@ -367,7 +367,7 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
         row: crate::review::Row::Line(0, 1),
     };
     assert!(!app.review.in_selection(deletion, file));
-    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 16, 7);
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 16, 6);
     named(&mut app, "mouse_toggle");
     // Toggling capture does not mutate the source selection.
     assert_eq!(app.mode, Mode::Visual);
@@ -457,7 +457,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     let mut app = review_app();
     named(&mut app, "mouse_toggle");
     render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 17);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 0);
     assert!(matches!(
         app.modal,
         Some(Modal::Launch(super::launch::Dialog::DiscoverSelect {
@@ -1612,4 +1612,32 @@ fn a_background_result_is_newer_than_messages_that_were_waiting() {
     app.chat.status.unread = 2;
     app.note_result();
     assert_eq!(app.message().unwrap().text, "2 new messages.");
+}
+
+#[test]
+fn the_top_line_keeps_the_place_and_the_agent_when_it_gets_narrow() {
+    let mut app = review_app();
+    named(&mut app, "mouse_toggle");
+    let top = |app: &mut App, width: u16| {
+        app.handle(Event::Resize(width, 20));
+        let backend = ratatui::backend::TestBackend::new(width, 20);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, app)))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..width)
+            .map(|x| buffer[(x, 0)].symbol())
+            .collect::<String>()
+    };
+    let place = app.place().0;
+    let wide = top(&mut app, 100);
+    assert!(wide.starts_with(&place) && wide.contains("Review") && wide.contains(" files"));
+    let narrow = top(&mut app, 60);
+    assert!(narrow.contains("Review") && narrow.ends_with("[Connect agent]"));
+    // Progress opens the activity view.
+    let wide = top(&mut app, 100);
+    let column = wide[..wide.find(" files").unwrap()].chars().count() as u16;
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), column, 0);
+    assert!(matches!(app.modal, Some(Modal::Activity(_))));
 }

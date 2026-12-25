@@ -648,7 +648,7 @@ impl App {
         } else {
             layout.content(Pane::Main).height
         };
-        usize::from(height.saturating_sub(2))
+        usize::from(height)
     }
 
     fn fit_review(&mut self) {

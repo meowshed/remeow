@@ -15,175 +15,107 @@ use crate::{
     vcs::{ChangeKind, display_path, display_text},
 };
 
-pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> {
+/// The current file and what it is compared with, for the title of the pane.
+pub(super) fn title(app: &App, width: u16) -> (String, String) {
     let Some(repository) = &app.repository else {
-        let mut lines = vec![Line::from(display_path(&app.workspace))];
-        if let Some(notice) = &app.config_notice {
-            let style = Style::new().fg(app
-                .settings
-                .theme
-                .color(ThemeRole::Muted)
-                .resolve(app.truecolor));
-            lines.push(Line::from(display_text(notice)).style(style));
-        }
-        return lines;
+        return (
+            super::suffix(&display_path(&app.workspace), width),
+            String::new(),
+        );
     };
     let review = &repository.review;
-    let base = &repository.comparison.base;
+    let comparison = &repository.comparison;
+    let base = &comparison.base;
     let label = display_text(&base.label);
     let revision = base.revision.as_ref().map_or_else(
         || "empty tree".into(),
         |revision| display_text(&revision.id.chars().take(12).collect::<String>()),
     );
-    let backend = display_text(&repository.comparison.workspace.id.backend.0);
-    let scope = if app.review.single_file() {
-        "file"
-    } else {
-        "all"
-    };
-    let projection = if app.review.paired() {
-        "Side-by-side · "
-    } else if app.paired_requested {
-        "Unified (narrow) · "
-    } else {
-        ""
-    };
-    let mut lines = vec![
-        Line::from(review.files.get(app.review.cursor().file).map_or_else(
-            || display_path(&app.workspace),
-            |file| {
-                let context = app
-                    .review
-                    .source_range(review)
-                    .and_then(|(_, side, range)| {
-                        let number = range.start - 1;
-                        let line = file.source_line(side, number)?;
-                        let indentation = line.len() - line.trim_start_matches([' ', '\t']).len();
-                        let start =
-                            file.source_offsets(side, &(number..number + 1))?.start + indentation;
-                        let syntax = file.syntax(side)?;
-                        let label = syntax
-                            .markdown
-                            .as_ref()
-                            .and_then(|markdown| markdown.at(start))
-                            .map(|heading| heading.breadcrumb.as_str())
-                            .or_else(|| {
-                                syntax.scope(start, false).map(|scope| scope.label.as_str())
-                            })?;
-                        Some(format!(" :: {}", display_text(label)))
-                    })
-                    .unwrap_or_default();
-                format!(
-                    "{}{context} · {}",
-                    super::icons::Icons::new(app).path(&file.path),
-                    display_path(&app.workspace)
-                )
-            },
-        )),
-        if let Some(target) = &repository.comparison.target {
-            let target = &target.id[..12.min(target.id.len())];
-            let live = app.key_hint(crate::config::Command::CompareAgainst);
-            Line::from(format!(
-                "{projection}Historical · {label} ({revision}) → {target} · {live} live"
-            ))
-        } else if let Some(lens) = app.risk_lens() {
-            Line::from(format!("{lens} · {projection}{label}"))
-        } else if let Some(checkpoint) = &repository.checkpoint {
-            let age = checkpoint
-                .metadata
-                .as_ref()
-                .map_or_else(String::new, |meta| {
-                    format!(" · {}s old", meta.age_seconds())
-                });
-            Line::from(format!(
-                "{projection}Checkpoint #{} · {label}{age} → disk · {} included, {} excluded, {} unavailable · {scope}",
-                checkpoint.id,
-                checkpoint.coverage.included,
-                checkpoint.coverage.excluded,
-                checkpoint.unavailable,
-            ))
-        } else if !repository.comparison.workspace.is_directory() {
-            Line::from(format!(
-                "{projection}{backend} · Base {label} ({revision}) → current · {scope}"
-            ))
-        } else {
-            Line::from("Directory · Create a checkpoint to review changes")
-        },
-    ];
-    if lines[0].width() > usize::from(width) {
-        let path = review.files.get(app.review.cursor().file).map_or_else(
-            || display_path(&app.workspace),
-            |file| super::icons::Icons::new(app).path(&file.path),
-        );
-        let workspace = display_path(&app.workspace);
-        let file_width = (width * 2 / 3).min(width.saturating_sub(4));
-        lines[0] = Line::raw(if review.files.is_empty() || width < 32 {
-            super::suffix(&path, width)
-        } else {
+    // From complete to short. The first that leaves room for the file is used.
+    let descriptions: Vec<String> = if let Some(target) = &comparison.target {
+        let live = app.key_hint(crate::config::Command::CompareAgainst);
+        let short = |count: usize| &target.id[..count.min(target.id.len())];
+        vec![
             format!(
-                "{} · {}",
-                super::suffix(&path, file_width),
-                super::suffix(&workspace, width.saturating_sub(file_width + 3))
-            )
-        });
-    }
-    if lines[1].width() > usize::from(width) {
-        let endpoint =
-            if repository.comparison.workspace.is_directory() && repository.checkpoint.is_none() {
-                "Directory · checkpoint required".to_owned()
-            } else if let Some(target) = &repository.comparison.target {
-                format!(
-                    "History {revision} → {}",
-                    &target.id[..8.min(target.id.len())]
-                )
-            } else if let Some(checkpoint) = &repository.checkpoint {
-                format!("#{} → disk", checkpoint.id)
-            } else {
-                format!("{revision} → disk")
-            };
-        let compact = format!(
-            "{}{} · {scope}",
-            if app.paired_requested && !app.review.paired() {
-                "Unified · "
-            } else {
-                ""
-            },
-            endpoint
-        );
-        lines[1] = Line::raw(
-            if Line::raw(compact.as_str()).width() <= usize::from(width) {
-                compact
-            } else if Line::raw(endpoint.as_str()).width() <= usize::from(width) {
-                endpoint
-            } else {
-                if repository.comparison.workspace.is_directory() && repository.checkpoint.is_none()
-                {
-                    "Need checkpoint".into()
-                } else if repository.comparison.historical() {
-                    "History".into()
-                } else {
-                    format!("{revision} →")
-                }
-            },
-        );
-    }
-    if width >= 32 {
-        let progress = app.review_progress_label();
-        let suffix_width = Line::raw(progress.as_str()).width() as u16 + 3;
-        if suffix_width < width {
-            let text = lines[0].to_string();
-            let path = if Line::raw(text.as_str()).width() <= usize::from(width - suffix_width) {
-                text
-            } else {
-                let path = review.files.get(app.review.cursor().file).map_or_else(
-                    || display_path(&app.workspace),
-                    |file| super::icons::Icons::new(app).path(&file.path),
-                );
-                super::suffix(&path, width - suffix_width)
-            };
-            lines[0] = Line::from(format!("{path} · {progress}"));
-        }
-    }
+                "Historical · {label} ({revision}) → {} · {live} live",
+                short(12)
+            ),
+            format!("Historical · {revision} → {}", short(8)),
+            "Historical".into(),
+        ]
+    } else if let Some(lens) = app.risk_lens() {
+        vec![format!("{lens} · {label}"), lens.to_string()]
+    } else if let Some(checkpoint) = &repository.checkpoint {
+        let age = checkpoint
+            .metadata
+            .as_ref()
+            .map_or_else(String::new, |meta| {
+                format!(" · {}s old", meta.age_seconds())
+            });
+        let id = checkpoint.id;
+        vec![
+            format!(
+                "Checkpoint #{id} · {label}{age} → disk · {} included, {} excluded, {} unavailable",
+                checkpoint.coverage.included, checkpoint.coverage.excluded, checkpoint.unavailable,
+            ),
+            format!("Checkpoint #{id} · {label}{age} → disk"),
+            format!("#{id} → disk"),
+        ]
+    } else if comparison.workspace.is_directory() {
+        vec![
+            "Directory · Create a checkpoint to review changes".into(),
+            "Directory · checkpoint required".into(),
+            "Need checkpoint".into(),
+        ]
+    } else {
+        vec![
+            format!("Base {label} ({revision}) → current"),
+            format!("{revision} → disk"),
+        ]
+    };
+    let file = review.files.get(app.review.cursor().file);
+    let path = file.map_or_else(
+        || display_path(&app.workspace),
+        |file| super::icons::Icons::new(app).path(&file.path),
+    );
+    let cells = |text: &str| u16::try_from(Line::raw(text).width()).unwrap_or(u16::MAX);
+    let room = cells(&path).min(12) + 2;
+    let description = descriptions
+        .into_iter()
+        .find(|text| cells(text).saturating_add(room) <= width)
+        .unwrap_or_default();
+    let free = if description.is_empty() {
+        width
+    } else {
+        width - cells(&description) - 2
+    };
+    let scope = file.and_then(|file| {
+        let (_, side, range) = app.review.source_range(review)?;
+        let number = range.start - 1;
+        let line = file.source_line(side, number)?;
+        let indentation = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let start = file.source_offsets(side, &(number..number + 1))?.start + indentation;
+        let syntax = file.syntax(side)?;
+        syntax
+            .markdown
+            .as_ref()
+            .and_then(|markdown| markdown.at(start))
+            .map(|heading| heading.breadcrumb.as_str())
+            .or_else(|| syntax.scope(start, false).map(|scope| scope.label.as_str()))
+            .map(|label| format!("{path} :: {}", display_text(label)))
+    });
+    let title = scope
+        .filter(|text| cells(text) <= free)
+        .unwrap_or_else(|| super::suffix(&path, free));
+    (title, description)
+}
+
+pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> {
+    let Some(repository) = &app.repository else {
+        return Vec::new();
+    };
+    let review = &repository.review;
+    let mut lines = Vec::new();
     if review.files.is_empty() {
         if !repository.comparison.workspace.is_directory() || repository.checkpoint.is_some() {
             lines.push(Line::from("No changed files"));
@@ -1001,7 +933,7 @@ mod tests {
         assert_eq!(app.caret_byte(Pane::Main), byte);
         keys(&mut app, "]ca");
         assert!(app.review.accepted(app.review.cursor()));
-        let height = usize::from(app.layout().content(Pane::Main).height.saturating_sub(2));
+        let height = usize::from(app.layout().content(Pane::Main).height);
         app.review.restore_cursor(
             Cursor {
                 file: 0,
@@ -1258,7 +1190,7 @@ mod tests {
         assert_eq!(app.review.cursor(), current);
         named(&mut app, "review_projection");
         app.handle(Event::Resize(52, 14));
-        assert!(render(&app, 52, 14).contains("Unified"));
+        assert!(render(&app, 52, 14).contains("Review, one column"));
         assert_eq!(app.review.cursor(), current);
         app.handle(Event::Resize(94, 14));
         assert!(app.review.paired());
@@ -1310,7 +1242,7 @@ mod tests {
         assert_eq!(app.focus, Pane::Drawer);
         let text = render(&app, 150, 25);
         for value in [
-            "Side-by-side",
+            "side by side",
             "[Context basket]",
             "Historical source",
             "Confirm the new name",
@@ -1529,7 +1461,7 @@ mod tests {
             ),
             (3, 2, 1, 1, 1)
         );
-        assert!(render(&app, 100, 24).contains("1/3 files · 1/2 hunks"));
+        assert!(render(&app, 100, 24).contains("1 of 3 files"));
         named(&mut app, "review_file_scope");
         let limited = app.review.progress();
         assert_eq!(

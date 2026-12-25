@@ -26,7 +26,8 @@ being prepared.
    Resolve threads after verifying their results.
 
 ```text
- REVIEW  Base → Current                  src/parser.rs · parse
+ shop · main · Review      1 of 2 files  [Codex · idle]  [Threads]
+ src/parser.rs :: parse       Base HEAD (3f1c2a9d0b7e) → current
  ──────────────────────────────────────────────────────────────
  ✓ src/types.rs                           accepted
  ▼ src/parser.rs                          +12 -4

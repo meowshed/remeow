@@ -67,8 +67,8 @@ CI results for explicit Git revisions are tracked in
 
 ## Active review progress and activity
 
-The review header includes accepted files and hunks out of the complete
-comparison, even when accepted rows are folded or the view is filtered.
+The top line includes accepted files, and the activity view also hunks, out of
+the complete comparison, even when accepted rows are folded or the view is filtered.
 Where space is limited the comparison details and activity view expose
 full identities and counts. Pending reviewable files, unavailable files,
 filtered files and hunks, open directives and stale anchors are distinct

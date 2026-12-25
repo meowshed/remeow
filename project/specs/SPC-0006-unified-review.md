@@ -11,8 +11,8 @@ states: [REQ-0006, REQ-0067, REQ-0068]
 ## Scope
 
 When a Git worktree opens, the main pane presents a continuous unified
-comparison from the selected base to the working tree. A sticky header shows
-the workspace, base and active path. The default order is by path. The review
+comparison from the selected base to the working tree. The [top line](SPC-0064-tui-design-system.md)
+shows the workspace and the title of the pane shows the active path and the base. The default order is by path. The review
 model has a priority slot for [#20](https://github.com/meowshed/remeow/issues/20).
 The stream also has a [paired projection](SPC-0025-review-panes.md).
 
