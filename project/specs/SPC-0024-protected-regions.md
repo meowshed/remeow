@@ -27,9 +27,9 @@ separate evidence about the writer.
 
 ## Behaviour
 
-`:protections` lists protections with observed changes
-first. Enter shows the saved and current text where the current range is
-known. Use `:protection_source` to open source and `Ctrl-x` to remove the selected protection.
+`:protections` opens **Protected code**, with observed changes first. Enter
+shows the protected text and what stands there now. `o` shows the code and `x`
+stops protecting it. `:protection_source` and `Ctrl-x` do the same.
 The command prompt accepts an ID in `:protection ID`, `:unprotect ID`
 and `:restore_region ID`.
 
@@ -40,7 +40,7 @@ identity. The saved excerpt remains available in the evidence view.
 Publication verifies that included source
 matches the captured handoff checkpoint.
 
-`Ctrl-r` previews a restore patch for a uniquely bounded changed region.
+`r` or `Ctrl-r` in the details previews a restore patch for a uniquely bounded changed region.
 Use `:reject_patch PATH` to export the preview. The restoration basis is
 the saved protected text. Ordinary Reject uses its comparison base.
 Both share the [read-only patch path](SPC-0023-reverse-patch.md).

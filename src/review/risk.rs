@@ -30,11 +30,11 @@ pub enum Rule {
 impl Rule {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::TestWeakened => "TEST-WEAKENED",
-            Self::SwallowedError => "SWALLOWED-ERR",
-            Self::PublicApi => "PUBLIC-API",
-            Self::Dependency => "DEPENDENCY",
-            Self::Untracked => "UNTRACKED",
+            Self::TestWeakened => "Weaker test",
+            Self::SwallowedError => "Ignored error",
+            Self::PublicApi => "Public interface",
+            Self::Dependency => "Dependency",
+            Self::Untracked => "Not in Git",
         }
     }
 }
@@ -93,8 +93,8 @@ pub(crate) enum Confidence {
 impl Confidence {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Direct => "observed source",
-            Self::Heuristic => "heuristic",
+            Self::Direct => "certain",
+            Self::Heuristic => "likely",
         }
     }
 }

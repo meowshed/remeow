@@ -1617,7 +1617,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
 
     let after = terminal.output.len();
     terminal.send(b"Vjp:basket\r")?;
-    terminal.expect("draft.txt:1–2".as_bytes(), after)?;
+    terminal.expect(b"draft.txt:1-2", after)?;
     terminal.send(b"q")?;
     let after = terminal.output.len();
     terminal.send(b" x")?;
@@ -1658,7 +1658,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"changed", 0)?;
     terminal.send(b":basket\r")?;
-    terminal.expect("draft.txt:1–2".as_bytes(), 0)?;
+    terminal.expect(b"draft.txt:1-2", 0)?;
     terminal.send(b"\r")?;
     terminal.expect_visible("PIN_SOURCE_FIRST")?;
     fs::remove_file(&path)?;
@@ -1666,10 +1666,9 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     terminal.send(b"r")?;
     terminal.expect(b"draft.txt:", after)?;
     terminal.send(b":basket\r")?;
-    terminal.expect(b"inactive", after)?;
-    let after = terminal.output.len();
+    terminal.expect(b"(not here now)", after)?;
     terminal.send(b"x")?;
-    terminal.expect(b"No context", after)?;
+    terminal.expect_visible("Nothing is pinned yet.")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
@@ -3369,12 +3368,14 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(&head.as_bytes()[..12], 0)?;
     terminal.send(b":protections\r")?;
-    terminal.expect(id.as_bytes(), 0)?;
+    terminal.expect_visible("› Changed       ")?;
     let before = terminal.output.len();
     terminal.send(b"\r")?;
+    terminal.expect_visible(&format!("ID      {id}"))?;
     terminal.expect(b"INCORRECT_REQUIREMENT", before)?;
     terminal.expect(b"KEEP_THIS_REQUIREMENT", before)?;
-    terminal.send(b"\x12")?;
+    terminal.expect_visible("[r Patch to restore]")?;
+    terminal.send(b"r")?;
     terminal.expect(b":reject_patch", before)?;
     let patch = area.path().join("restore.patch");
     terminal.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
@@ -3664,7 +3665,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     terminal.expect(b"Markdown outline", after)?;
     terminal.send(b"j\r")?;
     terminal.send(b":pin_section\r")?;
-    terminal.expect_visible("to Context Basket")?;
+    terminal.expect_visible("Pinned. It goes with")?;
     let pin = store
         .session("default")
         .map_err(io::Error::other)?
@@ -4152,14 +4153,13 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
         .arg("--config")
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect_workspace_ready("PUBLIC-API")?;
+    terminal.expect_workspace_ready("Public interface")?;
     terminal.expect(b"Executable", 0)?;
     let before = terminal.output.len();
     terminal.send(b"\r")?;
     terminal.expect(b"ready", before)?;
-    let before = terminal.output.len();
     terminal.send(b":blast_radius\r")?;
-    terminal.expect(b"external", before)?;
+    terminal.expect_visible("is used in")?;
     assert!(fs::read_to_string(&log)?.contains("\"references\": false"));
     terminal.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
@@ -4183,12 +4183,12 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     }
     let before = terminal.output.len();
     terminal.send(b" x")?;
-    terminal.expect(b"directives", before)?;
+    terminal.expect(b"open comments", before)?;
     let before = terminal.output.len();
     terminal.send(b":risk_summary\r")?;
-    terminal.expect(b"Structural", before)?;
+    terminal.expect(b"Findings", before)?;
     terminal.expect(b"REVISIT_REQUIREMENT", before)?;
-    terminal.expect_visible("[TEST-WEAKENED] test.rs:2 · old")?;
+    terminal.expect_visible("Weaker test       test.rs:2 (old)")?;
     terminal.send(b"j\rgg]r]rcVERIFY_RISK_JUMP\r")?;
     let deadline = Instant::now() + WAIT;
     loop {
@@ -6307,7 +6307,7 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     first.expect_visible("Whole files")?;
     first.expect_visible("values.iter().sum()")?;
     first.send(b"p")?;
-    first.expect_visible("Pinned to Context Basket")?;
+    first.expect_visible("Pinned. It goes with")?;
     first.send(b" fplan.md")?;
     first.expect_visible("1 match")?;
     first.send(b"\r")?;
@@ -7108,15 +7108,15 @@ fn undo_takes_back_accept_done_a_pin_and_a_discarded_draft() -> io::Result<()> {
     terminal.send(b":open a.txt\r")?;
     terminal.expect_visible("Whole files")?;
     terminal.send(b"p")?;
-    terminal.expect_visible("Pinned to Context Basket")?;
+    terminal.expect_visible("Pinned. It goes with")?;
     terminal.send(b" p")?;
     terminal.expect_visible("› a.txt")?;
     terminal.send(b"x")?;
-    terminal.expect_visible("No context pins")?;
+    terminal.expect_visible("Nothing is pinned yet.")?;
     terminal.send(b"u")?;
     terminal.expect_visible("› a.txt")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Context Basket")?;
+    terminal.expect_hidden("Pinned sections")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()

@@ -11,20 +11,20 @@ states: [REQ-0018]
 ## Scope
 
 Review presents three views of an active comparison. The full diff is the
-normal reading surface. The structural summary lists affected directories,
+normal reading surface. **Findings** lists affected directories,
 public declarations, supported Cargo dependency declarations, test changes,
 open directives and available reference estimates. The risk view filters the
 diff to reported findings and hunks with open directives.
 
 ## Boundary
 
-| Tag             | Evidence                                                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TEST-WEAKENED` | A Rust test gains `#[ignore]`, loses its test marker, has fewer recognized `assert!` variants or leaves the changed file. Assertion counts and a disappearing test need review. |
-| `SWALLOWED-ERR` | A Rust function gains an `Err` match arm with an empty block or unit result. The report identifies the new arm as a heuristic.                                                  |
-| `PUBLIC-API`    | A Rust declaration with plain `pub` is added, removed or changes its parsed signature.                                                                                          |
-| `DEPENDENCY`    | A single-line version string in a supported Cargo dependency table changes.                                                                                                     |
-| `UNTRACKED`     | Git reports a working file outside the index.                                                                                                                                   |
+| Tag              | Evidence                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Weaker test      | A Rust test gains `#[ignore]`, loses its test marker, has fewer recognized `assert!` variants or leaves the changed file. Assertion counts and a disappearing test need review. |
+| Ignored error    | A Rust function gains an `Err` match arm with an empty block or unit result. The report says that the finding is likely, not certain.                                           |
+| Public interface | A Rust declaration with plain `pub` is added, removed or changes its parsed signature.                                                                                          |
+| Dependency       | A single-line version string in a supported Cargo dependency table changes.                                                                                                     |
+| Not in Git       | Git reports a working file outside the index.                                                                                                                                   |
 
 Rust syntax analysis uses the same bounded source parses as Review. Shared
 Tree-sitter queries are prepared before the comparison's analysis deadline.
@@ -40,7 +40,7 @@ Findings and open directives keep priority over noise hints.
 
 ## Behaviour
 
-- Leader `i` or `:risk_summary` opens the structural summary. Enter selects
+- Leader `i` or `:risk_summary` opens **Findings**. Enter or a click selects
   the exact changed line where a finding has one. `:risk_details` or
   `:risk_details` shows evidence for the current file or hunk. `]r` and `[r`
   visit findings in the active file scope.

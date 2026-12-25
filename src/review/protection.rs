@@ -45,16 +45,6 @@ impl Status {
     pub fn changed(&self) -> bool {
         matches!(self, Self::Changed(_) | Self::Removed)
     }
-
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Verified(_) => "Protected",
-            Self::Changed(_) => "Protection changed",
-            Self::Removed => "Protected path removed",
-            Self::Ambiguous => "Protection location unclear",
-            Self::Unavailable => "Protection source unavailable",
-        }
-    }
 }
 
 pub(crate) fn load(workspace: &Workspace, cancel: &CancellationToken) -> Result<Vec<Entry>> {
