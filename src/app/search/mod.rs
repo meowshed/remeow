@@ -48,6 +48,8 @@ pub(crate) struct Picker {
     pub options: Options,
     pub marks: Vec<Identity>,
     pub preview_toggled: bool,
+    /// The keys go to the results and not to the text field.
+    pub in_results: bool,
     preferred: Option<Identity>,
     history_index: Option<usize>,
     history_query: Option<(String, Options)>,
@@ -270,17 +272,50 @@ impl App {
             command: Command::PickerMove,
             argument: Argument::Signed(step),
         };
+        let vim = self.settings.keymap.keys == crate::config::KeySet::Vim;
+        let picker = self.search.picker.as_mut()?;
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+            picker.in_results = !picker.in_results;
+            return Some(Update::Redraw);
+        }
+        if picker.in_results && matches!(key.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT) {
+            let last = isize::try_from(picker.rows.len()).unwrap_or(isize::MAX);
+            let command = match key.code {
+                KeyCode::Char('/') => {
+                    picker.in_results = false;
+                    return Some(Update::Redraw);
+                }
+                KeyCode::Char('j') if vim => move_by(1),
+                KeyCode::Char('k') if vim => move_by(-1),
+                KeyCode::Char('g') if vim => move_by(-last),
+                KeyCode::Char('G') if vim => move_by(last),
+                KeyCode::Home => move_by(-last),
+                KeyCode::End => move_by(last),
+                KeyCode::Char(' ') => plain(Command::PickerMark),
+                KeyCode::Char('a') => plain(Command::PickerAll),
+                KeyCode::Char('p') => plain(Command::PickerPin),
+                KeyCode::Char('v') => plain(Command::PickerSplit),
+                KeyCode::Char('l') => plain(Command::PickerQuickfix),
+                KeyCode::Char('o') => plain(Command::PickerPreview),
+                KeyCode::Char('r') => plain(Command::PickerRefreshFiles),
+                KeyCode::Char(_) => return Some(Update::Unchanged),
+                _ => move_by(0),
+            };
+            if command != move_by(0) {
+                return Some(self.invoke(command));
+            }
+        }
         let action = match (key.code, key.modifiers) {
             (KeyCode::Up, _) | (KeyCode::Char('k'), KeyModifiers::CONTROL) => Some(move_by(-1)),
             (KeyCode::Down, _) | (KeyCode::Char('j'), KeyModifiers::CONTROL) => Some(move_by(1)),
             (KeyCode::PageUp, _) => Some(move_by(-10)),
             (KeyCode::PageDown, _) => Some(move_by(10)),
             (KeyCode::Enter, KeyModifiers::NONE) => Some(plain(Command::Choose)),
-            (KeyCode::Tab, KeyModifiers::NONE) => Some(plain(Command::PickerPreview)),
             (KeyCode::Char('r'), KeyModifiers::CONTROL) => Some(plain(Command::PickerRefreshFiles)),
             (KeyCode::Char('s'), KeyModifiers::CONTROL) => Some(plain(Command::PickerScope)),
             (KeyCode::Char('v'), KeyModifiers::CONTROL) => Some(plain(Command::PickerSplit)),
-            (KeyCode::Char('p'), KeyModifiers::CONTROL) => Some(plain(Command::PickerPin)),
+            (KeyCode::Char('p'), KeyModifiers::CONTROL) if vim => Some(move_by(-1)),
+            (KeyCode::Char('n'), KeyModifiers::CONTROL) if vim => Some(move_by(1)),
             (KeyCode::Char('q'), KeyModifiers::CONTROL) => Some(plain(Command::PickerQuickfix)),
             (KeyCode::Char('x'), KeyModifiers::CONTROL) => Some(plain(Command::PickerMark)),
             (KeyCode::Char('a'), KeyModifiers::ALT) => Some(plain(Command::PickerAll)),
@@ -300,6 +335,9 @@ impl App {
             return Some(self.invoke(action));
         }
         let picker = self.search.picker.as_mut()?;
+        if picker.in_results {
+            return Some(Update::Unchanged);
+        }
         let old = picker.query.clone();
         if picker.editor.edit_single(&mut picker.query, key, 256) {
             if old != picker.query {
@@ -314,6 +352,7 @@ impl App {
 
     pub(super) fn picker_paste(&mut self, value: &str) -> Option<Update> {
         let picker = self.search.picker.as_mut()?;
+        picker.in_results = false;
         let old = picker.query.clone();
         picker.editor.paste_single(&mut picker.query, value, 256);
         if old == picker.query {
@@ -515,6 +554,7 @@ impl App {
             options: Options::default(),
             marks: Vec::new(),
             preview_toggled: false,
+            in_results: false,
             preferred: None,
             history_index: None,
             history_query: None,

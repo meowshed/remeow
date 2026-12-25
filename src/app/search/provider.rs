@@ -42,19 +42,19 @@ pub(crate) enum Scope {
 impl Scope {
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Files => "Repository files",
-            Self::Repo => "Live grep · Repo",
-            Self::Tracked => "Live grep · Tracked source",
-            Self::Open => "Live grep · Open sources",
-            Self::Todos => "TODO markers",
-            Self::DocumentSymbols => "Document symbols",
-            Self::SyntaxSymbols => "Document symbols · syntax fallback",
-            Self::Changed => "Live grep · Changed files",
-            Self::Diff => "Live grep · Diff only",
-            Self::Directives => "Live grep · Directives",
-            Self::Threads => "Live grep · Threads",
-            Self::Symbols => "Workspace symbols",
-            Self::Jumps => "Jump history and marks",
+            Self::Files => "Find files",
+            Self::Repo => "Find text · All files",
+            Self::Tracked => "Find text · Files in version control",
+            Self::Open => "Find text · Open files",
+            Self::Todos => "Find text · To-do notes",
+            Self::DocumentSymbols => "Symbols in this file",
+            Self::SyntaxSymbols => "Symbols in this file · no language server",
+            Self::Changed => "Find text · Changed files",
+            Self::Diff => "Find text · Changed lines",
+            Self::Directives => "Find text · Comments",
+            Self::Threads => "Find text · Threads",
+            Self::Symbols => "Find symbols",
+            Self::Jumps => "Recent places and marks",
         }
     }
 
