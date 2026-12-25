@@ -457,7 +457,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     let mut app = review_app();
     named(&mut app, "mouse_toggle");
     render(&mut app);
-    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 18);
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 17);
     assert!(matches!(
         app.modal,
         Some(Modal::Launch(super::launch::Dialog::DiscoverSelect {
@@ -1513,4 +1513,103 @@ fn tab_walks_the_open_panes() {
     assert_eq!(app.focus, Pane::Main);
     input(&mut app, KeyCode::BackTab, KeyModifiers::SHIFT, now);
     assert_eq!(app.focus, Pane::Sidebar);
+}
+
+#[test]
+fn a_result_leaves_with_the_next_action_and_lasting_messages_return() {
+    let mut app = review_app();
+    app.checkpoint_notice = Some("Saved checkpoint 3".into());
+    app.chat.status.unread = 2;
+    // News is newer than the result.
+    let message = app.message().unwrap();
+    assert_eq!(message.text, "2 new messages.");
+    assert_eq!(message.button.unwrap().0, "Open");
+    named(&mut app, "review_up");
+    app.checkpoint_notice = Some("Saved checkpoint 4".into());
+    assert_eq!(app.message().unwrap().text, "Saved checkpoint 4");
+    named(&mut app, "review_down");
+    assert_eq!(app.message().unwrap().text, "2 new messages.");
+    // Progress stays until its result replaces it.
+    app.checkpoint_notice = Some("Capturing checkpoint…".into());
+    named(&mut app, "review_up");
+    assert_eq!(app.message().unwrap().text, "Capturing checkpoint…");
+}
+
+#[test]
+fn the_message_button_has_one_key_and_a_click() {
+    let mut app = review_app();
+    named(&mut app, "send");
+    assert_eq!(app.message().unwrap().button.unwrap().0, "Connect");
+    press(&mut app, '!');
+    assert!(app.modal.is_some());
+
+    let mut app = review_app();
+    press(&mut app, '!');
+    assert_eq!(app.message().unwrap().text, "This message has no button.");
+}
+
+#[test]
+fn a_narrow_action_bar_keeps_the_menu_and_help() {
+    let mut app = review_app();
+    let mut bar = |width: u16, height: u16| {
+        app.handle(Event::Resize(width, height));
+        let backend = ratatui::backend::TestBackend::new(width, height);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..width)
+            .map(|x| buffer[(x, height - 1)].symbol())
+            .collect::<String>()
+    };
+    let wide = bar(100, 24);
+    for label in [
+        "[c Comment]",
+        "Accept]",
+        "Files]",
+        "Send]",
+        "Menu]",
+        "Help]",
+    ] {
+        assert!(wide.contains(label), "{label} is missing from {wide}");
+    }
+    assert!(wide.ends_with("Help]"));
+    let narrow = bar(45, 16);
+    assert!(narrow.contains("Comment]") && narrow.contains("Send]"));
+    assert!(!narrow.contains("Files]"));
+    let small = bar(24, 8);
+    assert!(small.contains("Menu]") && !small.contains("Send]"));
+}
+
+#[test]
+fn a_failed_refresh_offers_a_retry_and_a_reload_result_has_no_button() {
+    let mut app = review_app();
+    app.config_notice = Some("Configuration reloaded".into());
+    assert_eq!(app.message().unwrap().button, None);
+    named(&mut app, "review_down");
+    assert_eq!(app.message(), None);
+
+    app.config_notice = Some(crate::config::KEPT_NOTICE.into());
+    named(&mut app, "review_up");
+    assert_eq!(app.message().unwrap().button.unwrap().0, "Reload");
+    app.config_notice = None;
+
+    app.repository_failed = true;
+    app.repository_notice = Some("source.rs: not found".into());
+    app.checkpoint_notice = Some("Saved checkpoint 1".into());
+    let message = app.message().unwrap();
+    assert_eq!(message.text, "source.rs: not found");
+    assert_eq!(message.button.unwrap().0, "Retry");
+}
+
+#[test]
+fn a_background_result_is_newer_than_messages_that_were_waiting() {
+    let mut app = review_app();
+    app.note_result();
+    app.chat.status.unread = 1;
+    app.checkpoint_notice = Some("Captured checkpoint #1".into());
+    app.note_result();
+    assert_eq!(app.message().unwrap().text, "Captured checkpoint #1");
+    app.chat.status.unread = 2;
+    app.note_result();
+    assert_eq!(app.message().unwrap().text, "2 new messages.");
 }

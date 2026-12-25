@@ -45,7 +45,8 @@ defaults to 300 milliseconds and can be set to zero.
   unavailable. On a file or change header it folds, and on hidden lines it
   shows them.
 - In the classic set, Shift with arrows selects and moving without Shift ends
-  that selection. A letter without an action says so in the status line.
+  that selection. A letter without an action says so in the message line, and
+  a key whose action does not apply says why.
 - Every active incomplete chord can open a continuation popup. This includes
   `g`, `z`, `[`, `]`, `Ctrl-w` and configured sequences at any depth.
   The popup lists the continuations available in the active pane or modal.
@@ -71,12 +72,13 @@ defaults to 300 milliseconds and can be set to zero.
   reflect the effective mapping. Esc finishes query editing, then restores
   the originating interaction, including a suspended command prompt.
   Empty workspace views offer actionable file, comparison, mode and agent
-  shortcuts; wide status bars show relevant shortcuts. Set
-  `keymap(context_hints = False)` to suppress these additional hints.
+  shortcuts, and the [action bar](SPC-0064-tui-design-system.md) shows the actions of
+  the focused pane. Set `keymap(context_hints = False)` to suppress both. Send,
+  Menu and Help stay.
   Unsaved directive, goal, conversation and worktree drafts require an
   explicit discard decision. Esc from a handoff preview returns to its draft.
-  The status identifies the active interaction and the comparison side when
-  space permits. The default Leader is Space.
+  The message line identifies the active interaction and the comparison side
+  when space permits. The default Leader is Space.
   `Ctrl-w z` zooms
   the focused pane in the Vim set. Jump-forward retains enhanced `Ctrl-i` and
   has the `g B` alternative for terminals that encode Tab or
@@ -103,8 +105,8 @@ defaults to 300 milliseconds and can be set to zero.
   settings control the default capture and wheel step. The popup uses
   the existing text, status and modal border theme roles.
 
-A new action from the workbench clears previous binding, handoff,
-worktree-task and checkpoint notices from the status line. The agent
+A new action from the workbench clears the result of the previous one from
+the message line. The agent
 indicator and the corresponding saved receipts remain accessible.
 The active dialog reports its own results.
 
@@ -117,7 +119,7 @@ the continuation checks availability against the updated view. A stale hit
 from a resized or regenerated viewport cannot
 invoke an action until a new frame publishes its hit map. No review operation
 can be selected from a deleted or hidden rendered row. Narrow terminals
-retain the prefix in the status line and clip the popup to the available
+retain the prefix in the message line and clip the popup to the available
 area. Requested semantic panes remain reachable through their focus and
 open commands even when a split cannot fit. The responsive layout and
 minimum usable size are specified in [review panes](SPC-0025-review-panes.md).

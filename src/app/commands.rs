@@ -408,6 +408,9 @@ impl App {
     }
 
     pub(super) fn invoke(&mut self, action: Invocation) -> Update {
+        if self.modal.is_none() && action.command != Command::MessageAction {
+            self.clear_results();
+        }
         if action.command != Command::PopupActions && self.action_available(&action) {
             self.popup_focus = None;
             self.popup_menu = None;
@@ -529,6 +532,7 @@ impl App {
         }
         match command {
             Command::Menu => return self.open_menu(),
+            Command::MessageAction => return self.press_message(),
             Command::LineMenu => return self.open_line_menu(),
             Command::Choose
                 if self.modal.is_none() && matches!(self.focus, Pane::Main | Pane::Context) =>
@@ -566,12 +570,6 @@ impl App {
         {
             self.directives.notice = None;
             return Update::Redraw;
-        }
-        if self.modal.is_none() && command != Command::Cancel {
-            self.binding_notice = None;
-            self.handoff_notice = None;
-            self.worktree_task_notice = None;
-            self.checkpoint_notice = None;
         }
         self.chord = None;
         if let Some(Modal::Prompt(prompt)) = &mut self.modal
@@ -648,7 +646,8 @@ impl App {
             self.hits = HitMap::default();
             return Update::Redraw;
         }
-        let half = isize::try_from((self.height.saturating_sub(2) / 2).max(1)).unwrap_or(1);
+        let half =
+            isize::try_from((self.layout().body.height.saturating_sub(1) / 2).max(1)).unwrap_or(1);
         let step = match command {
             Command::ReviewUp => Some(-1),
             Command::ReviewDown => Some(1),

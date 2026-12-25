@@ -515,6 +515,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     language_clients.request(&mut app, &mut runtime, work, &language_sender);
                 }
                 app.capture_activity();
+                app.note_result();
                 if let Err(error) =
                     terminal.draw(|frame| app.set_hit_map(ui::draw_with_hits(frame, &app)))
                 {
@@ -728,7 +729,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         app.continue_task();
                     }
                     (Lane::Read(ReadKind::Config), Err(error)) => {
-                        app.config_notice = Some("Previous configuration kept".into());
+                        app.config_notice = Some(config::KEPT_NOTICE.into());
                         app.modal = Some(app::Modal::ConfigError {
                             message: error.to_string(),
                         });

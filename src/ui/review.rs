@@ -1059,7 +1059,7 @@ mod tests {
 
     #[test]
     fn wrapped_review_preserves_source_selection_and_segment_hit_targets() {
-        let mut app = App::new("/demo", 40, 12);
+        let mut app = App::new("/demo", 40, 13);
         app.use_keys(crate::config::KeySet::Vim);
         let text = format!("{}界e\u{301} TAIL_MARKER", "segment ".repeat(12));
         load(
@@ -1067,15 +1067,15 @@ mod tests {
             vec![change("long.rs", "old\n", &format!("{text}\n"))],
         );
         keys(&mut app, "]cjj");
-        assert!(render(&app, 40, 12).contains("›"));
+        assert!(render(&app, 40, 13).contains("›"));
         keys(&mut app, "$");
-        assert!(render(&app, 40, 12).contains("TAIL_MARKER"));
+        assert!(render(&app, 40, 13).contains("TAIL_MARKER"));
         let left = app.source_left(Pane::Main, Side::Current);
         keys(&mut app, "h");
         assert_eq!(app.source_left(Pane::Main, Side::Current), left);
         named(&mut app, "reading_wrap");
         keys(&mut app, "$");
-        let wrapped = render(&app, 40, 12);
+        let wrapped = render(&app, 40, 13);
         assert!(wrapped.contains("TAIL_MARKER"));
         assert!(wrapped.contains("↪"));
         keys(&mut app, "0v$");
@@ -1084,12 +1084,12 @@ mod tests {
             KeyModifiers::NONE,
         )));
         assert_eq!(update, crate::app::Update::Yank(text.clone()));
-        let mut terminal = Terminal::new(TestBackend::new(40, 12)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(40, 13)).unwrap();
         terminal
             .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, &app)))
             .unwrap();
         let buffer = terminal.backend().buffer();
-        let (x, y) = (0..12)
+        let (x, y) = (0..13)
             .find_map(|y| {
                 (15..40)
                     .find(|&x| buffer[(x, y)].symbol() == "T")
@@ -1480,7 +1480,7 @@ mod tests {
 
     #[test]
     fn large_stream_projects_only_its_window_and_keeps_navigation_available() {
-        let mut app = App::new("/demo", 70, 10);
+        let mut app = App::new("/demo", 70, 11);
         app.use_keys(crate::config::KeySet::Vim);
         let changes = (0..2000)
             .rev()
@@ -1488,9 +1488,9 @@ mod tests {
             .collect();
         load(&mut app, changes);
         assert_eq!(app.review.rows(5).count(), 5);
-        assert!(render(&app, 70, 10).contains("file-0000.rs"));
+        assert!(render(&app, 70, 11).contains("file-0000.rs"));
         keys(&mut app, "G");
-        assert!(render(&app, 70, 10).contains("file-1999.rs"));
+        assert!(render(&app, 70, 11).contains("file-1999.rs"));
         assert_eq!(app.review.cursor().file, 1999);
         key(&mut app, KeyCode::Char('u'), KeyModifiers::CONTROL);
         assert_eq!(app.review.cursor().row, Row::File);

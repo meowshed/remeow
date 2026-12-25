@@ -61,6 +61,7 @@ pub enum Command {
     SelectAll,
     Menu,
     LineMenu,
+    MessageAction,
     MenuRow,
     FocusNext,
     FocusPrevious,
@@ -452,6 +453,11 @@ impl Command {
         ),
         (Self::Menu, "menu", "Open the menu"),
         (Self::LineMenu, "line_menu", "Show actions for this line"),
+        (
+            Self::MessageAction,
+            "message_action",
+            "Press the button in the message line",
+        ),
         (Self::MenuRow, "menu_row", "Choose a menu row"),
         (Self::FocusNext, "focus_next", "Focus the next pane"),
         (
@@ -1396,6 +1402,7 @@ impl std::str::FromStr for KeySet {
 
 /// Keys of both sets.
 const COMMON: &[(&str, Command)] = &[
+    ("!", Command::MessageAction),
     ("?", Command::Help),
     ("F1", Command::Help),
     (":", Command::Prompt),

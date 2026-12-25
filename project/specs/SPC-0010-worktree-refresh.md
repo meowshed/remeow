@@ -25,7 +25,8 @@ the current review line budget.
 
 ## Behaviour
 
-- The status bar shows `FS changed (+N files)` for a known number of
+- The message line shows `N files changed on disk.` with a **Refresh** button
+  for a known number of
   distinct reported paths. Duplicate notifications for a path share one
   entry. Directory changes, Git metadata and overflow can make the count
   unknown. The displayed generation stays in place until the user refreshes.

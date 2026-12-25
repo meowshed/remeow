@@ -15,7 +15,8 @@ const MIN_MAIN_WIDTH: u16 = 32;
 #[derive(Debug, Default)]
 pub(crate) struct PaneLayout {
     pub body: Rect,
-    pub status: Rect,
+    pub message: Rect,
+    pub actions: Rect,
     pub main: Rect,
     pub sidebar: Rect,
     pub context: Rect,
@@ -92,11 +93,13 @@ impl App {
     }
 
     pub(crate) fn layout_for(&self, area: Rect) -> PaneLayout {
-        let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
-        let status = Rect::new(area.x, body.bottom(), area.width, area.height.min(1));
+        let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(2));
+        let message = Rect::new(area.x, body.bottom(), area.width, area.height.min(1));
+        let actions = Rect::new(area.x, message.bottom(), area.width, area.height.min(1));
         let mut layout = PaneLayout {
             body,
-            status,
+            message,
+            actions,
             ..PaneLayout::default()
         };
         if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
@@ -257,7 +260,7 @@ mod tests {
     fn content_and_shared_dividers_cover_only_the_visible_internal_edges() {
         let mut app = App::new("workspace", 120, 30);
         let full = app.layout();
-        assert_eq!(full.content(Pane::Main), Rect::new(0, 1, 120, 28));
+        assert_eq!(full.content(Pane::Main), Rect::new(0, 1, 120, 27));
         assert!(full.divider(Pane::Main).is_none());
         app.sidebar = true;
         app.context = true;
