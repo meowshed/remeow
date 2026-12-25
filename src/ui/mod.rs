@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod activity;
+mod agent;
 mod artifacts;
 mod auxiliary;
 mod bar;
@@ -435,6 +436,14 @@ fn draw_modal(
         return draw_prompt(frame, app, prompt, area, hits);
     }
     match modal {
+        Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
+        Modal::AgentStatus { selected } => {
+            return agent::draw_status(frame, app, *selected, area, hits);
+        }
+        Modal::AgentPreview(preview) => {
+            agent::draw_confirm(frame, app, preview, area, hits);
+            return None;
+        }
         Modal::Handoff(Dialog::Draft(form)) => return send::draw(frame, app, form, area, hits),
         Modal::Handoff(Dialog::Preview { plan, offset, .. }) => {
             send::draw_exact(frame, app, plan, *offset, area, hits);
@@ -1192,27 +1201,9 @@ fn draw_modal(
             }
             ("Connect agent", lines)
         }
-        Modal::AgentPending => ("Agent binding", vec![Line::raw("Reading agent binding…")]),
-        Modal::AgentPreview(preview) => {
-            let observation = &preview.observation;
-            let mut lines = vec![
-                Line::raw(format!("Worktree {}", display_path(&observation.workspace))),
-                Line::raw(format!("{} · {}", observation.provider, observation.label)),
-                Line::raw(format!("Instance {}", observation.instance)),
-                Line::raw(format!(
-                    "{} · target {}",
-                    observation.adapter, observation.target.id
-                )),
-            ];
-            if let Some(previous) = &preview.previous {
-                lines.push(Line::raw(format!(
-                    "Current binding {} · {}",
-                    previous.id, previous.observation.label
-                )));
-            }
-            modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-            lines.push(Line::raw("Enter confirm binding · Esc cancel"));
-            ("Confirm agent binding", lines)
+        Modal::AgentPending => ("Agent", vec![Line::raw("Connecting…")]),
+        Modal::AgentPreview(_) | Modal::Launch(_) | Modal::AgentStatus { .. } => {
+            unreachable!("agent windows rendered above")
         }
         Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
         Modal::WorktreeTask(dialog) => {
@@ -1322,204 +1313,6 @@ fn draw_modal(
             };
             (title, lines)
         }
-        Modal::Launch(dialog) => {
-            use crate::app::launch::Dialog;
-            let mut lines = Vec::new();
-            let discovery = matches!(
-                dialog,
-                Dialog::DiscoverSelect { .. }
-                    | Dialog::DiscoverPreparing(_)
-                    | Dialog::DiscoverPreview(_)
-                    | Dialog::DiscoverRunning(_)
-                    | Dialog::DiscoverResults { .. }
-            );
-            match dialog {
-                Dialog::DiscoverSelect {
-                    worktree,
-                    adapters,
-                    selected,
-                } => {
-                    if let Some(notice) = &app.launch_notice {
-                        lines.push(Line::raw(display_text(notice)));
-                    }
-                    if let Some(root) = worktree.as_ref().or_else(|| {
-                        app.repository
-                            .as_ref()
-                            .map(|view| &view.comparison.workspace.root)
-                    }) {
-                        lines.push(Line::raw(format!("Worktree {}", display_path(root))));
-                    }
-                    if adapters.is_empty() {
-                        lines.push(Line::raw(
-                            "No discovery-capable adapters. See :integrations.",
-                        ));
-                    }
-                    let capacity =
-                        usize::from(area.height.saturating_sub(3)).saturating_sub(lines.len());
-                    let first = selected.saturating_sub(capacity.saturating_sub(1));
-                    for (index, label) in adapters
-                        .iter()
-                        .map(String::as_str)
-                        .chain(std::iter::once("Enter target file (advanced)"))
-                        .enumerate()
-                        .skip(first)
-                        .take(capacity)
-                    {
-                        let marker = if index == *selected { ">" } else { " " };
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::ChooseAgent,
-                                argument: Argument::Number(index + 1),
-                            },
-                        ));
-                        lines.push(Line::raw(format!("{marker} {label}")));
-                    }
-                    lines.push(Line::raw(if worktree.is_none() {
-                        "Enter select · j/k move · Ctrl-w worktree · Esc return"
-                    } else {
-                        "Enter select · j/k move · Esc return"
-                    }));
-                }
-                Dialog::DiscoverPreparing(choice) => lines.push(Line::raw(format!(
-                    "Preparing {} discovery…",
-                    choice.adapter
-                ))),
-                Dialog::DiscoverPreview(plan) => {
-                    lines.push(Line::raw(format!(
-                        "Worktree {}",
-                        display_path(&plan.preview.worktree)
-                    )));
-                    lines.push(Line::raw(format!(
-                        "Discover {} sessions",
-                        plan.selection.adapter
-                    )));
-                    if let crate::adapter::OperationPreview::RunProfile {
-                        profile,
-                        executable,
-                        ..
-                    } = &plan.preview.profile
-                    {
-                        lines.push(Line::raw(format!("{profile} · {executable}")));
-                    }
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw("[Discover] · Enter confirm · Esc return"));
-                }
-                Dialog::DiscoverRunning(choice) => lines.push(Line::raw(format!(
-                    "Discovering {} sessions…",
-                    choice.adapter
-                ))),
-                Dialog::DiscoverResults {
-                    plan,
-                    observations,
-                    selected,
-                } => {
-                    lines.push(Line::raw(format!(
-                        "{} · {} sessions",
-                        plan.selection.adapter,
-                        observations.len()
-                    )));
-                    let capacity = usize::from(area.height.saturating_sub(4));
-                    let first = selected.saturating_sub(capacity.saturating_sub(1));
-                    for (index, observation) in
-                        observations.iter().enumerate().skip(first).take(capacity)
-                    {
-                        let marker = if index == *selected { ">" } else { " " };
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::ChooseAgent,
-                                argument: Argument::Number(index + 1),
-                            },
-                        ));
-                        lines.push(Line::raw(format!(
-                            "{marker} {} · {}",
-                            display_text(&observation.label),
-                            display_text(&observation.instance)
-                        )));
-                    }
-                    if observations.is_empty() {
-                        lines.push(Line::raw("No sessions found for this worktree."));
-                        lines.push(Line::raw(
-                            "Esc to choose another adapter or enter a target file.",
-                        ));
-                    } else {
-                        lines.push(Line::raw("Enter select · j/k move · Esc return"));
-                    }
-                }
-                Dialog::Select { choices, selected } => {
-                    if let Some(notice) = &app.launch_notice {
-                        lines.push(Line::raw(display_text(notice)));
-                    }
-                    let capacity =
-                        usize::from(area.height.saturating_sub(3)).saturating_sub(lines.len());
-                    let first = selected.saturating_sub(capacity.saturating_sub(1));
-                    for (index, choice) in choices.iter().enumerate().skip(first).take(capacity) {
-                        let marker = if index == *selected { ">" } else { " " };
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::ChooseAgent,
-                                argument: Argument::Number(index + 1),
-                            },
-                        ));
-                        lines.push(Line::raw(format!(
-                            "{marker} {} · {} · {}",
-                            choice.adapter,
-                            choice.agent,
-                            choice.model.as_deref().unwrap_or("provider default")
-                        )));
-                    }
-                    if choices.is_empty() {
-                        lines.push(Line::raw(
-                            "No launch-capable adapters. Use :agent_connect to attach.",
-                        ));
-                    }
-                    lines.push(Line::raw("Enter preview · j/k select · Esc return"));
-                }
-                Dialog::Preparing(_) => lines.push(Line::raw("Preparing agent launch…")),
-                Dialog::Preview(plan) => {
-                    lines.push(Line::raw(format!(
-                        "Worktree {}",
-                        display_path(&plan.preview.worktree)
-                    )));
-                    lines.push(Line::raw(format!(
-                        "{} · {} · {}",
-                        plan.selection.adapter,
-                        plan.selection.agent,
-                        plan.selection
-                            .model
-                            .as_deref()
-                            .unwrap_or("provider default")
-                    )));
-                    if let Some(previous) = &plan.previous {
-                        lines.push(Line::raw(format!(
-                            "Current agent {}",
-                            display_text(&previous.observation.label)
-                        )));
-                    }
-                    if let crate::adapter::OperationPreview::RunProfile {
-                        profile,
-                        executable,
-                        ..
-                    } = &plan.preview.profile
-                    {
-                        lines.push(Line::raw(format!("{profile} · {executable}")));
-                    }
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw("[Launch] · Enter confirm · Esc return"));
-                }
-                Dialog::Starting(_) => lines.push(Line::raw("Starting the selected agent…")),
-            }
-            (
-                if discovery {
-                    "Connect agent"
-                } else {
-                    "New agent session"
-                },
-                lines,
-            )
-        }
         Modal::Integrations { offset } => {
             let catalogue = crate::adapter::lifecycle::Catalogue::from_settings(&app.settings);
             let mut lines = Vec::new();
@@ -1573,40 +1366,6 @@ fn draw_modal(
             }
             lines.push(Line::raw("j/k scroll · Esc return"));
             ("Agent integrations", lines)
-        }
-        Modal::AgentStatus => {
-            let mut lines = if let Some(binding) = app.current_agent() {
-                vec![
-                    Line::raw(display_path(&binding.observation.workspace)),
-                    Line::raw(format!(
-                        "{} · status {}",
-                        binding.observation.label,
-                        agent_activity_label(app, binding.id)
-                    )),
-                    Line::raw(format!(
-                        "{} · binding {} · {}",
-                        binding.observation.provider, binding.id, binding.observation.instance
-                    )),
-                ]
-            } else {
-                vec![Line::raw("No agent connected")]
-            };
-            if app.current_agent().is_some() {
-                modal_actions.push((lines.len(), Invocation::plain(Command::OpenAgentTerminal)));
-                lines.push(Line::raw("[Open agent terminal]"));
-                if let Some(notice) = &app.chat.notice {
-                    lines.push(Line::raw(display_text(notice)));
-                }
-            }
-            modal_actions.push((lines.len(), Invocation::plain(Command::NewAgent)));
-            lines.push(Line::raw("[Start new agent in this checkout]"));
-            modal_actions.push((lines.len(), Invocation::plain(Command::AgentConnect)));
-            lines.push(Line::raw("Change agent"));
-            if app.current_agent().is_some() {
-                modal_actions.push((lines.len(), Invocation::plain(Command::AgentDisconnect)));
-                lines.push(Line::raw("Disconnect · Alt-x"));
-            }
-            ("Worktree agent", lines)
         }
         Modal::Artifacts(dialog) => artifacts::lines(app, dialog, area, &mut modal_actions),
         Modal::References => {
@@ -1919,16 +1678,6 @@ fn draw_modal(
                 display_path(&workspace.root)
             )));
         }
-        if app.popup_default_actions() {
-            menu_lines.extend(
-                lines
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| !modal_actions.iter().any(|(row, _)| row == index))
-                    .map(|(_, line)| line.clone())
-                    .take(usize::from(area.height.saturating_sub(5))),
-            );
-        }
         let capacity = usize::from(area.height.saturating_sub(3)).saturating_sub(menu_lines.len());
         let first = selected.saturating_sub(capacity.saturating_sub(1));
         modal_actions.clear();
@@ -1946,22 +1695,16 @@ fn draw_modal(
                 label.trim_start_matches([' ', '>'])
             )));
         }
-        menu_lines.push(Line::raw(if app.popup_default_actions() {
-            "Enter select · j/k move · Esc return"
+        menu_lines.push(Line::raw(if area.width < 50 {
+            "Enter · j/k · Esc back"
         } else {
-            if area.width < 50 {
-                "Enter · j/k · Esc back"
-            } else {
-                "Enter select · j/k move · Esc back to popup"
-            }
+            "Enter select · j/k move · Esc back to popup"
         }));
         lines = menu_lines;
-        if !app.popup_default_actions() {
-            popup_title = Some(format!(
-                "{} · actions",
-                workspace_title.as_deref().unwrap_or(title)
-            ));
-        }
+        popup_title = Some(format!(
+            "{} · actions",
+            workspace_title.as_deref().unwrap_or(title)
+        ));
     } else if available_actions.first().is_some_and(|(_, first, _)| {
         available_actions
             .iter()
@@ -1984,12 +1727,9 @@ fn draw_modal(
             | Modal::References
             | Modal::Artifacts(_)
             | Modal::AgentTarget { .. }
-            | Modal::AgentStatus
             | Modal::Integrations { .. }
             | Modal::WorktreeTask(_)
             | Modal::Tracker(_)
-            | Modal::Launch(_)
-            | Modal::AgentPreview(_)
             | Modal::DirectiveHistory { .. }
             | Modal::Reject(_)
             | Modal::Protections { .. }

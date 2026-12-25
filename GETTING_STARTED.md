@@ -76,8 +76,8 @@ for explicit pickup through `/remeow` in the native agent terminal.
 remeow --config /absolute/path/to/opencode-config.star
 ```
 
-Use `:new_agent` to choose the agent and model. Approve the launch
-and confirm the displayed session binding. If OpenCode already runs
+Use `:new_agent` to choose the agent and model. Enter starts the
+agent and connects its session. If OpenCode already runs
 in this same worktree, use the agent picker or the
 [discovery CLI](project/specs/SPC-0018-agent-integration-lifecycle.md).
 
