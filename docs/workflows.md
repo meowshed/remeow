@@ -1,10 +1,10 @@
 # Daily workflows
 
-Open a specific checkout with `remeow --workspace PATH`; choose a named view
+Open a specific worktree with `remeow --workspace PATH`; choose a named view
 with `--view NAME`. Space, the default Leader key, opens the menu.
 Enter lists the actions for a line. The keys below with `g`, `]` or `[` belong
 to the Vim keys, which are the default. `?` or F1 shows actions
-that are available in your current context, including overridden bindings.
+that are available in your current context, including keys you changed.
 The command prompt starts with `:` and completes named operations. In a popup,
 `j` and `k` or arrows move the `›` selection and Enter activates it. The other
 actions stand with their keys in the bottom border. Escape returns to where the popup was opened.
@@ -44,7 +44,7 @@ use the inspected syntax snapshot.
    Ctrl-v to inspect it in Context.
 2. Move using Vim motions, including `w/b/e`, `f/F/t/T`, `gg/G`, `0/^/$`,
    and counts. In Review, `]f` and `[f` jump between pending files, while
-   `]u` and `[u` jump between unreviewed hunks. Use `s` for labelled visible-source jumps, or
+   `]u` and `[u` jump between unreviewed changes. Use `s` for labelled visible-source jumps, or
    `:flash_all` to jump across panes. Use `v`, `V`, and Ctrl-v for character,
    line, and rectangular selection. Press `y` to copy through the terminal.
 3. Use `gd` for the symbol under the caret, `gD` for Context, `gr` for
@@ -92,7 +92,7 @@ Quickfix. `zO/zC` expand or collapse within the hierarchy's limits. See the
 | Review outside Git                          | `remeow --directory PATH`; capture an initial checkpoint and compare later filesystem changes.                              |
 
 Historical comparisons use immutable source sides. The live working copy
-and index remain separate. Use `:review_info` for endpoint and comparison details.
+and index remain separate. Use `:comparison` for details of the comparison.
 For Jujutsu use `--vcs jj`; for Sapling use `--vcs sapling` with its configured
 backend profile. The [VCS specifications](../project/specs/SPC-0043-jujutsu-review.md)
 and [Sapling setup](../project/specs/SPC-0045-sapling-review.md) describe their
@@ -111,7 +111,7 @@ blocks, with counts of incomplete analysis.
 
 Use `:markdown_raw` to toggle raw Markdown display, `:outline` to inspect
 headings, and `gd` or `gD` on a link to navigate. Select text or sections and
-leave a directive with `c`. Pin agreed design context with `p`; open it
+leave a comment with `c`. Pin agreed design context with `p`; open it
 alongside the implementation with `:context_file`. The raw source address
 stays stable across presentation changes. The
 [Markdown workflow](../project/specs/SPC-0031-markdown-review.md) describes
@@ -119,7 +119,7 @@ section acceptance and link handling.
 
 ## Send work and discuss changes
 
-1. In Explore or Review, pin useful source and write directives using `c`.
+1. In Explore or Review, pin useful source and write comments using `c`.
    The multiline composer supports Shift-selection, Ctrl-z to undo, Ctrl-j
    for a new line, Ctrl-e for an external editor and Ctrl-s to save or preview. Esc keeps the draft.
 2. Bind an agent with `:agent_connect` or launch one with `:new_agent`.
@@ -138,23 +138,23 @@ section acceptance and link handling.
    source caret, `]t` and `[t` navigate open threads, `]T` and `[T` unread
    threads. Use `c` to reply. Agents can open a comment at any code location
    or in the main thread through the [comments CLI](../project/specs/SPC-0014-comments-cli.md).
-5. On each new round, refresh with `r`, inspect the checkpoint or live diff,
-   and resolve each directive after verifying its result. If the source has
+5. After each new turn, refresh with `r`, inspect the checkpoint or live diff,
+   and resolve each comment after verifying its result. If the source has
    drifted, inspect the original excerpt, select the intended new range,
    and use the thread's reattach action. Agent messages never close your
    review decision automatically.
-6. Use `:review_round` to record a reviewed or request-changes outcome for
-   the exact comparison. `:activity` shows outstanding hunks, open threads,
+6. Use `:finish_review` to record **Approve** or **Ask for changes** for
+   the exact comparison. `:messages` shows open changes, open threads,
    freshness and delivery evidence. `:checks` shows the exact checked
    revision or checkpoint. View related files or attachments from their
    thread; use the configured external viewer when necessary.
 
 ## Review decisions and direct changes
 
-`a` marks a hunk reviewed and folds it; `A` marks a file. `u` takes back the
-last accept, resolved directive, removed pin or discarded draft. Accepted content
+`a` marks a change reviewed and folds it; `A` marks a file. `u` takes back the
+last accept, resolved comment, removed pin or discarded draft. Accepted content
 that changes requires fresh inspection. Stage an exact accepted tracked Git
-hunk using `Alt-s` or `:stage_accepted`; confirm the displayed index patch.
+change using `Alt-s` or `:stage_accepted`; confirm the displayed index patch.
 An index conflict or changed source requires a new preview. Use `x` to ask the
 agent for a revert, `:reject` to inspect a reverse patch and `:undo_reject` to inspect retained recovery evidence.
 The current read-only workspaces require verified writer coordination before
@@ -165,16 +165,16 @@ ordinary acceptance does not require it.
 
 ## Organize multiple tasks
 
-- `:new_worktree` creates a checkout from a selected base and branch. Use
+- `:new_worktree` creates a worktree from a selected base and branch. Use
   `:new_issue_worktree` with the configured GitHub tracker to create one from
   an issue. `:link_issue` and `:worktree_issue` connect or inspect an existing
-  checkout's task. Issue metadata is retained for offline review.
+  worktree's task. Issue metadata is retained for offline review.
 - `:worktrees` switches among existing worktrees; `:previous_worktree` returns
   to a recent one. Configure GitHub access in the tracker profile. ReMeow
-  shows the target and proposed operation before creating the checkout.
-- `:dashboard` opens the start page with what waits for you, worktrees and tasks, `:save_workspace NAME` saves a
-  layout and worktree membership, and `:resume_workspace NAME` reopens it.
-  Use `:workspace_attach PATH` to add another project to a saved session.
+  shows the target and proposed operation before creating the worktree.
+- `:start_page` opens the start page with what waits for you, worktrees and tasks, `:save_layout NAME` saves a
+  layout and worktree membership, and `:open_layout NAME` reopens it.
+  Use `:layout_add PATH` to add another project to the layout.
 - Run two `remeow --workspace PATH --view NAME` instances simultaneously.
   Each maintains its own layout, caret, marks and history. Review decisions
   and conversations are shared within the worktree. The automatically

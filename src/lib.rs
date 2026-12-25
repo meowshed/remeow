@@ -714,15 +714,12 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         app.config_notice = Some(if loaded.undecided {
                             config::UNTRUSTED_NOTICE.into()
                         } else if lsp_changed {
-                            "Configuration reloaded. LSP changes apply at next server start.".into()
+                            "Settings loaded. A running language server keeps its old ones.".into()
                         } else {
                             loaded.project_path.as_ref().map_or_else(
-                                || "Configuration reloaded".into(),
+                                || "Settings loaded".into(),
                                 |path| {
-                                    format!(
-                                        "Configuration reloaded · {}",
-                                        crate::vcs::display_path(path)
-                                    )
+                                    format!("Settings loaded · {}", crate::vcs::display_path(path))
                                 },
                             )
                         });
@@ -1560,7 +1557,7 @@ fn request_config(
 ) {
     let sources = sources.clone();
     let root = root.to_owned();
-    app.config_notice = Some("Reading configuration…".into());
+    app.config_notice = Some("Reading settings…".into());
     runtime
         .workers
         .read_blocking(ReadKind::Config, move |cancel| {

@@ -290,12 +290,12 @@ impl Job {
         let entry = self
             .widgets
             .get(&slot.widget)
-            .context("dashboard widget is not configured")?;
+            .context("start page widget is not configured")?;
         let source = entry
             .origin
             .source
             .as_ref()
-            .context("dashboard widget has no configuration origin")?;
+            .context("start page widget has no configuration origin")?;
         let mut inputs = serde_json::Map::new();
         for input in &entry.value.inputs {
             let value = match input {
@@ -323,10 +323,10 @@ impl Job {
             cancel,
         )?;
         let elements: Vec<Element> =
-            serde_json::from_value(value).context("invalid dashboard widget output")?;
+            serde_json::from_value(value).context("invalid start page widget output")?;
         ensure!(
             elements.len() <= MAX_RESPONSE_ROWS,
-            "too many dashboard widget rows"
+            "too many start page widget rows"
         );
         let mut ids = BTreeSet::new();
         elements
@@ -922,7 +922,7 @@ impl App {
         Some(Job {
             profile: self.dashboard.profile.clone(),
             slots,
-            widgets: self.settings.dashboard_widgets.clone(),
+            widgets: self.settings.start_page_widgets.clone(),
             only,
             data: Data {
                 registry: self.navigation.origin().cloned(),

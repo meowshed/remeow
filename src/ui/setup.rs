@@ -94,13 +94,22 @@ pub(super) fn draw_problem(
     let kept = app.config_notice.as_deref() == Some(KEPT_NOTICE);
     let room = window.room(if kept { 2 } else { 0 });
     let columns = window.columns;
-    // The spaces show the place in the file, so they stay.
     window.rows.extend(
         message
             .lines()
-            .flat_map(|line| wrap_cells(&display_text(line), columns))
-            .take(room)
-            .map(Line::raw),
+            .flat_map(|line| {
+                let line = display_text(line);
+                // The spaces show the place in the file, so they stay.
+                if line.starts_with(' ') || line.contains("  ") {
+                    wrap_cells(&line, columns)
+                        .into_iter()
+                        .map(Line::raw)
+                        .collect()
+                } else {
+                    popup::prose(&line, columns)
+                }
+            })
+            .take(room),
     );
     if kept {
         window.space();
@@ -281,7 +290,7 @@ pub(super) fn draw_layouts(
     let layouts = matches!(dialog, workspace_sessions::Dialog::Sessions { .. });
     if rows.is_empty() {
         window.prose(if layouts {
-            "No layouts are saved. :save_workspace saves the open worktrees and panes."
+            "No layouts are saved. :save_layout saves the open worktrees and panes."
         } else {
             "This layout has no worktrees."
         });

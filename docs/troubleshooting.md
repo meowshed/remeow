@@ -3,15 +3,15 @@
 ## No source or wrong comparison
 
 Use `remeow --workspace /absolute/path` or `remeow --directory PATH` for a
-plain directory. Check the sticky header and `:review_info` for the active
+plain directory. Check the sticky header and `:comparison` for the active
 base and target. `:compare_live` returns from historical Review. `r` refreshes
 working source after an outside change. A checkpoint compare shows net disk
 changes even when Git is clean. Use `Space d` to select the intended snapshot.
 
 ## Agent has not received the review
 
-Open `:activity` or `Space h`. A pending queue item belongs to the original
-recipient. Verify the binding, exact workspace and native agent session.
+Open `:messages` or `Space h`. A pending queue item belongs to the original
+recipient. Check that it is the connected agent, the exact workspace and native agent session.
 Use the configured `/remeow` pickup command if automatic notification is
 unavailable, or `:open_agent_terminal` to focus the agent's terminal and respond to its
 permission prompt. Use the same delivery ID for retry. An interrupted launch

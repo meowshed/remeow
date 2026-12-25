@@ -57,25 +57,25 @@ impl DashboardPatch {
         }
         ensure!(
             self.profiles.len() <= 16,
-            "dashboard supports up to 16 profiles per layer"
+            "start page supports up to 16 profiles per layer"
         );
         for (profile, slots) in &self.profiles {
             identifier(profile)?;
             ensure!(
                 slots.len() <= 16,
-                "dashboard profile {profile} supports up to 16 widgets"
+                "start page profile {profile} supports up to 16 widgets"
             );
             let mut ids = BTreeSet::new();
             for slot in slots {
                 identifier(&slot.widget)?;
                 ensure!(
                     ids.insert(&slot.widget),
-                    "duplicate dashboard slot {:?}",
+                    "duplicate start page slot {:?}",
                     slot.widget
                 );
                 ensure!(
                     (1..=16).contains(&slot.rows),
-                    "dashboard slot rows must be between 1 and 16"
+                    "start page slot rows must be between 1 and 16"
                 );
                 if let Some(action) = &slot.default_action {
                     Invocation::parse(action)?;
@@ -133,7 +133,7 @@ impl Widget {
             !self.title.is_empty()
                 && self.title.len() <= 96
                 && !self.title.chars().any(char::is_control),
-            "invalid dashboard widget title"
+            "invalid start page widget title"
         );
         validate_module(&self.module, &[])
     }

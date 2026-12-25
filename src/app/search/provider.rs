@@ -407,9 +407,7 @@ impl Query {
             }
             Scope::SyntaxSymbols => return self.syntax_symbols(cancel, output),
             Scope::Symbols | Scope::DocumentSymbols => {
-                return Err(io::Error::other(
-                    "Workspace symbols require an LSP provider",
-                ));
+                return Err(io::Error::other("Symbols need a running language server"));
             }
             _ if self.query.is_empty() && self.scope != Scope::Todos => return Ok(()),
             _ => {}

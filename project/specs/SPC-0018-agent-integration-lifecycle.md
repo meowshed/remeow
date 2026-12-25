@@ -11,8 +11,8 @@ states: [REQ-0031, REQ-0092]
 ## Scope
 
 ReMeow lists configured adapters, their agents, selectable models and host
-operations. `remeow adapter list` returns the catalogue as JSON. `:integrations`
-and `:integrations` show the catalogue in the TUI. A provider with an
+operations. `remeow adapter list` returns the catalogue as JSON. `:agent_setup`
+and `:agent_setup` show the catalogue in the TUI. A provider with an
 existing observation document can always use `remeow agent connect`.
 
 A Starlark adapter can plan discovery and launch. The headless commands
