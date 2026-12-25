@@ -127,12 +127,18 @@ fn draw_top(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap) {
             ));
         }
     }
+    let needs = app.needs_count();
+    let mut first = agent[..agent.len().min(1)].to_vec();
+    if needs > 0 {
+        let button = (format!("[Needs you {needs}]"), Command::NeedsYou);
+        agent.insert(agent.len().min(1), button.clone());
+        first.push(button);
+    }
     let mut all = Vec::new();
     if let Some(progress) = app.file_progress() {
         all.push((progress, Command::Activity));
     }
     all.extend(agent.iter().cloned());
-    let first = agent[..agent.len().min(1)].to_vec();
     let short = format!("{place} · {view}");
     let total = |parts: &[(String, Command)]| -> u16 {
         parts.iter().map(|(text, _)| cells(text) + 2).sum()

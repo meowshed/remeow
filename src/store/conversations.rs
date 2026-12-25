@@ -102,6 +102,17 @@ pub(crate) struct WorkspaceInbox {
     pub notifications: Vec<super::notifications::NotificationEvidence>,
 }
 
+/// What the overview of all worktrees says about one of them.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct WorktreeOverview {
+    pub inbox: WorkspaceInbox,
+    pub agent: Option<crate::agent::Observation>,
+    /// Comments that are saved and not sent.
+    pub unsent: usize,
+    /// A review is among the failed deliveries, not only messages.
+    pub review_failed: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub(crate) struct ObservedActivity {
     pub state: Activity,
@@ -195,6 +206,33 @@ impl Store {
 
     pub fn unread_messages(&self, session: &str) -> Result<usize> {
         unread_messages(&self.connection, session)
+    }
+
+    pub(crate) fn worktree_overview(&self, session: &str) -> Result<WorktreeOverview> {
+        let inbox = self.workspace_inbox(session)?;
+        let mut failed = inbox
+            .notifications
+            .iter()
+            .filter(|entry| entry.state == "failed")
+            .peekable();
+        // A failure without a notification is a delivery attempt of a review.
+        let review_failed = inbox.failed > 0
+            && (failed.peek().is_none()
+                || failed.any(|entry| !entry.delivery.starts_with("chat-")));
+        let unsent = self.session(session)?.map_or(0, |session| {
+            session
+                .state
+                .directives
+                .iter()
+                .filter(|entry| entry.status == super::DirectiveStatus::Open)
+                .count()
+        });
+        Ok(WorktreeOverview {
+            inbox,
+            agent: self.active_agent(session)?.map(|agent| agent.observation),
+            unsent,
+            review_failed,
+        })
     }
 
     pub(crate) fn workspace_inbox(&self, session: &str) -> Result<WorkspaceInbox> {

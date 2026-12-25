@@ -10,7 +10,7 @@ states: [REQ-0043, REQ-0073]
 
 ## Scope
 
-Leader `n` or `:dashboard` opens the dashboard. It shows recent worktrees,
+`:dashboard` opens the dashboard. It shows recent worktrees,
 saved workspace sessions and the active review position. The Needs attention
 widget opens worktrees with unread replies or current agent attention requests. The reviewer
 can open an item by clicking or pressing Enter. On narrow terminals the

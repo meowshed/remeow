@@ -28,6 +28,7 @@ pub(crate) mod live_status;
 pub(crate) mod markdown;
 pub(crate) mod menu;
 pub(crate) mod message;
+pub(crate) mod needs;
 mod pointer;
 mod popup;
 mod prompt;
@@ -122,6 +123,10 @@ pub enum Modal {
         path: String,
     },
     AgentStatus {
+        selected: usize,
+    },
+    /// The worktrees that wait for the reviewer.
+    Needs {
         selected: usize,
     },
     Launch(launch::Dialog),
@@ -286,6 +291,8 @@ pub struct App {
     pub(crate) references: references::References,
     pub(crate) artifacts: artifacts::Artifacts,
     pub(crate) live_status: live_status::LiveStatus,
+    /// The worktree whose need is opened as soon as it is there.
+    pub(crate) needs_next: Option<std::path::PathBuf>,
     pub(crate) activity: activity::Log,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
@@ -383,6 +390,7 @@ impl App {
             references: references::References::default(),
             artifacts: artifacts::Artifacts::default(),
             live_status: live_status::LiveStatus::default(),
+            needs_next: None,
             activity: activity::Log::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
@@ -632,6 +640,7 @@ impl App {
             }
             Err(error) => {
                 self.pending_jump = None;
+                self.needs_next = None;
                 self.sessions.pending = None;
                 self.sessions.attaching = false;
                 self.repository_failed = true;
