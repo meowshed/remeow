@@ -19,7 +19,8 @@ SQLite database.
 A directive records a stable ID, kind, body, delivery version, lifecycle and
 source location. A line anchor records the raw selected text, source side,
 document fingerprint and neighboring line fingerprints. A confirmed manual
-reattachment retains the original location and excerpt. Attachment state is
+reattachment retains the original location and excerpt. A directive on a whole
+file has no lines and no excerpt. Attachment state is
 derived separately from the lifecycle.
 
 Acceptance records reviewed content in the active worktree and comparison
@@ -30,11 +31,23 @@ source defers that retirement.
 
 ## Behaviour
 
-- Press `c` on a line, hunk or linewise selection in Explore or Review.
+- Press `c` on any row in Explore or Review. The place depends on the row:
+
+  | Row                              | Place of the directive                                       |
+  | -------------------------------- | ------------------------------------------------------------ |
+  | Changed, unchanged or blank line | That line on the side shown                                  |
+  | Selected lines                   | The selection                                                |
+  | Hidden unchanged lines           | The hidden block on the current side                         |
+  | Hunk header                      | The hunk on the current side, or the base side for a removal |
+  | File header or description       | The whole file                                               |
+
+  An excerpt has at most 16 KiB. A longer place is shortened at a line, and the
+  composer says so. Protected regions need text and are never shortened.
   `Alt-k` cycles Fix, Design, Question and Constraint. Enter saves the
   directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
   multiline editing and external editor import. When the selection
   overlaps existing directives, choose one to edit or create a separate entry.
+
 - `:directives` opens the checklist, including directives on
   unchanged files. Use Enter to edit and `Alt-r` to resolve or reopen.
   `Alt-t` selects a directive for reattachment. Move to the desired source
@@ -45,8 +58,11 @@ source defers that retirement.
   directive's [thread](SPC-0013-review-threads.md).
 - The source range can follow a unique exact excerpt after line shifts or a
   backend-identified rename. Multiple candidates require unique context
-  evidence for automatic attachment. An open Fix labels its file or hunk
-  and blocks acceptance of that affected region.
+  evidence for automatic attachment. A blank excerpt always requires unique
+  context. A directive on a whole file follows its path and a detected rename.
+  An open Fix labels its file or hunk
+  and blocks acceptance of that affected region. A Fix on a whole file blocks
+  accepting the file, but not its single hunks.
 - Press `a` to accept a hunk. `A` previews file acceptance and skips
   hunks with unresolved Fix directives. Enter applies the preview.
   Accepted items fold. Use `Alt-a` or `:review_reopen` to reopen a

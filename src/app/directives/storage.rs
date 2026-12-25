@@ -33,7 +33,9 @@ type SourceCache = HashMap<(PathBuf, Side, Option<String>), Option<Arc<[u8]>>>;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Capture {
     pub(crate) location: Location,
-    evidence: DirectiveEvidence,
+    evidence: Option<DirectiveEvidence>,
+    /// The last line that was asked for, when the excerpt ends earlier.
+    asked_end: Option<u32>,
 }
 
 impl Capture {
@@ -45,10 +47,11 @@ impl Capture {
         range: LineRange,
     ) -> Result<Self> {
         let source = SourceLines::new(text);
-        let excerpt = source
-            .excerpt(range)
-            .filter(|text| !text.trim().is_empty())
-            .context("Select a nonblank source range within the excerpt limit")?;
+        let asked = range;
+        let range = source
+            .fitting(asked)
+            .context("This line is empty at the end of the file or longer than 16 KiB")?;
+        let excerpt = source.excerpt(range).context("Invalid source range")?;
         let evidence = source.capture(range).context("Invalid source range")?;
         let location = Location {
             path: RepoPath::from_relative(path)?,
@@ -59,13 +62,54 @@ impl Capture {
             excerpt: Some(excerpt.to_owned()),
             provenance: None,
         };
-        Ok(Self { location, evidence })
+        Ok(Self {
+            location,
+            evidence: Some(evidence),
+            asked_end: (range.end < asked.end).then_some(asked.end),
+        })
+    }
+
+    /// A whole file, found again by its path.
+    pub(crate) fn file(
+        path: &Path,
+        side: Side,
+        revision: &str,
+        text: Option<&str>,
+    ) -> Result<Self> {
+        let digest = blake3::hash(text.unwrap_or_default().as_bytes());
+        Ok(Self {
+            location: Location {
+                path: RepoPath::from_relative(path)?,
+                side,
+                range: None,
+                symbol: None,
+                source_generation: format!("{revision}:{}", digest.to_hex()),
+                excerpt: None,
+                provenance: None,
+            },
+            evidence: None,
+            asked_end: None,
+        })
+    }
+
+    /// Protection and restoring need exact text, so nothing may be left out.
+    pub(crate) fn exact(self) -> Result<Self> {
+        ensure!(
+            self.asked_end.is_none()
+                && self
+                    .location
+                    .excerpt
+                    .as_deref()
+                    .is_some_and(|text| !text.trim().is_empty()),
+            "Select lines with text, up to 16 KiB"
+        );
+        Ok(self)
     }
 
     pub(crate) fn thread_anchor(&self) -> crate::store::ThreadAnchor {
         crate::store::ThreadAnchor {
             location: self.location.clone(),
-            evidence: Some(self.evidence.clone()),
+            evidence: self.evidence.clone(),
         }
     }
 
@@ -73,13 +117,15 @@ impl Capture {
         if let Some(syntax) = syntax
             && let Some(range) = self.location.range
             && let Some(bytes) = SourceLines::new(text).byte_range(range)
+            && !text[bytes.clone()].trim().is_empty()
+            && let Some(evidence) = &mut self.evidence
             && let Some(scope) = syntax.anchor(text, bytes)
         {
             let label: String = scope.label.chars().filter(|ch| !ch.is_control()).collect();
             if !label.trim().is_empty() {
                 self.location.symbol = Some(label);
             }
-            self.evidence.syntax_key = Some(scope.key.clone());
+            evidence.syntax_key = Some(scope.key.clone());
         }
         self
     }
@@ -331,7 +377,6 @@ fn project_anchor(
     include_candidates: bool,
     cancel: &CancellationToken,
 ) -> Option<AnchorProjection> {
-    let original = location.range?;
     let mut path = location.path.to_native().ok()?;
     let side = location.side;
     let revision = match side {
@@ -351,6 +396,9 @@ fn project_anchor(
             comparison.head.as_ref().map_or("empty", |rev| &rev.id)
         }
         Side::Revision => {
+            let Some(original) = location.range else {
+                return Some(AnchorProjection::Exact(location.clone()));
+            };
             let (id, digest) = location.source_generation.rsplit_once(':')?;
             let bytes = sources
                 .entry((path.clone(), side, Some(id.to_owned())))
@@ -398,7 +446,12 @@ fn project_anchor(
     let bytes = sources
         .entry((path.clone(), side, None))
         .or_insert_with(|| read(comparison, &path, side))
-        .as_ref()?;
+        .as_ref();
+    let Some(original) = location.range else {
+        return whole_file(comparison, location, &path, revision, bytes)
+            .map(AnchorProjection::Exact);
+    };
+    let bytes = bytes?;
     let text = std::str::from_utf8(bytes).ok()?;
     let source = SourceLines::new(text);
     let excerpt = location.excerpt.as_deref()?;
@@ -449,6 +502,40 @@ fn project_anchor(
     location.range = Some(range);
     location.source_generation = format!("{revision}:{}", evidence.document);
     Some(AnchorProjection::Exact(location))
+}
+
+/// A comment on a whole file stays attached while the file is there.
+fn whole_file(
+    comparison: &Comparison,
+    location: &Location,
+    path: &Path,
+    revision: &str,
+    bytes: Option<&Arc<[u8]>>,
+) -> Option<Location> {
+    if location.side == Side::Current && bytes.is_none() {
+        // Without readable text the comparison or the directory still knows it.
+        let listed = comparison.changes.iter().find(|change| change.path == path);
+        let present = listed.map_or_else(
+            || {
+                comparison
+                    .workspace
+                    .root
+                    .join(path)
+                    .symlink_metadata()
+                    .is_ok()
+            },
+            |change| change.working.is_some(),
+        );
+        if !present {
+            return None;
+        }
+    }
+    let mut location = location.clone();
+    location.path = RepoPath::from_relative(path).ok()?;
+    if let Some(bytes) = bytes {
+        location.source_generation = format!("{revision}:{}", blake3::hash(bytes).to_hex());
+    }
+    Some(location)
 }
 
 fn candidate_ranges(
@@ -502,7 +589,7 @@ fn candidate_ranges(
         .filter(|(_, range, _)| {
             source
                 .excerpt(*range)
-                .is_some_and(|text| !text.trim().is_empty())
+                .is_some_and(|text| excerpt.trim().is_empty() || !text.trim().is_empty())
                 && seen.insert((range.start, range.end))
         })
         .take(16)
@@ -597,6 +684,11 @@ impl Draft {
             .or(self.reference.as_ref())
     }
 
+    /// The last selected line, when the excerpt had to end earlier.
+    pub(crate) fn asked_end(&self) -> Option<u32> {
+        self.capture.as_ref()?.asked_end
+    }
+
     pub(crate) fn recovery_key(&self) -> Option<String> {
         self.existing
             .as_ref()
@@ -684,7 +776,10 @@ impl Request {
                         &comparison.workspace,
                         &comparison.base,
                         &capture.location,
-                        &capture.evidence,
+                        capture
+                            .evidence
+                            .as_ref()
+                            .context("Select lines to protect")?,
                     )?;
                     return Ok(Response::ProtectionChanged);
                 }
@@ -861,7 +956,7 @@ impl Request {
                             instruction: instruction.into(),
                         },
                         status: DirectiveStatus::Open,
-                        evidence: Some(capture.evidence.clone()),
+                        evidence: capture.evidence.clone(),
                         original_location: None,
                         delivery_version: 0,
                     });
@@ -892,7 +987,7 @@ impl Request {
                     .original_location
                     .get_or_insert_with(|| entry.directive.location.clone());
                 entry.directive.location.clone_from(&capture.location);
-                entry.evidence = Some(capture.evidence.clone());
+                entry.evidence.clone_from(&capture.evidence);
                 if entry.status != DirectiveStatus::Resolved {
                     entry.status = DirectiveStatus::Open;
                 }
@@ -939,7 +1034,13 @@ mod syntax_tests {
         let captured = Capture::new(path, Side::Current, "disk", text, original)
             .unwrap()
             .with_syntax(text, Some(&tree));
-        let key = captured.evidence.syntax_key.as_deref().unwrap();
+        let key = captured
+            .evidence
+            .as_ref()
+            .unwrap()
+            .syntax_key
+            .as_deref()
+            .unwrap();
         let excerpt = captured.location.excerpt.as_deref().unwrap();
         let variants = [
             (
@@ -961,7 +1062,7 @@ mod syntax_tests {
         for (index, (text, expected_exact)) in variants.iter().enumerate() {
             let syntax = Syntax::analyse(path, text, &cancel).unwrap();
             let source = SourceLines::new(text);
-            let ordinary = source.locate(original, excerpt, Some(&captured.evidence));
+            let ordinary = source.locate(original, excerpt, captured.evidence.as_ref());
             let attachment = syntax_attachment(&syntax, &source, text, excerpt, key, ordinary);
             let exact = matches!(attachment, Attachment::Exact(_));
             assert_eq!(exact, *expected_exact, "fixture {index}");
@@ -972,7 +1073,7 @@ mod syntax_tests {
             let candidates = candidate_ranges(
                 &source,
                 excerpt,
-                Some(&captured.evidence),
+                captured.evidence.as_ref(),
                 Some(&syntax),
                 &cancel,
             );
@@ -982,7 +1083,7 @@ mod syntax_tests {
                 assert_eq!(range, LineRange { start: 5, end: 6 });
                 assert_eq!(reason, "Rewritten text between saved boundaries");
                 let fallback =
-                    candidate_ranges(&source, excerpt, Some(&captured.evidence), None, &cancel);
+                    candidate_ranges(&source, excerpt, captured.evidence.as_ref(), None, &cancel);
                 assert_eq!(fallback[0], (range, reason));
             }
         }
@@ -1007,7 +1108,13 @@ mod syntax_tests {
         )
         .unwrap()
         .with_syntax(before, Some(&tree));
-        let key = captured.evidence.syntax_key.as_deref().unwrap();
+        let key = captured
+            .evidence
+            .as_ref()
+            .unwrap()
+            .syntax_key
+            .as_deref()
+            .unwrap();
         let excerpt = captured.location.excerpt.as_deref().unwrap();
         let classify = |text| {
             let syntax = Syntax::analyse(path, text, &cancel).unwrap();
@@ -1015,7 +1122,7 @@ mod syntax_tests {
             let ordinary = source.locate(
                 LineRange { start: 2, end: 2 },
                 excerpt,
-                Some(&captured.evidence),
+                captured.evidence.as_ref(),
             );
             syntax_attachment(&syntax, &source, text, excerpt, key, ordinary)
         };

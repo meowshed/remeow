@@ -369,10 +369,25 @@ impl App {
             return Capture::new(path, Side::Current, revision, text, range)
                 .map(|capture| capture.with_syntax(text, syntax));
         }
-        let (file, side, range) = self
-            .review
-            .source_range(&view.review)
-            .context("Select source lines in Review or Explore")?;
+        let (file, side, range) =
+            if let Some((file, side, range)) = self.review.source_range(&view.review) {
+                (file, side, Some(range))
+            } else if let Some((file, range)) = self.review.hidden_range(&view.review) {
+                (file, ReviewSide::Current, Some(range))
+            } else {
+                let file = view
+                    .review
+                    .files
+                    .get(self.review.cursor().file)
+                    .context("Nothing to comment on here")?;
+                let file: &crate::review::File = file;
+                let side = if file.kind == crate::vcs::ChangeKind::Deleted {
+                    ReviewSide::Base
+                } else {
+                    ReviewSide::Current
+                };
+                (file, side, None)
+            };
         let (side, revision, path) = match side {
             ReviewSide::Current => {
                 if view.comparison.historical() {
@@ -396,9 +411,16 @@ impl App {
         } else {
             ReviewSide::Base
         };
-        let text = file
-            .source_text(revision_side)
-            .context("The source for this line is unavailable")?;
+        let text = file.source_text(revision_side);
+        let Some(range) = range else {
+            return Capture::file(
+                path,
+                side,
+                revision.as_ref().map_or("empty", |rev| &rev.id),
+                text,
+            );
+        };
+        let text = text.context("The source for this line is unavailable")?;
         Capture::new(
             path,
             side,
@@ -674,6 +696,11 @@ impl App {
                 let accept = command != Command::ReviewReopen;
                 let mut skipped = 0;
                 if accept {
+                    if whole_file && self.file_needs_fix(cursor.file) {
+                        self.directives.notice =
+                            Some("Resolve the open Fix on this file first".into());
+                        return Some(Update::Redraw);
+                    }
                     if whole_file {
                         let file = &view.review.files[cursor.file];
                         if file.hunks.is_empty() {
@@ -747,6 +774,24 @@ impl App {
             .as_ref()
             .is_some_and(|view| blocks_acceptance(&self.directives.entries, &view.review, cursor))
     }
+
+    /// An open Fix on the whole file blocks accepting the file, not its changes.
+    fn file_needs_fix(&self, index: usize) -> bool {
+        self.repository
+            .as_ref()
+            .and_then(|view| view.review.files.get(index))
+            .is_some_and(|file| {
+                self.directives.entries.iter().any(|entry| {
+                    entry.actionable()
+                        && entry.saved.directive.kind == DirectiveKind::Fix
+                        && entry
+                            .attached
+                            .as_ref()
+                            .is_some_and(|location| location.range.is_none())
+                        && directive_near(entry, file, Row::File)
+                })
+            })
+    }
 }
 
 pub(crate) fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool {
@@ -774,7 +819,8 @@ fn directive_near(entry: &Entry, file: &crate::review::File, row: Row) -> bool {
     }
     let Some(index) = row.hunk() else { return true };
     let Some(range) = anchor.range else {
-        return true;
+        // A comment on the whole file says nothing about a single change.
+        return false;
     };
     let hunk = &file.hunks[index];
     let lines = if matches!(anchor.side, Side::Current | Side::Revision) {
@@ -791,6 +837,7 @@ fn intersects(left: &Location, right: &Location) -> bool {
         && (left.side != Side::Revision || left.source_generation == right.source_generation)
         && match (left.range, right.range) {
             (Some(left), Some(right)) => left.start <= right.end && right.start <= left.end,
-            _ => true,
+            (None, None) => true,
+            _ => false,
         }
 }

@@ -530,6 +530,16 @@ impl PacketContent {
 }
 
 impl Location {
+    /// The path with its lines, as people read it.
+    pub(crate) fn place(&self) -> String {
+        let path = self.path.display();
+        match self.range {
+            Some(range) if range.start == range.end => format!("{path}:{}", range.start),
+            Some(range) => format!("{path}:{}–{}", range.start, range.end),
+            None => format!("{path}, whole file"),
+        }
+    }
+
     fn validate(&self, comparison: &ComparisonScope) -> Result<()> {
         self.path.validate()?;
         identifier("source generation", &self.source_generation)?;

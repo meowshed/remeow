@@ -82,7 +82,7 @@ impl App {
     fn capture_protection(&self) -> anyhow::Result<Capture> {
         use anyhow::Context as _;
         if self.explore.mode != MajorMode::Review || self.mode == Mode::Visual {
-            return self.directive_capture();
+            return self.directive_capture().and_then(Capture::exact);
         }
         let cursor = self.review.cursor();
         let view = self.repository.as_ref().context("Open a workspace")?;
@@ -118,6 +118,7 @@ impl App {
                 end: last + 1,
             },
         )
+        .and_then(Capture::exact)
     }
 
     pub(super) fn protection_action(&mut self, action: &Invocation) -> Option<Update> {

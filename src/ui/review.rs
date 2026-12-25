@@ -990,6 +990,43 @@ mod tests {
     }
 
     #[test]
+    fn every_row_of_the_review_can_get_a_comment() {
+        let mut app = App::new("/demo", 100, 25);
+        app.use_keys(crate::config::KeySet::Vim);
+        let original = (0..60)
+            .map(|line| {
+                if line == 21 {
+                    "\n".to_owned()
+                } else {
+                    format!("line {line}\n")
+                }
+            })
+            .collect::<String>();
+        let current = original
+            .replace("line 20\n", "changed 20\n")
+            .replace("line 50\n", "");
+        load(&mut app, vec![change("long.rs", &original, &current)]);
+        let mut place = |row| {
+            let height = usize::from(app.layout().content(Pane::Main).height);
+            app.review.restore_cursor(Cursor { file: 0, row }, height);
+            named(&mut app, "directive");
+            let screen = render(&app, 100, 25);
+            key(&mut app, KeyCode::Esc, KeyModifiers::NONE);
+            screen
+        };
+        let screen = place(Row::File);
+        assert!(screen.contains("long.rs, whole file"), "{screen}");
+        let screen = place(Row::Gap(0));
+        assert!(screen.contains("long.rs:1–17"), "{screen}");
+        let screen = place(Row::Hunk(0));
+        assert!(screen.contains("long.rs:18–24"), "{screen}");
+        // The blank line after the change, which is not changed itself.
+        let screen = place(Row::Line(0, 5));
+        assert!(screen.contains("long.rs:22"), "{screen}");
+        assert!(screen.contains("Blank line"), "{screen}");
+    }
+
+    #[test]
     fn wrapped_review_preserves_source_selection_and_segment_hit_targets() {
         let mut app = App::new("/demo", 40, 13);
         app.use_keys(crate::config::KeySet::Vim);

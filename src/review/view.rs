@@ -956,6 +956,29 @@ impl ReviewView {
         ))
     }
 
+    /// The unchanged lines that the cursor row hides, or the whole block when it
+    /// hides none.
+    pub(crate) fn hidden_range<'a>(&self, review: &'a Review) -> Option<(&'a File, LineRange)> {
+        let index = self.cursor.row.gap()?;
+        let file = review.files.get(self.cursor.file)?;
+        let block = file.gap(index)?.current;
+        let shown = self
+            .expanded_gaps
+            .get(&(self.cursor.file, index))
+            .copied()
+            .unwrap_or_default();
+        let start = block.start + u32::try_from(shown.leading).ok()?;
+        let end = block.end.checked_sub(u32::try_from(shown.trailing).ok()?)?;
+        let hidden = if start < end { start..end } else { block };
+        Some((
+            file,
+            LineRange {
+                start: hidden.start + 1,
+                end: hidden.end,
+            },
+        ))
+    }
+
     pub(crate) fn select_object(
         &mut self,
         review: &Review,

@@ -1494,7 +1494,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state_home);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"implementation_fixture", 0)?;
+    terminal.expect_workspace_ready("implementation_fixture")?;
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("ORIGINAL_SECTION")?;
     terminal.send(b"cCHECK_DIRECTIVE\r")?;
@@ -6867,6 +6867,52 @@ fn the_first_start_asks_for_keys_once_and_captures_the_mouse() -> io::Result<()>
     terminal.send(b"V")?;
     terminal.expect_visible("VISUAL")?;
     terminal.send(b"\x03\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn a_comment_on_a_file_follows_a_rename_and_blocks_only_the_file() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    let source: String = (0..20).map(|line| format!("line {line}\n")).collect();
+    fs::write(root.join("before.txt"), &source)?;
+    fixture_git(&root, &["add", "before.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(
+        root.join("before.txt"),
+        source.replace("line 9\n", "FILE_CHANGE\n"),
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("FILE_CHANGE")?;
+    terminal.send(b"ggc")?;
+    terminal.expect_visible("before.txt, whole file")?;
+    terminal.send(b"FILE_COMMENT\r")?;
+    terminal.expect_visible("Directive saved")?;
+    terminal.send(b"A")?;
+    terminal.expect_visible("Resolve the open Fix on this file first")?;
+    terminal.send(b"]ca")?;
+    terminal.expect_visible("[accepted]")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+
+    // Git comparison follows a rename when the text is the same.
+    fs::write(root.join("before.txt"), &source)?;
+    fixture_git(&root, &["mv", "before.txt", "after.txt"])?;
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("after.txt")?;
+    terminal.send(b":directives\r")?;
+    terminal.expect_visible("after.txt, whole file")?;
+    terminal.expect_hidden("Stale")?;
+    terminal.send(b"q")?;
+    terminal.expect_hidden("whole file")?;
+    terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }
