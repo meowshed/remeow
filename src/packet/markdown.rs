@@ -52,6 +52,9 @@ pub(super) fn render(content: &PacketContent) -> String {
             };
             writeln!(out, "### {kind}\n").unwrap();
             location(&mut out, &directive.id, &directive.location);
+            if directive.location.range.is_none() {
+                out.push_str("This applies to the whole file.\n\n");
+            }
             out.push_str("Reviewer instruction:\n\n");
             block(&mut out, &directive.instruction);
             excerpt(&mut out, &directive.location);

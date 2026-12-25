@@ -1047,22 +1047,25 @@ fn draw_modal(
         Modal::DirectiveDraft(draft) => {
             let mut lines = vec![Line::raw(format!("{:?} · Alt-k type", draft.kind))];
             if let Some(location) = draft.reference() {
-                let source = location
-                    .range
-                    .map_or_else(String::new, |range| format!(":{}", range.start));
                 let prefix = draft
                     .id()
                     .map_or_else(String::new, |id| format!("{} · ", display_text(id)));
-                lines.push(Line::raw(format!(
-                    "{prefix}{}{source}",
-                    location.path.display()
-                )));
+                lines.push(Line::raw(format!("{prefix}{}", location.place())));
+                if let Some(end) = draft.asked_end() {
+                    lines.push(Line::raw(format!(
+                        "Shortened to 16 KiB, selected up to line {end}"
+                    )));
+                }
                 if let Some(excerpt) = location
                     .excerpt
                     .as_deref()
                     .and_then(|text| text.lines().next())
                 {
-                    lines.push(Line::raw(display_text(excerpt)));
+                    lines.push(if excerpt.trim().is_empty() {
+                        Line::raw("Blank line")
+                    } else {
+                        Line::raw(display_text(excerpt))
+                    });
                 }
             }
             let count = usize::from(
@@ -1098,7 +1101,6 @@ fn draw_modal(
                 .map(|(index, entry)| {
                     let marker = if index == *selected { "›" } else { " " };
                     let location = entry.location();
-                    let range = location.range.map_or(0, |range| range.start);
                     let stale = if entry.attached.is_none() {
                         " Stale"
                     } else {
@@ -1114,11 +1116,11 @@ fn draw_modal(
                     ));
                     let line = directive.instruction.lines().next().unwrap_or_default();
                     Line::raw(format!(
-                        "{marker} {} {:?}{stale} {:?} {}:{range} · {}",
+                        "{marker} {} {:?}{stale} {:?} {} · {}",
                         display_text(&directive.id),
                         entry.saved.status,
                         directive.kind,
-                        location.path.display(),
+                        location.place(),
                         display_text(line)
                     ))
                 })
@@ -1154,13 +1156,11 @@ fn draw_modal(
                 display_text(id)
             ))];
             if let Some(anchor) = entry.and_then(|entry| entry.attached.as_ref()) {
-                let start = anchor.range.map_or(0, |range| range.start);
-                lines.push(Line::raw(format!("{}:{start}", anchor.path.display())));
+                lines.push(Line::raw(anchor.place()));
             } else if let Some(anchor) = &history.thread.confirmed_anchor {
-                let start = anchor.location.range.map_or(0, |range| range.start);
                 lines.push(Line::raw(format!(
-                    "Stale · last confirmed {}:{start}",
-                    anchor.location.path.display()
+                    "Stale · last confirmed {}",
+                    anchor.location.place()
                 )));
                 if let Some(proposed) = history.candidates.get(*candidate) {
                     let label = format!(

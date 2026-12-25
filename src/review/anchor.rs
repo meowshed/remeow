@@ -39,6 +39,15 @@ impl<'a> SourceLines<'a> {
         (excerpt.len() <= MAX_EXCERPT_BYTES).then_some(excerpt)
     }
 
+    /// The lines from the start of the range that fit into an excerpt.
+    pub(crate) fn fitting(&self, range: LineRange) -> Option<LineRange> {
+        let lines = as_indices(range)?;
+        self.starts.get(lines.end)?;
+        let limit = self.starts[lines.start] + MAX_EXCERPT_BYTES;
+        let end = self.starts.partition_point(|start| *start <= limit) - 1;
+        as_range(lines.start..end.min(lines.end)).filter(|range| range.start <= range.end)
+    }
+
     pub(crate) fn byte_range(&self, range: LineRange) -> Option<Range<usize>> {
         let lines = as_indices(range)?;
         Some(*self.starts.get(lines.start)?..*self.starts.get(lines.end)?)
@@ -82,6 +91,20 @@ impl<'a> SourceLines<'a> {
         {
             return Attachment::Exact(original);
         }
+        let same_context = |range: &Range<usize>, evidence: &DirectiveEvidence| {
+            let (before, after) = self.context(range.clone());
+            evidence.before == before && evidence.after == after
+        };
+        if excerpt.trim().is_empty() {
+            // Blank text says nothing about its place, so only its neighbours do.
+            let mut found = self
+                .matching(excerpt)
+                .filter(|range| evidence.is_some_and(|evidence| same_context(range, evidence)));
+            return match (found.next(), found.next()) {
+                (Some(range), None) => to_attachment(range),
+                _ => Attachment::Unbound,
+            };
+        }
         let mut matches = self.matching(excerpt);
         let Some(first) = matches.next() else {
             return Attachment::Unbound;
@@ -92,10 +115,10 @@ impl<'a> SourceLines<'a> {
         let Some(evidence) = evidence else {
             return Attachment::Unbound;
         };
-        let mut exact_context = [first, second].into_iter().chain(matches).filter(|range| {
-            let (before, after) = self.context(range.clone());
-            evidence.before == before && evidence.after == after
-        });
+        let mut exact_context = [first, second]
+            .into_iter()
+            .chain(matches)
+            .filter(|range| same_context(range, evidence));
         match (exact_context.next(), exact_context.next()) {
             (Some(range), None) => to_attachment(range),
             _ => Attachment::Unbound,
@@ -222,6 +245,34 @@ mod tests {
             rewritten.locate(line(3), "chosen\n", Some(&evidence)),
             Attachment::Unbound
         );
+    }
+
+    #[test]
+    fn a_blank_line_is_found_by_its_neighbours() {
+        let first = SourceLines::new("one\ntwo\n\nfour\nfive\n");
+        let evidence = first.capture(line(3)).unwrap();
+        let moved = SourceLines::new("intro\n\none\ntwo\n\nfour\nfive\n");
+        assert_eq!(
+            moved.locate(line(3), "\n", Some(&evidence)),
+            Attachment::Exact(line(5))
+        );
+        let changed = SourceLines::new("one\nother\n\nfour\nfive\n");
+        assert_eq!(
+            changed.locate(line(3), "\n", Some(&evidence)),
+            Attachment::Unbound
+        );
+    }
+
+    #[test]
+    fn a_long_range_is_cut_at_a_whole_line() {
+        let text = format!("{}\n", "x".repeat(1023)).repeat(20);
+        let source = SourceLines::new(&text);
+        let all = LineRange { start: 3, end: 20 };
+        assert_eq!(source.fitting(all), Some(LineRange { start: 3, end: 18 }));
+        assert_eq!(source.fitting(line(20)), Some(line(20)));
+        assert_eq!(source.fitting(line(21)), None);
+        let long = "x".repeat(MAX_EXCERPT_BYTES + 1);
+        assert_eq!(SourceLines::new(&long).fitting(line(1)), None);
     }
 
     #[test]
