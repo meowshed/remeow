@@ -169,7 +169,7 @@ impl Request {
                 Ok(tasks) => {
                     let page = Page { tasks, fetched_at: now() };
                     let notice = Store::open(&workspace).and_then(|mut store| store.cache_tasks(&query, &page))
-                        .err().map(|error| format!("Could not cache search results · {error:#}"));
+                        .err().map(|error| format!("The results could not be saved: {error:#}"));
                     (page, notice)
                 }
                 Err(error) => {
@@ -185,8 +185,8 @@ impl Request {
                                 store.track_cache(&query)
                             }
                         }).transpose()?.flatten();
-                    let page = cached.ok_or_else(|| error.context("Issue tracker unavailable"))?;
-                    (page, Some("Tracker unavailable · showing the cached result".into()))
+                    let page = cached.ok_or_else(|| error.context("The issue tracker cannot be reached"))?;
+                    (page, Some("The tracker cannot be reached. This is the saved copy.".into()))
                 }
             };
             if refresh {
@@ -194,7 +194,7 @@ impl Request {
                 let linked = page.into_detail()?;
                 ensure!(
                     store.linked_task()?.is_some_and(|task| task.task.key == linked.task.key),
-                    "linked issue changed; reopen the worktree task"
+                    "The issue of this worktree changed. Open it again."
                 );
                 if fresh {
                     store.refresh_task(&linked)?;
@@ -334,7 +334,9 @@ impl App {
                     },
                     include_description: false,
                     offset: 0,
-                    notice: retry.map(|_| "Issue link pending · Enter retry".into()),
+                    notice: retry.map(|_| {
+                        "The issue is not saved for this worktree yet. Enter tries again.".into()
+                    }),
                     back: None,
                 })));
                 return Some(Update::Redraw);

@@ -23,12 +23,12 @@ The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-au
 
 ## Boundary
 
-The form shows the new branch, checkout path and base revision. Set
+**New worktree** shows the branch, the folder and where it starts from. Set
 `agent_defaults.worktree_base`, `worktree_prefix` and an absolute
 `worktree_directory` in Starlark to change the defaults. The base normally
-starts at HEAD and the checkout path starts beside the current worktree.
-Tab changes the selected field, Ctrl-u clears it and Enter opens a preview.
-The preview resolves the base to a commit and shows the canonical destination.
+starts at HEAD and the folder is beside the current worktree.
+Tab changes the selected field, Ctrl-u clears it and Enter opens
+**Create this worktree?** It resolves the base to a commit and shows the canonical destination.
 It leaves the checkout and branch untouched until confirmed.
 
 ## Behaviour
@@ -38,7 +38,7 @@ worktree. The Git base is the checked-out commit. Existing source index
 entries stay in the source worktree. A new task uses the destination's
 settings and review session. A combined task carries the chosen goal and the
 source pinned sections. Sending to an already-open worktree also reads
-the originating basket. Preview verifies each carried pin against the
+the pinned sections of the worktree it came from. Preview verifies each carried pin against the
 destination's source. Changed or unavailable pins appear as omissions.
 The source review keeps its own directives and thread history.
 

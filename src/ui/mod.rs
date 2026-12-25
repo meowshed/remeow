@@ -474,6 +474,10 @@ fn draw_modal(
             findings::draw_protection(frame, app, *selected, *offset, area, hits);
             return None;
         }
+        Modal::Tracker(dialog) => return tracker::draw(frame, app, dialog, area, hits),
+        Modal::WorktreeTask(dialog) => {
+            return tracker::draw_worktree(frame, app, dialog, area, hits);
+        }
         Modal::Worktrees(picker) => return worktrees::draw(frame, app, picker, area, hits),
         Modal::Needs { selected } => return needs::draw(frame, app, *selected, area, hits),
         Modal::Launch(dialog) => return agent::draw(frame, app, dialog, area, hits),
@@ -844,6 +848,8 @@ fn draw_modal(
         | Modal::CompareAgainst { .. }
         | Modal::ReviewInfo { .. }
         | Modal::Historical(_)
+        | Modal::Tracker(_)
+        | Modal::WorktreeTask(_)
         | Modal::Basket { .. }
         | Modal::Risk(_)
         | Modal::Protections { .. }
@@ -853,114 +859,6 @@ fn draw_modal(
         | Modal::Reject(_)
         | Modal::AcceptSection { .. } => {
             unreachable!("agent windows rendered above")
-        }
-        Modal::Tracker(dialog) => tracker::dialog(dialog, area, &mut modal_actions),
-        Modal::WorktreeTask(dialog) => {
-            use crate::app::worktree_tasks::Dialog;
-            let mut lines = Vec::new();
-            if let Some(notice) = &app.worktree_task_notice {
-                lines.push(Line::raw(display_text(notice)));
-            }
-            let title = match dialog {
-                Dialog::Draft(form) => {
-                    if let Some(issue) = &form.issue {
-                        lines.push(Line::raw(tracker::label(&issue.task)));
-                    }
-                    let fields = if form.with_task { 4 } else { 3 };
-                    for (index, label) in ["Branch", "Checkout path", "Base", "Task goal"]
-                        .into_iter()
-                        .take(fields)
-                        .enumerate()
-                    {
-                        modal_actions.push((
-                            lines.len(),
-                            Invocation {
-                                command: Command::WorktreeField,
-                                argument: Argument::Number(index + 1),
-                            },
-                        ));
-                        let marker = if index == form.selected { ">" } else { " " };
-                        if index == 3 && form.selected == 3 {
-                            lines.push(Line::raw(format!("{marker} {label}")));
-                            let count = usize::from(area.height.saturating_sub(3))
-                                .saturating_sub(lines.len())
-                                .max(1);
-                            lines.extend(composer::lines(
-                                &form.goal_editor,
-                                &form.fields[3],
-                                area.width.saturating_sub(2),
-                                count,
-                            ));
-                        } else {
-                            lines.push(Line::raw(format!(
-                                "{marker} {label} · {}",
-                                display_text(&form.fields[index])
-                            )));
-                        }
-                    }
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw(
-                        "[Preview] · Tab field · Ctrl-u clear · Ctrl-e editor · Esc cancel",
-                    ));
-                    if form.with_task {
-                        "Create worktree and send task"
-                    } else {
-                        "New worktree"
-                    }
-                }
-                Dialog::Preview(preview) => {
-                    if let Some(issue) = &preview.form.issue {
-                        lines.push(Line::raw(tracker::label(&issue.task)));
-                    }
-                    lines.push(Line::raw(format!(
-                        "Branch · {}",
-                        display_text(&preview.plan.branch)
-                    )));
-                    lines.extend(conversations::wrap(
-                        &format!("Checkout · {}", display_path(&preview.plan.path)),
-                        popup::content_width(area.width, popup::MEDIUM),
-                    ));
-                    let revision = preview
-                        .plan
-                        .base
-                        .revision
-                        .as_ref()
-                        .map_or("", |revision| revision.id.as_str());
-                    lines.push(Line::raw(format!(
-                        "Base · {} ({revision})",
-                        display_text(&preview.plan.base.label)
-                    )));
-                    if preview.form.with_task {
-                        lines.push(Line::raw(format!(
-                            "Task goal · {}",
-                            display_text(&preview.form.fields[3])
-                        )));
-                        lines.push(Line::raw(format!(
-                            "Context pins to check · {}",
-                            preview.pins.len()
-                        )));
-                    }
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw("[Create] · Enter confirm · Esc edit"));
-                    "Verify worktree"
-                }
-                Dialog::Waiting { creating } => {
-                    lines.push(Line::raw(if *creating {
-                        "Creating Git worktree…"
-                    } else {
-                        "Validating Git worktree…"
-                    }));
-                    "Worktree"
-                }
-                Dialog::Existing(workspace) => {
-                    lines.push(Line::raw("This issue is linked to an open checkout"));
-                    lines.push(Line::raw(display_path(&workspace.root)));
-                    modal_actions.push((lines.len(), Invocation::plain(Command::Choose)));
-                    lines.push(Line::raw("[Open checkout] · Enter open · Esc return"));
-                    "Open issue worktree"
-                }
-            };
-            (title, lines)
         }
         Modal::Integrations { offset } => {
             let catalogue = crate::adapter::lifecycle::Catalogue::from_settings(&app.settings);
