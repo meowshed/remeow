@@ -177,9 +177,6 @@ impl App {
         {
             return Some("Configure a language server for semantic navigation");
         }
-        if command == Command::Send && self.current_agent().is_none() {
-            return Some("Connect or launch an agent before sending review");
-        }
         if command == Command::OpenEditor && self.settings.editor.is_none() {
             return Some("Configure an external editor");
         }

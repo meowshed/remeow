@@ -85,8 +85,8 @@ in this same worktree, use the agent picker or the
 
 1. Open a file in Explore. Leave a directive near the relevant code.
    Press `S` to open the handoff. Ask for a small change, a commit, and
-   a reply in the directive thread. Press Enter to preview the worktree,
-   recipient and captured context, then confirm publication.
+   a reply in the directive thread. Check the recipient and
+   the included context, then press Enter to send.
 2. With notification enabled, the existing OpenCode session receives a
    pickup request. Otherwise open that session and invoke `/remeow`.
 3. Return to Review with `R`, refresh with `r`, and use `Tab` to

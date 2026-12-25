@@ -907,8 +907,8 @@ fn opencode_wakes_queued_reviews_and_chat_in_the_bound_native_session() -> io::R
     command.arg("--config").arg(&config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("AFTER_WAKE_FIXTURE")?;
-    terminal.send(b"SWake the bound OpenCode review\r")?;
-    terminal.expect_visible("Enter publish and notify")?;
+    terminal.send(b"SWake the bound OpenCode review")?;
+    terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Wake requested")?;
     let handoff = store.queued_handoffs("default").map_err(io::Error::other)?;
@@ -1042,9 +1042,8 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     }
     terminal.resize(45, 16)?;
     terminal.expect_visible("Whole files")?;
-    let after = terminal.output.len();
-    terminal.send(b"SMaintain the rule\r")?;
-    terminal.expect(b"publish", after)?;
+    terminal.send(b"SMaintain the rule")?;
+    terminal.expect_visible("[Enter Send now]")?;
     assert!(
         store
             .queued_handoffs("default")
@@ -1869,8 +1868,8 @@ settings = config(
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("NATIVE_WAKE_SOURCE")?;
-    terminal.send(b"SWake the native agent\r")?;
-    terminal.expect_visible("Enter publish and notify")?;
+    terminal.send(b"SWake the native agent")?;
+    terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Wake requested")?;
     let queue = store.queued_handoffs("default").map_err(io::Error::other)?;
@@ -2863,10 +2862,8 @@ settings = config(
     terminal.send(b"\r")?;
     terminal.expect(b"WORKTREE_FIXTURE_AGENT", after)?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Directives")?;
+    terminal.expect_visible("[Enter Send now]")?;
     let after = terminal.output.len();
-    terminal.send(b"\r")?;
-    terminal.expect(b"publish", after)?;
     terminal.send(b"\r")?;
 
     let destination = GitBackend.discover(&linked)?.expect("created worktree");
@@ -2921,11 +2918,10 @@ settings = config(
     terminal.expect_visible("later")?;
     terminal.send(b" x")?;
     terminal.expect_visible("staged")?;
-    let after = terminal.output.len();
     terminal.send(b":send_agent_task 2\r")?;
-    terminal.expect(b"Goal", after)?;
-    terminal.send(b"Follow-up in checkout\x1b[1;5Dexisting \x13")?;
-    terminal.expect(b"publish", after)?;
+    terminal.expect_visible("Message")?;
+    terminal.send(b"Follow-up in checkout\x1b[1;5Dexisting ")?;
+    terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
     let limit = Instant::now() + WAIT;
     loop {
@@ -3266,9 +3262,8 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
         assert!(Instant::now() < deadline, "protection was not saved");
         terminal.receive(Duration::from_millis(20))?;
     };
-    let before = terminal.output.len();
-    terminal.send(b"SPreserve the spec while updating the implementation\r")?;
-    terminal.expect(b"publish", before)?;
+    terminal.send(b"SPreserve the spec while updating the implementation")?;
+    terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
     let deadline = Instant::now() + WAIT;
     let receipt = loop {
@@ -3645,8 +3640,8 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
         );
         terminal.receive(Duration::from_millis(20))?;
     };
-    terminal.send(b"SSpec review round one\r")?;
-    terminal.expect(b"publish", 0)?;
+    terminal.send(b"SSpec review round one")?;
+    terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
     let deadline = Instant::now() + WAIT;
     let receipt = loop {
@@ -7097,6 +7092,100 @@ fn threads_list_comments_drafts_and_replies_and_return_to_the_same_row() -> io::
     terminal.expect_visible("Done   a.txt:1")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("[Tab Filter]")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn sending_a_review_shows_what_is_sent_and_asks_again_after_a_change() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("a.txt"), "one\n")?;
+    fixture_git(&root, &["add", "a.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("a.txt"), "SEND_ONE\nSEND_TWO\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+
+    // Without an agent, sending leads to one.
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("SEND_ONE")?;
+    terminal.send(b"]cjjcFIRST_COMMENT\r")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
+    terminal.send(b"S")?;
+    terminal.expect_visible("No agent is connected. Your comment is saved.")?;
+    terminal.expect_visible("› Start an agent here…")?;
+    terminal.send(b"j")?;
+    terminal.expect_visible("› Use a running agent…")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Use a running agent…")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+
+    let workspace = GitBackend.discover(&root)?.expect("send worktree");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let target = serde_json::json!({"version":1,"adapter":"native","provider":"native","instance":"send-session","label":"SEND_AGENT","workspace":root,"target":{"id":"send-session","kind":"native","fields":{"session":"send-session"}}});
+    let observation = remeow::agent::Observation::read(serde_json::to_vec(&target)?.as_slice())
+        .map_err(io::Error::other)?;
+    store
+        .connect_agent("default", &observation)
+        .map_err(io::Error::other)?;
+
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("SEND_AGENT")?;
+    terminal.send(b"S")?;
+    terminal.expect_visible("To        SEND_AGENT in repo")?;
+    terminal.expect_visible("[x] 1 comment")?;
+    terminal.expect_visible("Fix      a.txt:1  FIRST_COMMENT")?;
+    terminal.expect_visible("[Enter Send now]")?;
+
+    // Tab goes to the rows and Space leaves one out.
+    terminal.send(b"\t\t")?;
+    terminal.expect_visible("› [x] 1 comment")?;
+    terminal.send(b" ")?;
+    terminal.expect_visible("› [ ] comments, left out")?;
+    terminal.send(b" ")?;
+    terminal.expect_visible("› [x] 1 comment")?;
+
+    // The exact text is one step away.
+    terminal.send(b"\x1bx")?;
+    terminal.expect_visible("This is what SEND_AGENT receives")?;
+    terminal.expect_visible("Review ID handoff-")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Message (optional):")?;
+
+    // A change from somewhere else is marked, and Enter does not send it yet.
+    let mut session = store.session("default").map_err(io::Error::other)?.unwrap();
+    session.state.directives[0].directive.instruction = "CHANGED_COMMENT".into();
+    store.save_state(&session).map_err(io::Error::other)?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("This changed while the form was open. Check it.")?;
+    terminal.expect_visible("changed · Fix      a.txt:1  CHANGED_COMMENT")?;
+    assert!(
+        store
+            .queued_handoffs("default")
+            .map_err(io::Error::other)?
+            .is_empty()
+    );
+    terminal.send(b"\r")?;
+    terminal.expect_hidden("This changed while the form was open. Check it.")?;
+    terminal.send(b"\r")?;
+    terminal.expect_hidden("Message (optional):")?;
+    let deadline = Instant::now() + WAIT;
+    while store
+        .queued_handoffs("default")
+        .map_err(io::Error::other)?
+        .len()
+        != 1
+    {
+        assert!(Instant::now() < deadline, "the review was not sent");
+        terminal.receive(Duration::from_millis(20))?;
+    }
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()

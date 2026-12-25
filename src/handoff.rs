@@ -53,6 +53,8 @@ pub struct Preview {
     pub binding: AgentBinding,
     pub approval: String,
     pub packet: ReviewPacket,
+    /// Identifies the recipient and everything but the message.
+    pub(crate) contents: String,
     session_version: i64,
 }
 
@@ -63,8 +65,30 @@ pub fn preview(
     storage: Storage,
     cancel: &CancellationToken,
 ) -> Result<Preview> {
+    let plan = contents(workspace, session_id, draft, storage, cancel)?;
+    ensure_content(&plan)?;
+    Ok(plan)
+}
+
+/// A preview that may still be empty, for a form that is being filled in.
+pub(crate) fn contents(
+    workspace: &Workspace,
+    session_id: &str,
+    draft: &Draft,
+    storage: Storage,
+    cancel: &CancellationToken,
+) -> Result<Preview> {
     let store = Store::open_with_retention(workspace, storage.retention)?;
     prepare(&store, workspace, session_id, draft, &storage, cancel)
+}
+
+fn ensure_content(plan: &Preview) -> Result<()> {
+    let content = plan.packet.content();
+    ensure!(
+        content.instruction.is_some() || !content.directives.is_empty() || !content.pins.is_empty(),
+        "Write a message, comment on a line or pin a section first"
+    );
+    Ok(())
 }
 
 fn prepare(
@@ -232,12 +256,6 @@ fn prepare(
         ..Selection::default()
     };
     let packet = ReviewPacket::build(content, selection)?;
-    ensure!(
-        packet.content().instruction.is_some()
-            || !packet.content().directives.is_empty()
-            || !packet.content().pins.is_empty(),
-        "Add a goal, current pin or attached directive before sending"
-    );
     let mut digest = blake3::Hasher::new();
     digest.update(&packet.to_json()?);
     digest.update(&binding.id.to_le_bytes());
@@ -245,12 +263,19 @@ fn prepare(
     digest.update(&serde_json::to_vec(&(&storage.scope, storage.capture))?);
     let approval = digest.finalize().to_hex().to_string();
     let mut content = packet.content().clone();
+    let message = content.instruction.take();
+    let mut digest = blake3::Hasher::new();
+    digest.update(&serde_json::to_vec(&content)?);
+    digest.update(&binding.id.to_le_bytes());
+    let contents = digest.finalize().to_hex().to_string();
+    content.instruction = message;
     content.packet_id = format!("handoff-{approval}");
     let packet = ReviewPacket::build(content, Selection::default())?;
     Ok(Preview {
         binding,
         approval,
         packet,
+        contents,
         session_version: session.version,
     })
 }
@@ -290,6 +315,7 @@ pub(crate) fn publish_retained(
         return Ok(receipt);
     }
     let plan = prepare(&store, workspace, session_id, draft, &storage, cancel)?;
+    ensure_content(&plan)?;
     ensure!(
         plan.approval == approval,
         "handoff changed; open a new preview before sending"
