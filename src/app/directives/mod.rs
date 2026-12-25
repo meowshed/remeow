@@ -145,6 +145,7 @@ impl App {
     }
 
     pub(crate) fn directive_write_failed(&mut self, error: io::Error, draft: Option<Box<Draft>>) {
+        self.undo.failed();
         self.directives.notice = Some(error.to_string());
         if let Some(view) = &self.repository {
             self.review.restore_review_marks(
@@ -222,15 +223,11 @@ impl App {
                     _ => false,
                 });
             }
-            Some(Modal::AcceptFile {
-                ref ids,
-                ref section,
-                ..
-            }) => {
+            Some(Modal::AcceptSection { ref ids, .. }) => {
                 return Some(match command {
                     Command::Choose => !ids.is_empty(),
                     Command::Close | Command::Help => true,
-                    Command::ReviewUp | Command::ReviewDown => section.is_some(),
+                    Command::ReviewUp | Command::ReviewDown => true,
                     _ => false,
                 });
             }
@@ -496,12 +493,13 @@ impl App {
                 Update::Redraw
             }
             Command::DirectiveResolve => {
-                let entry = self.selected_directive(&action.argument)?;
-                Update::Directive(Request::Resolution {
-                    id: entry.saved.directive.id.clone(),
-                    version: entry.saved.delivery_version,
-                    resolve: entry.actionable(),
-                })
+                let id = self
+                    .selected_directive(&action.argument)?
+                    .saved
+                    .directive
+                    .id
+                    .clone();
+                self.resolve_directive(&id)?
             }
             Command::DirectiveReattach => {
                 if let Some(Modal::DirectiveHistory {
@@ -560,7 +558,7 @@ impl App {
                     self.modal,
                     Some(
                         Modal::DirectiveDraft(_)
-                            | Modal::AcceptFile { .. }
+                            | Modal::AcceptSection { .. }
                             | Modal::Directives { .. }
                     )
                 ) =>
@@ -568,33 +566,13 @@ impl App {
                 let entry = self.selected_directive(&Argument::None).map(Draft::edit);
                 match self.modal.take() {
                     Some(Modal::DirectiveDraft(draft)) => Update::Directive(Request::Save(draft)),
-                    Some(Modal::AcceptFile {
-                        ids, generation, ..
-                    }) if generation == self.repository_version => {
-                        if let Some(view) = &self.repository {
-                            let mut marks = self.directives.marks.clone();
-                            marks.extend(ids.iter().map(|id| ReviewMark {
-                                hunk_id: id.clone(),
-                                state: ReviewState::Accepted,
-                            }));
-                            self.review.restore_review_marks(
-                                &view.review,
-                                &marks,
-                                |cursor| {
-                                    blocks_acceptance(
-                                        &self.directives.entries,
-                                        &view.review,
-                                        cursor,
-                                    )
-                                },
-                                self.review_height(),
-                            );
-                            self.review
-                                .fold_accepted_file(&view.review, self.review_height());
-                        }
-                        Update::Directive(Request::Mark { ids, accept: true })
-                    }
-                    Some(Modal::AcceptFile { .. }) => {
+                    Some(Modal::AcceptSection {
+                        ids,
+                        skipped,
+                        generation,
+                        ..
+                    }) if generation == self.repository_version => self.accept(ids, skipped, false),
+                    Some(Modal::AcceptSection { .. }) => {
                         self.directives.notice =
                             Some("Review changed; preview acceptance again".into());
                         Update::Redraw
@@ -662,19 +640,9 @@ impl App {
                 Update::Redraw
             }
             Command::ReviewUp | Command::ReviewDown
-                if matches!(
-                    self.modal,
-                    Some(Modal::AcceptFile {
-                        section: Some(_),
-                        ..
-                    })
-                ) =>
+                if matches!(self.modal, Some(Modal::AcceptSection { .. })) =>
             {
-                if let Some(Modal::AcceptFile {
-                    section: Some(section),
-                    ..
-                }) = &mut self.modal
-                {
+                if let Some(Modal::AcceptSection { section, .. }) = &mut self.modal {
                     if command == Command::ReviewUp {
                         section.offset = section.offset.saturating_sub(1);
                     } else {
@@ -684,76 +652,107 @@ impl App {
                 }
                 Update::Redraw
             }
-            Command::ReviewAcceptHunk | Command::ReviewAcceptFile | Command::ReviewReopen => {
+            Command::ReviewAcceptHunk | Command::ReviewAcceptFile => {
                 if self.explore.mode != MajorMode::Review || self.focus != Pane::Main {
                     return None;
                 }
                 let view = self.repository.as_ref()?;
-                let cursor = self.review.cursor();
-                let whole_file =
-                    command == Command::ReviewAcceptFile || cursor.row.hunk().is_none();
-                let mut ids = self.review.mark_targets(&view.review, whole_file);
-                let accept = command != Command::ReviewReopen;
-                let mut skipped = 0;
-                if accept {
-                    if whole_file && self.file_needs_fix(cursor.file) {
-                        self.directives.notice =
-                            Some("Resolve the open Fix on this file first".into());
-                        return Some(Update::Redraw);
-                    }
-                    if whole_file {
-                        let file = &view.review.files[cursor.file];
-                        if file.hunks.is_empty() {
-                            if self.needs_fix(cursor) {
-                                skipped = ids.len();
-                                ids.clear();
-                            }
-                        } else {
-                            ids = ids
-                                .into_iter()
-                                .enumerate()
-                                .filter_map(|(index, id)| {
-                                    if self.needs_fix(Cursor {
-                                        file: cursor.file,
-                                        row: Row::Hunk(index),
-                                    }) {
-                                        skipped += 1;
-                                        None
-                                    } else {
-                                        Some(id)
-                                    }
-                                })
-                                .collect();
-                        }
-                    } else if self.needs_fix(cursor) {
-                        self.directives.notice =
-                            Some("Resolve the open Fix directive before accepting".into());
-                        return Some(Update::Redraw);
-                    }
-                    if command == Command::ReviewAcceptFile {
-                        self.modal = Some(Modal::AcceptFile {
-                            ids,
-                            skipped,
-                            generation: self.repository_version,
-                            path: view.review.files[cursor.file].path.clone(),
-                            section: None,
-                        });
-                        return Some(Update::Redraw);
-                    }
-                    if ids.is_empty() {
-                        self.directives.notice =
-                            Some("Resolve the open Fix directive before accepting".into());
-                        return Some(Update::Redraw);
-                    }
-                    let height = self.review_height();
-                    self.review.apply(&view.review, Motion::AcceptHunk, height);
+                let index = self.review.cursor().file;
+                let whole_file = command == Command::ReviewAcceptFile || self.review.at_file();
+                if whole_file && self.file_needs_fix(index) {
+                    self.directives.notice = Some("Resolve the open Fix on this file first".into());
+                    return Some(Update::Redraw);
                 }
-                Update::Directive(Request::Mark { ids, accept })
+                let targets: HashSet<_> = self
+                    .review
+                    .mark_targets(&view.review, whole_file)
+                    .into_iter()
+                    .collect();
+                let summary = view.review.files.get(index)?.hunks.is_empty();
+                let (blocked, ids): (Vec<_>, Vec<_>) = view
+                    .review
+                    .mark_ids(index)
+                    .enumerate()
+                    .filter(|(_, id)| targets.contains(id))
+                    .partition(|(hunk, _)| {
+                        self.needs_fix(Cursor {
+                            file: index,
+                            row: if summary { Row::File } else { Row::Hunk(*hunk) },
+                        })
+                    });
+                if ids.is_empty() {
+                    self.directives.notice =
+                        Some("Resolve the open Fix directive before accepting".into());
+                    return Some(Update::Redraw);
+                }
+                let selecting = self.mode == super::Mode::Visual;
+                if selecting {
+                    self.clear_exact_selection();
+                }
+                let at_cursor = !whole_file && !selecting;
+                let ids = ids.into_iter().map(|(_, id)| id).collect();
+                self.accept(ids, blocked.len(), at_cursor)
+            }
+            Command::ReviewReopen => {
+                if self.explore.mode != MajorMode::Review || self.focus != Pane::Main {
+                    return None;
+                }
+                let view = self.repository.as_ref()?;
+                let whole_file = self.review.cursor().row.hunk().is_none();
+                Update::Directive(Request::Mark {
+                    ids: self.review.mark_targets(&view.review, whole_file),
+                    accept: false,
+                    skipped: 0,
+                })
             }
             _ => return None,
         };
         self.hits = HitMap::default();
         Some(update)
+    }
+
+    /// Show the marks at once. The answer of the store replaces them. The hunk
+    /// at the cursor folds alone, so that the cursor stays on it.
+    fn accept(&mut self, ids: Vec<String>, skipped: usize, at_cursor: bool) -> Update {
+        let known: HashSet<_> = self
+            .directives
+            .marks
+            .iter()
+            .filter(|mark| mark.state == ReviewState::Accepted)
+            .map(|mark| mark.hunk_id.as_str())
+            .collect();
+        let new: Vec<_> = ids
+            .iter()
+            .filter(|id| !known.contains(id.as_str()))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            self.directives.notice = Some("Already accepted".into());
+            return Update::Redraw;
+        }
+        let height = self.review_height();
+        if at_cursor && let Some(view) = &self.repository {
+            self.review.apply(&view.review, Motion::AcceptHunk, height);
+        } else if let Some(view) = &self.repository {
+            let mut marks = self.directives.marks.clone();
+            marks.extend(new.iter().map(|id| ReviewMark {
+                hunk_id: id.clone(),
+                state: ReviewState::Accepted,
+            }));
+            self.review.restore_review_marks(
+                &view.review,
+                &marks,
+                |cursor| blocks_acceptance(&self.directives.entries, &view.review, cursor),
+                height,
+            );
+            self.review.fold_accepted_file(&view.review, height);
+        }
+        self.undo.push(super::undo::Step::Accept(new));
+        Update::Directive(Request::Mark {
+            ids,
+            accept: true,
+            skipped,
+        })
     }
 
     pub(crate) fn has_open_directive(&self, cursor: Cursor) -> bool {

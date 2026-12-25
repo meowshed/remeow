@@ -841,7 +841,9 @@ impl ReviewView {
             && if file.hunks.is_empty() {
                 file.summary_identity.is_some()
             } else {
-                action == Motion::AcceptFile || self.cursor.row.hunk().is_some()
+                action == Motion::AcceptFile
+                    || self.at_file()
+                    || !self.selected_hunks(review).is_empty()
             }
     }
 
@@ -852,12 +854,47 @@ impl ReviewView {
         if whole_file || file.hunks.is_empty() {
             return review.mark_ids(self.cursor.file).collect();
         }
-        self.cursor
-            .row
-            .hunk()
-            .and_then(|index| review.mark_ids(self.cursor.file).nth(index))
-            .into_iter()
+        let hunks = self.selected_hunks(review);
+        review
+            .mark_ids(self.cursor.file)
+            .enumerate()
+            .filter(|(index, _)| hunks.contains(index))
+            .map(|(_, id)| id)
             .collect()
+    }
+
+    /// The cursor is on the name or the description of a file.
+    pub(crate) fn at_file(&self) -> bool {
+        matches!(self.cursor.row, Row::File | Row::Detail)
+    }
+
+    /// The hunks that the selection touches, or the one at the cursor.
+    pub(crate) fn selected_hunks(&self, review: &Review) -> BTreeSet<usize> {
+        if let Some(object) = &self.object {
+            let lines = object.range.start - 1..object.range.end;
+            return review
+                .files
+                .get(object.file)
+                .map_or_else(BTreeSet::new, |file| {
+                    let hunks = file.hunks.iter().enumerate();
+                    hunks
+                        .filter(|(_, hunk)| {
+                            let hunk = match object.side {
+                                Side::Base => &hunk.base,
+                                Side::Current => &hunk.current,
+                            };
+                            hunk.start < lines.end && lines.start < hunk.end
+                        })
+                        .map(|(index, _)| index)
+                        .collect()
+                });
+        }
+        if let Some(selected) = &self.selection {
+            return (selected.start..=selected.end)
+                .filter_map(|row| self.projection.at(row - 1, selected.side).row.hunk())
+                .collect();
+        }
+        self.cursor.row.hunk().into_iter().collect()
     }
 
     pub(crate) fn restore_review_marks(

@@ -1169,7 +1169,7 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
     terminal.send(b"r")?;
     terminal.expect_visible("THIRD_ROUND")?;
     terminal.send(b"]ca")?;
-    terminal.expect_visible("Review state saved")?;
+    terminal.expect_visible("Accepted. Your files are not changed.")?;
     terminal.send(b":review_round\r")?;
     terminal.expect_visible("Outcome: Reviewed")?;
     terminal.send(b"VERIFIED_ROUND\r")?;
@@ -6912,6 +6912,67 @@ fn a_comment_on_a_file_follows_a_rename_and_blocks_only_the_file() -> io::Result
     terminal.expect_hidden("Stale")?;
     terminal.send(b"q")?;
     terminal.expect_hidden("whole file")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn undo_takes_back_accept_done_a_pin_and_a_discarded_draft() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("a.txt"), "UNDO_BEFORE\n")?;
+    fixture_git(&root, &["add", "a.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("a.txt"), "UNDO_AFTER\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("UNDO_AFTER")?;
+    terminal.send(b"A")?;
+    terminal.expect_visible("Accepted. Your files are not changed.")?;
+    terminal.expect_visible("[! Undo]")?;
+    terminal.expect_visible("1 of 1 files")?;
+    terminal.send(b"!")?;
+    terminal.expect_visible("No longer accepted")?;
+    terminal.expect_visible("0 of 1 files")?;
+
+    // A discarded draft comes back with its text.
+    terminal.send(b"]ccUNDO_DRAFT\x1b")?;
+    terminal.expect_visible("Discard")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Draft discarded")?;
+    terminal.send(b"u")?;
+    terminal.expect_visible("UNDO_DRAFT")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Directive saved")?;
+
+    terminal.send(b":directives\r")?;
+    terminal.expect_visible("Open Fix a.txt")?;
+    terminal.send(b"\x1br")?;
+    terminal.expect_visible("Resolved Fix a.txt")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Directive checklist")?;
+    terminal.expect_visible("Directive resolved")?;
+    terminal.send(b"u")?;
+    terminal.expect_visible("Directive reopened")?;
+
+    terminal.send(b":open a.txt\r")?;
+    terminal.expect_visible("Whole files")?;
+    terminal.send(b"p")?;
+    terminal.expect_visible("Pinned to Context Basket")?;
+    terminal.send(b" p")?;
+    terminal.expect_visible("› a.txt")?;
+    terminal.send(b"x")?;
+    terminal.expect_visible("No context pins")?;
+    terminal.send(b"u")?;
+    terminal.expect_visible("› a.txt")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Context Basket")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()

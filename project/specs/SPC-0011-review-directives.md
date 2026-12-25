@@ -63,8 +63,17 @@ source defers that retirement.
   An open Fix labels its file or hunk
   and blocks acceptance of that affected region. A Fix on a whole file blocks
   accepting the file, but not its single hunks.
-- Press `a` to accept a hunk. `A` previews file acceptance and skips
-  hunks with unresolved Fix directives. Enter applies the preview.
+- Press `a` to accept the hunk at the cursor, every hunk that a selection
+  touches, or all hunks of a file on its header. `A` accepts the file from
+  anywhere in it. Neither asks first. Hunks with an open Fix are skipped, and the
+  message says how many and that files are not changed. In a selection with Vim
+  keys `a` begins a text object, so the line menu (Enter) offers accepting.
+- `u` takes back the last accept, resolved directive or thread, removed pin or
+  discarded draft, newest first, up to 32 steps. The message about each of them
+  has an **Undo** button. Undo leaves alone what was accepted before the step. A
+  resolved directive returns to its earlier status. The steps end with the
+  program or a change of worktree. Sending and discarded replies in threads
+  cannot be taken back.
   Accepted items fold. Use `Alt-a` or `:review_reopen` to reopen a
   selected review decision. Acceptance writes only local review state.
 

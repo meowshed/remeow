@@ -186,6 +186,14 @@ impl App {
         }
         Some(if self.repository.is_none() {
             "Open a workspace first"
+        } else if command == Command::Undo {
+            "Nothing to undo"
+        } else if command == Command::ReviewAcceptHunk
+            && self.focus == super::Pane::Main
+            && self.explore.mode == super::explore::MajorMode::Review
+            && !self.historical()
+        {
+            "This line has not changed"
         } else {
             "Unavailable in the current mode, pane or comparison"
         })
