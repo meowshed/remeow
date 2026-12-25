@@ -415,10 +415,7 @@ fn draw_modal(
             hierarchy::draw(frame, app, area, hits);
             None
         }
-        Modal::Dashboard => {
-            dashboard::draw(frame, app, area, hits);
-            None
-        }
+        Modal::Dashboard => dashboard::draw(frame, app, area, hits),
         Modal::Picker => search::draw(frame, app, area, hits),
         Modal::Conversation(dialog) => conversations::draw(frame, app, dialog, area, hits),
         Modal::Menu(dialog) => menu::draw(frame, app, dialog, area, hits),

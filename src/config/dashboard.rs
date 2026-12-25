@@ -11,7 +11,7 @@ use super::{
     schema::{identifier, validate_module},
 };
 
-pub(crate) const BUILT_INS: &[&str] = &["worktrees", "sessions", "review", "workflow", "attention"];
+pub(crate) const BUILT_INS: &[&str] = &["attention", "review", "worktrees", "sessions", "workflow"];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct DashboardSettings {

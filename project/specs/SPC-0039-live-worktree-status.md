@@ -13,7 +13,7 @@ states: [REQ-0044, REQ-0064]
 `:workspace_tree` shows unread replies, unacknowledged deliveries, failed handoffs,
 observed agent activity and filesystem changes for attached worktrees.
 Groups summarize unread replies and current attention requests. The
-dashboard shows the same signals in Recent worktrees. Its Needs attention
+start page shows the same signals in **Worktrees**. Its **Needs you**
 widget opens Threads for unread replies or Agent Status for an active
 attention request. Agent Status offers the configured terminal focus command.
 `:open_agent_terminal` uses that command directly for the current agent.

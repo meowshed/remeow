@@ -11,8 +11,8 @@ states: [REQ-0032]
 ## Scope
 
 From an existing review worktree, run `:new_agent`, or choose **Start an
-agent…** in the agent window, **Start new agent in this checkout** on the
-dashboard or in the main thread, or start one while sending a review. It uses the
+agent…** in the agent window, **Start an agent…** on the
+[start page](SPC-0038-workspace-dashboard.md) or in the main thread, or start one while sending a review. It uses the
 open checkout and creates no worktree. The form lists the launch-capable
 adapters, agents and models. Configuration defaults come first.
 

@@ -10,11 +10,12 @@ states: [REQ-0043, REQ-0073]
 
 ## Scope
 
-`:dashboard` opens the dashboard. It shows recent worktrees,
-saved workspace sessions and the active review position. The Needs attention
-widget opens worktrees with unread replies or current agent attention requests. The reviewer
+`:dashboard` opens the start page. It shows the worktrees that need the reviewer,
+the place in the current review, all worktrees, saved layouts and the actions for this worktree.
+**Needs you** lists the same worktrees as the window of that name, and open worktrees of other
+projects with new replies or a waiting agent. It is hidden when nothing waits. The reviewer
 can open an item by clicking or pressing Enter. On narrow terminals the
-widgets stack in one column.
+lists stack in one column.
 
 ## Configuration
 
@@ -86,9 +87,9 @@ def render(data, context):
 ## Behaviour
 
 - Use `j` and `k` to move between rows. Press `/` to filter, Esc to
-  leave the filter, and Enter to follow a row.
-- `:dashboard_profile NAME` selects a configured profile. The profile
-  button cycles through configured profiles.
+  leave the filter, and Enter to follow a row. The buttons in the border show these keys.
+- `:dashboard_profile NAME` selects a configured profile. `p` or its
+  button goes to the next one when there are several.
 - `r` or `:dashboard_refresh` refreshes all visible widgets. Supply a
   widget ID to refresh one. `:reload_config` reloads Starlark configuration
   and refreshes the open dashboard. The focused row stays selected
