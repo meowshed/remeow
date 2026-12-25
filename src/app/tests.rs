@@ -1460,6 +1460,104 @@ fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
 }
 
 #[test]
+fn a_screen_reader_gets_one_window_without_borders_at_a_time() {
+    let rows = |app: &mut App| -> Vec<String> {
+        let width = usize::from(app.width);
+        render_buffer(app)
+            .content()
+            .chunks(width)
+            .map(|cells| cells.iter().map(|cell| cell.symbol()).collect::<String>())
+            .map(|row| row.trim_end().to_owned())
+            .collect()
+    };
+    for name in [
+        "menu",
+        "line_menu",
+        "agent_status",
+        "worktrees",
+        "help",
+        "themes",
+        "find_files",
+        "agent_setup",
+        "threads",
+        "messages",
+        "comparison",
+        "compare_against",
+        "references",
+        "checks",
+        "protections",
+        "comment",
+    ] {
+        let mut app = review_app();
+        app.settings.screen_reader = true;
+        app.handle(Event::Resize(120, 36));
+        if name == "comment" {
+            press(&mut app, 'j');
+            press(&mut app, 'j');
+        }
+        named(&mut app, name);
+        assert!(app.modal.is_some(), "{name}");
+        let rows = rows(&mut app);
+        let screen = rows.join("\n");
+        assert!(
+            rows[0].starts_with(|ch: char| ch.is_alphabetic()),
+            "{name}: {screen}"
+        );
+        let keys = rows.iter().rfind(|row| !row.is_empty()).unwrap();
+        assert!(keys.contains("Esc"), "{name}: {screen}");
+        assert!(!keys.starts_with(' '), "{name}: {screen}");
+        assert!(
+            !screen.contains(['│', '─', '╭', '╰', '┌', '└', '×']),
+            "{name}: {screen}"
+        );
+        mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 1, 35);
+    }
+    let mut app = review_app();
+    app.settings.screen_reader = true;
+    app.handle(Event::Resize(120, 36));
+    app.sidebar = true;
+    assert!(app.layout().sidebar.is_empty());
+    app.focus = Pane::Sidebar;
+    let layout = app.layout();
+    assert_eq!(layout.sidebar, layout.body);
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert_eq!(app.focus, Pane::Main);
+}
+
+#[test]
+fn a_line_and_a_selection_are_described_in_words() {
+    let mut app = review_app();
+    let describe = |app: &mut App| {
+        named(app, "describe_line");
+        app.message().unwrap().text
+    };
+    assert_eq!(
+        describe(&mut app),
+        "File code-00.rs, 1 change, not accepted."
+    );
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        press(&mut app, 'j');
+        seen.push(describe(&mut app));
+    }
+    assert_eq!(
+        seen,
+        [
+            "Change 1 of 1, not accepted.",
+            "Unchanged, line 1.",
+            "Removed, line 2.",
+            "Added, line 2.",
+            "Unchanged, line 3.",
+        ]
+    );
+    app.settings.screen_reader = true;
+    press(&mut app, 'V');
+    assert_eq!(app.message().unwrap().text, "1 line selected");
+    press(&mut app, 'k');
+    assert_eq!(app.message().unwrap().text, "2 lines selected");
+}
+
+#[test]
 fn clicking_outside_a_popup_closes_it_but_not_a_draft() {
     let mut app = review_app();
     named(&mut app, "agent_status");

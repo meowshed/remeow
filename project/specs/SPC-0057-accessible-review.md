@@ -27,6 +27,15 @@ PTY suite, including keyboard navigation, terminal resize and restoration.
 Actual screen-reader reading order and behavior vary by terminal. These
 checks do not establish accessibility certification.
 
+`:screen_reader` or `config(screen_reader = True)` turns on the screen reader mode. The
+choice in the interface is saved, and the configuration wins. Every window fills the
+screen without a border, with its title in the first row and its buttons in the last. The
+panes are shown one at a time, menus have one column, and searches have no preview.
+Counts during a search and running seconds are left out. The message line has the number
+of selected lines. `:describe_line` works in and outside this mode and says the kind, line
+number, comments, changed words and problem of the current line. No screen reader user has
+tried the mode yet.
+
 The headless command `remeow state review [--base REV | --checkpoint ID]`
 prints a comparison summary, accepted files and changes, paths that cannot be shown,
 open comments, thread IDs and unread counts. With `--thread ID`

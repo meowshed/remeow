@@ -51,6 +51,7 @@ struct LayerFields {
     todo_markers: Option<Vec<String>>,
     keymap: Option<Json>,
     mouse_capture: Option<bool>,
+    screen_reader: Option<bool>,
     mouse_scroll_lines: Option<u8>,
     language_servers: Vec<Json>,
     command_profiles: Vec<Json>,
@@ -463,6 +464,7 @@ fn decode_layer(value: Json) -> Result<Layer> {
             })
             .transpose()?,
         mouse_capture: raw.mouse_capture,
+        screen_reader: raw.screen_reader,
         mouse_scroll_lines: raw.mouse_scroll_lines,
         language_servers: declarations(
             raw.language_servers,

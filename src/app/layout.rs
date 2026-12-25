@@ -148,7 +148,10 @@ impl App {
             Pane::Context => context == 0,
             Pane::Drawer => drawer == 0,
         };
-        if self.zoom || compact {
+        // One pane, so that a row on the screen has one meaning.
+        let single = self.settings.screen_reader;
+        let compact = compact || (single && self.focus != Pane::Main);
+        if self.zoom || compact || single {
             layout.compact = compact && !self.zoom;
             match self.focus {
                 Pane::Main => layout.main = body,

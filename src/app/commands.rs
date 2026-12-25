@@ -998,6 +998,13 @@ impl App {
                 self.drag = None;
                 return Update::MouseCapture(self.settings.mouse.capture);
             }
+            (Command::ScreenReader, _) => {
+                self.settings.screen_reader = !self.settings.screen_reader;
+                self.hits = HitMap::default();
+                self.drag = None;
+                return Update::ScreenReader(self.settings.screen_reader);
+            }
+            (Command::DescribeLine, _) => self.key_notice = Some(self.describe_line()),
             (Command::ReloadConfig, _) => return Update::ReloadConfig,
             (Command::ReviewRow, Argument::Number(row)) => {
                 self.focus = Pane::Main;
