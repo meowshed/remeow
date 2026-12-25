@@ -444,7 +444,7 @@ impl App {
             })
     }
 
-    fn threads_at<'a>(
+    pub(super) fn threads_at<'a>(
         &'a self,
         path: &'a std::path::Path,
         side: crate::packet::Side,

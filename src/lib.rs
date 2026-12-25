@@ -258,6 +258,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     runtime.invalidate();
                 }
+                Update::ScreenReader(on) => {
+                    let name = if on {
+                        "Screen reader mode on"
+                    } else {
+                        "Screen reader mode off"
+                    };
+                    if app.settings.is_configured("screen_reader") {
+                        app.choice_for_this_run(name);
+                    } else {
+                        app.choice_remembered(name, sources.remembered.keep_screen_reader(on));
+                    }
+                    runtime.invalidate();
+                }
                 Update::RememberScheme(id) => {
                     app.choice_remembered(
                         &format!("Color scheme {id}"),

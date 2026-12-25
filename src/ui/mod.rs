@@ -164,8 +164,11 @@ fn agent_activity_label(app: &App, binding: i64) -> String {
     app.repository
         .as_ref()
         .and_then(|view| {
-            app.live_status
-                .active_activity(&view.comparison.workspace, binding)
+            app.live_status.active_activity(
+                &view.comparison.workspace,
+                binding,
+                !app.settings.screen_reader,
+            )
         })
         .unwrap_or_else(|| {
             if app.chat.status.binding == Some(binding) {
@@ -602,7 +605,8 @@ fn draw_prompt(
 
 fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
     let hints = app.chord_hints();
-    if hints.is_empty() || body.height < 3 || body.width < 5 {
+    // The message line names the open key sequence for a screen reader.
+    if hints.is_empty() || app.settings.screen_reader || body.height < 3 || body.width < 5 {
         return;
     }
     let lines: Vec<_> = hints

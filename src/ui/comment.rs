@@ -38,7 +38,7 @@ pub(super) fn draw(
     let theme = &app.settings.theme;
     let color = |role| Style::new().fg(theme.color(role).resolve(app.truecolor));
     let width = popup::content_width(area.width, popup::SMALL);
-    let mut head = excerpt(draft, theme.ascii_glyphs)
+    let mut head = excerpt(draft, theme.ascii_glyphs || app.settings.screen_reader)
         .into_iter()
         .map(|text| Line::styled(text, color(ThemeRole::Muted)))
         .collect::<Vec<_>>();

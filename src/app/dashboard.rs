@@ -788,7 +788,11 @@ impl App {
                     "Agent · {} · {}",
                     display_text(&binding.observation.label),
                     self.live_status
-                        .active_activity(&view.comparison.workspace, binding.id)
+                        .active_activity(
+                            &view.comparison.workspace,
+                            binding.id,
+                            !self.settings.screen_reader
+                        )
                         .unwrap_or_else(|| "unknown".into())
                 ),
                 Command::AgentStatus,

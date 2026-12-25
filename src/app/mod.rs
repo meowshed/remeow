@@ -40,6 +40,7 @@ pub(crate) mod rounds;
 pub mod runtime;
 pub(crate) mod search;
 pub(crate) mod source_search;
+mod speak;
 pub(crate) mod theme_picker;
 pub(crate) mod tracker;
 pub(crate) mod undo;
@@ -200,6 +201,8 @@ pub enum Update {
     Repository(RepositoryRequest),
     ReloadConfig,
     MouseCapture(bool),
+    /// Turn the screen reader mode on or off.
+    ScreenReader(bool),
     /// Save the color scheme for the next start.
     RememberScheme(String),
     RememberKeys(crate::config::KeySet),

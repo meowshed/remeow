@@ -142,6 +142,8 @@ pub struct Settings {
     pub themes: BTreeMap<String, Entry<ThemeVariant>>,
     pub keymap: Keymap,
     pub mouse: Mouse,
+    /// One pane or window at a time, without borders, and facts in words.
+    pub screen_reader: bool,
     pub storage: Storage,
     pub risk: RiskPreferences,
     pub reading: ReadingPreferences,
@@ -489,6 +491,10 @@ impl Sources {
             builder.settings.mouse.capture = on;
             builder.origin("mouse.capture", &Origin::remembered());
         }
+        if let Some(on) = self.remembered.screen_reader {
+            builder.settings.screen_reader = on;
+            builder.origin("screen_reader", &Origin::remembered());
+        }
         if let Some(keys) = self.remembered.keys {
             builder.keys = keys;
             builder.origin("keymap.keys", &Origin::remembered());
@@ -616,6 +622,7 @@ impl Default for Builder {
             "keymap.context_hints",
             "keymap.chord_timeout_ms",
             "mouse.capture",
+            "screen_reader",
             "mouse.scroll_lines",
             "storage",
         ] {
@@ -810,6 +817,10 @@ impl Builder {
         if let Some(capture) = layer.mouse_capture {
             self.settings.mouse.capture = capture;
             self.origin("mouse.capture", &origin);
+        }
+        if let Some(on) = layer.screen_reader {
+            self.settings.screen_reader = on;
+            self.origin("screen_reader", &origin);
         }
         if let Some(lines) = layer.mouse_scroll_lines {
             self.settings.mouse.scroll_lines = lines;
@@ -1227,6 +1238,7 @@ impl Settings {
             },
             "reading": self.reading,
             "todo_markers": self.todo_markers.as_deref().map_or_else(|| vec!["TODO", "FIXME", "HACK", "BUG", "NOTE"].into_iter().map(str::to_owned).collect(), |markers| markers.to_vec()),
+            "screen_reader": self.screen_reader,
             "mouse": {"capture": self.mouse.capture, "scroll_lines": self.mouse.scroll_lines},
             "storage": {
                 "include": self.storage.scope.include, "exclude": self.storage.scope.exclude,
@@ -1330,6 +1342,7 @@ mod tests {
         );
         open.remembered.scheme = Some("nord".into());
         open.remembered.mouse = Some(false);
+        open.remembered.screen_reader = Some(true);
         let settings = load(&open, area.path());
         assert_eq!(settings.theme.scheme.as_deref(), Some("nord"));
         assert_eq!(
@@ -1337,6 +1350,7 @@ mod tests {
             Color::Rgb(255, 0, 255)
         );
         assert!(!settings.mouse.capture && !settings.scheme_is_configured());
+        assert!(settings.screen_reader && !settings.is_configured("screen_reader"));
 
         // A scheme that no longer exists is left out without an error.
         open.remembered.scheme = Some("removed".into());
@@ -1350,6 +1364,7 @@ mod tests {
             scheme: Some("nord".into()),
             mouse: Some(false),
             keys: None,
+            screen_reader: None,
         };
         let settings = load(&fixed, area.path());
         assert_eq!(settings.theme.scheme.as_deref(), Some("dracula"));

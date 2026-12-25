@@ -57,6 +57,12 @@ A command has the word in its name, so `:comment` writes a comment and `:sent_re
 the sent reviews. The text output and `--help` of the headless CLI use the same words. JSON, stored data,
 agent protocols and the names of subcommands and flags stay as they are.
 
+## Screen reader mode
+
+A window needs no code of its own for this mode when it uses the shared frame and buttons.
+A window with columns, a preview or a count that changes reads `settings.screen_reader`.
+[SPC-0057](SPC-0057-accessible-review.md) describes the mode.
+
 ## Leaving a popup
 
 A click on `[×]` or outside the popup does the same as

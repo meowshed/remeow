@@ -413,7 +413,13 @@ impl LiveStatus {
         (!badges.is_empty()).then(|| badges.join(" · "))
     }
 
-    pub fn active_activity(&self, workspace: &Workspace, binding: i64) -> Option<String> {
+    /// The seconds change all the time, so a screen reader does without them.
+    pub fn active_activity(
+        &self,
+        workspace: &Workspace,
+        binding: i64,
+        seconds: bool,
+    ) -> Option<String> {
         let entry = self.entry(workspace)?;
         let inbox = entry.inbox.as_ref()?;
         let activity = inbox
@@ -428,7 +434,14 @@ impl LiveStatus {
             unix_now().saturating_sub(activity.observed_at.try_into().unwrap_or_default());
         Some(activity.detail.as_deref().map_or_else(
             || label.into(),
-            |detail| format!("{label} {elapsed}s · {}", crate::vcs::display_text(detail)),
+            |detail| {
+                let detail = crate::vcs::display_text(detail);
+                if seconds {
+                    format!("{label} {elapsed}s · {detail}")
+                } else {
+                    format!("{label} · {detail}")
+                }
+            },
         ))
     }
 

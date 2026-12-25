@@ -875,6 +875,14 @@ mod tests {
         let unified = underlined(&terminal);
         assert!(unified.contains("old_name"));
         assert!(unified.contains("new_name"));
+        let start = app.review.cursor();
+        keys(&mut app, "jj");
+        named(&mut app, "describe_line");
+        assert_eq!(
+            app.message().unwrap().text,
+            "Removed, line 1, changed words: old_name."
+        );
+        app.review.restore_cursor(start, 25);
         let source = app.review.cursor();
         named(&mut app, "intraline");
         terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();

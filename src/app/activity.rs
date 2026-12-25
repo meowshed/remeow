@@ -291,7 +291,7 @@ impl App {
             if let Some(binding) = self.current_agent() {
                 let state = self
                     .live_status
-                    .active_activity(workspace, binding.id)
+                    .active_activity(workspace, binding.id, !self.settings.screen_reader)
                     .unwrap_or_else(|| "unknown".into());
                 let activity_time = self
                     .live_status

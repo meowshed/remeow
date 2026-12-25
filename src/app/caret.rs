@@ -892,6 +892,12 @@ pub(super) struct Address {
     column: usize,
 }
 
+impl Address {
+    pub(super) fn place(&self) -> (&std::path::Path, usize) {
+        (&self.key.path, self.key.line)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SelectionKind {
     Character,

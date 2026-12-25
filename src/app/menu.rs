@@ -371,8 +371,17 @@ impl App {
         ));
     }
 
+    /// The width that decides on the columns. A screen reader gets one.
+    pub(crate) fn menu_width(&self, width: u16) -> u16 {
+        if self.settings.screen_reader {
+            1
+        } else {
+            width
+        }
+    }
+
     pub(super) fn menu_action(&mut self, action: &Invocation) -> Option<Update> {
-        let width = popup::content_width(self.width, popup::SMALL);
+        let width = self.menu_width(popup::content_width(self.width, popup::SMALL));
         let Some(Modal::Menu(dialog)) = &mut self.modal else {
             return None;
         };
