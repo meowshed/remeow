@@ -343,11 +343,7 @@ impl App {
             KeySet::Classic => "Classic keys",
             KeySet::Vim => "Vim keys",
         };
-        let fixed = self
-            .settings
-            .provenance
-            .get("keymap.keys")
-            .is_some_and(|origin| !matches!(origin.layer, "built-in" | "remembered"));
+        let fixed = self.settings.is_configured("keymap.keys");
         self.key_notice = Some(match saved {
             Ok(()) if fixed => {
                 format!("{name}: saved, but the configuration or --keys selects another set.")
@@ -359,6 +355,20 @@ impl App {
             ),
             Err(error) => format!("{name} until you quit. The choice was not saved: {error}"),
         });
+    }
+
+    /// Say how long a scheme or the mouse setting stays.
+    pub(crate) fn choice_remembered(&mut self, name: &str, saved: anyhow::Result<()>) {
+        self.key_notice = Some(match saved {
+            Ok(()) => format!("{name}. Saved for the next start."),
+            Err(error) => format!("{name} until you quit. The choice was not saved: {error}"),
+        });
+    }
+
+    pub(crate) fn choice_for_this_run(&mut self, name: &str) {
+        self.key_notice = Some(format!(
+            "{name} until you quit. The configuration sets another value."
+        ));
     }
 
     pub(super) fn menu_action(&mut self, action: &Invocation) -> Option<Update> {

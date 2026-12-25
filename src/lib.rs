@@ -44,7 +44,7 @@ use app::{
     workers::{Lane, ReadKind, Workers},
 };
 use config::{Loaded, Options, Sources};
-use ui::terminal::{TerminalSession, input_disconnected};
+use ui::terminal::{LateAnswer, TerminalSession, input_disconnected};
 
 /// Run the interactive shell until the user quits or its terminal closes.
 pub async fn run() -> io::Result<()> {
@@ -159,6 +159,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let stop = stop_signal()?;
     pin_mut!(stop);
     let mut terminal = TerminalSession::enter()?;
+    let mut late_answer = LateAnswer::default();
+    let mut loaded = loaded;
+    if sources.needs_background(&loaded.effective) {
+        ask_background(&mut terminal, &mut sources, &mut late_answer);
+        let (sources, root) = (sources.clone(), config_root.clone());
+        loaded = tokio::task::spawn_blocking(move || {
+            sources
+                .load_pair_for(&root, directory_mode, &CancellationToken::new())
+                .map_err(config_error)
+        })
+        .await
+        .map_err(io::Error::other)??;
+    }
     let mut input = EventStream::new();
     let size = terminal.size()?;
     let mut app = App::new(&config_root, size.width, size.height);
@@ -225,6 +238,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             event = runtime.next(&mut input) => event,
         };
         match event {
+            Ok(RuntimeEvent::Input(event)) if late_answer.takes(&event) => {}
             Ok(event @ (RuntimeEvent::Input(_) | RuntimeEvent::InputDeadline)) => match match event
             {
                 RuntimeEvent::Input(event) => app.handle(event),
@@ -236,11 +250,30 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 Update::Quit => break Ok(()),
                 Update::MouseCapture(enabled) => {
                     terminal.mouse_capture(enabled)?;
+                    let name = if enabled { "Mouse on" } else { "Mouse off" };
+                    if app.settings.is_configured("mouse.capture") {
+                        app.choice_for_this_run(name);
+                    } else {
+                        app.choice_remembered(name, sources.remembered.keep_mouse(enabled));
+                    }
                     runtime.invalidate();
                 }
+                Update::RememberScheme(id) => {
+                    app.choice_remembered(
+                        &format!("Color scheme {id}"),
+                        sources.remembered.keep_scheme(&id),
+                    );
+                    // The configured color overrides apply on top of the scheme.
+                    request_config(
+                        &mut app,
+                        &mut runtime,
+                        &sources,
+                        &config_root,
+                        directory_mode,
+                    );
+                }
                 Update::RememberKeys(keys) => {
-                    sources.remembered_keys = Some(keys);
-                    app.keys_remembered(keys, keys.remember());
+                    app.keys_remembered(keys, sources.remembered.keep_keys(keys));
                     request_config(
                         &mut app,
                         &mut runtime,
@@ -696,6 +729,20 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         app.dashboard_arrived(false);
                         reconcile_after_scan = None;
                     }
+                    (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded)))
+                        if sources.needs_background(&loaded.effective) =>
+                    {
+                        drop(input);
+                        ask_background(&mut terminal, &mut sources, &mut late_answer);
+                        input = EventStream::new();
+                        request_config(
+                            &mut app,
+                            &mut runtime,
+                            &sources,
+                            &config_root,
+                            directory_mode,
+                        );
+                    }
                     (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded))) => {
                         let lsp_changed =
                             app.settings.language_servers != loaded.effective.language_servers;
@@ -1018,6 +1065,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
         eprintln!("Could not save worktree navigation: {error:#}");
     }
     result
+}
+
+fn ask_background(terminal: &mut TerminalSession, sources: &mut Sources, late: &mut LateAnswer) {
+    sources.background = terminal.background();
+    if sources.background == config::Background::Unknown {
+        late.expect();
+    }
 }
 
 fn edit_in_foreground(

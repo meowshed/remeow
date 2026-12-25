@@ -51,12 +51,12 @@ pub(crate) fn backend_approval_path(
     Ok(directory.join(key.finalize().to_hex().as_str()))
 }
 
-pub(crate) fn key_choice_path(create: bool) -> Result<PathBuf> {
+pub(crate) fn choice_path(name: &str, create: bool) -> Result<PathBuf> {
     let directory = resolve_missing(&default_home()?)?;
     if create {
         create_private(&directory, false)?;
     }
-    Ok(directory.join("keys"))
+    Ok(directory.join(name))
 }
 
 pub(crate) fn workspace_trust_path(

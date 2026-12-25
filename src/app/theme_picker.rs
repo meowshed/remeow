@@ -60,6 +60,16 @@ impl App {
         self.invalidate_rendered_context();
     }
 
+    /// The scheme is in use now. Keep it unless the configuration has its own.
+    fn keep_theme(&mut self, id: &str) -> Update {
+        if self.settings.scheme_is_configured() {
+            self.choice_for_this_run(&format!("Color scheme {id}"));
+            Update::Redraw
+        } else {
+            Update::RememberScheme(id.to_owned())
+        }
+    }
+
     fn preview_theme(&mut self, picker: &Picker) {
         if let Some(id) = picker.rows.get(picker.selected) {
             let _ = self.settings.select_theme(id);
@@ -100,6 +110,7 @@ impl App {
                     Ok(()) => {
                         self.modal = None;
                         self.refresh_theme();
+                        return Some(self.keep_theme(id));
                     }
                     Err(error) => {
                         self.modal = Some(Modal::ConfigError {
@@ -119,7 +130,10 @@ impl App {
                         self.settings.theme = picker.original;
                         self.refresh_theme();
                     }
-                    Command::Choose if !picker.rows.is_empty() => self.preview_theme(&picker),
+                    Command::Choose if !picker.rows.is_empty() => {
+                        self.preview_theme(&picker);
+                        return Some(self.keep_theme(&picker.rows[picker.selected]));
+                    }
                     Command::ThemeRow => {
                         if let Argument::Number(row) = action.argument
                             && let Some(index) = row.checked_sub(1)

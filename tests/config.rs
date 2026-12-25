@@ -1044,7 +1044,10 @@ fn a_remembered_key_set_yields_to_the_configuration_and_the_command_line() {
     fs::write(&path, "settings = config()\n").unwrap();
     let options = Options {
         user_config: Some(path.clone()),
-        remembered_keys: Some(KeySet::Vim),
+        remembered: remeow::config::Remembered {
+            keys: Some(KeySet::Vim),
+            ..Default::default()
+        },
         ..Options::default()
     };
     let settings = load(options.clone());

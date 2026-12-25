@@ -10,9 +10,11 @@ pub(crate) mod invocation;
 pub(crate) mod keys;
 pub(crate) mod load;
 mod project;
+mod remembered;
 mod schema;
 pub(crate) mod theme;
 pub use keys::KeySet;
+pub use remembered::Remembered;
 pub(crate) mod trust;
 
 use std::{
@@ -33,7 +35,8 @@ pub use schema::{
     ColorDepth, ColorMode, CommandProfile, EditorAdapter, LanguageServer, Lifecycle, Mouse,
     Parameter, Purpose, ReadingPreferences, SCHEMA_VERSION, Storage, ThemePreset,
 };
-pub use theme::{Look, Theme, ThemeColor, ThemeRole, ThemeVariant};
+pub(crate) use theme::relative_luminance;
+pub use theme::{Look, Theme, ThemeColor, ThemePair, ThemeRole, ThemeVariant};
 
 use schema::{Declaration, Layer};
 
@@ -52,9 +55,20 @@ pub struct Options {
     pub trust_workspace_config: bool,
     pub leader: Option<String>,
     pub keys: Option<KeySet>,
-    /// The key set chosen earlier in the interface.
-    pub remembered_keys: Option<KeySet>,
+    /// What was chosen earlier in the interface.
+    pub remembered: Remembered,
     pub no_mouse: bool,
+}
+
+/// What the terminal said about its background color. It is asked only when
+/// the configuration has a dark and a light scheme.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Background {
+    #[default]
+    NotAsked,
+    Unknown,
+    Dark,
+    Light,
 }
 
 #[derive(Clone, Debug)]
@@ -66,7 +80,8 @@ pub struct Sources {
     explicit_directory: Option<PathBuf>,
     leader: Option<String>,
     keys: Option<KeySet>,
-    pub(crate) remembered_keys: Option<KeySet>,
+    pub(crate) remembered: Remembered,
+    pub(crate) background: Background,
     no_mouse: bool,
 }
 
@@ -79,6 +94,15 @@ pub struct Origin {
 }
 
 impl Origin {
+    fn remembered() -> Self {
+        Self {
+            layer: "remembered",
+            source: None,
+            location: None,
+            guard: None,
+        }
+    }
+
     /// Confirm that remembered trust still covers the declaring files.
     pub(crate) fn verify(&self) -> Result<()> {
         self.guard.as_ref().map_or(Ok(()), trust::Guard::verify)
@@ -183,6 +207,10 @@ impl std::fmt::Display for TrustReview {
 }
 
 impl Sources {
+    pub(crate) fn needs_background(&self, settings: &Settings) -> bool {
+        self.background == Background::NotAsked && settings.theme.pair.is_some()
+    }
+
     pub fn session_workspace(
         options: Options,
         cwd: &Path,
@@ -267,7 +295,8 @@ impl Sources {
             explicit_directory,
             leader: options.leader,
             keys: options.keys,
-            remembered_keys: options.remembered_keys,
+            remembered: options.remembered,
+            background: Background::NotAsked,
             no_mouse: options.no_mouse,
         })
     }
@@ -441,7 +470,11 @@ impl Sources {
     }
 
     fn user_layers(&self, cancel: &CancellationToken) -> Result<Builder> {
-        let mut builder = Builder::default();
+        let mut builder = Builder {
+            background: self.background,
+            remembered_scheme: self.remembered.scheme.clone(),
+            ..Builder::default()
+        };
         builder.apply(
             load::builtin_themes(cancel)?,
             Origin {
@@ -452,17 +485,13 @@ impl Sources {
             },
             None,
         )?;
-        if let Some(keys) = self.remembered_keys {
+        if let Some(on) = self.remembered.mouse {
+            builder.settings.mouse.capture = on;
+            builder.origin("mouse.capture", &Origin::remembered());
+        }
+        if let Some(keys) = self.remembered.keys {
             builder.keys = keys;
-            builder.origin(
-                "keymap.keys",
-                &Origin {
-                    layer: "remembered",
-                    source: None,
-                    location: None,
-                    guard: None,
-                },
-            );
+            builder.origin("keymap.keys", &Origin::remembered());
         }
         if let Some(user) = &self.user {
             let resolved = match fs::canonicalize(user) {
@@ -563,6 +592,9 @@ struct Builder {
     chord_timeout_ms: Option<u16>,
     /// In the order of the layers. The last one for a key applies.
     bindings: Vec<(Option<KeySet>, String, Option<String>)>,
+    background: Background,
+    /// Used when no layer selects a scheme.
+    remembered_scheme: Option<String>,
 }
 
 impl Default for Builder {
@@ -616,6 +648,8 @@ impl Default for Builder {
             chord_timeout_ms: settings.keymap.chord_timeout_ms,
             settings,
             bindings: Vec::new(),
+            background: Background::NotAsked,
+            remembered_scheme: None,
         }
     }
 }
@@ -690,16 +724,28 @@ impl Builder {
             .cloned();
         merge(&mut self.settings.themes, layer.themes, &origin);
         if let Some(id) = replaced_scheme
-            && !layer
-                .theme
-                .as_ref()
-                .is_some_and(|theme| theme.scheme.is_some() || theme.preset.is_some())
+            && !layer.theme.as_ref().is_some_and(theme::ThemePatch::selects)
         {
+            let pair = self.settings.theme.pair.take();
             self.settings.select_theme(&id)?;
+            self.settings.theme.pair = pair;
         }
         if let Some(theme) = layer.theme {
             for role in theme.roles() {
                 self.origin(&format!("theme.colors.{}", role.name()), &origin);
+            }
+            if theme.selects() {
+                for field in THEME_SELECTION {
+                    self.settings.provenance.remove(field);
+                }
+            }
+            if let Some(pair) = theme.pair() {
+                self.settings.select_pair(pair, self.background)?;
+                self.origin("theme.dark", &origin);
+                self.origin("theme.light", &origin);
+            }
+            if theme.transparent.is_some() {
+                self.origin("theme.transparent", &origin);
             }
             if let Some(scheme) = &theme.scheme {
                 self.settings.select_theme(scheme)?;
@@ -910,6 +956,15 @@ impl Builder {
     }
 
     fn finish(mut self) -> Result<Settings> {
+        if let Some(id) = self.remembered_scheme.take()
+            && self.settings.scheme_origin().is_none()
+            && self.settings.knows_theme(&id)
+        {
+            let overrides = self.settings.theme.take_overrides();
+            self.settings.select_theme(&id)?;
+            self.settings.theme.add_overrides(overrides);
+            self.origin("theme.scheme", &Origin::remembered());
+        }
         self.settings.theme.resolve()?;
         let bindings = self
             .bindings
@@ -970,7 +1025,50 @@ fn merge<T>(map: &mut BTreeMap<String, Entry<T>>, items: Vec<Declaration<T>>, or
     }
 }
 
+const THEME_SELECTION: [&str; 4] = ["theme.scheme", "theme.preset", "theme.dark", "theme.light"];
+
 impl Settings {
+    fn knows_theme(&self, id: &str) -> bool {
+        Self::preset(id).is_some() || self.themes.contains_key(id)
+    }
+
+    /// Where the color scheme was selected, if anywhere.
+    fn scheme_origin(&self) -> Option<&Origin> {
+        THEME_SELECTION
+            .iter()
+            .find_map(|field| self.provenance.get(*field))
+    }
+
+    /// Whether a configuration file selects the scheme.
+    pub(crate) fn scheme_is_configured(&self) -> bool {
+        self.scheme_origin()
+            .is_some_and(|origin| origin.layer != "remembered")
+    }
+
+    /// Whether a configuration file or a flag sets this value.
+    pub(crate) fn is_configured(&self, field: &str) -> bool {
+        self.provenance
+            .get(field)
+            .is_some_and(|origin| !matches!(origin.layer, "built-in" | "remembered"))
+    }
+
+    /// Use the scheme for the background of the terminal. Without an answer
+    /// the terminal keeps its own colors.
+    fn select_pair(&mut self, pair: ThemePair, background: Background) -> Result<()> {
+        for id in [&pair.dark, &pair.light] {
+            ensure!(self.knows_theme(id), "unknown theme scheme {id:?}");
+        }
+        match background {
+            Background::Dark => self.select_theme(&pair.dark)?,
+            Background::Light => self.select_theme(&pair.light)?,
+            Background::NotAsked | Background::Unknown => {
+                self.theme.apply_preset(ThemePreset::Adaptive);
+            }
+        }
+        self.theme.pair = Some(pair);
+        Ok(())
+    }
+
     fn preset(id: &str) -> Option<ThemePreset> {
         Some(match id {
             "adaptive" => ThemePreset::Adaptive,
@@ -1110,6 +1208,9 @@ impl Settings {
             "themes": self.themes.iter().map(|(id, entry)| (id, json!({"family": entry.value.family, "name": entry.value.name, "dark": entry.value.dark, "origin": entry.origin}))).collect::<BTreeMap<_,_>>(),
             "theme": {
                 "scheme": self.theme.scheme,
+                "dark": self.theme.pair.as_ref().map(|pair| &pair.dark),
+                "light": self.theme.pair.as_ref().map(|pair| &pair.light),
+                "transparent": self.theme.transparent,
                 "colors": self.theme.describe(),
                 "nerd_fonts": self.theme.nerd_fonts,
                 "preset": self.theme.preset, "color_mode": self.theme.color_mode, "color_depth": self.theme.color_depth, "ascii_glyphs": self.theme.ascii_glyphs,
@@ -1152,4 +1253,132 @@ fn origins<T>(entries: &BTreeMap<String, Entry<T>>) -> BTreeMap<&str, &Origin> {
         .iter()
         .map(|(id, entry)| (id.as_str(), &entry.origin))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::style::Color;
+
+    use super::*;
+
+    fn sources(area: &Path, theme: &str) -> Sources {
+        let path = area.join("config.star");
+        fs::write(&path, format!("settings = config({theme})")).unwrap();
+        Sources::new(
+            Options {
+                user_config: Some(path),
+                ..Options::default()
+            },
+            area,
+        )
+        .unwrap()
+    }
+
+    fn load(sources: &Sources, area: &Path) -> Settings {
+        sources.load(area, &CancellationToken::new()).unwrap()
+    }
+
+    #[test]
+    fn a_scheme_pair_follows_the_terminal_background() {
+        let area = tempfile::tempdir().unwrap();
+        let mut sources = sources(
+            area.path(),
+            r##"theme = theme(dark = "catppuccin-mocha", light = "catppuccin-latte", colors = {"accent": "#ff00ff"})"##,
+        );
+        let settings = load(&sources, area.path());
+        assert!(sources.needs_background(&settings));
+        assert_eq!(settings.theme.preset, ThemePreset::Adaptive);
+        for (background, scheme) in [
+            (Background::Dark, Some("catppuccin-mocha")),
+            (Background::Light, Some("catppuccin-latte")),
+            (Background::Unknown, None),
+        ] {
+            sources.background = background;
+            let settings = load(&sources, area.path());
+            assert!(!sources.needs_background(&settings));
+            assert_eq!(settings.theme.scheme.as_deref(), scheme);
+            assert_eq!(
+                settings.theme.color(ThemeRole::Accent).color,
+                Color::Rgb(255, 0, 255)
+            );
+            assert!(settings.scheme_is_configured());
+        }
+    }
+
+    #[test]
+    fn a_scheme_pair_needs_two_known_schemes_and_nothing_else() {
+        let area = tempfile::tempdir().unwrap();
+        for theme in [
+            r#"theme = theme(dark = "nord")"#,
+            r#"theme = theme(dark = "nord", light = "missing")"#,
+            r#"theme = theme(dark = "nord", light = "light", scheme = "nord")"#,
+            r#"theme = theme(dark = "nord", light = "light", preset = "dark")"#,
+        ] {
+            let sources = sources(area.path(), theme);
+            let result = sources.load(area.path(), &CancellationToken::new());
+            assert!(result.is_err(), "{theme}");
+        }
+    }
+
+    #[test]
+    fn a_saved_scheme_applies_below_the_configured_one() {
+        let area = tempfile::tempdir().unwrap();
+        let mut open = sources(
+            area.path(),
+            r##"theme = theme(colors = {"accent": "#ff00ff"})"##,
+        );
+        open.remembered.scheme = Some("nord".into());
+        open.remembered.mouse = Some(false);
+        let settings = load(&open, area.path());
+        assert_eq!(settings.theme.scheme.as_deref(), Some("nord"));
+        assert_eq!(
+            settings.theme.color(ThemeRole::Accent).color,
+            Color::Rgb(255, 0, 255)
+        );
+        assert!(!settings.mouse.capture && !settings.scheme_is_configured());
+
+        // A scheme that no longer exists is left out without an error.
+        open.remembered.scheme = Some("removed".into());
+        assert_eq!(load(&open, area.path()).theme.scheme, None);
+
+        let mut fixed = sources(
+            area.path(),
+            r#"theme = theme(scheme = "dracula"), mouse_capture = True"#,
+        );
+        fixed.remembered = Remembered {
+            scheme: Some("nord".into()),
+            mouse: Some(false),
+            keys: None,
+        };
+        let settings = load(&fixed, area.path());
+        assert_eq!(settings.theme.scheme.as_deref(), Some("dracula"));
+        assert!(settings.mouse.capture && settings.scheme_is_configured());
+        assert!(settings.is_configured("mouse.capture"));
+    }
+
+    #[test]
+    fn a_transparent_theme_leaves_the_background_and_keeps_its_mixes() {
+        let area = tempfile::tempdir().unwrap();
+        let solid = load(
+            &sources(area.path(), r#"theme = theme(scheme = "nord")"#),
+            area.path(),
+        );
+        let clear = load(
+            &sources(
+                area.path(),
+                r#"theme = theme(scheme = "nord", transparent = True)"#,
+            ),
+            area.path(),
+        );
+        for role in [
+            ThemeRole::Background,
+            ThemeRole::FloatBackground,
+            ThemeRole::BarBackground,
+        ] {
+            assert_eq!(clear.theme.color(role).color, Color::Reset);
+        }
+        for role in [ThemeRole::Selection, ThemeRole::DiffAddedLine] {
+            assert_eq!(clear.theme.look(role), solid.theme.look(role));
+        }
+    }
 }

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde::Deserialize;
 
@@ -1374,23 +1374,6 @@ impl KeySet {
             Self::Classic => "classic",
             Self::Vim => "vim",
         }
-    }
-
-    /// The answer to the question of the first start. It applies until the
-    /// configuration or the command line selects a set.
-    pub fn remembered() -> Option<Self> {
-        let path = crate::store::key_choice_path(false).ok()?;
-        std::fs::read_to_string(path).ok()?.trim().parse().ok()
-    }
-
-    pub(crate) fn remember(self) -> Result<()> {
-        use std::io::Write as _;
-        let path = crate::store::key_choice_path(true)?;
-        let directory = path.parent().context("state directory")?;
-        let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        writeln!(file, "{}", self.name())?;
-        file.persist(path)?;
-        Ok(())
     }
 }
 
