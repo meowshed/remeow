@@ -125,9 +125,9 @@ section acceptance and link handling.
    The multiline composer supports Shift-selection, Ctrl-z to undo, Ctrl-j
    for a new line, Ctrl-e for an external editor and Ctrl-s to save or preview. Esc keeps the draft.
 2. Bind an agent with `:agent_connect` or launch one with `:new_agent`.
-   For an existing session, select a discovery adapter with `j/k` and Enter,
-   confirm discovery, select the session, and confirm the binding. For a new
-   session select an agent and model. ReMeow uses the agent's ordinary
+   For an existing session, select the adapter with `j/k` and Enter, then the
+   session. For a new session select the agent and model and, if you like, write
+   the first task. Enter starts the agent and connects it. ReMeow uses the agent's ordinary
    interactive session.
 3. Press `S` to send a task or the accumulated review. The form shows the
    recipient, the included comments and context, and what is left out. Enter

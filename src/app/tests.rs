@@ -480,11 +480,11 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
 fn popup_actions_dispatch_the_visible_keyboard_selection() {
     let mut app = review_app();
     named(&mut app, "agent_status");
-    assert!(render(&mut app).contains("› [Start new agent in this checkout]"));
+    assert!(render(&mut app).contains("› Start an agent…"));
     press(&mut app, 'j');
-    assert!(render(&mut app).contains("› Change agent"));
+    assert!(render(&mut app).contains("› Use a running agent…"));
     input(&mut app, KeyCode::Up, KeyModifiers::NONE, Instant::now());
-    assert!(render(&mut app).contains("› [Start new agent in this checkout]"));
+    assert!(render(&mut app).contains("› Start an agent…"));
     input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
     assert!(matches!(app.modal, Some(Modal::Launch(_))));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
@@ -510,7 +510,7 @@ fn popup_actions_dispatch_the_visible_keyboard_selection() {
 }
 
 #[test]
-fn launch_picker_dispatches_the_model_selected_by_mouse() {
+fn the_start_form_changes_the_model_and_reads_the_command_by_mouse() {
     let mut app = review_app();
     user_config(
         &mut app,
@@ -527,9 +527,17 @@ settings = config(
     );
     named(&mut app, "new_agent");
     let rendered = render(&mut app);
-    assert!(rendered.contains("› local · console · preferred"));
-    let Update::Launch(request) = click_dialog_row(&mut app, "local · console · second") else {
-        panic!("clicking the second row should preview the selected agent");
+    assert!(rendered.contains("Agent     console"));
+    assert!(rendered.contains("Model     ‹ preferred ›"));
+    assert_eq!(click_dialog_row(&mut app, "Model"), Update::Redraw);
+    assert!(render(&mut app).contains("› Model     ‹ second ›"));
+    // Letters go to the task from every row.
+    for ch in "fix".chars() {
+        press(&mut app, ch);
+    }
+    assert!(render(&mut app).contains("fix"));
+    let Update::Launch(request) = click_dialog_row(&mut app, "Exact command") else {
+        panic!("the exact command is read from the launcher");
     };
     let super::launch::Request::Preview {
         workspace,
@@ -537,7 +545,7 @@ settings = config(
         ..
     } = *request
     else {
-        panic!("clicking a row must preview before executing");
+        panic!("reading the command must not start anything");
     };
     assert_eq!(workspace.root, Path::new("/demo"));
     assert_eq!(selection.model.as_deref(), Some("second"));
@@ -1401,7 +1409,7 @@ fn the_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
     // The menu does not have to be drawn before the next key.
     press(&mut app, ' ');
     press(&mut app, 'g');
-    assert!(matches!(app.modal, Some(Modal::AgentStatus)));
+    assert!(matches!(app.modal, Some(Modal::AgentStatus { .. })));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     press(&mut app, ' ');
     input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());

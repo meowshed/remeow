@@ -47,22 +47,19 @@ availability.
 
 ## Behaviour
 
-- `:agent_connect` opens the configured discovery adapter
-  picker for the current worktree. Move with `j/k` or arrows and press Enter
-  to preview the discovery command. Confirm execution and select a returned
-  instance. The binding preview shows the exact worktree and instance.
-  Enter or click **confirm binding** to save. Empty results explain how to
-  return to the adapter picker. **Enter target file (advanced)** retains the
-  explicit observation document flow, also available via `:agent_connect
-TARGET_FILE`. The explicit document can identify any available worktree
-  in the repository. Use Ctrl-`w` to open the worktree picker. In
-  `:worktrees`, select a row and use `:agent_connect` or click **Connect agent to
-  selected worktree** to constrain discovery or the explicit document to
-  that worktree.
-- Leader `g`, `:agent_status`, or the agent status button shows the active
-  worktree's binding. Change it with the connect action. Disconnect with
-  `:agent_disconnect`, the status dialog action or Alt-`x` from that
-  dialog.
+- `:agent_connect` lists the adapters that can look for running agents. Move with
+  `j/k` or arrows. Enter looks for the sessions of the current worktree, and
+  Enter on a session connects it. The list says which agent is replaced. Empty
+  results lead back to the adapters. **Read a target file… (advanced)** retains
+  the explicit observation document flow, also available via `:agent_connect
+TARGET_FILE`, and asks before connecting. The explicit document can identify any
+  available worktree in the repository. Use Ctrl-`w` to open the worktree
+  picker. In `:worktrees`, select a row and use `:agent_connect` or click
+  **Connect agent to selected worktree** to constrain discovery or the explicit
+  document to that worktree.
+- Leader `g` or `:agent_status` opens the agent window. It says what the agent
+  does and offers to open it (`o`), start one (`n`), use a running one (`u`) and
+  disconnect (`d`), with its folder and session below.
 - `remeow agent connect TARGET_FILE` accepts a file or `-` for stdin.
   `remeow agent status` reads the saved binding. Integrations use
   `remeow agent verify BINDING --observed TARGET_FILE` to validate an
@@ -78,7 +75,7 @@ TARGET_FILE`. The explicit document can identify any available worktree
 ## Failure paths
 
 A mismatched worktree or instance fails verification. If the binding
-changes while the preview is open, confirm fails and the next preview
-shows the new binding. A stale binding ID cannot disconnect the
+changes before a session is connected, connecting fails and the list shows the
+new binding when it is opened again. A stale binding ID cannot disconnect the
 replacement or acknowledge a packet owned by it. The original delivery
 can still be completed using matching evidence from the original agent.

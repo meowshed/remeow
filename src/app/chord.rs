@@ -123,6 +123,9 @@ impl App {
         if let Some(update) = self.directive_text(key) {
             return update;
         }
+        if let Some(update) = self.launch_text(key) {
+            return update;
+        }
         if let Some(update) = self.binding_text(key) {
             return update;
         }
