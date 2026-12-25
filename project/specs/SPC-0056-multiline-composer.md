@@ -43,11 +43,11 @@ body removes its matching retained copy after the durable operation succeeds.
 | Backspace / Delete     | Delete selection or adjacent grapheme              |
 | Ctrl-z                 | Undo last edit                                     |
 | Ctrl-u                 | Clear body                                         |
-| Alt-Enter              | Insert newline                                     |
+| Ctrl-j / Alt-Enter     | Insert newline                                     |
 | Ctrl-e                 | Open private draft document in configured editor   |
 | Ctrl-r                 | Import saved external draft text                   |
 | Enter / Ctrl-s         | Save directive, send reply or preview task/handoff |
-| Esc                    | Cancel or return from preview                      |
+| Esc                    | Keep the draft, or return from preview             |
 
 Bracketed paste inserts at the caret and replaces a selected range. CRLF
 and CR normalize to LF. Other control characters are omitted. The original
@@ -55,9 +55,10 @@ format and suffix remain intact. A foreground editor imports saved text
 when it exits successfully. A detached editor provides explicit Ctrl-r
 import when the file is saved.
 
-A dirty composer opens a confirmation with Esc to continue editing, Enter
-to discard and Ctrl-s to keep locally. Reopening its matching scope restores
-the retained body. A clean process exit keeps dirty composer text. Before
+Esc in a dirty composer keeps the body locally and closes it. Reopening its
+matching scope restores the retained body. Closing an emptied composer discards
+the retained body. A draft that is still open in an external editor asks first.
+A directive also keeps its source evidence, so that its lines can be marked. A clean process exit keeps dirty composer text. Before
 saving, sending or previewing a dirty body, ReMeow retains its recovery copy.
 The handoff still requires the separate approval step. A newly created
 worktree stores its unsent task goal in the destination's local draft store.

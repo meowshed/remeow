@@ -18,6 +18,15 @@ impl Store {
             .optional()?)
     }
 
+    /// Every draft whose scope starts with `prefix`, oldest first.
+    pub(crate) fn retained_drafts(&self, prefix: &str) -> Result<Vec<(String, String)>> {
+        let mut query = self.connection.prepare(
+            "SELECT scope, body FROM composer_draft WHERE substr(scope, 1, length(?1)) = ?1 ORDER BY rowid",
+        )?;
+        let rows = query.query_map([prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub(crate) fn keep_draft(
         &mut self,
         key: &str,
@@ -92,6 +101,8 @@ mod tests {
             .keep_draft("thread:2", Some("first"), "second")
             .unwrap();
         assert!(first.keep_draft("thread:2", Some("first"), "lost").is_err());
+        assert_eq!(first.retained_drafts("thread:").unwrap().len(), 1);
+        assert!(first.retained_drafts("directive:").unwrap().is_empty());
         first.discard_draft("thread:2", "first").unwrap();
         assert_eq!(
             first.retained_draft("thread:2").unwrap().as_deref(),

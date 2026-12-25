@@ -34,6 +34,8 @@ pub(crate) enum Hit {
     },
     Action(Invocation),
     Occluded,
+    /// A button that is the same as a key.
+    Key(KeyCode, KeyModifiers),
     /// Outside a popup, or its close control. Same as Escape.
     Dismiss,
 }
@@ -248,6 +250,9 @@ impl App {
                         } else {
                             selected
                         }
+                    }
+                    Some(Hit::Key(code, modifiers)) => {
+                        self.handle(Event::Key(KeyEvent::new(code, modifiers)))
                     }
                     Some(Hit::Dismiss) => {
                         self.handle(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)))

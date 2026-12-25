@@ -5,6 +5,7 @@ mod activity;
 mod artifacts;
 mod auxiliary;
 mod bar;
+mod comment;
 mod composer;
 mod conversations;
 mod dashboard;
@@ -65,7 +66,11 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         if !matches!(modal, Modal::LanguagePreview { .. }) {
             hits.insert(area, Hit::Dismiss);
         }
-        let row = draw_modal(frame, app, modal, area, &mut hits);
+        let row = if let Modal::DirectiveDraft(draft) = modal {
+            comment::draw(frame, app, draft, area, cursor, &mut hits)
+        } else {
+            draw_modal(frame, app, modal, area, &mut hits)
+        };
         cursor = popup::take_caret(frame)
             .or(row)
             .or_else(|| hits.popup_content());
@@ -483,14 +488,12 @@ fn draw_modal(
         Modal::DiscardDraft(_) => {
             modal_actions.push((1, Invocation::plain(Command::Cancel)));
             modal_actions.push((2, Invocation::plain(Command::Choose)));
-            modal_actions.push((3, Invocation::plain(Command::KeepDraft)));
             (
                 "Discard draft?",
                 vec![
-                    Line::raw("The draft has unsaved changes."),
+                    Line::raw("The text is still open in your editor. Ctrl-r imports it."),
                     Line::raw("[Esc keep editing]"),
                     Line::raw("[Enter discard draft]"),
-                    Line::raw("[Ctrl-s keep draft locally]"),
                 ],
             )
         }
@@ -813,7 +816,7 @@ fn draw_modal(
         }
         Modal::Handoff(Dialog::Preview { .. }) => unreachable!("handoff preview rendered above"),
         Modal::Handoff(Dialog::Draft(draft)) => {
-            let mut lines = vec![Line::raw("Goal · Alt-Enter newline")];
+            let mut lines = vec![Line::raw("Goal · Ctrl-j newline")];
             let count = usize::from(
                 area.height
                     .saturating_sub(8 + u16::from(app.composer_notice.is_some())),
@@ -1044,50 +1047,7 @@ fn draw_modal(
                 Line::raw("Historical line · Enter opens current source"),
             ],
         ),
-        Modal::DirectiveDraft(draft) => {
-            let mut lines = vec![Line::raw(format!("{:?} · Alt-k type", draft.kind))];
-            if let Some(location) = draft.reference() {
-                let prefix = draft
-                    .id()
-                    .map_or_else(String::new, |id| format!("{} · ", display_text(id)));
-                lines.push(Line::raw(format!("{prefix}{}", location.place())));
-                if let Some(end) = draft.asked_end() {
-                    lines.push(Line::raw(format!(
-                        "Shortened to 16 KiB, selected up to line {end}"
-                    )));
-                }
-                if let Some(excerpt) = location
-                    .excerpt
-                    .as_deref()
-                    .and_then(|text| text.lines().next())
-                {
-                    lines.push(if excerpt.trim().is_empty() {
-                        Line::raw("Blank line")
-                    } else {
-                        Line::raw(display_text(excerpt))
-                    });
-                }
-            }
-            let count = usize::from(
-                area.height
-                    .saturating_sub(4 + u16::from(app.composer_notice.is_some())),
-            )
-            .saturating_sub(lines.len())
-            .max(1);
-            lines.extend(composer::lines(
-                &draft.editor,
-                &draft.instruction,
-                area.width.saturating_sub(2),
-                count,
-            ));
-            lines.push(Line::raw(
-                "Enter/Ctrl-s save · Alt-Enter newline · Esc cancel",
-            ));
-            if let Some(notice) = &app.composer_notice {
-                lines.push(Line::raw(display_text(notice)));
-            }
-            ("Directive", lines)
-        }
+        Modal::DirectiveDraft(_) => unreachable!("comment editor rendered above"),
         Modal::Directives { selected, matching } => {
             let visible = usize::from(area.height.saturating_sub(4)).max(1);
             let first = selected.saturating_sub(visible.saturating_sub(1));

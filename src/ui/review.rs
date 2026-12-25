@@ -1023,7 +1023,7 @@ mod tests {
         // The blank line after the change, which is not changed itself.
         let screen = place(Row::Line(0, 5));
         assert!(screen.contains("long.rs:22"), "{screen}");
-        assert!(screen.contains("Blank line"), "{screen}");
+        assert!(screen.contains("(blank line)"), "{screen}");
     }
 
     #[test]

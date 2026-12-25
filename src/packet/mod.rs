@@ -529,6 +529,20 @@ impl PacketContent {
     }
 }
 
+impl DirectiveKind {
+    pub(crate) const ALL: [Self; 4] = [Self::Fix, Self::Question, Self::Design, Self::Constraint];
+
+    /// The name that people see.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Fix => "Fix",
+            Self::Question => "Question",
+            Self::Design => "Design",
+            Self::Constraint => "Rule",
+        }
+    }
+}
+
 impl Location {
     /// The path with its lines, as people read it.
     pub(crate) fn place(&self) -> String {

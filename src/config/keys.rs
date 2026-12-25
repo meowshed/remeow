@@ -147,6 +147,7 @@ pub enum Command {
     ReviewUnfoldAll,
     ReviewAcceptHunk,
     ReviewAcceptFile,
+    AskRevert,
     Reject,
     ExportReject,
     Undo,
@@ -160,7 +161,6 @@ pub enum Command {
     Unprotect,
     Quit,
     Cancel,
-    KeepDraft,
     Choose,
     Worktrees,
     WorkspaceTree,
@@ -754,11 +754,6 @@ impl Command {
         ),
         (Self::Quit, "quit", "Quit"),
         (Self::Cancel, "cancel", "Cancel innermost interaction"),
-        (
-            Self::KeepDraft,
-            "keep_draft",
-            "Keep the current draft locally",
-        ),
         (Self::Choose, "choose", "Open selected worktree"),
         (Self::Worktrees, "worktrees", "Find a worktree"),
         (
@@ -1294,9 +1289,14 @@ impl Command {
         (Self::Basket, "basket", "Open Context Basket"),
         (Self::Unpin, "unpin", "Remove selected context pin"),
         (
+            Self::AskRevert,
+            "ask_revert",
+            "Ask the agent to revert this change",
+        ),
+        (
             Self::Reject,
             "reject",
-            "Preview reverse patch for selected hunk",
+            "Show reverse patch for the selected change",
         ),
         (
             Self::ExportReject,
@@ -1484,7 +1484,7 @@ const COMMON: &[(&str, Command)] = &[
     ("c", Command::Directive),
     ("a", Command::ReviewAcceptHunk),
     ("A", Command::ReviewAcceptFile),
-    ("x", Command::Reject),
+    ("x", Command::AskRevert),
     ("S", Command::Send),
     ("r", Command::Refresh),
     ("u", Command::Undo),
@@ -1696,7 +1696,6 @@ const WINDOWS: &[(&str, Command)] = &[
     ("Alt-x", Command::AgentDisconnect),
     ("Alt-z", Command::ActivityAcknowledge),
     ("Ctrl-r", Command::RestoreRegion),
-    ("Ctrl-s", Command::KeepDraft),
     ("Ctrl-x", Command::Unprotect),
 ];
 
@@ -2158,6 +2157,7 @@ mod tests {
                     Command::ReviewAcceptHunk
                         | Command::ReviewAcceptFile
                         | Command::Send
+                        | Command::AskRevert
                         | Command::Reject
                         | Command::StageAccepted
                 ),

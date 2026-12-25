@@ -54,7 +54,7 @@ The destination records its own checkpoint and durable task receipt.
 An existing path, branch or worktree registration prevents creation. Git
 validates literal branch names before approval. Reserved names and branch
 shorthand are rejected. Esc before approval returns to editing or cancels
-the operation. Closing a modified draft requires explicit confirmation.
+the operation. Closing a modified draft keeps it.
 If agent launch or handoff fails, the checkout stays available in
 `:worktrees` and the current TUI keeps the unsent goal and carried pins
 available for retry. A task published successfully uses the normal outbox

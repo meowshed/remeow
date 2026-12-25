@@ -17,7 +17,7 @@ agent messages. **Threads** in the top line opens the same list. Enter opens a t
 directive's history to open its conversation. Esc returns to the current
 code view. Closing an unsent reply requires a discard decision and keeps the conversation accessible. Each worktree has its own General thread and review history.
 
-Press `c` in a conversation to compose, Alt-Enter to insert a newline and
+Press `c` in a conversation to compose, Ctrl-j to insert a newline and
 Enter to queue the message. The sender sees the active recipient before
 sending. The new message and publication commit together for the exact
 binding. A plain message leaves review marks, the Git index and the last

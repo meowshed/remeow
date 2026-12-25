@@ -264,6 +264,10 @@ pub struct App {
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) undo: undo::State,
+    /// Comments that were closed before they were saved.
+    pub(crate) drafts: Vec<directives::Kept>,
+    /// What the message about a kept draft opens.
+    pub(crate) continue_draft: Option<crate::config::invocation::Invocation>,
     pub(crate) repository_notice: Option<String>,
     /// The last read of the workspace failed and the notice says why.
     pub(crate) repository_failed: bool,
@@ -357,6 +361,8 @@ impl App {
             reattach_directive: None,
             draft_retry: None,
             undo: undo::State::default(),
+            drafts: Vec::new(),
+            continue_draft: None,
             repository_notice: None,
             repository_failed: false,
             navigation: worktree_navigation::History::default(),
@@ -541,6 +547,7 @@ impl App {
                     self.reattach_directive = None;
                     self.draft_retry = None;
                     self.undo = undo::State::default();
+                    self.drafts.clear();
                     self.handoff_notice = None;
                     self.chat = conversations::State::default();
                     if matches!(self.modal, Some(Modal::Conversation(_))) {
@@ -607,6 +614,7 @@ impl App {
                 self.reattach_directive = None;
                 self.draft_retry = None;
                 self.undo = undo::State::default();
+                self.drafts.clear();
                 self.activity.clear_workspace();
                 self.repository_notice = Some("No Git or Jujutsu worktree found".into());
             }

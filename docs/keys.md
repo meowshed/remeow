@@ -33,7 +33,6 @@ Ctrl-Home                review_first
 Ctrl-Left                caret_word_previous
 Ctrl-Right               caret_word_next
 Ctrl-r                   restore_region
-Ctrl-s                   keep_draft
 Ctrl-x                   unprotect
 Down                     review_down
 End                      caret_end
@@ -85,7 +84,7 @@ d                        workspace_detach
 p                        pin
 r                        refresh
 u                        undo
-x                        reject
+x                        ask_revert
 ```
 
 ## Vim set

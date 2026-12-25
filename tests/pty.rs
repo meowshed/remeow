@@ -469,14 +469,14 @@ fn contextual_actions_launch_with_custom_keys_and_preserve_dirty_drafts() -> io:
     terminal.send(b"cKEEP_THIS_DRAFT")?;
     terminal.expect_visible("KEEP_THIS_DRAFT")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("Discard draft?")?;
-    terminal.send(b"\x1b")?;
-    terminal.expect_visible("KEEP_THIS_DRAFT")?;
-    terminal.send(b"\x1b")?;
-    terminal.expect_visible("Discard draft?")?;
-    terminal.send(b"\r")?;
-    terminal.expect_visible("fn source_fixture()")?;
+    terminal.expect_visible("Draft kept for source.rs:1. [! Continue]")?;
     terminal.expect_hidden("KEEP_THIS_DRAFT")?;
+    terminal.send(b"!")?;
+    terminal.expect_visible("KEEP_THIS_DRAFT")?;
+    // Without its text the draft is not needed any more.
+    terminal.send(b"\x15\x1b")?;
+    terminal.expect_visible("Draft discarded")?;
+    terminal.expect_visible("fn source_fixture()")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -1235,12 +1235,12 @@ fn historical_review_keeps_live_position_index_and_revision_anchors() -> io::Res
     terminal.expect_hidden("Search in view")?;
     terminal.send(b"x\x1bsa")?;
     terminal.send(b"cCHECK_HISTORY\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     terminal.send(b":compare\r")?;
     terminal.expect_visible("LIVE_WORKING")?;
     terminal.expect_hidden("Historical ·")?;
     terminal.send(b"cCHECK_LIVE\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     terminal.send(format!(":compare_range {base} {target}\r").as_bytes())?;
     terminal.expect_visible("HISTORICAL_CHANGE")?;
     terminal.send(b":compare\r")?;
@@ -1360,7 +1360,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     restarted.expect(&committed.as_bytes()[..12], 0)?;
     restarted.send(b":compare\r")?;
     restarted.expect(b"NEW_AGENT_REVISION", 0)?;
-    restarted.send(b"]cx")?;
+    restarted.send(b"]c:reject\r")?;
     restarted.expect(b"counterpart", 0)?;
     restarted.send(b"\x1b")?;
     thread::sleep(Duration::from_millis(60));
@@ -1372,7 +1372,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     let before = restarted.output.len();
     restarted.send(b"\x19")?;
     restarted.expect(b"Design", before)?;
-    restarted.send(b"]cx")?;
+    restarted.send(b"]c:reject\r")?;
     restarted.expect(b":reject_patch", before)?;
     let patch = temp.path().join("iteration.patch");
     restarted.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
@@ -1498,7 +1498,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("ORIGINAL_SECTION")?;
     terminal.send(b"cCHECK_DIRECTIVE\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     let after = terminal.output.len();
     terminal.send(b" x]ca")?;
     terminal.expect(b"[accepted]", after)?;
@@ -1955,9 +1955,7 @@ fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() ->
     terminal.send(b"QUESTION\x1b[H\x1b[200~WRONG_\x1b[201~\x1a\x1b[F")?;
     terminal.expect_visible("FIRST_QUESTION")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("keep draft locally")?;
-    terminal.send(b"\x13")?;
-    terminal.expect_hidden("Discard draft?")?;
+    terminal.expect_visible("Draft kept")?;
     terminal.send(b"c")?;
     terminal.expect_visible("FIRST_QUESTION")?;
     terminal.send(b"\x13")?;
@@ -2560,7 +2558,7 @@ settings = config(
     terminal.expect_visible("Whole files")?;
     terminal.expect_hidden("Connected BRAVO")?;
     terminal.send(b"cACTUAL_DIRECTIVE_FEEDBACK\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     assert_eq!(
         store
             .active_agent("default")
@@ -3119,7 +3117,7 @@ fn reverse_patch_is_exact_and_preserves_a_concurrent_edit_and_the_index() -> io:
     command.current_dir(&root).env("XDG_STATE_HOME", state);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"CURRENT_VERSION", 0)?;
-    terminal.send(b"]cx")?;
+    terminal.send(b"]c:reject\r")?;
     terminal.expect(b":reject_patch", 0)?;
     let export = format!(":reject_patch {}\r", patch.display());
     terminal.send(export.as_bytes())?;
@@ -3185,7 +3183,7 @@ fn reverse_patch_can_describe_whole_file_changes() -> io::Result<()> {
     ] {
         let path = area.path().join(name);
         let before = terminal.output.len();
-        terminal.send(b"]cx")?;
+        terminal.send(b"]c:reject\r")?;
         terminal.expect(b":reject_patch", before)?;
         terminal.send(format!(":reject_patch {}\r", path.display()).as_bytes())?;
         terminal.expect(b"Patch exported", before)?;
@@ -3516,7 +3514,7 @@ fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Re
     terminal.expect_visible("Historical")?;
     terminal.expect_visible("LOCAL_REFERENCE")?;
     terminal.send(b"/LOCAL_REFERENCE\rgdcHISTORICAL_HEADING\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     let workspace = GitBackend.discover(&root)?.expect("fixture worktree");
     let store = Store::open_in(
         &area.path().join("state/remeow"),
@@ -4111,7 +4109,7 @@ fn risk_views_keep_unresolved_directives_and_drill_back_to_full_review() -> io::
     terminal.send(b":open details.md\r")?;
     terminal.expect_visible("Whole files")?;
     terminal.send(b"cREVISIT_REQUIREMENT\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     let deadline = Instant::now() + WAIT;
     loop {
         if store
@@ -4447,7 +4445,7 @@ fn jujutsu_review_previews_reverse_patch_and_preserves_a_stale_workspace() -> io
         .env_remove("REMEOW_VCS");
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("JJ_CURRENT_VERSION")?;
-    terminal.send(b"]cx")?;
+    terminal.send(b"]c:reject\r")?;
     terminal.expect_visible(":reject_patch")?;
     let patch = area.path().join("reverse.patch");
     terminal.send(format!(":reject_patch {}\r", patch.display()).as_bytes())?;
@@ -4562,7 +4560,7 @@ fn worktree_picker_restores_the_pinned_base_and_source_position() -> io::Result<
     terminal.send(b":worktree main\r")?;
     terminal.expect_visible("THIRD_LINE")?;
     terminal.send(b"cRESTORED_READER_POSITION\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     let workspace = GitBackend.discover(&root)?.expect("main worktree");
     let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
         .map_err(io::Error::other)?;
@@ -5801,9 +5799,7 @@ fn multiline_directive_keeps_restarts_and_imports_external_editor_text() -> io::
     terminal.send(b"\x1b[F\x1b\rSecond line")?;
     terminal.expect_visible("Second line")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_visible("keep draft locally")?;
-    terminal.send(b"\x13")?;
-    terminal.expect_hidden("Discard draft?")?;
+    terminal.expect_visible("Draft kept")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
@@ -6029,10 +6025,10 @@ fn jump_marks_reopen_the_exact_historical_comparison_and_side() -> io::Result<()
     terminal.expect_visible("OLD_SOURCE")?;
     terminal.expect_hidden("LIVE_SOURCE")?;
     terminal.send(b"cOLD_MARK_TARGET\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     terminal.send(b":jump_mark newer\r")?;
     terminal.send(b"cNEW_MARK_TARGET\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
@@ -6169,7 +6165,7 @@ fn user_manual_first_review_walkthrough() -> io::Result<()> {
     first.send(b"\r")?;
     first.expect_visible("Preserve empty-list behavior.")?;
     first.send(b"jcPreserve the empty-list contract.\r")?;
-    first.expect_visible("Directive saved")?;
+    first.expect_visible("Comment saved, not sent.")?;
     first.send(b" x")?;
     first.expect_visible("No changed files")?;
     first.send(b"\x03\x03")?;
@@ -6779,7 +6775,7 @@ fn action_results_stay_readable_beside_a_connected_agent() -> io::Result<()> {
     terminal.send(b"]cjjc")?;
     terminal.expect_visible("DRAFT")?;
     terminal.send(b"Rename this\x13")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     terminal.send(b" g")?;
     terminal.expect_visible(instance)?;
     terminal.send(b"\x03\x03")?;
@@ -6894,7 +6890,7 @@ fn a_comment_on_a_file_follows_a_rename_and_blocks_only_the_file() -> io::Result
     terminal.send(b"ggc")?;
     terminal.expect_visible("before.txt, whole file")?;
     terminal.send(b"FILE_COMMENT\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
     terminal.send(b"A")?;
     terminal.expect_visible("Resolve the open Fix on this file first")?;
     terminal.send(b"]ca")?;
@@ -6943,13 +6939,13 @@ fn undo_takes_back_accept_done_a_pin_and_a_discarded_draft() -> io::Result<()> {
 
     // A discarded draft comes back with its text.
     terminal.send(b"]ccUNDO_DRAFT\x1b")?;
-    terminal.expect_visible("Discard")?;
-    terminal.send(b"\r")?;
+    terminal.expect_visible("Draft kept for a.txt:1.")?;
+    terminal.send(b"c\x15\x1b")?;
     terminal.expect_visible("Draft discarded")?;
     terminal.send(b"u")?;
     terminal.expect_visible("UNDO_DRAFT")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Directive saved")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
 
     terminal.send(b":directives\r")?;
     terminal.expect_visible("Open Fix a.txt")?;
@@ -6973,6 +6969,58 @@ fn undo_takes_back_accept_done_a_pin_and_a_discarded_draft() -> io::Result<()> {
     terminal.expect_visible("› a.txt")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("Context Basket")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn a_comment_draft_waits_on_its_line_and_asks_to_revert() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("a.txt"), "one\ntwo\nthree\n")?;
+    fixture_git(&root, &["add", "a.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("a.txt"), "one\nTWO_NEW\nTHREE_NEW\n")?;
+    let state = area.path().join("state");
+    let start = || -> io::Result<Pty> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command.current_dir(&root).env("XDG_STATE_HOME", &state);
+        let mut terminal = Pty::spawn(&mut command, false)?;
+        terminal.expect_workspace_ready("TWO_NEW")?;
+        Ok(terminal)
+    };
+    let mut terminal = start()?;
+    terminal.send(b"]cx")?;
+    terminal.expect_visible("Revert this change.")?;
+    terminal.expect_visible("Comment · a.txt:1–3")?;
+    terminal.expect_visible("[Enter Save] [Ctrl-j New line] [Esc Keep draft]")?;
+    terminal.send(b" FIRST\nSECOND\t\x1b[C")?;
+    terminal.expect_visible("(•) Question")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("Draft kept for a.txt:1–3. [! Continue]")?;
+    terminal.expect_visible("~TWO_NEW")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+
+    // The line moved and the program started again.
+    fs::write(root.join("a.txt"), "zero\none\nTWO_NEW\nTHREE_NEW\n")?;
+    let mut terminal = start()?;
+    terminal.expect_visible("~TWO_NEW")?;
+    terminal.send(b"]cjjjjjc")?;
+    terminal.expect_visible("Comment · a.txt:2–4")?;
+    terminal.expect_visible("Revert this change. FIRST")?;
+    terminal.expect_visible("(•) Question")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Comment saved, not sent.")?;
+    terminal.expect_visible("Send 1")?;
+    terminal.expect_hidden("~TWO_NEW")?;
+    terminal.send(b"c")?;
+    terminal.expect_visible("SECOND")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("[Enter Save]")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()

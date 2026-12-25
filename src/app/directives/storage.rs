@@ -13,6 +13,7 @@ use anyhow::{Context, Result, ensure};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    app::composer::RetainedDraft,
     packet::{
         Directive, DirectiveKind, LineRange, Location, MAX_INSTRUCTION_BYTES, RepoPath, Side,
     },
@@ -31,7 +32,7 @@ use crate::{
 const MAX_DIRECTIVES: usize = 256;
 type SourceCache = HashMap<(PathBuf, Side, Option<String>), Option<Arc<[u8]>>>;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Capture {
     pub(crate) location: Location,
     evidence: Option<DirectiveEvidence>,
@@ -156,19 +157,79 @@ pub(crate) struct State {
     pub marks: Vec<ReviewMark>,
     pub entries: Vec<Entry>,
     pub notice: Option<String>,
+    /// Comments that were not saved yet, when the store was read for them.
+    pub drafts: Option<Vec<Kept>>,
+}
+
+/// A comment that was closed before it was saved.
+#[derive(Clone, Debug)]
+pub(crate) struct Kept {
+    pub draft: Draft,
+    pub retained: RetainedDraft,
+    /// Its place in the files as they are now.
+    pub attached: Option<Location>,
+}
+
+impl Kept {
+    /// Nothing for the edit of a saved comment, which has its own place.
+    pub(crate) fn of(draft: &Draft) -> Option<Self> {
+        draft.capture.as_ref()?;
+        Some(Self {
+            retained: draft.editor.retained.clone()?,
+            attached: draft.reference().cloned(),
+            draft: draft.clone(),
+        })
+    }
+
+    fn load(
+        comparison: &Comparison,
+        store: &Store,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<Self>> {
+        let mut sources = HashMap::new();
+        let mut kept = Vec::new();
+        for mut draft in crate::app::composer::kept_comments(store)? {
+            let Some(capture) = &draft.capture else {
+                continue;
+            };
+            let place = project_anchor(
+                comparison,
+                &capture.location,
+                capture.evidence.as_ref(),
+                &mut sources,
+                false,
+                cancel,
+            );
+            if let Some(AnchorProjection::Exact(location)) = place {
+                draft.reference = Some(location);
+                kept.extend(Self::of(&draft));
+            } else {
+                kept.extend(Self::of(&draft).map(|kept| Self {
+                    attached: None,
+                    ..kept
+                }));
+            }
+        }
+        Ok(kept)
+    }
 }
 
 impl State {
     pub(crate) fn load(comparison: &Comparison, cancel: &CancellationToken) -> Self {
-        let session = Store::existing(&comparison.workspace).and_then(|store| {
-            store
-                .map(|store| store.session(DEFAULT_SESSION))
-                .transpose()
-                .map(Option::flatten)
+        let read = Store::existing(&comparison.workspace).and_then(|store| {
+            let Some(store) = store else {
+                return Ok((None, Vec::new()));
+            };
+            let drafts = Kept::load(comparison, &store, cancel)?;
+            Ok((store.session(DEFAULT_SESSION)?, drafts))
         });
-        match session {
-            Ok(Some(session)) => Self::from_session(comparison, session, cancel),
-            Ok(None) => Self::default(),
+        match read {
+            Ok((session, drafts)) => Self {
+                drafts: Some(drafts),
+                ..session.map_or_else(Self::default, |session| {
+                    Self::from_session(comparison, session, cancel)
+                })
+            },
             Err(error) => Self {
                 notice: Some(format!("Review state: {error:#}")),
                 ..Self::default()
@@ -199,6 +260,7 @@ impl State {
             },
             entries,
             notice: None,
+            drafts: None,
         }
     }
 }
@@ -649,17 +711,20 @@ pub struct Draft {
     pub kind: DirectiveKind,
     pub instruction: String,
     pub(crate) editor: crate::app::composer::Composer,
+    /// The type has the focus instead of the text.
+    pub(crate) choosing: bool,
     capture: Option<Capture>,
     existing: Option<(String, u64)>,
     reference: Option<Location>,
 }
 
 impl Draft {
-    pub(super) fn new(capture: Capture) -> Self {
+    pub(crate) fn new(capture: Capture) -> Self {
         Self {
             kind: DirectiveKind::Fix,
             instruction: String::new(),
             editor: Default::default(),
+            choosing: false,
             capture: Some(capture),
             existing: None,
             reference: None,
@@ -672,6 +737,7 @@ impl Draft {
             kind: directive.kind,
             instruction: directive.instruction.clone(),
             editor: Default::default(),
+            choosing: false,
             capture: None,
             existing: Some((directive.id.clone(), entry.saved.delivery_version)),
             reference: Some(entry.location().clone()),
@@ -679,10 +745,13 @@ impl Draft {
     }
 
     pub(crate) fn reference(&self) -> Option<&Location> {
-        self.capture
+        self.reference
             .as_ref()
-            .map(|capture| &capture.location)
-            .or(self.reference.as_ref())
+            .or_else(|| self.capture.as_ref().map(|capture| &capture.location))
+    }
+
+    pub(crate) fn capture(&self) -> Option<&Capture> {
+        self.capture.as_ref()
     }
 
     /// The last selected line, when the excerpt had to end earlier.
@@ -892,7 +961,7 @@ impl Request {
                 return Ok(Response::State(state));
             }
             state.notice = match request {
-                Self::Save(_) => Some("Directive saved"),
+                Self::Save(_) => Some("Comment saved, not sent."),
                 Self::Resolution {
                     status: DirectiveStatus::Resolved,
                     ..

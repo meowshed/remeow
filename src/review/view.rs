@@ -976,12 +976,29 @@ impl ReviewView {
             };
             (side, line..line + 1)
         } else {
-            let hunk = file.hunks.get(self.cursor.row.hunk()?)?;
-            if hunk.current.is_empty() {
-                (Side::Base, hunk.base.clone())
-            } else {
-                (Side::Current, hunk.current.clone())
-            }
+            return self.change_range(review);
+        };
+        Some((
+            file,
+            side,
+            LineRange {
+                start: range.start + 1,
+                end: range.end,
+            },
+        ))
+    }
+
+    /// The lines of the whole change around the cursor.
+    pub(crate) fn change_range<'a>(
+        &self,
+        review: &'a Review,
+    ) -> Option<(&'a File, Side, LineRange)> {
+        let file = review.files.get(self.cursor.file)?;
+        let hunk = file.hunks.get(self.cursor.row.hunk()?)?;
+        let (side, range) = if hunk.current.is_empty() {
+            (Side::Base, &hunk.base)
+        } else {
+            (Side::Current, &hunk.current)
         };
         Some((
             file,

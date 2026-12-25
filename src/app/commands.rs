@@ -31,6 +31,7 @@ impl App {
                     | Command::ReviewReopen
                     | Command::MarkdownAccept
                     | Command::StageAccepted
+                    | Command::AskRevert
                     | Command::Reject
                     | Command::ExportReject
                     | Command::UndoReject
@@ -109,10 +110,7 @@ impl App {
             );
         }
         if matches!(self.modal, Some(Modal::DiscardDraft(_))) {
-            return matches!(
-                command,
-                Command::Choose | Command::Close | Command::KeepDraft
-            );
+            return matches!(command, Command::Choose | Command::Close);
         }
         if let Some(available) = self.activity_available(command) {
             return available;
@@ -454,7 +452,7 @@ impl App {
         }
         if self.draft_scope().is_some()
             && self.draft_scope() != previous_draft
-            && !matches!(action.command, Command::KeepDraft | Command::Cancel)
+            && action.command != Command::Cancel
         {
             self.recover_draft();
         }

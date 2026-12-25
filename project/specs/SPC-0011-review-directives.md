@@ -43,10 +43,17 @@ source defers that retirement.
 
   An excerpt has at most 16 KiB. A longer place is shortened at a line, and the
   composer says so. Protected regions need text and are never shortened.
-  `Alt-k` cycles Fix, Design, Question and Constraint. Enter saves the
-  directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
-  multiline editing and external editor import. When the selection
-  overlaps existing directives, choose one to edit or create a separate entry.
+  The editor opens beside the line, shows the code and names the place. Tab
+  moves to the type: Fix, Question, Design or Rule. Left, Right, Space or a click
+  chooses it. Enter saves the directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
+  multiline editing and external editor import. On a line with a
+  draft or an unsent directive `c` opens that one. With several, choose from a
+  list. A selection or a whole hunk continues only the draft or directive of
+  exactly the same lines, so select the line to add a separate one.
+
+- Press `x` in Review to ask for a revert. It opens the same editor for the whole
+  hunk, the selection or the file with "Revert this change." ReMeow does not
+  change the file.
 
 - `:directives` opens the checklist, including directives on
   unchanged files. Use Enter to edit and `Alt-r` to resolve or reopen.
@@ -87,4 +94,7 @@ needs refreshing.
 When the accepted content changes, a refreshed view reopens that review
 decision without assigning an author or changing files or the index.
 
-Closing a modified directive draft requires an explicit discard decision. Escape from the confirmation returns to editing.
+Closing a directive keeps its draft without a question. The message names the
+place and has a **Continue** button. The lines of a draft are marked `~`. The mark
+follows the text when lines move, also after a restart. A draft that was emptied
+is discarded, and `u` brings it back.

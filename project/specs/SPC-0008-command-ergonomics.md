@@ -97,8 +97,7 @@ defaults to 300 milliseconds and can be set to zero.
   shortcuts, and the [action bar](SPC-0064-tui-design-system.md) shows the actions of
   the focused pane. Set `keymap(context_hints = False)` to suppress both. Send,
   Menu and Help stay.
-  Unsaved directive, goal, conversation and worktree drafts require an
-  explicit discard decision. Esc from a handoff preview returns to its draft.
+  Closing a directive, goal, conversation or worktree draft keeps it. Esc from a handoff preview returns to its draft.
   The message line identifies the active interaction and the comparison side
   when space permits. The default Leader is Space.
   `Ctrl-w z` zooms

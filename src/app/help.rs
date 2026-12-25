@@ -74,7 +74,8 @@ fn synonyms(command: Command) -> &'static str {
         Command::Directive => "comment note question directive",
         Command::Send => "submit review handoff",
         Command::Handoffs => "sent reviews handoff queue",
-        Command::Reject => "reject revert discard decline reverse patch",
+        Command::AskRevert => "reject revert discard decline undo change",
+        Command::Reject => "revert reverse patch export",
         Command::ReviewAcceptHunk | Command::ReviewAcceptFile => "approve reviewed change hunk",
         Command::ReviewNextHunk | Command::ReviewPreviousHunk => "change hunk",
         Command::SwitchMode => "explore whole files browse review",
@@ -137,6 +138,7 @@ fn noteworthy_unavailable(command: Command) -> bool {
                 | Command::Worktrees
                 | Command::CreateCheckpoint
                 | Command::FindSymbols
+                | Command::AskRevert
                 | Command::Reject
         )
 }
@@ -188,7 +190,7 @@ impl App {
             "Open a workspace first"
         } else if command == Command::Undo {
             "Nothing to undo"
-        } else if command == Command::ReviewAcceptHunk
+        } else if matches!(command, Command::ReviewAcceptHunk | Command::AskRevert)
             && self.focus == super::Pane::Main
             && self.explore.mode == super::explore::MajorMode::Review
             && !self.historical()
