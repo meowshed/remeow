@@ -1700,7 +1700,10 @@ fn terminal_reloads_valid_starlark_and_keeps_settings_on_failure() -> io::Result
 
     std::fs::write(&source, "settings = config(version = 99)")?;
     terminal.send(b":reload\r")?;
-    terminal.expect_visible("unsupported config schema")?;
+    terminal.expect_visible("Problem in the settings")?;
+    // The path before the text can be long, so the text can start a new row.
+    terminal.expect_visible("unsupported")?;
+    terminal.expect_visible("The settings from before are still used.")?;
     let after = terminal.output.len();
     terminal.send(b"qx")?;
     terminal.expect(b"Keys", after)?;
@@ -2310,7 +2313,10 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
     let after = terminal.output.len();
     fs::write(&path, "settings = config(version = 99)\n")?;
     terminal.send(b":reload\r")?;
-    terminal.expect_visible("unsupported config schema")?;
+    terminal.expect_visible("Problem in the settings")?;
+    // The path before the text can be long, so the text can start a new row.
+    terminal.expect_visible("unsupported")?;
+    terminal.expect_visible("The settings from before are still used.")?;
     assert!(position(&terminal.output[after..], b"\x1b[?1000h").is_none());
     fs::write(&path, "settings = config(mouse_capture = True)\n")?;
     let after = terminal.output.len();
