@@ -149,6 +149,7 @@ pub enum Command {
     ReviewAcceptFile,
     Reject,
     ExportReject,
+    Undo,
     UndoReject,
     StageAccepted,
     Protect,
@@ -1302,6 +1303,7 @@ impl Command {
             "reject_patch",
             "Export preview to a new patch file",
         ),
+        (Self::Undo, "undo", "Undo the last accept, done or removal"),
         (
             Self::UndoReject,
             "undo_reject",
@@ -1485,7 +1487,7 @@ const COMMON: &[(&str, Command)] = &[
     ("x", Command::Reject),
     ("S", Command::Send),
     ("r", Command::Refresh),
-    ("u", Command::UndoReject),
+    ("u", Command::Undo),
 ];
 
 /// One entry of the menu that Leader opens.
@@ -1551,7 +1553,7 @@ pub(crate) const MENU: &[MenuEntry] = &[
 
 const CLASSIC: &[(&str, Command)] = &[
     ("Ctrl-a", Command::SelectAll),
-    ("Ctrl-z", Command::UndoReject),
+    ("Ctrl-z", Command::Undo),
     ("Ctrl-f", Command::SourceSearch),
     ("F3", Command::SearchNext),
     ("Shift-F3", Command::SearchPrevious),

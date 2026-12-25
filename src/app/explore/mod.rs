@@ -435,6 +435,9 @@ impl App {
                 self.explore.notice = Some(notice.into());
             }
             Err(error) => {
+                if is_effect {
+                    self.undo.failed();
+                }
                 if self.explore.basket_read == Some(ticket) {
                     self.explore.basket_read = None;
                 }
@@ -480,6 +483,7 @@ impl App {
             return Some(match command {
                 Command::Choose => rows.get(*selected).is_some_and(|row| row.active),
                 Command::Unpin | Command::Reject => rows.get(*selected).is_some(),
+                Command::Undo => !self.undo.is_empty(),
                 Command::ReviewUp | Command::ReviewDown | Command::Close | Command::Help => true,
                 _ => false,
             });
@@ -574,7 +578,11 @@ impl App {
             }
             if let Some(row) = rows.get(*selected) {
                 if matches!(action.command, Command::Unpin | Command::Reject) {
-                    return Some(Update::Explore(Request::Unpin(row.pin.id.clone())));
+                    let pin = row.pin.clone();
+                    let id = pin.id.clone();
+                    self.undo
+                        .push(super::undo::Step::Unpin(Box::new(pin), *selected));
+                    return Some(Update::Explore(Request::Unpin(id)));
                 }
                 if action.command == Command::Choose {
                     let path = row.pin.location.path.to_native().ok()?;

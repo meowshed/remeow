@@ -254,11 +254,11 @@ impl App {
             };
             return self.focus == Pane::Main
                 && !self.review.is_empty()
-                && (action != Motion::AcceptHunk || self.mode == Mode::Normal)
                 && (!matches!(action, Motion::AcceptHunk | Motion::AcceptFile)
                     || self.review.can_accept(&view.review, action));
         }
         match command {
+            Command::Undo => self.modal.is_none() && !self.undo.is_empty(),
             Command::InnerWord | Command::OuterWord => {
                 self.mode == Mode::Visual && self.source_line_in(self.focus).is_some()
             }
@@ -534,6 +534,7 @@ impl App {
             Command::Menu => return self.open_menu(),
             Command::MessageAction => return self.press_message(),
             Command::LineMenu => return self.open_line_menu(),
+            Command::Undo => return self.undo(),
             Command::Choose
                 if self.modal.is_none() && matches!(self.focus, Pane::Main | Pane::Context) =>
             {

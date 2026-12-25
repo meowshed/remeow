@@ -507,17 +507,17 @@ impl App {
                 lines(&hunk.current)
             ));
         }
-        self.modal = Some(Modal::AcceptFile {
+        self.modal = Some(Modal::AcceptSection {
             ids,
             skipped,
             generation: self.repository_version,
             path: file.path.clone(),
-            section: Some(Acceptance {
+            section: Acceptance {
                 title: heading.breadcrumb.clone(),
                 hunks,
                 offset: 0,
                 mixed,
-            }),
+            },
         });
         Update::Redraw
     }

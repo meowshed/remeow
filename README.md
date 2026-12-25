@@ -72,7 +72,7 @@ Arrows and the mouse work with both. `:use_keys vim` and `:use_keys classic` cha
 | Next or previous hunk            | `]c` / `[c`                          |
 | Next or previous unreviewed hunk | `]u` / `[u`                          |
 | Toggle unified / side-by-side    | `Space b`                            |
-| Accept hunk / file               | `a` / `A`                            |
+| Accept hunk / file, undo         | `a` / `A`, `u`                       |
 | Directive / pin context          | `c` / `p`                            |
 | Worktree threads                 | `Space t`                            |
 | Send review                      | `S`                                  |

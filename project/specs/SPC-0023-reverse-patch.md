@@ -36,7 +36,7 @@ Relative paths are resolved from the workspace root. Export rechecks the
 source observation, including its permissions. A destination that already
 exists is preserved. Refresh or change comparison to discard the preview.
 
-Press `u` or run `:undo_reject` to see the local mutation journal with
+Run `:undo_reject` to see the local mutation journal with
 its before and after checkpoint IDs and the recorded outcome. Preview and
 export create no recovery entries.
 

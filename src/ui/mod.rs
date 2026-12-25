@@ -1240,7 +1240,7 @@ fn draw_modal(
             }));
             ("Directive thread", lines)
         }
-        Modal::AcceptFile {
+        Modal::AcceptSection {
             ids,
             skipped,
             path,
@@ -1248,44 +1248,26 @@ fn draw_modal(
             ..
         } => {
             let mut lines = vec![Line::raw(display_path(path))];
-            if let Some(section) = section {
-                lines.push(Line::raw(display_text(&section.title)));
-                lines.push(Line::raw(format!(
-                    "{} eligible · {skipped} with open fixes · {} crossing the section",
-                    ids.len(),
-                    section.mixed
-                )));
-                let visible = usize::from(area.height.saturating_sub(6));
-                let start = section
-                    .offset
-                    .min(section.hunks.len().saturating_sub(visible));
-                lines.extend(
-                    section
-                        .hunks
-                        .iter()
-                        .skip(start)
-                        .take(visible)
-                        .map(|row| Line::raw(row.clone())),
-                );
-            } else {
-                lines.push(Line::raw(format!(
-                    "{} eligible · {skipped} with open fixes",
-                    ids.len()
-                )));
-            }
-            lines.push(Line::raw(if section.is_some() {
-                "Enter accept · j/k scroll · Esc cancel"
-            } else {
-                "Enter accept · Esc cancel"
-            }));
-            (
-                if section.is_some() {
-                    "Accept Markdown section"
-                } else {
-                    "Accept file"
-                },
-                lines,
-            )
+            lines.push(Line::raw(display_text(&section.title)));
+            lines.push(Line::raw(format!(
+                "{} eligible · {skipped} with open fixes · {} crossing the section",
+                ids.len(),
+                section.mixed
+            )));
+            let visible = usize::from(area.height.saturating_sub(6));
+            let start = section
+                .offset
+                .min(section.hunks.len().saturating_sub(visible));
+            lines.extend(
+                section
+                    .hunks
+                    .iter()
+                    .skip(start)
+                    .take(visible)
+                    .map(|row| Line::raw(row.clone())),
+            );
+            lines.push(Line::raw("Enter accept · j/k scroll · Esc cancel"));
+            ("Accept Markdown section", lines)
         }
         Modal::AgentTarget { selected, path } => {
             modal_actions.push((2, Invocation::plain(Command::Choose)));
@@ -2117,10 +2099,7 @@ fn draw_modal(
             | Modal::LanguageHover { .. }
             | Modal::Risk(_)
             | Modal::Markdown(_)
-            | Modal::AcceptFile {
-                section: Some(_),
-                ..
-            }
+            | Modal::AcceptSection { .. }
     );
     let width = if diagnostic || binding {
         popup::MEDIUM
