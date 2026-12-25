@@ -32,7 +32,7 @@ choose their own border, colors or position.
 
 - A popup is centered. It fills the screen when its width plus four columns
   does not fit, or the screen has fewer than 20 rows. The hierarchy window
-  keeps its own size, the dashboard fills the screen without a frame, and key
+  keeps its own size, the start page takes the whole height, and key
   hints stay in the lower right corner.
 - The title is at the top left and `[×]` at the top right, or `[x]` with ASCII
   glyphs. `[×]` is left out when the title needs the space.

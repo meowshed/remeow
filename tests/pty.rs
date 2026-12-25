@@ -4830,19 +4830,19 @@ fn dashboard_startup_and_profile_selection_open_the_exact_worktree() -> io::Resu
         .arg("--config")
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect_visible("Dashboard · review")?;
-    terminal.expect_visible("Resume review")?;
+    terminal.expect_visible("Start page · review")?;
+    terminal.expect_visible("Where you were")?;
     terminal.send(b":dashboard_profile workspace\r")?;
-    terminal.expect_visible("Recent worktrees")?;
+    terminal.expect_visible("Worktrees")?;
     let before_resize = terminal.output.len();
     terminal.resize(50, 16)?;
     terminal.expect(b"feature-linked", before_resize)?;
-    terminal.expect_hidden("Saved sessions")?;
+    terminal.expect_hidden("Saved layouts")?;
     terminal.send(b"/feature-linked")?;
-    terminal.expect_visible("/feature-linked · Esc finish")?;
+    terminal.expect_visible("Filter: feature-linked")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("LINKED_DASHBOARD_TARGET")?;
-    terminal.expect_hidden("Dashboard · workspace")?;
+    terminal.expect_hidden("Start page · workspace")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -5021,8 +5021,8 @@ def render(data, context):
     terminal.expect_hidden("Layout")?;
     terminal.expect_visible("PRIMARY_WORKTREE_CONTENT")?;
     terminal.send(b":dashboard_profile attention\r")?;
-    terminal.expect_visible("Needs attention")?;
-    terminal.expect_visible("live-topic · 1 new")?;
+    terminal.expect_visible("Start page · attention")?;
+    terminal.expect_visible("live-topic · Replied · 1 new")?;
     terminal.send(b"\r")?;
     terminal.expect_visible("Main thread")?;
     terminal.expect_visible("INACTIVE_WORKTREE_CHANGED")?;
@@ -5100,7 +5100,13 @@ fn needs_you_finds_a_reply_in_a_worktree_that_was_never_opened() -> io::Result<(
         .map_err(io::Error::other)?;
     terminal.expect_screen_for("[Needs you 1]", true, WORKSPACE_READY_WAIT)?;
     terminal.expect_visible("Replied")?;
-    // The worktree that waits comes first, so Enter opens it.
+    // The start page knows the same worktrees. The one that waits comes first
+    // in both, so Enter opens it.
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("OTHER_AGENT")?;
+    terminal.send(b":dashboard\r")?;
+    terminal.expect_visible("Start page")?;
+    terminal.expect_visible("› other-topic · Replied · 1 new")?;
     terminal.send(b"\r")?;
     terminal.expect_screen_for("Threads", true, WORKSPACE_READY_WAIT)?;
     terminal.expect_visible("LINKED_WORKTREE_CONTENT")?;

@@ -768,9 +768,9 @@ def render(data, context):
     assert!(screen.contains("Tracker tasks"));
     assert!(screen.contains("CHECK_BEFORE_MERGE"));
     assert!(screen.contains("invalid command") || screen.contains("unknown command"));
-    assert!(screen.contains("Recent worktrees"));
+    assert!(screen.contains("Worktrees"));
     assert!(!screen.contains("HIDDEN_BY_ROW_LIMIT"));
-    assert!(!screen.contains("Saved sessions"));
+    assert!(!screen.contains("Saved layouts"));
 
     std::fs::write(
         project.join("tasks.star"),
@@ -789,7 +789,7 @@ def render(data, context):
     );
     evaluate(&mut app, 2);
     assert_eq!(app.dashboard.selected, 1);
-    assert!(render(&mut app).contains("Recent worktrees"));
+    assert!(render(&mut app).contains("Worktrees"));
     app.handle(Event::Resize(46, 14));
     assert_eq!(
         input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now()),
