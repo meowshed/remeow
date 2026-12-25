@@ -15,7 +15,7 @@ use crate::{
     },
     handoff::{self, Draft, Preview},
     packet::Intent,
-    store::{DEFAULT_SESSION, QueueReceipt, Store},
+    store::{AgentBinding, DEFAULT_SESSION, QueueReceipt, SentReview, Store},
     vcs::Workspace,
 };
 
@@ -137,10 +137,42 @@ pub enum Dialog {
         selected: usize,
     },
     Queue {
-        entries: Vec<QueueReceipt>,
-        offset: usize,
+        entries: Vec<SentReview>,
+        selected: usize,
+        /// The details of the selected review are shown.
+        open: bool,
     },
     Waiting,
+}
+
+/// Starts the message about a review whose agent was not told.
+pub(super) const NOT_DELIVERED: &str = "Review not delivered: ";
+
+/// Where a sent review is.
+pub(crate) enum Delivery<'a> {
+    Received,
+    Reading,
+    Told,
+    Waiting,
+    Unknown,
+    Failed(&'a str),
+}
+
+pub(crate) fn delivery(review: &SentReview) -> Delivery<'_> {
+    if review.receipt.acknowledged {
+        return Delivery::Received;
+    }
+    if review.receipt.consumer.is_some() {
+        return Delivery::Reading;
+    }
+    match &review.notification {
+        None => Delivery::Waiting,
+        Some((state, detail)) => match state.as_str() {
+            "failed" => Delivery::Failed(detail.as_deref().unwrap_or("The agent was not told.")),
+            "requested" => Delivery::Told,
+            _ => Delivery::Unknown,
+        },
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -161,21 +193,27 @@ pub enum Request {
         seen: String,
     },
     Queue(Workspace),
+    /// Tell the agent again about a review that is already saved.
+    Retry {
+        workspace: Workspace,
+        binding: Box<AgentBinding>,
+        delivery: String,
+    },
 }
 
 pub(crate) enum Response {
     Contents(Box<Preview>),
     Changed(Box<DraftForm>, Box<Preview>),
     Preview(Box<DraftForm>, Box<Preview>),
-    Published(QueueReceipt, Option<String>),
-    Queue(Vec<QueueReceipt>),
+    Published(QueueReceipt, Option<Result<(), String>>),
+    Queue(Vec<SentReview>, Option<String>),
 }
 
 impl Request {
     pub(crate) fn draft(&self) -> Option<Box<DraftForm>> {
         match self {
             Self::Preview { draft, .. } | Self::Send { draft, .. } => Some(draft.clone()),
-            Self::Contents { .. } | Self::Queue(_) => None,
+            Self::Contents { .. } | Self::Queue(_) | Self::Retry { .. } => None,
         }
     }
 
@@ -254,8 +292,30 @@ impl Request {
             Self::Queue(workspace) => {
                 tokio::task::spawn_blocking(move || {
                     Store::open(&workspace)?
-                        .queued_handoffs(DEFAULT_SESSION)
-                        .map(Response::Queue)
+                        .sent_reviews(DEFAULT_SESSION)
+                        .map(|entries| Response::Queue(entries, None))
+                })
+                .await?
+            }
+            Self::Retry {
+                workspace,
+                binding,
+                delivery,
+            } => {
+                // The result is in the store, where the window reads it.
+                let _ = notify_queued(
+                    workspace.clone(),
+                    &binding,
+                    delivery.clone(),
+                    false,
+                    settings,
+                    cancel,
+                )
+                .await;
+                tokio::task::spawn_blocking(move || {
+                    Store::open(&workspace)?
+                        .sent_reviews(DEFAULT_SESSION)
+                        .map(|entries| Response::Queue(entries, Some(delivery)))
                 })
                 .await?
             }
@@ -298,7 +358,7 @@ impl App {
             )),
             Some(Modal::Handoff(Dialog::Queue { .. })) => Some(matches!(
                 command,
-                Command::ReviewUp | Command::ReviewDown | Command::UseCheckpoint
+                Command::ReviewUp | Command::ReviewDown | Command::Choose | Command::UseCheckpoint
             )),
             Some(Modal::Handoff(Dialog::Waiting)) => Some(false),
             _ => match command {
@@ -368,13 +428,15 @@ impl App {
                     Some(Modal::Handoff(Dialog::NoAgent { selected })) => {
                         *selected = usize::from(down);
                     }
-                    Some(Modal::Handoff(Dialog::Queue { entries, offset })) => {
-                        *offset = if down {
-                            offset
-                                .saturating_add(1)
-                                .min(entries.len().saturating_sub(1))
+                    Some(Modal::Handoff(Dialog::Queue {
+                        entries,
+                        selected,
+                        open: false,
+                    })) => {
+                        *selected = if down {
+                            (*selected + 1).min(entries.len().saturating_sub(1))
                         } else {
-                            offset.saturating_sub(1)
+                            selected.saturating_sub(1)
                         };
                     }
                     _ => return None,
@@ -388,12 +450,38 @@ impl App {
                         _ => *selected == 0,
                     };
                     self.modal = None;
-                    self.send_after_agent = true;
+                    self.send_after_agent = Some(0);
                     return Some(self.invoke(Invocation::plain(if start {
                         Command::NewAgent
                     } else {
                         Command::AgentConnect
                     })));
+                }
+                Some(Modal::Handoff(Dialog::Queue {
+                    entries,
+                    selected,
+                    open,
+                })) => {
+                    if let Argument::Number(row) = action.argument {
+                        *selected = row.saturating_sub(1).min(entries.len().saturating_sub(1));
+                    }
+                    if !*open {
+                        *open = !entries.is_empty();
+                        return Some(Update::Redraw);
+                    }
+                    let review = entries.get(*selected)?;
+                    let arrived =
+                        matches!(delivery(review), Delivery::Received | Delivery::Reading);
+                    let recipient = review.receipt.binding_id;
+                    if arrived
+                        || self
+                            .current_agent()
+                            .is_none_or(|agent| agent.id != recipient)
+                    {
+                        return self.changes_since_sent();
+                    }
+                    self.modal = None;
+                    return Some(self.invoke(Invocation::plain(Command::OpenAgentTerminal)));
                 }
                 Some(Modal::Handoff(Dialog::Draft(draft))) => {
                     if draft.earlier.take().is_some() {
@@ -426,6 +514,9 @@ impl App {
             && key.modifiers.is_empty()
         {
             return Some(Update::Yank(plan.packet.to_markdown()));
+        }
+        if matches!(self.modal, Some(Modal::Handoff(Dialog::Queue { .. }))) {
+            return self.sent_key(key);
         }
         let Some(Modal::Handoff(Dialog::Draft(draft))) = &mut self.modal else {
             return None;
@@ -469,6 +560,66 @@ impl App {
             .editor
             .edit(&mut draft.draft.instruction, key)
             .then_some(Update::Redraw)
+    }
+
+    /// Letters that act on a sent review. They are shown on the buttons.
+    fn sent_key(&mut self, key: KeyEvent) -> Option<Update> {
+        if self.chord.is_some() || !key.modifiers.is_empty() {
+            return None;
+        }
+        let Some(Modal::Handoff(Dialog::Queue {
+            entries,
+            selected,
+            open,
+        })) = &self.modal
+        else {
+            return None;
+        };
+        let review = entries.get(*selected)?;
+        let arrived = matches!(delivery(review), Delivery::Received | Delivery::Reading);
+        let agent = self.current_agent();
+        let connected = agent.filter(|agent| agent.id == review.receipt.binding_id);
+        match key.code {
+            KeyCode::Char('v') => self.changes_since_sent(),
+            KeyCode::Char('r') if *open && !arrived => {
+                let binding = connected?;
+                if !crate::adapter::notifies(&self.settings, &binding.observation, false) {
+                    return None;
+                }
+                let request = Request::Retry {
+                    workspace: self.repository.as_ref()?.comparison.workspace.clone(),
+                    binding: Box::new(binding.clone()),
+                    delivery: review.receipt.packet_id.clone(),
+                };
+                self.modal = Some(Modal::Handoff(Dialog::Waiting));
+                Some(Update::Handoff(Box::new(request)))
+            }
+            KeyCode::Char('s') if *open && !arrived => {
+                let current = connected.map(|agent| agent.id);
+                let other = agent.is_some() && connected.is_none();
+                self.modal = None;
+                if other || current.is_none() {
+                    return Some(self.invoke(Invocation::plain(Command::Send)));
+                }
+                self.send_after_agent = current;
+                Some(self.invoke(Invocation::plain(Command::AgentConnect)))
+            }
+            _ => None,
+        }
+    }
+
+    fn changes_since_sent(&mut self) -> Option<Update> {
+        let Some(Modal::Handoff(Dialog::Queue {
+            entries, selected, ..
+        })) = &self.modal
+        else {
+            return None;
+        };
+        let snapshot = entries.get(*selected)?.receipt.snapshot_id;
+        Some(self.invoke(Invocation {
+            command: Command::UseCheckpoint,
+            argument: Argument::Text(snapshot.to_string()),
+        }))
     }
 
     fn exact_text(&mut self) -> Update {
@@ -535,8 +686,12 @@ impl App {
 
     /// Return to sending after an agent was connected for it.
     pub(crate) fn continue_send(&mut self) {
-        if self.send_after_agent && self.modal.is_none() && self.current_agent().is_some() {
-            self.send_after_agent = false;
+        let agent = self.current_agent().map(|agent| agent.id);
+        if let Some(before) = self.send_after_agent
+            && self.modal.is_none()
+            && agent.is_some_and(|agent| agent != before)
+        {
+            self.send_after_agent = None;
             self.invoke(Invocation::plain(Command::Send));
         }
     }
@@ -560,8 +715,17 @@ impl App {
                 draft.show(plan);
                 self.modal = Some(Modal::Handoff(Dialog::Draft(draft)));
             }
-            Ok(Response::Queue(entries)) if waiting => {
-                self.modal = Some(Modal::Handoff(Dialog::Queue { entries, offset: 0 }));
+            Ok(Response::Queue(entries, retried)) if waiting => {
+                // A review that did not arrive is the reason to look here.
+                let at = entries.iter().position(|review| match &retried {
+                    Some(id) => &review.receipt.packet_id == id,
+                    None => matches!(delivery(review), Delivery::Failed(_)),
+                });
+                self.modal = Some(Modal::Handoff(Dialog::Queue {
+                    entries,
+                    selected: at.unwrap_or(0),
+                    open: retried.is_some(),
+                }));
             }
             Ok(Response::Published(receipt, notification)) => {
                 if draft
@@ -577,24 +741,19 @@ impl App {
                 if waiting {
                     self.modal = None;
                 }
-                let state = if receipt.acknowledged {
-                    "Acknowledged"
+                let name = self.current_agent().map_or_else(
+                    || "the agent".into(),
+                    |agent| crate::ui::short_agent_name(&agent.observation),
+                );
+                self.handoff_notice = Some(if receipt.acknowledged {
+                    format!("Received by {name}.")
                 } else {
-                    "awaiting acknowledgement"
-                };
-                self.handoff_notice = Some(notification.map_or_else(
-                    || {
-                        if receipt.acknowledged {
-                            format!("Queued iteration {} · {state}", receipt.iteration)
-                        } else {
-                            format!(
-                                "Queued iteration {} · {state} · agent not notified, ask it to check ReMeow",
-                                receipt.iteration
-                            )
-                        }
-                    },
-                    |notice| format!("{notice} · iteration {}", receipt.iteration),
-                ));
+                    match notification {
+                        Some(Ok(())) => format!("Review sent to {name}."),
+                        Some(Err(error)) => format!("{NOT_DELIVERED}{error}"),
+                        None => format!("Review saved for {name}. Ask it to check ReMeow."),
+                    }
+                });
                 return true;
             }
             Err(error) => {

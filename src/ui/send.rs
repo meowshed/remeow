@@ -119,7 +119,7 @@ pub(super) fn draw(
     }
     for notice in [&form.problem, &app.composer_notice].into_iter().flatten() {
         tail.extend(
-            super::conversations::wrap(notice, width)
+            popup::prose(notice, width)
                 .into_iter()
                 .take(3)
                 .map(|line| (line.style(warning), None)),

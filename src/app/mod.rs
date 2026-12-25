@@ -256,7 +256,8 @@ pub struct App {
     pub(crate) handoff_ticket: Option<Ticket>,
     pub(crate) handoff_check: Option<Ticket>,
     /// Connecting an agent began in the window that sends a review.
-    pub(crate) send_after_agent: bool,
+    /// Holds the agent that was connected before, or zero.
+    pub(crate) send_after_agent: Option<i64>,
     pub(crate) handoff_notice: Option<String>,
     pub(crate) checkpoint_ticket: Option<Ticket>,
     pub(crate) round_ticket: Option<Ticket>,
@@ -354,7 +355,7 @@ impl App {
             binding_notice: None,
             handoff_ticket: None,
             handoff_check: None,
-            send_after_agent: false,
+            send_after_agent: None,
             chat: conversations::State::default(),
             handoff_notice: None,
             checkpoint_ticket: None,

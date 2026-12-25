@@ -126,6 +126,27 @@ pub(super) fn buttons(
     }
 }
 
+/// Break sentences between words. Only a word longer than a row is cut.
+pub(super) fn prose(text: &str, width: u16) -> Vec<Line<'static>> {
+    let width = usize::from(width).max(1);
+    let mut rows = vec![String::new()];
+    for word in text.split_whitespace() {
+        let row = rows.last_mut().unwrap();
+        let joined = Line::raw(row.as_str()).width() + Line::raw(word).width() + 1;
+        if row.is_empty() {
+            row.push_str(word);
+        } else if joined <= width {
+            row.push(' ');
+            row.push_str(word);
+        } else {
+            rows.push(word.to_owned());
+        }
+    }
+    rows.iter()
+        .flat_map(|row| super::conversations::wrap(row, u16::try_from(width).unwrap_or(u16::MAX)))
+        .collect()
+}
+
 /// Draw the empty frame and return the area for the content.
 pub(super) fn frame(
     frame: &mut Frame<'_>,
@@ -232,6 +253,19 @@ pub(super) fn take_caret(frame: &mut Frame<'_>) -> Option<Position> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prose_breaks_between_words_and_cuts_only_long_ones() {
+        let rows = |text| -> Vec<String> {
+            super::prose(text, 10)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(rows("one two three four"), ["one two", "three four"]);
+        assert_eq!(rows("a abcdefghijkl"), ["a", "abcdefghij", "kl"]);
+        assert_eq!(rows(""), [""]);
+    }
 
     #[test]
     fn popups_keep_a_margin_or_fill_the_screen() {

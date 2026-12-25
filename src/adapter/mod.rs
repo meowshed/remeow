@@ -162,6 +162,8 @@ pub(crate) fn wake_profile(settings: &Settings, adapter: &str, chat: bool) -> Op
     })
 }
 
+/// None when nothing is configured to tell the agent. An error says why it was
+/// not told. The delivery is saved in every case.
 pub(crate) async fn notify_queued(
     workspace: Workspace,
     binding: &AgentBinding,
@@ -169,7 +171,7 @@ pub(crate) async fn notify_queued(
     chat: bool,
     settings: Settings,
     cancel: CancellationToken,
-) -> Option<String> {
+) -> Option<Result<(), String>> {
     let lifecycle = settings
         .adapters
         .get(&binding.observation.adapter)?
@@ -192,17 +194,9 @@ pub(crate) async fn notify_queued(
     .await;
     let ticket = match ticket {
         Ok(Ok(Some(ticket))) => ticket,
-        Ok(Ok(None)) => return Some("Delivery is no longer pending for this binding".into()),
-        Ok(Err(error)) => {
-            return Some(format!(
-                "Queued for pickup · could not record notification · {error:#}"
-            ));
-        }
-        Err(error) => {
-            return Some(format!(
-                "Queued for pickup · could not record notification · {error}"
-            ));
-        }
+        Ok(Ok(None)) => return Some(Ok(())),
+        Ok(Err(error)) => return Some(Err(format!("{error:#}"))),
+        Err(error) => return Some(Err(error.to_string())),
     };
     let observation = binding
         .observation
@@ -228,18 +222,27 @@ pub(crate) async fn notify_queued(
     let failure = result.err().map(|error| format!("{error:#}"));
     let saved = tokio::task::spawn_blocking({
         let failure = failure.clone();
-        move || Store::open(&workspace)?.finish_notification(ticket, failure.as_deref())
+        move || {
+            Store::open(&workspace)
+                .and_then(|store| store.finish_notification(ticket, failure.as_deref()))
+                .map_err(|error| format!("{error:#}"))
+        }
     })
     .await;
-    let notice = match failure {
-        Some(error) => format!("Queued for pickup · notification unavailable · {error}"),
-        None => "Wake requested · awaiting acknowledgement".into(),
-    };
-    Some(match saved {
-        Ok(Ok(())) => notice,
-        Ok(Err(error)) => format!("{notice} · notification result could not be saved · {error:#}"),
-        Err(error) => format!("{notice} · notification result could not be saved · {error}"),
+    Some(match (failure, saved) {
+        (Some(error), _) | (None, Ok(Err(error))) => Err(error),
+        (None, Err(error)) => Err(error.to_string()),
+        (None, Ok(Ok(()))) => Ok(()),
     })
+}
+
+/// What the reviewer reads after a message was sent.
+pub(crate) fn told(result: Option<Result<(), String>>) -> String {
+    match result {
+        Some(Ok(())) => "Sent. The agent was told.".into(),
+        Some(Err(error)) => format!("Not delivered: {error}. The message is saved."),
+        None => "Saved. Ask the agent to check ReMeow.".into(),
+    }
 }
 
 pub fn read_targets(input: impl Read) -> Result<Vec<Target>> {
