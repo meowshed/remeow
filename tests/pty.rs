@@ -57,6 +57,8 @@ struct Pty {
     baseline: Termios,
     child: Child,
     output: Vec<u8>,
+    /// Expected text was on the screen, so the program has opened its workspace.
+    started: bool,
     _config_home: tempfile::TempDir,
 }
 
@@ -122,6 +124,7 @@ impl Pty {
             baseline,
             child,
             output: Vec::new(),
+            started: false,
             _config_home: config_home,
         })
     }
@@ -176,7 +179,7 @@ impl Pty {
 
     #[track_caller]
     fn expect(&mut self, bytes: &[u8], after: usize) -> io::Result<()> {
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + self.patience(WAIT);
         while position(&self.output[after..], bytes).is_none() {
             assert!(
                 Instant::now() < deadline,
@@ -187,6 +190,15 @@ impl Pty {
             self.receive(Duration::from_millis(20))?;
         }
         Ok(())
+    }
+
+    /// The first text waits for the repository to be read.
+    fn patience(&self, wait: Duration) -> Duration {
+        if self.started {
+            wait
+        } else {
+            wait.max(WORKSPACE_READY_WAIT)
+        }
     }
 
     #[track_caller]
@@ -239,10 +251,11 @@ impl Pty {
     ) -> io::Result<()> {
         let mut parser = vt100::Parser::new(rows, columns, 0);
         parser.process(&self.output);
-        let deadline = Instant::now() + wait;
+        let deadline = Instant::now() + self.patience(wait);
         loop {
             let screen = parser.screen().contents();
             if texts.iter().any(|text| screen.contains(*text)) == visible {
+                self.started |= visible;
                 return Ok(());
             }
             assert!(
@@ -1222,7 +1235,7 @@ fn historical_review_keeps_live_position_index_and_revision_anchors() -> io::Res
     terminal.send(b"/LIVE_WORKING\r")?;
     terminal.expect_hidden("Search in view")?;
     terminal.send(b":compare_commit\r")?;
-    terminal.expect_visible("Inspect commit")?;
+    terminal.expect_visible("Compare with › A commit")?;
     terminal.send(b"historical fixture\r")?;
     terminal.expect_visible("Historical")?;
     terminal.expect_visible("HISTORICAL_CHANGE")?;
@@ -1903,6 +1916,18 @@ settings = config(
     terminal.expect_visible("› Review 2   Waiting")?;
     terminal.send(b"\rs")?;
     terminal.expect_visible("Read a target file")?;
+    // The review counts as the last one although the agent did not confirm it.
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Read a target file")?;
+    terminal.send(b" d")?;
+    terminal.expect_visible("› Last commit")?;
+    terminal.expect_visible("My last review                                checkpoint")?;
+    terminal.send(b"j\r")?;
+    terminal.expect_visible("Checkpoint #2")?;
+    terminal.send(b":review_info\r")?;
+    terminal.expect_visible("My last review → files on disk")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("Compare with")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -5850,7 +5875,10 @@ fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<
     terminal.resize(45, 16)?;
     terminal.expect_visible("CURRENT_FIXTURE")?;
     terminal.send(b":review_info\r")?;
-    terminal.expect_visible("Comparison details")?;
+    terminal.expect_visible("Last commit → files on disk")?;
+    terminal.expect_visible("0 of 1 files · 0 of 1 changes")?;
+    terminal.expect_hidden("Baseline HEAD")?;
+    terminal.send(b"i")?;
     terminal.expect_visible("Baseline HEAD")?;
     terminal.send(b"\x1b")?;
     terminal.expect_visible("CURRENT_FIXTURE")?;

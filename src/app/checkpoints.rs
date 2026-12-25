@@ -11,7 +11,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     store::{DEFAULT_SESSION, Store},
-    vcs::{Baseline, Workspace, checkpoint},
+    vcs::{Baseline, Workspace, checkpoint, display_text},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -34,6 +34,23 @@ impl Request {
             .snapshot
             .id)
     }
+}
+
+const LAST_REVIEW: &str = "My last review";
+
+fn base_name(label: &str) -> &'static str {
+    match label {
+        "HEAD" | "@-" => "Last commit",
+        _ => "Chosen base",
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ComparisonOption {
+    pub(crate) label: String,
+    pub(crate) detail: String,
+    pub(crate) current: bool,
+    pub(crate) action: Option<ComparisonAction>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,69 +78,134 @@ impl App {
         captured
     }
 
-    pub(crate) fn comparison_options(&self) -> Vec<(String, Option<ComparisonAction>)> {
+    /// What the current files can be compared with.
+    pub(crate) fn comparison_options(&self) -> Vec<ComparisonOption> {
         let Some(view) = &self.repository else {
             return Vec::new();
         };
+        let current = view.checkpoint.as_ref().map(|checkpoint| checkpoint.id);
+        let historical = view.comparison.historical();
+        let option = |label: &str, detail: String, action| ComparisonOption {
+            label: label.into(),
+            detail,
+            current: false,
+            action,
+        };
         let mut options = Vec::new();
-        if !view.comparison.workspace.is_directory() {
-            let backend = match view.comparison.workspace.id.backend.0.as_str() {
-                "git" => "Git",
-                "jj" => "Jujutsu",
-                id => id,
-            };
-            options.push((
-                if view.comparison.historical() {
-                    "Return to live review".into()
-                } else {
-                    format!("{backend} base {}", view.git_base.label)
-                },
-                Some(if view.comparison.historical() {
-                    ComparisonAction::ReturnLive
-                } else {
-                    ComparisonAction::Repository(RepositoryRequest::Git)
-                }),
+        if historical {
+            options.push(option(
+                "Back to the current files",
+                String::new(),
+                Some(ComparisonAction::ReturnLive),
             ));
+        } else if !view.comparison.workspace.is_directory() {
+            let mut last = option(
+                base_name(&view.git_base.label),
+                view.git_base.label.clone(),
+                Some(ComparisonAction::Repository(RepositoryRequest::Git)),
+            );
+            last.current = current.is_none();
+            options.push(last);
         }
-        options.push((
-            view.previous_handoff.map_or_else(
-                || "Previous handoff · none".into(),
-                |id| format!("Previous handoff · #{id}"),
-            ),
-            view.previous_handoff
-                .map(|id| ComparisonAction::Repository(RepositoryRequest::Checkpoint(id))),
-        ));
+        let checkpoint = |label: &str, detail: String, id: i64| ComparisonOption {
+            label: label.into(),
+            detail,
+            current: current == Some(id) && !historical,
+            action: Some(ComparisonAction::Repository(RepositoryRequest::Checkpoint(
+                id,
+            ))),
+        };
+        options.push(match view.previous_handoff {
+            Some(id) => checkpoint(LAST_REVIEW, format!("checkpoint {id}"), id),
+            None => option(LAST_REVIEW, "nothing sent yet".into(), None),
+        });
         options.extend(
             view.checkpoints
                 .iter()
-                .filter(|checkpoint| Some(checkpoint.id) != view.previous_handoff)
-                .map(|checkpoint| {
-                    (
-                        format!("#{} · {}", checkpoint.id, checkpoint.label),
-                        Some(ComparisonAction::Repository(RepositoryRequest::Checkpoint(
-                            checkpoint.id,
-                        ))),
+                .filter(|entry| Some(entry.id) != view.previous_handoff)
+                .map(|entry| {
+                    checkpoint(
+                        match entry.label.as_str() {
+                            // The name that a sent review gives to its checkpoint.
+                            "Handoff" => "Earlier review",
+                            label => label,
+                        },
+                        format!("checkpoint {}", entry.id),
+                        entry.id,
                     )
                 }),
         );
         if view.comparison.workspace.is_git() {
             use super::historical::Kind;
-            options.extend([
-                (
-                    "Inspect a commit / parent…".into(),
-                    Some(ComparisonAction::Historical(Kind::Commit)),
-                ),
-                (
-                    "Compare two revisions…".into(),
-                    Some(ComparisonAction::Historical(Kind::Range)),
-                ),
-                (
-                    "Compare merge-base to target…".into(),
-                    Some(ComparisonAction::Historical(Kind::MergeBase)),
-                ),
-            ]);
+            for (label, kind) in [
+                ("A commit…", Kind::Commit),
+                ("Two revisions…", Kind::Range),
+                ("Where a branch began…", Kind::MergeBase),
+            ] {
+                options.push(option(
+                    label,
+                    String::new(),
+                    Some(ComparisonAction::Historical(kind)),
+                ));
+            }
         }
         options
+    }
+
+    /// The comparison in the words of the interface.
+    pub(crate) fn comparison_summary(&self) -> Vec<(&'static str, String)> {
+        let Some(view) = &self.repository else {
+            return Vec::new();
+        };
+        let label = display_text(&view.comparison.base.label);
+        let from = match &view.checkpoint {
+            Some(checkpoint) if Some(checkpoint.id) == view.previous_handoff => LAST_REVIEW.into(),
+            Some(_) => format!("Checkpoint {label}"),
+            None => match base_name(&view.comparison.base.label) {
+                "Last commit" => "Last commit".into(),
+                _ => label,
+            },
+        };
+        let to: String = view.comparison.target.as_ref().map_or_else(
+            || "files on disk".into(),
+            |target| {
+                let id = display_text(&target.id);
+                id.chars().take(12).collect()
+            },
+        );
+        let progress = self.review.progress();
+        let mut rows = vec![("Comparing", format!("{from} → {to}"))];
+        if let (_, Some(worktree)) = self.place() {
+            rows.push(("Worktree", worktree));
+        }
+        rows.push((
+            "Reviewed",
+            format!(
+                "{} of {} files · {} of {} changes",
+                progress.reviewed_files, progress.files, progress.reviewed_hunks, progress.hunks
+            ),
+        ));
+        if progress.unavailable_files > 0 {
+            rows.push(("Not read", format!("{} files", progress.unavailable_files)));
+        }
+        rows
+    }
+
+    pub(super) fn comparison_key(&mut self, key: KeyEvent) -> Option<Update> {
+        if self.chord.is_some() || key.modifiers != KeyModifiers::NONE {
+            return None;
+        }
+        match (&mut self.modal, key.code) {
+            (Some(Modal::ReviewInfo { open, offset }), KeyCode::Char('i')) => {
+                *open = !*open;
+                *offset = 0;
+                Some(Update::Redraw)
+            }
+            (Some(Modal::CompareAgainst { .. }), KeyCode::Char('n')) => self
+                .command_available(Command::CreateCheckpoint)
+                .then(|| self.invoke(Invocation::plain(Command::CreateCheckpoint))),
+            _ => None,
+        }
     }
 
     pub(super) fn checkpoint_available(&self, command: Command) -> Option<bool> {
@@ -140,9 +222,12 @@ impl App {
                 Command::Choose => self
                     .comparison_options()
                     .get(*selected)
-                    .is_some_and(|(_, action)| action.is_some()),
+                    .is_some_and(|option| option.action.is_some()),
                 _ => false,
             }),
+            Some(Modal::ReviewInfo { .. }) if command == Command::Choose => {
+                Some(self.explore.mode == MajorMode::Review)
+            }
             Some(Modal::CheckpointName(_)) => {
                 Some(command == Command::Choose && self.checkpoint_ticket.is_none())
             }
@@ -224,13 +309,21 @@ impl App {
             }
             Command::Choose => match &self.modal {
                 Some(Modal::CompareAgainst { selected }) => {
-                    let action = self.comparison_options().get(*selected)?.1.clone()?;
+                    let index = match action.argument {
+                        Argument::Number(row) => row.checked_sub(1)?,
+                        _ => *selected,
+                    };
+                    let action = self.comparison_options().get(index)?.action.clone()?;
                     self.modal = None;
                     match action {
                         ComparisonAction::Repository(request) => Update::Repository(request),
                         ComparisonAction::Historical(kind) => self.open_history(kind),
                         ComparisonAction::ReturnLive => Update::Repository(self.live_request()),
                     }
+                }
+                Some(Modal::ReviewInfo { .. }) => {
+                    self.modal = Some(Modal::CompareAgainst { selected: 0 });
+                    Update::Redraw
                 }
                 Some(Modal::CheckpointName(name)) => self.queue_checkpoint(name.clone())?,
                 _ => return None,
