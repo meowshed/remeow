@@ -82,7 +82,19 @@ request IDs, and checkpoint the comments cursor after processing the
 page. ReMeow uses the same thread UUID as the receiver identity across
 restarts. The reviewer decides when to resolve a thread.
 
+After a review or chat message is published, the preset runs `remeow-codex
+wake THREAD DELIVERY`. The helper verifies the thread, worktree and active
+binding, then uses `codex queue` to add a pickup message to that exact thread.
+An open idle Codex session starts a turn with it. A busy session handles it
+through Codex's queue, and a closed session keeps it until it is resumed.
+The helper never types into the terminal, so it cannot answer a permission
+prompt. The durable ReMeow delivery stays pending until acknowledgement. An
+explicit retry queues another pickup message for the same delivery.
+
 ## Failure paths
+
+A failed `codex queue` reports the notification as unavailable and leaves the
+delivery pending.
 
 An unavailable or archived thread, different Codex home, unexpected
 checkout, or changed ReMeow binding prevents pickup. A failed launcher

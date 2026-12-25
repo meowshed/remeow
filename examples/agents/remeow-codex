@@ -29,6 +29,7 @@ TERMINAL_ENV = "REMEOW_CODEX_TERMINAL"
 VERSION = re.compile(r"codex-cli 0\.174\.[0-9]+")
 THREAD = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
+DELIVERY = re.compile(r"handoff-[0-9a-f]{64}|chat-[1-9][0-9]{0,18}")
 MAX_MESSAGE = 512 * 1024
 EVENTS = {
     "SessionStart": "idle",
@@ -241,6 +242,29 @@ class Codex:
             wrapper = Path(__file__).resolve().with_name("remeow-receiver.sh")
             return subprocess.run(["bash", wrapper, *action], cwd=self.workspace, env=env).returncode
 
+    def pickup(self, identity):
+        prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(self.workspace),
+                             "--review-session", self.review_session, "receive", identity])
+        return (
+            f"Read queued ReMeow deliveries with {prefix} list and new thread events with "
+            f"{prefix} comments list. Use claim HANDOFF_ID and ack HANDOFF_ID for a review packet. "
+            "Use comments delivery CHAT_ID and comments ack CHAT_ID for a chat message. "
+            "Post replies in the matching thread with stable request IDs and the delivery ID. "
+            "Checkpoint the comments cursor after processing the page. Leave thread resolution to the reviewer."
+        )
+
+    def wake(self, observation, delivery):
+        """Queue a pickup message through Codex itself; never type into its terminal."""
+        require(DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
+        identity = observation["instance"]
+        with self.binding(observation):
+            message = (f"ReMeow delivery {delivery} is waiting for you. Pick it up now and act on it. "
+                       + self.pickup(identity))
+            env = dict(self.env, CODEX_HOME=observation["target"]["fields"]["home"])
+            subprocess.run([self.binary, "queue", "--thread", identity, "--message", message],
+                           cwd=self.workspace, env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, check=True, timeout=6)
+
     def open(self, observation, model):
         thread = observation["instance"]
         command = [self.binary, "resume"]
@@ -273,17 +297,8 @@ class Codex:
             self.cli("activity", binding, "--observed", observed, "--state", EVENTS[hook],
                      "--sequence", str(now), "--observed-at", str(now // 1_000_000_000), "--ttl", "30")
         if hook == "UserPromptSubmit" and data.get("prompt", "").strip().lower() == "remeow review":
-            prefix = shlex.join([str(Path(__file__).resolve()), "--workspace", str(self.workspace),
-                                 "--review-session", self.review_session, "receive", identity])
-            instructions = (
-                f"Read queued ReMeow deliveries with {prefix} list and new thread events with "
-                f"{prefix} comments list. Use claim HANDOFF_ID and ack HANDOFF_ID for a review packet. "
-                "Use comments delivery CHAT_ID and comments ack CHAT_ID for a chat message. "
-                "Post replies in the matching thread with stable request IDs and the delivery ID. "
-                "Checkpoint the comments cursor after processing the page. Leave thread resolution to the reviewer."
-            )
             print(json.dumps({"hookSpecificOutput": {
-                "hookEventName": hook, "additionalContext": instructions,
+                "hookEventName": hook, "additionalContext": self.pickup(identity),
             }}))
 
 
@@ -333,15 +348,17 @@ def main():
     launch = operations.add_parser("launch")
     launch.add_argument("--model", default="default")
     launch.add_argument("terminal", nargs=argparse.REMAINDER)
-    for operation in ("observe", "open", "receive", "focus"):
+    for operation in ("observe", "open", "receive", "focus", "wake"):
         command = operations.add_parser(operation)
         command.add_argument("thread")
         if operation == "receive":
             command.add_argument("action", nargs=argparse.REMAINDER)
         elif operation == "open":
             command.add_argument("--model")
+        elif operation == "wake":
+            command.add_argument("delivery")
     args = parser.parse_args()
-    require(args.workspace or args.operation == "focus", "supply --workspace from your ReMeow binding")
+    require(args.workspace or args.operation in ("focus", "wake"), "supply --workspace from your ReMeow binding")
     client = Codex(args.workspace or str(Path.cwd()), args.review_session, args.codex_home, args.codex_binary)
     if args.operation == "discover":
         print(json.dumps(client.discover()))
@@ -356,6 +373,8 @@ def main():
             client.open(observation, args.model)
         elif args.operation == "focus":
             focus_terminal(observation)
+        elif args.operation == "wake":
+            client.wake(observation, args.delivery)
         else:
             print(json.dumps(observation))
     return 0

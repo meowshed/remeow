@@ -904,6 +904,8 @@ pub struct Lifecycle {
     pub focus_from_binding: bool,
     pub chat_wake_profile: Option<String>,
     pub review_wake_profile: Option<String>,
+    #[serde(default)]
+    pub wake_from_binding: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize)]

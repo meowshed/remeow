@@ -367,7 +367,7 @@ fn with_arg(command: Command, value: String) -> Invocation {
 
 fn thread_label(app: &App, thread: &Thread) -> String {
     if thread.id == GENERAL_THREAD {
-        return "General".into();
+        return "Main thread (General)".into();
     }
     let state = match thread.state {
         ThreadState::Open => "open",

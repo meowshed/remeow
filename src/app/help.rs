@@ -244,7 +244,7 @@ impl App {
                 command: Command::OpenThread,
                 argument: Argument::Text("general".into()),
             },
-            label: "Open General worktree thread".into(),
+            label: "Open main thread (General)".into(),
             keys: Vec::new(),
             reason: self.action_reason(Command::OpenThread),
             needs_argument: false,
@@ -430,7 +430,7 @@ impl App {
             (Command::SwitchMode, "Switch Explore / Review"),
             (Command::CompareAgainst, "Choose comparison"),
             (Command::AgentConnect, "Connect agent"),
-            (Command::NewAgent, "Start agent"),
+            (Command::NewAgent, "Start new agent in this checkout"),
             (Command::CreateCheckpoint, "Create checkpoint"),
             (Command::Dashboard, "Workspace and task actions"),
             (Command::ReviewRound, "Record review outcome"),
@@ -445,7 +445,7 @@ impl App {
             argument: Argument::Text("general".into()),
         };
         if self.action_available(&general) {
-            actions.push((general, "[:thread general] General thread".into()));
+            actions.push((general, "[:thread general] Main thread (General)".into()));
         }
         actions
     }

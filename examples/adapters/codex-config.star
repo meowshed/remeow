@@ -34,6 +34,10 @@ settings = config(
         ),
         command_profile(id = "codex-focus", purpose = "focus", target_kind = "codex",
             argv = [helper, "--codex-home", "{target.home}", "focus", "{target.thread}"], env_allow = environment),
+        # Queue a pickup message in the exact bound Codex thread after publication.
+        command_profile(id = "codex-wake", purpose = "wake", target_kind = "codex",
+            argv = [helper, "--codex-home", "{target.home}", "wake", "{target.thread}", "{arg.delivery}"],
+            env_allow = environment, parameters = {"delivery": "token"}),
     ],
     adapters = [
         adapter(
@@ -43,6 +47,8 @@ settings = config(
                 "discover": "discover", "launch": "launch",
                 "profiles": ["codex-discover", "codex-launch"],
                 "focus_profile": "codex-focus", "focus_from_binding": True,
+                "chat_wake_profile": "codex-wake", "review_wake_profile": "codex-wake",
+                "wake_from_binding": True,
             },
         ),
     ],

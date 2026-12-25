@@ -1008,7 +1008,7 @@ impl App {
                 add("Link issue to worktree", Command::LinkIssue);
             }
             add("New worktree from issue", Command::NewIssueWorktree);
-            add("New agent session", Command::NewAgent);
+            add("Start new agent in this checkout", Command::NewAgent);
             add("Send agent task", Command::SendAgentTask);
         } else {
             add("Show source", Command::ThreadSource);

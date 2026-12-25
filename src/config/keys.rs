@@ -786,7 +786,11 @@ impl Command {
             "Connect or change agent",
         ),
         (Self::AgentStatus, "agent_status", "Show worktree agent"),
-        (Self::NewAgent, "new_agent", "New agent session"),
+        (
+            Self::NewAgent,
+            "new_agent",
+            "Start new agent in this checkout",
+        ),
         (
             Self::ChooseAgent,
             "choose_agent",

@@ -11,7 +11,8 @@ states: [REQ-0032]
 ## Scope
 
 From an existing review worktree, press Leader `n`, run `:new_agent`, or
-choose **New agent session** in Agent Status or General. ReMeow lists the
+choose **Start new agent in this checkout** in Agent Status, the dashboard or the
+main thread (General). It uses the open checkout and creates no worktree. ReMeow lists the
 launch-capable adapters, agents and model choices for that worktree.
 Configuration defaults appear first. An agent whose provider chooses the
 model appears with **provider default**.
