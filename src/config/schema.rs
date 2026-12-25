@@ -309,7 +309,7 @@ pub struct Mouse {
 impl Default for Mouse {
     fn default() -> Self {
         Self {
-            capture: false,
+            capture: true,
             scroll_lines: 3,
         }
     }

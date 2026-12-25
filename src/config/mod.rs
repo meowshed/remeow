@@ -52,6 +52,8 @@ pub struct Options {
     pub trust_workspace_config: bool,
     pub leader: Option<String>,
     pub keys: Option<KeySet>,
+    /// The key set chosen earlier in the interface.
+    pub remembered_keys: Option<KeySet>,
     pub no_mouse: bool,
 }
 
@@ -64,6 +66,7 @@ pub struct Sources {
     explicit_directory: Option<PathBuf>,
     leader: Option<String>,
     keys: Option<KeySet>,
+    pub(crate) remembered_keys: Option<KeySet>,
     no_mouse: bool,
 }
 
@@ -264,6 +267,7 @@ impl Sources {
             explicit_directory,
             leader: options.leader,
             keys: options.keys,
+            remembered_keys: options.remembered_keys,
             no_mouse: options.no_mouse,
         })
     }
@@ -448,6 +452,18 @@ impl Sources {
             },
             None,
         )?;
+        if let Some(keys) = self.remembered_keys {
+            builder.keys = keys;
+            builder.origin(
+                "keymap.keys",
+                &Origin {
+                    layer: "remembered",
+                    source: None,
+                    location: None,
+                    guard: None,
+                },
+            );
+        }
         if let Some(user) = &self.user {
             let resolved = match fs::canonicalize(user) {
                 Ok(path) => Some(path),
@@ -545,7 +561,8 @@ struct Builder {
     hint_delay_ms: u16,
     context_hints: bool,
     chord_timeout_ms: Option<u16>,
-    bindings: BTreeMap<String, Option<String>>,
+    /// In the order of the layers. The last one for a key applies.
+    bindings: Vec<(Option<KeySet>, String, Option<String>)>,
 }
 
 impl Default for Builder {
@@ -598,7 +615,7 @@ impl Default for Builder {
             context_hints: settings.keymap.context_hints,
             chord_timeout_ms: settings.keymap.chord_timeout_ms,
             settings,
-            bindings: BTreeMap::new(),
+            bindings: Vec::new(),
         }
     }
 }
@@ -733,9 +750,15 @@ impl Builder {
                 self.chord_timeout_ms = Some(timeout);
                 self.origin("keymap.chord_timeout_ms", &key_origin);
             }
-            for (key, command) in keymap.bindings {
-                self.origin(&format!("keymap.bindings.{key}"), &key_origin);
-                self.bindings.insert(key, command);
+            for (field, set, bindings) in [
+                ("bindings", None, keymap.bindings),
+                ("classic", Some(KeySet::Classic), keymap.classic),
+                ("vim", Some(KeySet::Vim), keymap.vim),
+            ] {
+                for (key, command) in bindings {
+                    self.origin(&format!("keymap.{field}.{key}"), &key_origin);
+                    self.bindings.push((set, key, command));
+                }
             }
         }
         if let Some(capture) = layer.mouse_capture {
@@ -888,12 +911,18 @@ impl Builder {
 
     fn finish(mut self) -> Result<Settings> {
         self.settings.theme.resolve()?;
+        let bindings = self
+            .bindings
+            .into_iter()
+            .filter(|(set, _, _)| set.is_none_or(|set| set == self.keys))
+            .map(|(_, key, command)| (key, command))
+            .collect();
         self.settings.keymap = Keymap::build(
             self.keys,
             self.leader,
             self.hint_delay_ms,
             self.chord_timeout_ms,
-            &self.bindings,
+            &bindings,
         )
         .with_context(|| {
             let origins = self

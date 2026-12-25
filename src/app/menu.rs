@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use super::{App, Modal, Mode, Pane, Update, chord::Chord, explore::MajorMode};
 use crate::{
     config::{
-        Command,
+        Command, KeySet,
         invocation::{Argument, Invocation},
         keys::{MENU, Stroke},
     },
@@ -307,6 +307,62 @@ impl App {
             notice: None,
         })));
         Update::Redraw
+    }
+
+    /// Ask once how the person wants to work. A key set from the configuration,
+    /// the command line or an earlier answer leaves nothing to ask.
+    pub(crate) fn ask_keys(&mut self) {
+        let open = self
+            .settings
+            .provenance
+            .get("keymap.keys")
+            .is_some_and(|origin| origin.layer == "built-in");
+        if !open || self.modal.is_some() {
+            return;
+        }
+        let item = |key: &str, label: &str, keys: KeySet| Item {
+            section: "",
+            key: key.into(),
+            label: label.into(),
+            action: Invocation {
+                command: Command::UseKeys,
+                argument: Argument::Text(keys.name().into()),
+            },
+            reason: None,
+        };
+        self.modal = Some(Modal::Menu(Box::new(Dialog {
+            title: "How do you want to work?".into(),
+            items: vec![
+                item("v", "Vim keys, arrows work too", KeySet::Vim),
+                item("c", "Classic: arrows, Ctrl and F keys", KeySet::Classic),
+            ],
+            selected: 0,
+            line: true,
+            notice: Some("Enter choose · Esc Vim keys, ask next time".into()),
+        })));
+    }
+
+    pub(crate) fn keys_remembered(&mut self, keys: KeySet, saved: anyhow::Result<()>) {
+        let name = match keys {
+            KeySet::Classic => "Classic keys",
+            KeySet::Vim => "Vim keys",
+        };
+        let fixed = self
+            .settings
+            .provenance
+            .get("keymap.keys")
+            .is_some_and(|origin| !matches!(origin.layer, "built-in" | "remembered"));
+        self.key_notice = Some(match saved {
+            Ok(()) if fixed => {
+                format!("{name}: saved, but the configuration or --keys selects another set.")
+            }
+            Ok(()) => format!(
+                "{name}. {} opens the menu, {} lists all actions.",
+                self.settings.keymap.leader,
+                self.key_hint(Command::Help)
+            ),
+            Err(error) => format!("{name} until you quit. The choice was not saved: {error}"),
+        });
     }
 
     pub(super) fn menu_action(&mut self, action: &Invocation) -> Option<Update> {

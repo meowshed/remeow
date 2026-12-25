@@ -103,6 +103,9 @@ impl Pty {
         // The fixtures use the letters of the Vim set.
         if command.get_program() == env!("CARGO_BIN_EXE_remeow")
             && !command.get_args().any(|argument| argument == "--keys")
+            && !command
+                .get_envs()
+                .any(|(name, _)| name == "FIXTURE_FIRST_START")
         {
             command.args(["--keys", "vim"]);
         }
@@ -2235,7 +2238,7 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state_home);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"ROOT_WORKTREE_FIXTURE", 0)?;
+    terminal.expect_workspace_ready("ROOT_WORKTREE_FIXTURE")?;
     let output = Command::new(env!("CARGO_BIN_EXE_remeow"))
         .current_dir(&root)
         .env("XDG_CONFIG_HOME", terminal._config_home.path())
@@ -2252,23 +2255,23 @@ fn terminal_reloads_private_project_settings_and_keeps_them_in_linked_worktree()
             .trim(),
     );
     fs::create_dir_all(path.parent().unwrap())?;
-    fs::write(&path, "settings = config(mouse_capture = True)\n")?;
+    fs::write(&path, "settings = config(mouse_capture = False)\n")?;
     let after = terminal.output.len();
     terminal.send(b":reload\r")?;
-    terminal.expect(b"\x1b[?1000h", after)?;
+    terminal.expect(b"\x1b[?1000l", after)?;
     let after = terminal.output.len();
     terminal.send(b":worktree 2\r")?;
     terminal.expect(b"second", after)?;
-    terminal.expect(b"\x1b[?1000h", after)?;
+    terminal.expect(b"\x1b[?1000l", after)?;
     let after = terminal.output.len();
     fs::write(&path, "settings = config(version = 99)\n")?;
     terminal.send(b":reload\r")?;
     terminal.expect(b"schema", after)?;
-    assert!(position(&terminal.output[after..], b"\x1b[?1000l").is_none());
-    fs::write(&path, "settings = config(mouse_capture = False)\n")?;
+    assert!(position(&terminal.output[after..], b"\x1b[?1000h").is_none());
+    fs::write(&path, "settings = config(mouse_capture = True)\n")?;
     let after = terminal.output.len();
     terminal.send(b"q:reload\r")?;
-    terminal.expect(b"\x1b[?1000l", after)?;
+    terminal.expect(b"\x1b[?1000h", after)?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
@@ -6814,6 +6817,52 @@ fn a_first_review_needs_no_vim_keys() -> io::Result<()> {
     terminal.send(b" ")?;
     terminal.expect_visible("Quit")?;
     terminal.send(b"q")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
+fn the_first_start_asks_for_keys_once_and_captures_the_mouse() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("a.txt"), "KEY_CHOICE\nsecond\n")?;
+    fixture_git(&root, &["add", "a.txt"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(root.join("a.txt"), "KEY_CHOICE\nCHANGED\n")?;
+    let state = area.path().join("state");
+    let start = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("FIXTURE_FIRST_START", "1")
+            .env("XDG_STATE_HOME", &state);
+        Pty::spawn(&mut command, false)
+    };
+    let mut terminal = start()?;
+    terminal.expect(b"\x1b[?1000h", 0)?;
+    terminal.expect_visible("How do you want to work?")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("How do you want to work?")?;
+    terminal.expect_visible("KEY_CHOICE")?;
+    terminal.send(b" q")?;
+    terminal.finish(true)?;
+
+    let mut terminal = start()?;
+    terminal.expect_visible("How do you want to work?")?;
+    terminal.send(b"v")?;
+    terminal.expect_visible("Vim keys. Space opens the menu")?;
+    terminal.expect_visible("KEY_CHOICE")?;
+    terminal.send(b" q")?;
+    terminal.finish(true)?;
+
+    let mut terminal = start()?;
+    terminal.expect_workspace_ready("KEY_CHOICE")?;
+    terminal.expect_hidden("How do you want to work?")?;
+    terminal.send(b"V")?;
+    terminal.expect_visible("VISUAL")?;
+    terminal.send(b"\x03\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
 }

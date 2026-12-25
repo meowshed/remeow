@@ -1028,7 +1028,6 @@ mod tests {
                     .map(|x| (x, y))
             })
             .unwrap();
-        named(&mut app, "mouse_toggle");
         terminal
             .draw(|frame| app.set_hit_map(crate::ui::draw_with_hits(frame, &app)))
             .unwrap();

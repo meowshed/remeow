@@ -961,6 +961,13 @@ impl App {
                 }
             }
             (Command::Refresh, _) => return Update::Repository(RepositoryRequest::Refresh),
+            (Command::UseKeys, Argument::Text(name)) => {
+                let Ok(keys) = name.trim().parse::<crate::config::KeySet>() else {
+                    self.key_notice = Some("Use classic or vim.".into());
+                    return Update::Redraw;
+                };
+                return Update::RememberKeys(keys);
+            }
             (Command::MouseToggle, _) => {
                 self.settings.mouse.capture = !self.settings.mouse.capture;
                 self.hits = HitMap::default();

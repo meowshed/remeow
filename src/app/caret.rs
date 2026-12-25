@@ -164,6 +164,8 @@ pub(super) fn is_motion(command: Command) -> bool {
             | Command::SelectRight
             | Command::SelectUp
             | Command::SelectDown
+            | Command::SelectStart
+            | Command::SelectEnd
             | Command::SelectAll
             | Command::FlashJump
             | Command::FlashAll
@@ -172,7 +174,7 @@ pub(super) fn is_motion(command: Command) -> bool {
     )
 }
 
-/// Motions of both key sets that also work without a selection.
+/// Motions that also work without a selection.
 fn plain_motion(command: Command) -> bool {
     matches!(
         command,
@@ -186,6 +188,8 @@ fn plain_motion(command: Command) -> bool {
             | Command::CaretPageDown
             | Command::ReviewUp
             | Command::ReviewDown
+            | Command::ReviewFirst
+            | Command::ReviewLast
     )
 }
 
@@ -420,10 +424,14 @@ impl App {
             Command::SelectRight => Some(Command::CaretRight),
             Command::SelectUp => Some(Command::ReviewUp),
             Command::SelectDown => Some(Command::ReviewDown),
+            Command::SelectStart => Some(Command::CaretStart),
+            Command::SelectEnd => Some(Command::CaretEnd),
             Command::SelectAll => Some(Command::ReviewLast),
             _ => None,
         };
         if let Some(motion) = extend {
+            // A selection that `v` started stays one that Esc ends.
+            let temporary = self.carets.extending || !self.exact_visual();
             if command == Command::SelectAll {
                 self.clear_exact_selection();
                 self.invoke_once(Invocation::plain(Command::ReviewFirst));
@@ -445,7 +453,7 @@ impl App {
             if self.caret_action(motion, count).is_none() {
                 self.invoke_once(Invocation::plain(motion));
             }
-            self.carets.extending = true;
+            self.carets.extending = temporary;
             return Some(Update::Redraw);
         }
         // Moving without Shift ends a selection that Shift started.

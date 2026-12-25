@@ -35,11 +35,12 @@ impl Dialog {
         let mut results = Vec::new();
         for (index, row) in self.entries.iter().enumerate() {
             let haystack = format!(
-                "{} {} {} {}",
+                "{} {} {} {} {}",
                 row.label,
                 row.action.command.name(),
                 row.action.command.usage(),
-                row.keys.join(" ")
+                row.keys.join(" "),
+                synonyms(row.action.command)
             )
             .to_lowercase();
             // Every word must match. Exact subsequences and the original
@@ -64,6 +65,28 @@ impl Dialog {
         self.results = results.into_iter().map(|(_, index)| index).collect();
         self.selected = 0;
         self.error = None;
+    }
+}
+
+/// Words that people use for an action and that its name does not contain.
+fn synonyms(command: Command) -> &'static str {
+    match command {
+        Command::Directive => "comment note question directive",
+        Command::Send => "submit review handoff",
+        Command::Handoffs => "sent reviews handoff queue",
+        Command::Reject => "reject revert discard decline reverse patch",
+        Command::ReviewAcceptHunk | Command::ReviewAcceptFile => "approve reviewed change hunk",
+        Command::ReviewNextHunk | Command::ReviewPreviousHunk => "change hunk",
+        Command::SwitchMode => "explore whole files browse review",
+        Command::Worktrees => "branch checkout switch",
+        Command::Basket => "pinned pins context",
+        Command::CompareAgainst => "base diff checkpoint commit",
+        Command::Themes => "color scheme dark light",
+        Command::Activity => "messages notifications log",
+        Command::Threads => "comments conversation chat replies",
+        Command::MouseToggle => "terminal selection",
+        Command::UseKeys => "keyboard vim classic keymap",
+        _ => "",
     }
 }
 
