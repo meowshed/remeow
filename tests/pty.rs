@@ -6731,3 +6731,49 @@ fn workspace_config_trust_is_asked_once_and_remembered_for_exact_contents() -> i
     assert!(position(&terminal.output, question).is_none());
     quit(terminal)
 }
+
+#[test]
+fn action_results_stay_readable_beside_a_connected_agent() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source.rs"), "fn main() {}\n")?;
+    fixture_git(&root, &["add", "--all"])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    fs::write(root.join("source.rs"), "fn main() { run(); }\n")?;
+    let instance = "9c1d7a20-52d4-4c0e-8f6e-1a2b3c4d5e6f";
+    let target = area.path().join("target.json");
+    fs::write(
+        &target,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "adapter": "sample", "provider": "sample", "instance": instance,
+            "label": format!("Sample · {instance}"), "workspace": root,
+            "target": {"id": "sample", "kind": "sample", "fields": {"session": instance}}
+        }))?,
+    )?;
+    let connected = Command::new(env!("CARGO_BIN_EXE_remeow"))
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .env("XDG_CONFIG_HOME", area.path().join("config"))
+        .args(["agent", "connect"])
+        .arg(&target)
+        .output()?;
+    assert!(connected.status.success(), "{connected:?}");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("source.rs")?;
+    terminal.expect_visible("? help")?;
+    terminal.expect_visible("[Sample] [Threads]")?;
+    terminal.expect_hidden(instance)?;
+    terminal.send(b"]cjjc")?;
+    terminal.expect_visible("DRAFT")?;
+    terminal.send(b"Rename this\x13")?;
+    terminal.expect_visible("Directive saved")?;
+    terminal.send(b" g")?;
+    terminal.expect_visible(instance)?;
+    terminal.send(b"\x03")?;
+    terminal.finish(true)
+}

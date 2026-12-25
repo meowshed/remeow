@@ -104,6 +104,7 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
     let failure = app.delivery_counts().and_then(|(_, failed, stale)| {
         (failed > 0).then(|| format!("{}!{failed} failed", if stale { "stale " } else { "" }))
     });
+    let has_message = selected_notice.is_some() || failure.is_some() || fs.is_some();
     let mut extra = match (fs, selected_notice, app.chord_label()) {
         (Some(fs), Some(notice), _) if status.width >= 75 && failure.is_none() => {
             format!("{} · {fs}", display_text(notice))
@@ -160,11 +161,12 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
             || format!("[{}Connect agent]", icons.prefix("󰚩 ")),
             |binding| {
                 let state = agent_activity_label(app, binding.id);
-                format!(
-                    "[{} · status {}{state}]",
-                    display_text(&binding.observation.label),
-                    icons.activity(&state)
-                )
+                let name = short_agent_name(&binding.observation);
+                if state == "unknown" {
+                    format!("[{}{name}]", icons.prefix("󰚩 "))
+                } else {
+                    format!("[{name} · {}{state}]", icons.activity(&state))
+                }
             },
         );
         let chat = if app.chat.status.unread > 0 {
@@ -185,7 +187,14 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         );
         hint_width = hint_width.saturating_sub(chat_width);
         hits.insert(chat_rect, Hit::Action(Invocation::plain(Command::Threads)));
-        if usize::from(status.width.saturating_sub(chat_width + gap)) >= usize::from(width) + 18 {
+        // The result of the last action has priority over the agent shortcut.
+        let needed = if has_message {
+            Line::raw(status_text.as_str()).width() + 1
+        } else {
+            18
+        };
+        if usize::from(status.width.saturating_sub(chat_width + gap)) >= usize::from(width) + needed
+        {
             let rect = Rect::new(chat_rect.x - width - gap, status.y, width, status.height);
             let clipped = Rect::new(
                 status.x,
@@ -309,6 +318,22 @@ fn ansi16(color: Color) -> Color {
                 .sum::<i32>()
         })
         .map_or(Color::Reset, |(color, _)| *color)
+}
+
+/// Name an agent without its instance ID, which the agent dialog shows in full.
+fn short_agent_name(observation: &crate::agent::Observation) -> String {
+    let label = display_text(&observation.label);
+    let name = label
+        .split(" · ")
+        .filter(|part| !part.contains(observation.instance.as_str()))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    // A label that is only an ID can still be a readable name chosen by the user.
+    match (name.is_empty(), label.chars().count()) {
+        (false, _) => name,
+        (true, ..=24) => label,
+        (true, _) => observation.provider.clone(),
+    }
 }
 
 fn agent_activity_label(app: &App, binding: i64) -> String {
