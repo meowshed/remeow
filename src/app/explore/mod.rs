@@ -478,6 +478,18 @@ impl App {
         None
     }
 
+    /// The cursor is in a source that can go with a review.
+    pub(crate) fn can_pin(&self) -> bool {
+        (self.explore.mode == MajorMode::Explore
+            && self.explore.document.is_some()
+            && self.focus == Pane::Main)
+            || (self.focus == Pane::Context
+                && matches!(
+                    self.auxiliary.context,
+                    Some(super::auxiliary::ContextSource::Explore(_))
+                ))
+    }
+
     pub(super) fn explore_available(&self, command: Command) -> Option<bool> {
         if let Some(Modal::Basket { selected, rows }) = &self.modal {
             return Some(match command {
@@ -508,14 +520,7 @@ impl App {
             }
             Command::JumpBack => !self.explore.back.is_empty(),
             Command::JumpForward => !self.explore.forward.is_empty(),
-            Command::Pin => {
-                source
-                    || (self.focus == Pane::Context
-                        && matches!(
-                            self.auxiliary.context,
-                            Some(super::auxiliary::ContextSource::Explore(_))
-                        ))
-            }
+            Command::Pin => self.can_pin(),
             Command::SourceSearch | Command::SourceSearchBackward => {
                 source || self.searchable_review_or_context()
             }

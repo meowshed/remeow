@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
 use super::{
     App, Modal, Mode, Pane, Update,
     directives::{Capture, Request},
@@ -90,11 +92,16 @@ impl App {
             .review
             .files
             .get(cursor.file)
-            .context("Select a text hunk")?;
+            .context("Put the cursor on a changed line first.")?;
         let hunk = file
             .hunks
-            .get(cursor.row.hunk().context("Select a text hunk")?)
-            .context("Select a text hunk")?;
+            .get(
+                cursor
+                    .row
+                    .hunk()
+                    .context("Put the cursor on a changed line first.")?,
+            )
+            .context("Put the cursor on a changed line first.")?;
         let changed = || {
             hunk.lines
                 .iter()
@@ -119,6 +126,52 @@ impl App {
             },
         )
         .and_then(Capture::exact)
+    }
+
+    /// Letters of the lists of protected code and pinned sections.
+    pub(super) fn findings_key(&mut self, key: KeyEvent) -> Option<Update> {
+        if self.chord.is_some() || key.modifiers != KeyModifiers::NONE {
+            return None;
+        }
+        let KeyCode::Char(letter) = key.code else {
+            return None;
+        };
+        let command = match (&self.modal, letter) {
+            (Some(Modal::Basket { rows, .. }), 'p') if rows.is_empty() && self.can_pin() => {
+                self.modal = None;
+                Command::Pin
+            }
+            (Some(Modal::Basket { .. }), 'x') => Command::Unpin,
+            (Some(Modal::Protections { .. } | Modal::ProtectionEvidence { .. }), 'o') => {
+                Command::ProtectionSource
+            }
+            (Some(Modal::Protections { .. } | Modal::ProtectionEvidence { .. }), 'x') => {
+                Command::Unprotect
+            }
+            (Some(Modal::ProtectionEvidence { .. }), 'r') => Command::RestoreRegion,
+            _ => return None,
+        };
+        Some(self.invoke(Invocation::plain(command)))
+    }
+
+    /// A click on a row of these lists selects it first.
+    pub(super) fn select_finding(&mut self, row: usize) -> bool {
+        let (selected, count) = match &mut self.modal {
+            Some(Modal::Basket { selected, rows }) => (selected, rows.len()),
+            Some(Modal::Risk(panel)) => (&mut panel.selected, panel.rows.len()),
+            Some(Modal::Protections { selected }) => (
+                selected,
+                self.repository
+                    .as_ref()
+                    .map_or(0, |view| view.protections.len()),
+            ),
+            _ => return false,
+        };
+        if row >= count {
+            return false;
+        }
+        *selected = row;
+        true
     }
 
     pub(super) fn protection_action(&mut self, action: &Invocation) -> Option<Update> {
@@ -175,7 +228,8 @@ impl App {
                             Status::Changed(Some(span)) => span.observed.lines().count(),
                             _ => 1,
                         };
-                        before + after
+                        // The headings and the lines above them.
+                        before + after + 7
                     });
                 match &mut self.modal {
                     Some(Modal::Protections { selected }) => {
@@ -256,11 +310,11 @@ impl App {
                 })
             });
         let text = if changed != 0 {
-            format!("Protection changed ({changed})")
+            format!("Protected code changed ({changed})")
         } else if pending {
-            "Protection check pending".into()
+            "Checking the protected code…".into()
         } else {
-            format!("Protected regions ({})", entries.len())
+            format!("Protected code ({})", entries.len())
         };
         Some(text)
     }

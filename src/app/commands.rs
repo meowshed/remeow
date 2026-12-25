@@ -770,6 +770,13 @@ impl App {
             self.hits = HitMap::default();
             return update;
         }
+        if command == Command::Choose
+            && let Argument::Number(row) = action.argument
+            && self.select_finding(row.saturating_sub(1))
+            && !self.command_available(Command::Choose)
+        {
+            return Update::Redraw;
+        }
         if let Some(update) = self.protection_action(&action) {
             self.hits = HitMap::default();
             return update;

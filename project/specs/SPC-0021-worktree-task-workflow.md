@@ -37,7 +37,7 @@ ReMeow creates the linked checkout with native Git and opens the verified
 worktree. The Git base is the checked-out commit. Existing source index
 entries stay in the source worktree. A new task uses the destination's
 settings and review session. A combined task carries the chosen goal and the
-source Context Basket. Sending to an already-open worktree also reads
+source pinned sections. Sending to an already-open worktree also reads
 the originating basket. Preview verifies each carried pin against the
 destination's source. Changed or unavailable pins appear as omissions.
 The source review keeps its own directives and thread history.

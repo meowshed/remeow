@@ -66,7 +66,7 @@ The selected source side is used for directive capture, context and
 the external editor destination.
 
 - Leader `e` opens the file sidebar in review order. It shows review status
-  and available risk information, with a shortcut to the context basket.
+  and available risk information, with a shortcut to the pinned sections.
 - `Ctrl-w v` opens the current source location in the Context pane.
   `:context_file PATH` opens another file there without moving the main
   cursor. The pane retains the source as observed when it opened.

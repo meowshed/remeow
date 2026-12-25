@@ -36,7 +36,7 @@ checkpoint. While editing, the filesystem indicator and manual refresh
 work independently of Git. The checkpoint picker shows retained
 snapshots and the last handoff. Tab moves to another available endpoint
 or opens the picker. On reopening a directory, the most recent retained
-checkpoint is selected. Its history and context basket are available
+checkpoint is selected. Its history and pinned sections are available
 for the same directory.
 
 The same editor, thread, agent binding and durable handoff services

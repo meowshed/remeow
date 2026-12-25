@@ -80,7 +80,7 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         lines.push(Line::raw("No changed files"));
     }
     row_hit(hits, area, lines.len(), Command::Basket, Argument::None);
-    lines.push(Line::raw("[Context basket]"));
+    lines.push(Line::raw("[Pinned sections]"));
     lines
 }
 
