@@ -10,8 +10,8 @@ states: [REQ-0034]
 
 ## Scope
 
-From the worktree picker, choose **New worktree**, **Create worktree and
-send task**, or **Send task to selected worktree**. The corresponding
+From the worktree picker, choose **New** (`n`), **New with a task** (`t`) or
+**Send a task** (`s`), which goes to the selected worktree. The corresponding
 commands are `:new_worktree [BRANCH]`,
 `:new_task_worktree [BRANCH]`, and `:send_agent_task [WORKTREE]`.
 `:new_worktree` opens worktree creation. `:send_agent_task` or the button in General

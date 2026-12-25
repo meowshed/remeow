@@ -153,6 +153,29 @@ fn click_dialog_row(app: &mut App, label: &str) -> Update {
     )
 }
 
+/// Click a button that shares its row with others.
+fn click_text(app: &mut App, label: &str) -> Update {
+    let width = usize::from(app.width);
+    let buffer = render_buffer(app);
+    let (row, column) = buffer
+        .content()
+        .chunks(width)
+        .enumerate()
+        .find_map(|(row, cells)| {
+            let text: Vec<_> = cells.iter().map(|cell| cell.symbol()).collect();
+            (0..width)
+                .find(|&column| text[column..].concat().starts_with(label))
+                .map(|column| (row, column))
+        })
+        .unwrap_or_else(|| panic!("{label} is not visible"));
+    mouse(
+        app,
+        MouseEventKind::Down(MouseButton::Left),
+        column as u16 + 1,
+        row as u16,
+    )
+}
+
 fn prompt(app: &App) -> &Prompt {
     let Some(Modal::Prompt(prompt)) = &app.modal else {
         panic!("expected prompt")
@@ -414,10 +437,10 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     named(&mut app, "worktrees");
     assert_eq!(
-        click_dialog_row(&mut app, "/demo/unavailable"),
+        click_dialog_row(&mut app, "folder missing"),
         Update::Unchanged
     );
-    let action = click_dialog_row(&mut app, "/demo/other tree");
+    let action = click_dialog_row(&mut app, "other tree");
     assert_eq!(action, Update::Repository(RepositoryRequest::Worktree(2)));
 }
 
@@ -543,7 +566,7 @@ fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     );
     assert_eq!(app.selected_worktree_number(), Some(1));
     press(&mut app, 'j');
-    click_dialog_row(&mut app, "Connect agent to selected worktree");
+    click_text(&mut app, "[u Connect agent]");
     assert!(matches!(
         app.modal,
         Some(Modal::Launch(super::launch::Dialog::DiscoverSelect { worktree: Some(ref root), .. }))
@@ -565,22 +588,21 @@ fn popup_actions_dispatch_the_visible_keyboard_selection() {
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     named(&mut app, "worktrees");
     press(&mut app, 'j');
-    render(&mut app);
+    assert!(render(&mut app).contains("/demo/other tree"));
+    // In the field the letters are text. In the list they act.
     input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now());
-    assert!(render(&mut app).contains("Worktree /demo/other tree"));
-    assert!(render(&mut app).contains("› Connect agent to selected worktree"));
-    let chosen = app
-        .popup_actions()
-        .iter()
-        .position(|action| action.command == Command::NewIssueWorktree)
-        .expect("new issue worktree action");
-    for _ in 0..chosen {
-        press(&mut app, 'j');
-        render(&mut app);
-    }
+    press(&mut app, 'i');
+    assert!(render(&mut app).contains("Filter: i"));
+    input(
+        &mut app,
+        KeyCode::Backspace,
+        KeyModifiers::NONE,
+        Instant::now(),
+    );
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now());
     app.handle(Event::Resize(40, 12));
-    assert!(render(&mut app).contains("› New worktree from issue"));
-    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(render(&mut app).contains("[i New from an issue]"));
+    press(&mut app, 'i');
     assert!(matches!(app.modal, Some(Modal::Tracker(_))));
 }
 
@@ -636,18 +658,18 @@ fn worktree_picker_dispatches_new_checkout_and_send_task_from_mouse() {
         ..more.clone()
     }));
     named(&mut app, "worktrees");
-    click_dialog_row(&mut app, "New worktree from issue");
+    click_text(&mut app, "[i New from an issue]");
     assert!(matches!(app.modal, Some(Modal::Tracker(_))));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     named(&mut app, "worktrees");
-    click_dialog_row(&mut app, "Create worktree and send task");
+    click_text(&mut app, "[t New with a task]");
     assert!(matches!(app.modal, Some(Modal::WorktreeTask(
         super::worktree_tasks::Dialog::Draft(ref form)
     )) if form.with_task));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
     named(&mut app, "worktrees");
     press(&mut app, 'j');
-    let update = click_dialog_row(&mut app, "Send task to selected worktree");
+    let update = click_text(&mut app, "[s Send a task]");
     assert_eq!(update, Update::Repository(RepositoryRequest::Worktree(2)));
     assert_eq!(
         app.pending_task.as_ref().unwrap().root,

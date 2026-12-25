@@ -86,12 +86,6 @@ impl App {
         if direct == Some(Command::PopupActions) && !self.popup_actions().is_empty() {
             return Some(self.invoke(Invocation::plain(Command::PopupActions)));
         }
-        if key.code == KeyCode::Tab
-            && !self.popup_actions().is_empty()
-            && matches!(&self.modal, Some(Modal::Worktrees(picker)) if !picker.editing)
-        {
-            return Some(self.toggle_popup_actions());
-        }
         let selected = self.popup_selection(self.popup_actions())?;
         if key.code == KeyCode::Esc {
             self.popup_focus = None;

@@ -95,7 +95,7 @@ pub(super) fn fit(text: &str, width: usize) -> String {
 }
 
 /// Shorten a place at the start, where the folders are.
-fn fit_place(place: &str, width: usize) -> String {
+pub(super) fn fit_place(place: &str, width: usize) -> String {
     let count = place.chars().count();
     if count <= width {
         return place.to_owned();
