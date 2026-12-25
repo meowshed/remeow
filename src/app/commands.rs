@@ -456,6 +456,17 @@ impl App {
         {
             self.recover_draft();
         }
+        if had_modal
+            && self.modal.is_none()
+            && matches!(
+                action.command,
+                Command::Cancel | Command::Close | Command::Choose
+            )
+            && let Some(refresh) = self.return_to_threads()
+            && update == Update::Redraw
+        {
+            update = refresh;
+        }
         self.sync_selection();
         if self.modal.is_none()
             && (had_modal

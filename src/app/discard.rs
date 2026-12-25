@@ -97,6 +97,7 @@ impl App {
             self.chat.notice = Some("Draft kept.".into());
             return Update::Redraw;
         }
+        self.chat.notice = None;
         self.directives.notice = Some("Draft kept.".into());
         if let Some(Modal::DirectiveDraft(draft)) = self.modal.take() {
             if let Some(location) = draft.reference() {
@@ -114,6 +115,19 @@ impl App {
 
     /// Without its text or its changes, a kept draft is not needed any more.
     fn drop_emptied_draft(&mut self) -> Update {
+        let reply = match &self.modal {
+            Some(Modal::Conversation(conversations::Dialog::Thread {
+                id,
+                draft: Some(draft),
+                ..
+            })) => draft
+                .editor
+                .retained
+                .as_ref()
+                .and_then(|retained| super::composer::saved_text(&retained.payload))
+                .map(|text| (*id, text)),
+            _ => None,
+        };
         let kept = match &self.modal {
             Some(Modal::DirectiveDraft(draft)) => self
                 .drafts
@@ -127,9 +141,15 @@ impl App {
             return Update::Redraw;
         }
         self.composer_notice = None;
-        if !self.cancel_conversation_draft() {
+        if self.cancel_conversation_draft() {
+            self.chat.notice = Some("Draft discarded.".into());
+        } else {
             self.modal = None;
+            self.chat.notice = None;
             self.directives.notice = Some("Draft discarded".into());
+        }
+        if let Some((id, text)) = reply {
+            self.undo.push(super::undo::Step::Reply(id, text));
         }
         if let Some(mut draft) = kept {
             draft.editor.retained = None;

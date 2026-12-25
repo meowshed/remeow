@@ -202,7 +202,7 @@ impl Location {
             ),
             Self::Thread { id, path, line } => {
                 if *id == crate::store::GENERAL_THREAD {
-                    "Main thread (General)".into()
+                    "Main thread".into()
                 } else {
                     format!("#{id} {}", line_label(path, *line))
                 }

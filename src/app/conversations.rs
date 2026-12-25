@@ -18,15 +18,36 @@ use crate::{
     domain::{Ticket, WorkspaceVersion},
     store::{
         Activity, AgentBinding, Conversation, ConversationPreview, DEFAULT_SESSION, GENERAL_THREAD,
-        MessageDraft, Store,
+        MessageDraft, Store, ThreadState,
     },
     vcs::Workspace,
 };
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Row {
+    Thread(Box<ConversationPreview>),
+    /// A new comment that was closed before it was saved.
+    Draft {
+        key: String,
+        place: String,
+        text: String,
+    },
+}
+
+impl Row {
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Thread(left), Self::Thread(right)) => left.thread.id == right.thread.id,
+            (Self::Draft { key, .. }, Self::Draft { key: other, .. }) => key == other,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Dialog {
     List {
-        entries: Option<Vec<ConversationPreview>>,
+        entries: Option<Vec<Row>>,
         selected: usize,
     },
     Thread {
@@ -62,26 +83,37 @@ pub(crate) enum ListScope {
 pub(crate) enum ThreadFilter {
     #[default]
     All,
+    NeedsYou,
     Open,
-    Unread,
-    Unbound,
+    Done,
 }
 
 impl ThreadFilter {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::All => "All",
+            Self::NeedsYou => "Needs you",
             Self::Open => "Open",
-            Self::Unread => "Unread",
-            Self::Unbound => "Unbound",
+            Self::Done => "Done",
         }
     }
+
+    pub(crate) const EVERY: [Self; 4] = [Self::All, Self::NeedsYou, Self::Open, Self::Done];
+
     fn next(self) -> Self {
-        match self {
-            Self::All => Self::Open,
-            Self::Open => Self::Unread,
-            Self::Unread => Self::Unbound,
-            Self::Unbound => Self::All,
+        let every = Self::EVERY;
+        let index = every.iter().position(|item| *item == self).unwrap_or(0);
+        every[(index + 1) % every.len()]
+    }
+
+    fn takes(self, row: &Row) -> bool {
+        match (self, row) {
+            (Self::All, _) => true,
+            (Self::NeedsYou, Row::Thread(entry)) => entry.unread > 0,
+            (Self::NeedsYou | Self::Done, Row::Draft { .. }) => false,
+            (Self::Open, Row::Draft { .. }) => true,
+            (Self::Open, Row::Thread(entry)) => entry.thread.state == ThreadState::Open,
+            (Self::Done, Row::Thread(entry)) => entry.thread.state == ThreadState::Resolved,
         }
     }
 }
@@ -100,6 +132,10 @@ pub struct State {
     pub(crate) anchor_details: bool,
     pub(crate) action_index: Option<usize>,
     pub(crate) return_thread: Option<Box<Dialog>>,
+    /// The list that Escape returns to, with its selected row.
+    pub(crate) back: Option<(ListScope, ThreadFilter, Row)>,
+    /// How many threads each filter shows.
+    pub(crate) counts: [usize; 4],
     pub(crate) candidates: Vec<super::directives::Candidate>,
     pub(crate) candidate: usize,
 }
@@ -516,46 +552,194 @@ impl App {
             .collect()
     }
 
-    fn filtered_threads(&self, list: Vec<ConversationPreview>) -> Vec<ConversationPreview> {
-        list.into_iter()
-            .filter(|preview| {
-                if let ListScope::AtSource(ids) = &self.chat.scope {
-                    return ids.contains(&preview.thread.id);
+    /// The rows of the list: the main thread, then what needs the person first.
+    fn rows(&mut self, list: Vec<ConversationPreview>) -> Vec<Row> {
+        let mut rows: Vec<_> = list
+            .into_iter()
+            .map(|entry| Row::Thread(Box::new(entry)))
+            .collect();
+        if let ListScope::AtSource(ids) = &self.chat.scope {
+            rows.retain(|row| matches!(row, Row::Thread(entry) if ids.contains(&entry.thread.id)));
+        } else {
+            rows.extend(self.drafts.iter().map(|kept| {
+                Row::Draft {
+                    key: kept.retained.key.clone(),
+                    place: kept
+                        .draft
+                        .reference()
+                        .map_or_else(String::new, crate::packet::Location::place),
+                    text: kept.draft.instruction.clone(),
                 }
-                if preview.thread.id == GENERAL_THREAD {
-                    return true;
+            }));
+            self.chat.counts = ThreadFilter::EVERY
+                .map(|filter| rows.iter().filter(|row| filter.takes(row)).count());
+            let filter = self.chat.filter;
+            rows.retain(|row| filter.takes(row));
+        }
+        rows.sort_by_key(|row| match row {
+            Row::Thread(entry) if entry.thread.id == GENERAL_THREAD => 0,
+            Row::Thread(entry) if entry.unread > 0 => 1,
+            Row::Draft { .. } => 2,
+            Row::Thread(entry) if entry.thread.state == ThreadState::Open => 3,
+            Row::Thread(_) => 4,
+        });
+        rows
+    }
+
+    /// Show the list from what is already loaded, at the row that was selected.
+    fn show_list(&mut self, at: Option<&Row>) -> Update {
+        let known = self
+            .chat
+            .source_threads
+            .iter()
+            .map(|thread| thread.preview.clone())
+            .collect::<Vec<_>>();
+        // Drafts alone would move the cursor away from the main thread.
+        let entries = (!known.is_empty()).then(|| self.rows(known));
+        let selected = entries
+            .iter()
+            .flatten()
+            .position(|row| at.is_some_and(|at| at.same(row)))
+            .unwrap_or(0);
+        self.modal = Some(Modal::Conversation(Dialog::List { entries, selected }));
+        Update::ConversationRefresh
+    }
+
+    /// Escape in a window that the list opened goes back to the list.
+    pub(super) fn return_to_threads(&mut self) -> Option<Update> {
+        let (scope, filter, row) = self.chat.back.take()?;
+        self.chat.scope = scope;
+        self.chat.filter = filter;
+        Some(self.show_list(Some(&row)))
+    }
+
+    fn selected_row(&self) -> Option<&Row> {
+        match &self.modal {
+            Some(Modal::Conversation(Dialog::List {
+                entries: Some(entries),
+                selected,
+            })) => entries.get(*selected),
+            _ => None,
+        }
+    }
+
+    /// Enter in the list. A comment that was not sent opens for editing.
+    fn open_row(&mut self) -> Option<Update> {
+        let row = self.selected_row()?.clone();
+        let back = (self.chat.scope.clone(), self.chat.filter, row.clone());
+        let update = match row {
+            Row::Draft { key, .. } => {
+                let kept = self.drafts.iter().find(|kept| kept.retained.key == key)?;
+                self.modal = Some(Modal::DirectiveDraft(Box::new(kept.draft.clone())));
+                self.composer_notice = None;
+                Update::Redraw
+            }
+            Row::Thread(entry) => {
+                let answered = matches!(entry.last, Some((Some(_), _)));
+                let unsent = entry
+                    .thread
+                    .directive_id
+                    .filter(|_| !answered)
+                    .filter(|id| self.comment_not_sent(id));
+                match unsent {
+                    Some(id) => self.directive_action(&Invocation {
+                        command: Command::Directive,
+                        argument: Argument::Text(id),
+                    })?,
+                    None => self.open_conversation(entry.thread.id),
                 }
-                match self.chat.filter {
-                    ThreadFilter::All => true,
-                    ThreadFilter::Open => preview.thread.state == crate::store::ThreadState::Open,
-                    ThreadFilter::Unread => preview.unread > 0,
-                    ThreadFilter::Unbound => self.chat.source_threads.iter().any(|entry| {
-                        entry.preview.thread.id == preview.thread.id && entry.attached.is_none()
-                    }),
-                }
-            })
-            .collect()
+            }
+        };
+        self.chat.back = Some(back);
+        Some(update)
+    }
+
+    pub(crate) fn comment_not_sent(&self, id: &str) -> bool {
+        self.directives.entries.iter().any(|entry| {
+            entry.saved.directive.id == id
+                && entry.saved.status == crate::store::DirectiveStatus::Open
+        })
+    }
+
+    /// Letters that act on the selected thread. They are shown on the buttons.
+    fn thread_key(&mut self, key: KeyEvent) -> Option<Update> {
+        if self.chord.is_some() || !key.modifiers.is_empty() || self.chat.anchor_details {
+            return None;
+        }
+        let Some(Modal::Conversation(dialog)) = &self.modal else {
+            return None;
+        };
+        let list = matches!(dialog, Dialog::List { .. });
+        let draft = match self.selected_row() {
+            Some(Row::Draft { key, .. }) => Some(key.clone()),
+            _ => None,
+        };
+        match (key.code, draft) {
+            (KeyCode::Char('d' | 'o'), Some(_)) => {
+                self.conversation_notice("Open the draft and save it first.".into());
+                Some(Update::Redraw)
+            }
+            (KeyCode::Char('d'), None) if self.selected_thread_id() == Some(GENERAL_THREAD) => {
+                self.conversation_notice("The main thread stays open.".into());
+                Some(Update::Redraw)
+            }
+            (KeyCode::Char('o'), None) if self.selected_thread_id() == Some(GENERAL_THREAD) => {
+                self.conversation_notice("The main thread is not about one place.".into());
+                Some(Update::Redraw)
+            }
+            (KeyCode::Char('d'), None) => {
+                Some(self.invoke(Invocation::plain(Command::ThreadResolve)))
+            }
+            (KeyCode::Char('o'), None) => {
+                Some(self.invoke(Invocation::plain(Command::ThreadSource)))
+            }
+            (KeyCode::Char('x'), Some(key)) if list => Some(self.discard_comment(&key)),
+            _ => None,
+        }
+    }
+
+    fn discard_comment(&mut self, key: &str) -> Update {
+        let Some(index) = self.drafts.iter().position(|kept| kept.retained.key == key) else {
+            return Update::Unchanged;
+        };
+        if let Some(view) = &self.repository
+            && let Err(error) = self.drafts[index]
+                .retained
+                .remove(&view.comparison.workspace)
+        {
+            self.conversation_notice(format!("Draft: {error:#}"));
+            return Update::Redraw;
+        }
+        let mut draft = self.drafts.remove(index).draft;
+        draft.editor.retained = None;
+        self.undo
+            .push(super::undo::Step::Discard(Box::new(Modal::DirectiveDraft(
+                Box::new(draft),
+            ))));
+        let update = self.show_list(None);
+        self.conversation_notice("Draft discarded. u brings it back.".into());
+        update
+    }
+
+    pub(super) fn write_reply(&mut self, body: String) {
+        if let Some(Modal::Conversation(Dialog::Thread { draft, .. })) = &mut self.modal {
+            *draft = Some(super::composer::Text {
+                body,
+                ..Default::default()
+            });
+        }
     }
 
     fn show_local_threads(&mut self) -> Update {
         let ids = self.caret_thread_ids();
         if ids.is_empty() {
-            return self.new_directive_here();
+            return self.comment_here();
         }
+        self.chat.notice = None;
+        self.chat.back = None;
         self.chat.scope = ListScope::AtSource(ids);
         self.chat.filter = ThreadFilter::All;
-        let list = self.filtered_threads(
-            self.chat
-                .source_threads
-                .iter()
-                .map(|thread| thread.preview.clone())
-                .collect(),
-        );
-        self.modal = Some(Modal::Conversation(Dialog::List {
-            entries: Some(list),
-            selected: 0,
-        }));
-        Update::ConversationRefresh
+        self.show_list(None)
     }
 
     fn selected_thread_id(&self) -> Option<i64> {
@@ -563,7 +747,10 @@ impl App {
             Some(Modal::Conversation(Dialog::List {
                 entries: Some(entries),
                 selected,
-            })) => Some(entries.get(*selected)?.thread.id),
+            })) => match entries.get(*selected)? {
+                Row::Thread(entry) => Some(entry.thread.id),
+                Row::Draft { .. } => None,
+            },
             Some(Modal::Conversation(Dialog::Thread { id, .. })) => Some(*id),
             _ => self.caret_thread_ids().first().copied(),
         }
@@ -581,7 +768,7 @@ impl App {
             return Update::Redraw;
         };
         if id == GENERAL_THREAD {
-            self.conversation_notice("General stays open".into());
+            self.conversation_notice("The main thread stays open.".into());
             return Update::Redraw;
         }
         if let Some(directive) = thread.directive_id {
@@ -688,6 +875,7 @@ impl App {
             identity: Some(candidate.identity()),
         };
         self.chat.last_jump = Some(id);
+        self.chat.back = None;
         self.modal = None;
         self.open_search_hit(
             super::search::Hit {
@@ -922,18 +1110,16 @@ impl App {
                 .min(self.chat.candidates.len().saturating_sub(1));
             changed = true;
         }
-        let list = reading.list.map(|list| self.filtered_threads(list));
+        let list = reading.list.map(|list| self.rows(list));
         match &mut self.modal {
             Some(Modal::Conversation(Dialog::List { entries, selected })) => {
                 if let Some(list) = list
                     && entries.as_ref() != Some(&list)
                 {
-                    let id = entries
+                    *selected = entries
                         .as_ref()
                         .and_then(|entries| entries.get(*selected))
-                        .map(|entry| entry.thread.id);
-                    *selected = id
-                        .and_then(|id| list.iter().position(|entry| entry.thread.id == id))
+                        .and_then(|old| list.iter().position(|row| row.same(old)))
                         .unwrap_or(0);
                     *entries = Some(list);
                     changed = true;
@@ -1013,6 +1199,7 @@ impl App {
         if self.current_agent().is_none() {
             add("Connect agent", Command::AgentConnect);
         } else {
+            add("Reply", Command::Directive);
             add("Open agent terminal", Command::OpenAgentTerminal);
         }
         if *id == GENERAL_THREAD {
@@ -1029,10 +1216,10 @@ impl App {
             add("Start new agent in this checkout", Command::NewAgent);
             add("Send agent task", Command::SendAgentTask);
         } else {
-            add("Show source", Command::ThreadSource);
-            add("Anchor", Command::ThreadAnchor);
-            add("Resolve/reopen thread", Command::ThreadResolve);
-            add("Reattach thread", Command::ThreadReattach);
+            add("Show code", Command::ThreadSource);
+            add("Possible places", Command::ThreadAnchor);
+            add("Done or open again", Command::ThreadResolve);
+            add("Move to the cursor line", Command::ThreadReattach);
         }
         if room.as_ref().is_some_and(|room| {
             room.lines.iter().any(|line| {
@@ -1043,7 +1230,22 @@ impl App {
         }) {
             add("Retry pending message", Command::Refresh);
         }
-        add("Compose", Command::Directive);
+        if self.current_agent().is_none() {
+            add("Reply", Command::Directive);
+        }
+        // A comment that was sent already is changed from its thread.
+        if let Some(comment) = room
+            .as_ref()
+            .and_then(|room| room.thread.directive_id.clone())
+        {
+            actions.push((
+                "Edit the comment",
+                Invocation {
+                    command: Command::Directive,
+                    argument: Argument::Text(comment),
+                },
+            ));
+        }
         actions
     }
 
@@ -1092,8 +1294,8 @@ impl App {
                             | Command::ThreadResolve
                             | Command::ThreadReattach
                     )
-                    || (matches!(command, Command::ThreadNew | Command::Directive)
-                        && matches!(self.chat.scope, ListScope::AtSource(_)))
+                    || matches!(command, Command::ThreadNew | Command::Directive)
+                    || (command == Command::Undo && !self.undo.is_empty())
                     || (command == Command::Choose
                         && entries.as_ref().is_some_and(|entries| !entries.is_empty())),
             ),
@@ -1127,10 +1329,7 @@ impl App {
                         && self.launch_ticket.is_none()
                         && self.binding_ticket.is_none()
                         && !pending)
-                    || (command == Command::Directive
-                        && room.is_some()
-                        && draft.is_none()
-                        && !pending)
+                    || (command == Command::Directive && draft.is_none() && !pending)
                     || (command == Command::RetryMessage
                         && room.is_some()
                         && !pending
@@ -1160,7 +1359,7 @@ impl App {
                 | Command::ThreadResolve
                 | Command::ThreadReattach
                 | Command::ThreadAnchor => Some(self.repository.is_some() && !pending),
-                Command::Threads | Command::OpenThread => {
+                Command::Threads | Command::Directives | Command::OpenThread => {
                     Some(self.repository.is_some() && !pending)
                 }
                 Command::RetryMessage => Some(self.repository.is_some() && !pending),
@@ -1242,10 +1441,20 @@ impl App {
             Command::SourceThreads => return Some(self.show_local_threads()),
             Command::ThreadNew => return Some(self.new_directive_here()),
             Command::Directive
-                if matches!(self.modal, Some(Modal::Conversation(Dialog::List { .. })))
-                    && matches!(self.chat.scope, ListScope::AtSource(_)) =>
+                if matches!(self.modal, Some(Modal::Conversation(Dialog::List { .. }))) =>
             {
-                return Some(self.new_directive_here());
+                // One line of threads offers another one. Elsewhere a draft of
+                // the line at the cursor comes first.
+                return Some(match self.chat.scope {
+                    ListScope::AtSource(_) => self.new_directive_here(),
+                    ListScope::All => self.comment_here(),
+                });
+            }
+            Command::Directive
+                if matches!(action.argument, Argument::Text(_))
+                    && matches!(self.modal, Some(Modal::Conversation(_))) =>
+            {
+                return self.directive_action(action);
             }
             Command::ThreadNext
             | Command::ThreadPrevious
@@ -1289,35 +1498,27 @@ impl App {
             Command::ThreadFilter | Command::Compare
                 if matches!(self.modal, Some(Modal::Conversation(Dialog::List { .. }))) =>
             {
+                let every = ThreadFilter::EVERY;
+                self.chat.filter = match (&self.chat.scope, &action.argument) {
+                    (_, Argument::Number(index)) => *every.get(index.checked_sub(1)?)?,
+                    // The threads of one line become all threads first.
+                    (ListScope::AtSource(_), _) => ThreadFilter::All,
+                    _ => self.chat.filter.next(),
+                };
                 self.chat.scope = ListScope::All;
-                self.chat.filter = self.chat.filter.next();
-                let list = self.filtered_threads(
-                    self.chat
-                        .source_threads
-                        .iter()
-                        .map(|thread| thread.preview.clone())
-                        .collect(),
-                );
-                self.modal = Some(Modal::Conversation(Dialog::List {
-                    entries: Some(list),
-                    selected: 0,
-                }));
-                return Some(Update::ConversationRefresh);
+                return Some(self.show_list(None));
             }
             _ => {}
         }
         let workspace = &self.repository.as_ref()?.comparison.workspace;
         let binding = self.current_agent().cloned();
         let request = match command {
-            Command::Threads => {
+            Command::Threads | Command::Directives => {
                 self.chat.scope = ListScope::All;
                 self.chat.filter = ThreadFilter::All;
                 self.chat.notice = None;
-                self.modal = Some(Modal::Conversation(Dialog::List {
-                    entries: None,
-                    selected: 0,
-                }));
-                return Some(Update::ConversationRefresh);
+                self.chat.back = None;
+                return Some(self.show_list(None));
             }
             Command::OpenThread => {
                 let id = match &action.argument {
@@ -1387,10 +1588,7 @@ impl App {
                         Command::ReviewDown => {
                             *selected = (*selected + 1).min(entries.len().saturating_sub(1))
                         }
-                        Command::Choose => {
-                            let id = entries.get(*selected)?.thread.id;
-                            return Some(self.open_conversation(id));
-                        }
+                        Command::Choose => return self.open_row(),
                         _ => return None,
                     }
                     return Some(Update::Redraw);
@@ -1480,6 +1678,7 @@ impl App {
         self.chat.candidates.clear();
         self.chat.candidate = 0;
         self.chat.notice = None;
+        self.chat.back = None;
         self.modal = Some(Modal::Conversation(Dialog::Thread {
             id,
             room: None,
@@ -1503,14 +1702,18 @@ impl App {
     }
 
     pub(super) fn conversation_text(&mut self, key: KeyEvent) -> Option<Update> {
+        let connected = self.current_agent().is_some();
         let Some(Modal::Conversation(Dialog::Thread {
             draft: Some(draft), ..
         })) = &mut self.modal
         else {
-            return None;
+            return self.thread_key(key);
         };
         if self.chat.effect.is_some() {
             return Some(Update::Unchanged);
+        }
+        if key.code == KeyCode::Enter && key.modifiers.is_empty() && !connected {
+            return Some(self.invoke(Invocation::plain(Command::AgentConnect)));
         }
         if key.code == KeyCode::Char('s') && key.modifiers == KeyModifiers::CONTROL {
             return Some(self.invoke(Invocation::plain(Command::Choose)));

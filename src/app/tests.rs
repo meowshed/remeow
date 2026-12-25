@@ -813,6 +813,9 @@ fn conversation_navigation_preserves_selection_and_unread_position() {
     let entry = |id| ConversationPreview {
         thread: thread(id),
         unread: 1,
+        first: None,
+        last: None,
+        reply: None,
     };
     let list = |ids: &[i64]| Reading {
         review: None,
@@ -957,6 +960,9 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
                     confirmed_anchor: None,
                 },
                 unread,
+                first: None,
+                last: None,
+                reply: None,
             },
             attached: Some(location),
             path: Some(source.path.clone()),
@@ -1025,9 +1031,13 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
     assert_eq!(
         entries
             .iter()
-            .map(|entry| entry.thread.id)
+            .map(|row| match row {
+                conversations::Row::Thread(entry) => entry.thread.id,
+                conversations::Row::Draft { .. } => 0,
+            })
             .collect::<Vec<_>>(),
-        vec![3, 4]
+        // The unread one comes first.
+        vec![4, 3]
     );
     press(&mut app, 'q');
     assert_eq!(named(&mut app, "thread_next"), Update::Redraw);
@@ -1067,7 +1077,7 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
         Some("Thread anchor needs reattachment")
     );
     assert_eq!(named(&mut app, "threads"), Update::ConversationRefresh);
-    for (filter, count) in [("Open", 4), ("Unread", 2), ("Unbound", 1), ("All", 5)] {
+    for (filter, count) in [("Needs you", 2), ("Open", 4), ("Done", 1), ("All", 5)] {
         assert_eq!(
             input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now()),
             Update::ConversationRefresh
@@ -1127,6 +1137,9 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
             confirmed_anchor: Some(anchor),
         },
         unread: 1,
+        first: None,
+        last: None,
+        reply: None,
     };
     let cancellation = CancellationToken::new();
     let projected = project_threads(

@@ -91,10 +91,10 @@ in this same worktree, use the agent picker or the
    pickup request. Otherwise open that session and invoke `/remeow`.
 3. Return to Review with `R`, refresh with `r`, and use `Tab` to
    view changes since the handoff checkpoint. The edit is available
-   even if the agent has committed it. Open the checklist with
-   `:directives` to read the reply. After inspecting the result, select
-   the directive and press Alt-r to resolve it.
-4. Press `Space t` and choose General. Press `c` to write a follow-up
+   even if the agent has committed it. Press `Space t` and
+   open the comment to read the reply. After inspecting the result, press `d`
+   to mark it done.
+4. Press `Space t` and choose the main thread. Press `c` to write a follow-up
    message in the same bound session. Replies and unread markers
    appear in the TUI.
 
