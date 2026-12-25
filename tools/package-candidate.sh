@@ -157,7 +157,7 @@ if [[ -f "$source/NOTICE" ]]; then
 fi
 test "$("$app" --version)" = "remeow $version"
 "$app" packet schema | "$python" -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)'
-for helper in remeow-codex remeow-opencode remeow-pi remeow-copilot remeow-agy; do
+for helper in remeow-codex remeow-opencode remeow-pi remeow-copilot remeow-agy remeow-claude; do
     if [[ "$extension" == zip ]]; then
         test -f "$installed/examples/agents/$helper"
     else

@@ -25,24 +25,30 @@ For a non-interactive Codex worker, use `codex exec` in that worktree.
 The worker needs write access to its ReMeow state directory to claim and
 acknowledge deliveries. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
 
-## Claude Code hooks
+## Claude Code
 
-[claude-hook.py](claude-hook.py) and [claude-settings.json](claude-settings.json)
-are a scoped hook example for Claude Code. Put the hook and receiver wrapper
-on the agent's `PATH`. Use an observation whose provider is `claude` and
-set `REMEOW_CLAUDE_SESSION` to the exact Claude session UUID. Start Claude
-with `--session-id "$REMEOW_CLAUDE_SESSION" --settings /path/to/claude-settings.json`.
-The hook verifies that UUID and the worktree in every event. It reports
-observed activity to `remeow agent activity` and adds a pickup hint on
-prompt submission when the bound queue or saved comment cursor has new
-work. The agent still claims, replies and acknowledges via the CLI.
+The [Claude preset](../adapters/claude-config.star) discovers ordinary local
+interactive Claude Code sessions and launches a selected model in your
+terminal. Put `remeow-claude`, `remeow_terminal.py` and `remeow-receiver.sh`
+together on PATH and load `claude-config.star` with `claude.star`. The helper
+requires Claude Code 2.1.356 or later in the 2.1 series. It supplies scoped
+hooks when launching and leaves the CLI's settings and approval prompts
+intact. Existing interactive sessions appear through native discovery.
 
-A native permission notification reports `needs_attention` while fresh.
-The hook sends no decision to the permission prompt. Its activity expires
-when the provider sends no fresh events. The default CLI settings and
-permission mode stay with Claude Code, and any project-specific tool
-configuration stays in the agent's settings.
-[Claude Code hook events](https://code.claude.com/docs/en/hooks)
+From a bound agent session use `remeow review` or invoke the scoped receiver
+explicitly, substituting the session UUID from ReMeow:
+
+```sh
+remeow-claude --workspace "$PWD" receive "$SESSION_ID" list
+remeow-claude --workspace "$PWD" receive "$SESSION_ID" comments list
+```
+
+Use Leader `T` to focus a verified live Rex terminal opened through the
+preset. Complete any native onboarding or permission prompt in Claude. The
+[Claude integration specification](../../project/specs/SPC-0062-claude-code-integration.md)
+describes discovery, resume and hook behavior. Existing explicit-observation
+integrations can still use the standalone [Claude hook example](claude-hook.py)
+and [settings file](claude-settings.json).
 
 ## OpenCode
 
@@ -57,7 +63,7 @@ sessions. Setup, explicit resume and verified activity are described in the
 
 The [Codex preset](../adapters/codex-config.star) configures thread
 discovery and creation. Keep the [receiver helper](remeow-codex) next
-to the existing receiver wrapper. Optionally install
+to `remeow_terminal.py` and the existing receiver wrapper. Optionally install
 [Codex hooks](codex-hooks.json) for interactive pickup and observed
 activity. The [Codex integration specification](../../project/specs/SPC-0035-codex-integration.md)
 covers setup and exact interactive resume.

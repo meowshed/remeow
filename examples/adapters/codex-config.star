@@ -6,16 +6,15 @@ helper = "remeow-codex"
 # Add your configured Codex model IDs here.
 models = ["default"]
 environment = [
-    "HOME", "PATH", "TMPDIR", "CODEX_HOME", "CODEX_SQLITE_HOME",
+    "HOME", "PATH", "TMPDIR", "REX_BLOCK", "CODEX_HOME", "CODEX_SQLITE_HOME",
     "REMEOW_CODEX_BINARY", "REMEOW_BINARY",
     "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
 ]
 common = [helper, "--workspace", "{target.path}"]
-# Select an existing local Rex session, or substitute another terminal launcher.
+# Use the Rex session containing ReMeow, or substitute another terminal launcher.
 # The terminal receives the native Codex resume command as separate arguments.
 terminal = [
-    "rex", "--autostart=false", "-S", "/path/to/rex.sock",
-    "run", "-s", "FULL_REX_SESSION_ID", "-c", "{target.path}",
+    "rex", "--autostart=false", "run", "-c", "{target.path}",
     "--focus=false", "--shell=none", "--label", "Codex",
     "--env", "XDG_STATE_HOME", "--env", "XDG_CONFIG_HOME",
     "--env", "CODEX_SQLITE_HOME", "--env", "REMEOW_BINARY", "--",
@@ -33,6 +32,8 @@ settings = config(
             env_allow = environment,
             parameters = {"model": "token"},
         ),
+        command_profile(id = "codex-focus", purpose = "focus", target_kind = "codex",
+            argv = [helper, "--codex-home", "{target.home}", "focus", "{target.thread}"], env_allow = environment),
     ],
     adapters = [
         adapter(
@@ -41,6 +42,7 @@ settings = config(
             lifecycle = {
                 "discover": "discover", "launch": "launch",
                 "profiles": ["codex-discover", "codex-launch"],
+                "focus_profile": "codex-focus", "focus_from_binding": True,
             },
         ),
     ],

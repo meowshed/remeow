@@ -2,8 +2,8 @@
 id: SPC-0017
 artifact: spec
 status: live
-revised: 2026-12-24
-states: [REQ-0029, REQ-0069]
+revised: 2026-12-25
+states: [REQ-0029, REQ-0069, REQ-0092]
 ---
 
 # Worktree conversations
@@ -96,8 +96,10 @@ filesystem status independently.
 Leader `T`, the conversation and Agent Status provide the **Open agent
 terminal** action. `:open_agent_terminal TARGET_FILE` accepts an explicit
 provider observation path. The default comes from the bound target's
-`observation_file` field. The operation reads the provider observation and
-verifies the active worktree and instance before invoking the typed command
+`observation_file` field. For a provider lifecycle with `focus_from_binding`
+and an explicit focus profile, the action can use the bound provider identity
+as the expected identity for the profile's live verification. Otherwise the
+operation reads the provider observation and verifies the active worktree and instance before invoking the typed command
 profile. The profile uses the observed host address and the provider wrapper
 should reject a missing or recycled host target.
 

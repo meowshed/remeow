@@ -3,6 +3,9 @@
 
 #![cfg(unix)]
 
+#[path = "fixtures/rex_native.rs"]
+mod rex_native;
+
 use std::{
     fs,
     io::Write as _,
@@ -27,6 +30,8 @@ fn agy_receiver_checks_native_root_conversation_and_replays_thread_replies() {
     let initialize = |directory: &Path| {
         let output = Command::new("git")
             .current_dir(directory)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .args(["init", "-q"])
             .output()
             .unwrap();
@@ -60,8 +65,11 @@ else:
     .unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
     let remeow = env!("CARGO_BIN_EXE_remeow");
+    rex_native::install(&base);
     let execute = |directory: &Path, binary: &Path, args: &[&str], input: Option<&str>, success| {
-        let mut child = Command::new(binary)
+        let mut command = Command::new(binary);
+        rex_native::configure(&mut command, &base);
+        let mut child = command
             .current_dir(directory)
             .env("XDG_CONFIG_HOME", base.join("config"))
             .env("XDG_STATE_HOME", base.join("state"))
@@ -91,7 +99,7 @@ else:
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        if success {
+        if success && !output.stdout.is_empty() {
             serde_json::from_slice::<Value>(&output.stdout).unwrap()
         } else {
             Value::Null
@@ -115,6 +123,27 @@ else:
     let observed = base.join("target.json");
     fs::write(&observed, serde_json::to_vec(&observation).unwrap()).unwrap();
     cli(&["agent", "--json", "connect", observed.to_str().unwrap()]);
+    let transcript = observation["target"]["fields"]["transcript"]
+        .as_str()
+        .unwrap();
+    invoke(&["focus", id, "--transcript", transcript], None);
+    assert_eq!(rex_native::focused(&base).len(), 1);
+    rex_native::update(&base, |data| data["stale"] = json!(true));
+    execute(
+        &root,
+        &helper,
+        &[
+            "--workspace",
+            workspace,
+            "focus",
+            id,
+            "--transcript",
+            transcript,
+        ],
+        None,
+        false,
+    );
+    assert_eq!(rex_native::focused(&base).len(), 1);
     let draft = cli(&[
         "handoff",
         "--json",
@@ -153,7 +182,15 @@ else:
         None,
         false,
     );
+    rex_native::update(&base, |data| {
+        data["stale"] = json!(false);
+        data["pid"] = Value::Null;
+        data["started"] = json!("fixture-restarted-process");
+    });
     let resume = invoke(&["open", id], None);
+    invoke(&["focus", id, "--transcript", transcript], None);
+    assert_eq!(rex_native::focused(&base).len(), 2);
+    assert_eq!(invoke(&["observe", id], None), *observation);
     assert!(
         resume["injectSteps"][0]["systemMessage"]["systemMessage"]
             .as_str()

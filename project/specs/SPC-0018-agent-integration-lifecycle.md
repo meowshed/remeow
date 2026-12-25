@@ -2,8 +2,8 @@
 id: SPC-0018
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0031]
+revised: 2026-12-25
+states: [REQ-0031, REQ-0092]
 ---
 
 # Agent integration lifecycle
@@ -86,7 +86,14 @@ def launch(request, context):
 ```
 
 A configured lifecycle may name `focus_profile`, `chat_wake_profile`
-and `review_wake_profile`. The wake profiles declare a `delivery` token
+and `review_wake_profile`. Set `focus_from_binding = True` with an explicit
+`focus_profile` when the trusted profile independently verifies native
+identity and terminal liveness from the bound provider fields. In that case
+an explicit focus action can pass the stored identity as the expected target
+without an external observation document. This authorizes focus only. A wake
+still requires a fresh observation document and the exact pending delivery.
+The [native Rex focus registry](SPC-0063-native-rex-focus.md) implements this
+contract for native agent presets. The wake profiles declare a `delivery` token
 and use the bound target fields. Run
 `remeow adapter wake DELIVERY --binding ID --observed TARGET_FILE` to
 signal pickup of a queued chat message or review packet. The selected

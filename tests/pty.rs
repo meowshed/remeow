@@ -1744,6 +1744,68 @@ fn pty_fixture() -> io::Result<()> {
 }
 
 #[test]
+fn native_provider_focus_uses_the_bound_identity_from_conversation() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    let focus = area.path().join("focus.sh");
+    let log = area.path().join("focused");
+    let config = area.path().join("config.star");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "NATIVE_FOCUS_SOURCE\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(
+        &focus,
+        "#!/bin/sh\nset -eu\nprintf '%s\\n' \"$1\" > \"$2\"\n",
+    )?;
+    fs::set_permissions(&focus, fs::Permissions::from_mode(0o700))?;
+    fs::write(area.path().join("native.star"), "api_version = 1\n")?;
+    fs::write(
+        &config,
+        format!(
+            r#"
+settings = config(
+    command_profiles = [command_profile(id = "native-focus", purpose = "focus", target_kind = "native", argv = [{:?}, "{{target.session}}", {:?}])],
+    adapters = [adapter(id = "native", module = "native.star", review_delivery = False, agents = {{"native": {{"provider": "native"}}}}, lifecycle = {{"focus_profile": "native-focus", "focus_from_binding": True}})],
+)
+"#,
+            focus.to_string_lossy(),
+            log.to_string_lossy()
+        ),
+    )?;
+    let workspace = GitBackend.discover(&root)?.expect("focus worktree");
+    let mut store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    store
+        .open_session("default", &GitBackend.resolve_base(&workspace, "HEAD")?)
+        .map_err(io::Error::other)?;
+    let target = serde_json::json!({"version":1,"adapter":"native","provider":"native","instance":"native-session","label":"NATIVE_FOCUS_AGENT","workspace":root,"target":{"id":"native-session","kind":"native","fields":{"session":"native-session"}}});
+    let observation = remeow::agent::Observation::read(serde_json::to_vec(&target)?.as_slice())
+        .map_err(io::Error::other)?;
+    store
+        .connect_agent("default", &observation)
+        .map_err(io::Error::other)?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", &state)
+        .arg("--config")
+        .arg(config);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("NATIVE_FOCUS_AGENT")?;
+    terminal.send(b":thread general\r")?;
+    terminal.expect_visible("[Open agent terminal]")?;
+    terminal.send(b" T")?;
+    terminal.expect_visible("Opened agent terminal")?;
+    assert_eq!(fs::read_to_string(log)?.trim(), "native-session");
+    terminal.send(b"\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn worktree_conversation_reads_live_cli_replies_without_switching_terminals() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");

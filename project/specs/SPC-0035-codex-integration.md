@@ -2,8 +2,8 @@
 id: SPC-0035
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0040]
+revised: 2026-12-25
+states: [REQ-0040, REQ-0092]
 ---
 
 # Codex CLI integration
@@ -38,10 +38,11 @@ resume. Codex retains the sandbox and approval settings of the local invocation.
 
 Put [remeow-codex](../../examples/agents/remeow-codex) and
 [remeow-receiver.sh](../../examples/agents/remeow-receiver.sh) in the same
-directory and make the helper available on `PATH`. The scripts use
-Python 3 and Bash. In the Starlark preset, point the terminal command at
-your local Rex socket and session. A different launcher can take its
-place by accepting the same executable and argument vector.
+directory with `remeow_terminal.py` and make the helper available on `PATH`. The scripts use
+Python 3 and Bash. The preset opens a tab in the current Rex session.
+Use an explicit local Rex endpoint and full session ID when launching from
+outside Rex. A different launcher can accept the same executable and argument
+vector.
 
 To reopen a bound thread from the current terminal, use:
 
@@ -61,7 +62,11 @@ Session and turn hooks publish short-lived activity observations.
 A permission request reports `needs_attention` while Codex presents the
 normal approval prompt. The reviewer decides on the request in Codex.
 A queued item, activity report, and acknowledgement are separate events.
-Use the terminal host to focus an existing Codex tab.
+Leader `T` focuses a verified live Rex tab opened through the preset.
+The [native Rex registry](SPC-0063-native-rex-focus.md) persists independently
+of the Codex thread identity. The focus helper rechecks the thread and original
+terminal process. Codex hooks invalidate a previous terminal observation when
+the native session changes or ends.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks)
 
 The receiver can also be called directly from the interactive terminal.

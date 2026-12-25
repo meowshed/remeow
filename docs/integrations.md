@@ -80,12 +80,14 @@ executable integration example.
 | `CODEX_HOME`, `CODEX_SQLITE_HOME`, `COPILOT_HOME`                                                                 | Native client configuration/storage directory overrides.                                                                              |
 | `OPENCODE_USERNAME`, `OPENCODE_PASSWORD`, `REMEOW_OPENCODE_PASSWORD_FILE`                                         | OpenCode's loopback authentication. ReMeow helper reads the private password file; supply the matching server credential to OpenCode. |
 | `REMEOW_PI_AGENT_DIR`, `REMEOW_PI_SESSION_DIR`                                                                    | Pi's explicit native storage paths used for matching session identity.                                                                |
-| `REMEOW_CLAUDE_SESSION`                                                                                           | Exact native session ID expected by the optional Claude completion hook example.                                                      |
+| `CLAUDE_CONFIG_DIR`, `REMEOW_CLAUDE_BINARY`                                                                       | Native Claude configuration directory and executable overrides.                                                                       |
+| `REMEOW_CLAUDE_SESSION`                                                                                           | Exact native Claude session ID established by the scoped launcher or hook example.                                                    |
 
 The native launch helpers also set the following integration-owned arguments
 in the launched agent environment. They come from the verified launch and
 provider observation; changing them independently can invalidate pickup.
 
+- Claude Code: `REMEOW_CLAUDE_REVIEW_SESSION`, `REMEOW_CLAUDE_SESSION`, `REMEOW_CLAUDE_WORKSPACE`.
 - Codex: `REMEOW_CODEX_REVIEW_SESSION`, `REMEOW_CODEX_THREAD`, `REMEOW_CODEX_WORKSPACE`.
 - Pi: `REMEOW_PI_HELPER`, `REMEOW_PI_REVIEW_SESSION`.
 - Copilot: `REMEOW_COPILOT_HELPER`, `REMEOW_COPILOT_REVIEW_SESSION`,
@@ -98,3 +100,8 @@ values to the native agent or terminal host, together with the configuration
 and state base as required. Custom environment allowances are part of the
 profile preview. The [agent helper manual](../examples/agents/README.md)
 and [host presets](../examples/adapters/README.md) give the native arguments.
+
+The native Claude Code, Codex and AGY Rex profiles also retain a private
+terminal observation. Leader `T` focuses the verified live block associated
+with the binding. A failed focus leaves queued feedback available to the
+provider's receiver. See the [native Rex focus contract](../project/specs/SPC-0063-native-rex-focus.md).

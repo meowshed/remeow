@@ -53,7 +53,7 @@ pub struct Target {
 pub struct HostRequest {
     pub workspace: Workspace,
     pub binding: i64,
-    pub observation: PathBuf,
+    pub observation: Option<PathBuf>,
     pub delivery: Option<String>,
 }
 
@@ -62,8 +62,17 @@ impl HostRequest {
         let prepare_cancel = cancel.clone();
         let profile = tokio::task::spawn_blocking(move || {
             let store = Store::open(&self.workspace)?;
-            let observed = Observation::from_file(&self.observation)?;
-            let bound = store.verify_active_agent(DEFAULT_SESSION, self.binding, &observed)?;
+            let bound = if let Some(path) = self.observation {
+                let observed = Observation::from_file(&path)?;
+                store.verify_active_agent(DEFAULT_SESSION, self.binding, &observed)?
+            } else {
+                ensure!(self.delivery.is_none(), "wake requires a fresh observation document");
+                let active = store.active_agent(DEFAULT_SESSION)?.context("session has no bound agent")?;
+                ensure!(provider_focus(&settings, &active.observation.adapter), "this adapter requires a fresh observation document for focus");
+                // The declared provider focus profile must independently verify the native
+                // identity and terminal. The binding is its expected identity, not proof of liveness.
+                store.verify_active_agent(DEFAULT_SESSION, self.binding, &active.observation)?
+            };
             let (purpose, action, name, arguments) = if let Some(delivery) = self.delivery {
                 let chat = store.verify_pending_wake(DEFAULT_SESSION, bound.id, &delivery)?;
                 (
@@ -87,12 +96,17 @@ impl HostRequest {
                 entry.value.purpose == purpose,
                 "profile does not authorize agent {action}"
             );
+            let timeout = if purpose == Purpose::Focus && provider_focus(&settings, &bound.observation.adapter) {
+                15_000
+            } else {
+                5_000
+            };
             Profile::resolve(
                 &name,
                 entry,
                 &bound.observation.target,
                 arguments,
-                5_000,
+                timeout,
                 &self.workspace.root,
                 &prepare_cancel,
             )
@@ -101,6 +115,14 @@ impl HostRequest {
         Effect::Run(profile).run(String::new(), &cancel).await?;
         Ok(())
     }
+}
+
+pub(crate) fn provider_focus(settings: &Settings, adapter: &str) -> bool {
+    settings
+        .adapters
+        .get(adapter)
+        .and_then(|entry| entry.value.lifecycle.as_ref())
+        .is_some_and(|lifecycle| lifecycle.focus_from_binding && lifecycle.focus_profile.is_some())
 }
 
 pub(crate) fn wake_profile(settings: &Settings, adapter: &str, chat: bool) -> Option<String> {
@@ -162,7 +184,7 @@ pub(crate) async fn notify_queued(
     };
     let result = if let Some(path) = binding.observation.target.fields.get("observation_file") {
         HostRequest {
-            observation: workspace.root.join(path),
+            observation: Some(workspace.root.join(path)),
             workspace: workspace.clone(),
             binding: recipient,
             delivery: Some(delivery),

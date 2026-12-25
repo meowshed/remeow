@@ -2,8 +2,8 @@
 id: SPC-0049
 artifact: spec
 status: live
-revised: 2026-12-22
-states: [REQ-0051]
+revised: 2026-12-25
+states: [REQ-0051, REQ-0092]
 ---
 
 # Local Antigravity CLI conversations
@@ -17,7 +17,7 @@ conversation identity. The native plugin was validated with 1.5.25.
 ## Boundary
 
 Keep the executable `examples/agents/remeow-agy` and
-`remeow-receiver.sh` together on your terminal PATH. Install the plugin
+`remeow-receiver.sh` and `remeow_terminal.py` together on your terminal PATH. Install the plugin
 with `agy plugin install /path/to/agy-plugin`. Load
 `examples/adapters/agy-config.star` and `agy.star` from a trusted ReMeow
 config. Set the helper path, terminal host and models configured in agy.
@@ -30,7 +30,10 @@ records a verified conversation and its single workspace. The launcher
 can return a conversation if the matching hook arrives while it waits.
 The conversation appears in discovery when the agent reports its identity.
 Run `remeow-agy --workspace "$PWD" open UUID` to resume a saved
-conversation. The hook rejects a substitute conversation ID.
+conversation. The hook rejects a substitute conversation ID. Leader `T`
+uses the [native Rex registry](SPC-0063-native-rex-focus.md) to focus the live
+terminal observed by the launch hook. The native conversation identity stays
+stable if its terminal is reopened.
 
 Use `/remeow` in the native agent session after binding it. The skill
 uses the scoped receiver prefix provided by the hook. The local CLI

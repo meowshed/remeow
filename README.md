@@ -98,7 +98,7 @@ Flash-style jumps, folds, pickers and pane controls.
 ## Bring your own agent
 
 ReMeow works with ordinary interactive agent sessions. The bundled presets
-cover OpenCode, Codex CLI, Pi, Copilot CLI and Antigravity CLI, with configurable
+cover OpenCode, Claude Code, Codex CLI, Pi, Copilot CLI and Antigravity CLI, with configurable
 local host and transport adapters. You can connect an existing session or
 launch one from the workspace picker.
 

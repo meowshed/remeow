@@ -25,6 +25,7 @@ const LOCK: &str = ".remeow-installation.lock";
 const MAX_FILE: u64 = 512 * 1024;
 const RECEIVER: &[u8] = include_bytes!("../../examples/agents/remeow-receiver.sh");
 const CODEX: &[u8] = include_bytes!("../../examples/agents/remeow-codex");
+const TERMINAL_REGISTRY: &[u8] = include_bytes!("../../examples/agents/remeow_terminal.py");
 const CODEX_HOOKS: &str = include_str!("../../examples/agents/codex-hooks.json");
 const OPENCODE: &[u8] = include_bytes!("../../examples/agents/remeow-opencode");
 const OPENCODE_PLUGIN: &[u8] = include_bytes!("../../examples/agents/opencode-plugin/index.js");
@@ -262,6 +263,7 @@ impl Setup {
             Preset::Codex => &[
                 "remeow/remeow-codex",
                 "remeow/remeow-receiver.sh",
+                "remeow/remeow_terminal.py",
                 "hooks.json",
             ],
             Preset::Opencode => &[
@@ -295,6 +297,7 @@ impl Setup {
                     event[0]["hooks"][0]["command"] = json!(format!("{shell_word} hook"));
                 }
                 assets.push(asset("remeow/remeow-codex", CODEX, true));
+                assets.push(asset("remeow/remeow_terminal.py", TERMINAL_REGISTRY, false));
                 assets.push(asset(
                     "hooks.json",
                     &serde_json::to_vec_pretty(&hooks)?,

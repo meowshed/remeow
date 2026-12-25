@@ -3,6 +3,9 @@
 
 #![cfg(unix)]
 
+#[path = "fixtures/rex_native.rs"]
+mod rex_native;
+
 use std::{
     fs,
     io::Write,
@@ -32,6 +35,9 @@ impl Fixture {
             checked(
                 Command::new("git")
                     .current_dir(&primary)
+                    .env("GIT_CONFIG_NOSYSTEM", "1")
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .args(["-c", "core.hooksPath=/dev/null"])
                     .args(args)
                     .output()
                     .unwrap(),
@@ -96,6 +102,7 @@ impl Fixture {
             .env("REMEOW_CODEX_BINARY", self.root.join("codex-fixture"))
             .env("REMEOW_BINARY", env!("CARGO_BIN_EXE_remeow"))
             .env("CODEX_HOME", self.root.join("codex-home"));
+        rex_native::configure(&mut command, &self.root);
         command
     }
 
@@ -314,4 +321,66 @@ fn codex_opens_and_binds_an_exact_interactive_thread() {
             "{state}"
         );
     }
+}
+
+#[test]
+fn codex_focus_rechecks_the_exact_rex_process_after_a_window_move() {
+    let fixture = Fixture::new();
+    rex_native::install(&fixture.root);
+    let observations = fixture.lifecycle(&fixture.primary, &["launch", "codex"]);
+    let observed = &observations[0];
+    let id = observed["instance"].as_str().unwrap();
+    respond_with(
+        &mut fixture.cli(&fixture.primary, &["agent", "connect", "-", "--json"]),
+        observed,
+    );
+    let delivery = fixture.queue(&fixture.primary, "Focus fixture");
+    checked(
+        fixture
+            .receiver(&fixture.primary, &["focus", id])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(rex_native::focused(&fixture.root).len(), 1);
+    rex_native::update(&fixture.root, |data| {
+        data["session"] = json!("session:12345678-1234-4234-8234-123456789abd");
+        data["window"] = json!("window:12345678-1234-4234-8234-123456789abd");
+    });
+    checked(
+        fixture
+            .receiver(&fixture.primary, &["focus", id])
+            .output()
+            .unwrap(),
+    );
+    let focus = rex_native::focused(&fixture.root);
+    assert_eq!(focus.len(), 2);
+    assert_eq!(focus[1][3], "session:12345678-1234-4234-8234-123456789abd");
+    assert_eq!(focus[1][6], rex_native::BLOCK);
+    rex_native::update(&fixture.root, |data| {
+        data["instance"] = json!("12345678-1234-4234-8234-123456789abe")
+    });
+    assert!(
+        !fixture
+            .receiver(&fixture.primary, &["focus", id])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    rex_native::update(&fixture.root, |data| {
+        data["instance"] = json!("12345678-1234-4234-8234-123456789abc");
+        data["stale"] = json!(true);
+    });
+    assert!(
+        !fixture
+            .receiver(&fixture.primary, &["focus", id])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(rex_native::focused(&fixture.root).len(), 2);
+    let queue = response(&mut fixture.receiver(&fixture.primary, &["receive", id, "list"]));
+    assert_eq!(queue["queue"][0]["packet_id"], delivery);
+    assert_eq!(queue["queue"][0]["acknowledged"], false);
 }
