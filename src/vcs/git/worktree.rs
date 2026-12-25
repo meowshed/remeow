@@ -121,6 +121,20 @@ mod platform {
             Ok((parent, name))
         }
 
+        #[cfg(any(target_os = "macos", all(test, unix)))]
+        pub(crate) fn fingerprint(&self, path: &Path) -> io::Result<Option<Stamp>> {
+            let (parent, name) = match self.parent(path) {
+                Ok(pair) => pair,
+                Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            match statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(metadata) => Ok(Some(stamp(&metadata))),
+                Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => Ok(None),
+                Err(error) => Err(error.into()),
+            }
+        }
+
         pub(crate) fn snapshot_entry(
             &self,
             path: &Path,

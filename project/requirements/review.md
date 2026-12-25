@@ -54,7 +54,7 @@ Verification and scope are specified in [#12](https://github.com/meowshed/remeow
 - revised: 2026-12-21
 - verification: behavioural
 - imposed: Product brief and owner follow-up
-- tests: [src/app/watch.rs, src/ui/review.rs, tests/pty.rs]
+- tests: [src/app/watch.rs, src/app/watch/reconcile.rs, src/ui/review.rs, tests/pty.rs]
 
 Remeow MUST indicate invalidated worktree data before presenting a refreshed view.
 

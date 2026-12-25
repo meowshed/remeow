@@ -143,7 +143,9 @@ impl Shared {
     async fn watch(&self, key: WorkspaceKey) -> Result<Arc<watch::Feed>> {
         let mut watches = self.watches.lock().await;
         watches.retain(|_, feed| feed.strong_count() > 0);
-        if let Some(feed) = watches.get(&key).and_then(Weak::upgrade) {
+        if let Some(feed) = watches.get(&key).and_then(Weak::upgrade)
+            && feed.reusable()
+        {
             return Ok(feed);
         }
         let workspace = key.clone();
@@ -424,6 +426,11 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>, token: String) -
                     };
                     let mut events = feed.subscribe();
                     wire::write(&mut stream, &Response::Ready).await?;
+                    // A native invalidation can precede this connection's subscription.
+                    // The new client must still know it needs to reattach on refresh.
+                    if !feed.reusable() {
+                        wire::write(&mut stream, &watch::Signal::Unknown { restart: true }).await?;
+                    }
                     let (mut reader, mut writer) = stream.split();
                     let mut sentinel = [0; 1];
                     loop {
@@ -490,6 +497,46 @@ pub(crate) fn watch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shared_watch_replaces_invalidated_topology_for_new_subscribers() {
+        let area = tempfile::tempdir().unwrap();
+        let root = area.path().join("worktree");
+        fs::create_dir(&root).unwrap();
+        let workspace = discover_workspace_with(&root, Some(&root), BackendChoice::Auto).unwrap();
+        let key = WorkspaceKey::new(&workspace).unwrap();
+        let shared = Shared::new(true);
+        let original = shared.watch(key.clone()).await.unwrap();
+        let mut events = original.subscribe();
+        let new_tree = workspace.root.join("new-tree");
+        fs::create_dir(&new_tree).unwrap();
+        tokio::time::timeout(HANDSHAKE, async {
+            while original.reusable() {
+                events.recv().await.unwrap();
+            }
+        })
+        .await
+        .expect("new top-level directory invalidates the watch inventory");
+
+        // The original feed is still held by another reviewer. A refresh must
+        // install a new native watch rather than reuse that obsolete inventory.
+        let replacement = shared.watch(key.clone()).await.unwrap();
+        assert!(!Arc::ptr_eq(&original, &replacement));
+        let mut events = replacement.subscribe();
+        let nested = Path::new("new-tree/nested.txt");
+        fs::write(workspace.root.join(nested), "changed").unwrap();
+        tokio::time::timeout(HANDSHAKE, async {
+            loop {
+                if let watch::Signal::Paths(paths) = events.recv().await.unwrap()
+                    && paths.iter().any(|path| path == nested)
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("replacement watches the new subtree");
+    }
 
     #[test]
     fn shared_workspace_key_requires_exact_identity() {

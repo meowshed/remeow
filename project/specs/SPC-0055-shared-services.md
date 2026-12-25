@@ -2,7 +2,7 @@
 id: SPC-0055
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0061]
 ---
 
@@ -37,11 +37,17 @@ connections alongside the 64 distinct active language servers.
 ## Workspace observations
 
 Native filesystem watches are shared by canonical worktree root, backend
-and backend identity. Each connection receives classified workspace events.
+and backend identity. The shared feed also owns the macOS metadata
+reconciliation worker when available. Each connection receives classified
+workspace events.
 Each TUI maintains its own observed sequence, dirty paths and refresh
 boundary, so one client's successful scan does not clear another client's
 pending changes. A disconnected or lagging subscription marks observations
-unknown and the next refresh reconnects. Script-defined VCS providers
+unknown and the next refresh reconnects. A native watch invalidated by
+lost events or a changed directory inventory is replaced when a client
+refreshes, even if another reviewer still holds the old subscription.
+A new connection observes an invalidation that occurred before subscription.
+Script-defined VCS providers
 continue to use a process-local watcher.
 
 ## Language servers
