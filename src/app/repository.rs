@@ -380,7 +380,10 @@ impl RepositoryScan {
                 .map_err(io::Error::other)?;
             previous_handoff = store
                 .previous_iteration(DEFAULT_SESSION)
-                .map_err(io::Error::other)?;
+                .map_err(io::Error::other)?
+                // A review counts from the moment it was sent. The agent may
+                // not have confirmed it yet.
+                .max(latest_delivery.as_ref().map(|sent| sent.snapshot_id));
             for snapshot in store
                 .checkpoint_snapshots(DEFAULT_SESSION)
                 .map_err(io::Error::other)?

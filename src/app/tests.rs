@@ -810,15 +810,18 @@ fn checkpoint_picker_selects_the_requested_comparison_and_bounds_manual_names() 
 
     let mut app = review_app();
     assert_eq!(
-        &app.comparison_options()[..2],
-        &[
-            (
-                "Git base HEAD".into(),
-                Some(super::checkpoints::ComparisonAction::Repository(
-                    RepositoryRequest::Git
-                ))
-            ),
-            ("Previous handoff · none".into(), None),
+        app.comparison_options()
+            .iter()
+            .take(2)
+            .map(|option| (
+                option.label.as_str(),
+                option.current,
+                option.action.is_some()
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("Last commit", true, true),
+            ("My last review", false, false)
         ]
     );
     let view = app.repository.as_mut().unwrap();

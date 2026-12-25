@@ -84,6 +84,9 @@ impl App {
         if let Some(update) = self.dashboard_text(key) {
             return update;
         }
+        if let Some(update) = self.comparison_key(key) {
+            return update;
+        }
         if let Some(update) = self.worktree_picker_text(key) {
             return update;
         }

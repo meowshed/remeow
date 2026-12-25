@@ -28,16 +28,6 @@ pub(crate) enum Kind {
     MergeBase,
 }
 
-impl Kind {
-    pub(crate) fn command(self) -> Command {
-        match self {
-            Self::Commit => Command::HistoryCommit,
-            Self::Range => Command::HistoryRange,
-            Self::MergeBase => Command::HistoryMergeBase,
-        }
-    }
-}
-
 #[derive(Debug, Eq, PartialEq)]
 pub struct Dialog {
     pub(crate) kind: Kind,

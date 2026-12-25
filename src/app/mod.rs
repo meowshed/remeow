@@ -110,6 +110,8 @@ pub enum Modal {
     Activity(activity::Dialog),
     ReviewInfo {
         offset: usize,
+        /// The paths and IDs are shown.
+        open: bool,
     },
     Worktrees(worktree_navigation::Picker),
     WorkspaceSession(workspace_sessions::Dialog),

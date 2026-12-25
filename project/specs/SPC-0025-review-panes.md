@@ -76,7 +76,7 @@ the external editor destination.
 - `Ctrl-w h/j/k/l` or `Ctrl-h/j/k/l` focus the visible sidebar, drawer,
   main pane and Context pane. `Ctrl-w z` zooms the focused pane.
   `q` or Esc returns from a focused auxiliary pane.
-- `:review_info` shows the exact workspace path, backend,
+- `:review_info` with its section **Paths and IDs** shows the exact workspace path, backend,
   baseline revision or checkpoint, and current working-copy revision. The
   detail wraps at the terminal width and scrolls with `j/k`. The comparison
   in the title of the pane is also a pointer target for these details.

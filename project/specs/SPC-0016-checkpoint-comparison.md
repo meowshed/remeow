@@ -41,10 +41,17 @@ endpoint. Git's index and branch history have no role in the inventory.
 
 ## Behaviour
 
-- `:compare` switches between Git and the last queued handoff. With a saved
-  manual checkpoint and no handoff, it uses the most recent checkpoint.
-  Leader `d` or `:compare_against` opens the picker. Choose Git or a specific
-  retained snapshot. A handoff receipt also opens that iteration's snapshot.
+- `:compare` switches between Git and the last review. With a saved
+  manual checkpoint and no review, it uses the most recent checkpoint.
+  Leader `d` or `:compare_against` opens **Compare with**: the last commit, my
+  last review, every retained checkpoint, a commit, two revisions or the place
+  where a branch began. The row that is in use says "now". `n` creates a
+  checkpoint. A sent review also opens its checkpoint.
+- My last review is the one that was sent last, whether the agent confirmed it
+  or not.
+- `:review_info` opens **Comparison**: what is compared, the worktree and how
+  much is reviewed. `i` opens the paths and IDs, and Enter leads to **Compare
+  with**.
 - `:checkpoint [NAME]` captures a manual checkpoint. The CLI
   accepts `state capture --name NAME`, `state diff ID` and `state scope ID`.
   The scope command lists the configured paths and sampled entry exclusions.
