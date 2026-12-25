@@ -12,36 +12,14 @@ use crate::{
     vcs::display_path,
 };
 
-pub(super) fn lines(
-    app: &App,
-    width: u16,
-    height: usize,
-    area: ratatui::layout::Rect,
-    hits: &mut HitMap,
-) -> Vec<Line<'static>> {
+/// The open file with its section, and whether it is part of the review.
+pub(super) fn title(app: &App, width: u16) -> (String, String) {
     let source = &app.explore;
     let Some(document) = &source.document else {
-        let mut lines = vec![
-            Line::from(display_path(&app.workspace)),
-            Line::from("Explore · read-only"),
-            Line::from(format!(
-                "{} or :open PATH opens a file",
-                app.key_hint(crate::config::Command::FindFiles)
-            )),
-        ];
-        for (offset, (action, label)) in app
-            .starter_actions()
-            .into_iter()
-            .take(height.saturating_sub(lines.len()))
-            .enumerate()
-        {
-            hits.insert(
-                ratatui::layout::Rect::new(area.x, area.y + 3 + offset as u16, width, 1),
-                Hit::Action(action),
-            );
-            lines.push(Line::raw(label));
-        }
-        return lines;
+        return (
+            super::suffix(&display_path(&app.workspace), width),
+            String::new(),
+        );
     };
     let text = document.line(source.line);
     let indent = text.len() - text.trim_start_matches([' ', '\t']).len();
@@ -59,15 +37,55 @@ pub(super) fn lines(
         .map_or_else(String::new, |label| {
             format!(" · {}", crate::vcs::display_text(label))
         });
-    let mut lines = vec![
-        Line::from(super::icons::Icons::new(app).path(&document.path)),
-        Line::from(format!(
-            "Explore · read-only · line {}/{}{scope}",
-            source.line + 1,
-            document.len()
-        )),
-    ];
-    let rows = height.saturating_sub(2);
+    let changed = app.repository.as_ref().is_some_and(|view| {
+        view.review
+            .files
+            .iter()
+            .any(|file| file.path == document.path)
+    });
+    let state = if changed { "changed" } else { "not changed" };
+    let path = super::icons::Icons::new(app).path(&document.path);
+    let cells = |text: &str| u16::try_from(Line::raw(text).width()).unwrap_or(u16::MAX);
+    let free = width.saturating_sub(cells(state) + 2);
+    let title = format!("{path}{scope}");
+    if cells(&title) <= free {
+        (title, state.into())
+    } else if cells(&path) <= free {
+        (path, state.into())
+    } else {
+        (super::suffix(&path, width), String::new())
+    }
+}
+
+pub(super) fn lines(
+    app: &App,
+    width: u16,
+    height: usize,
+    area: ratatui::layout::Rect,
+    hits: &mut HitMap,
+) -> Vec<Line<'static>> {
+    let source = &app.explore;
+    let Some(document) = &source.document else {
+        let mut lines = vec![Line::from(format!(
+            "{} or :open PATH opens a file",
+            app.key_hint(crate::config::Command::FindFiles)
+        ))];
+        for (offset, (action, label)) in app
+            .starter_actions()
+            .into_iter()
+            .take(height.saturating_sub(lines.len()))
+            .enumerate()
+        {
+            hits.insert(
+                ratatui::layout::Rect::new(area.x, area.y + 1 + offset as u16, width, 1),
+                Hit::Action(action),
+            );
+            lines.push(Line::raw(label));
+        }
+        return lines;
+    };
+    let mut lines = Vec::new();
+    let rows = height;
     let range = source.selection_range();
     let number_width = document.len().to_string().len();
     let code_width = width.saturating_sub(number_width as u16 + 4);
@@ -102,7 +120,7 @@ pub(super) fn lines(
         );
         let code_start = area.x + number_width as u16 + 4;
         hits.insert(
-            ratatui::layout::Rect::new(code_start, area.y + 2 + row_index as u16, code_width, 1),
+            ratatui::layout::Rect::new(code_start, area.y + row_index as u16, code_width, 1),
             Hit::Source {
                 row: crate::app::caret::SourceRow::Explore(index),
                 side: None,

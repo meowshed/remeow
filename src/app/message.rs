@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The message line and the action bar below the panes.
+//! The top line, and the message line and action bar below the panes.
 
 use super::{App, Mode, Pane, Update, activity::Source, explore::MajorMode, watch};
 use crate::{
     config::{self, Command, invocation::Invocation},
     store::DirectiveStatus,
-    vcs::display_text,
+    vcs::{display_path, display_text},
 };
 
 /// One message with at most one button, which `!` presses.
@@ -235,6 +235,57 @@ impl App {
         }
         self.key_notice = Some("This message has no button.".into());
         Update::Redraw
+    }
+
+    /// The project and, when it says more, the branch or folder of this worktree.
+    pub(crate) fn place(&self) -> (String, Option<String>) {
+        let name = |path: &std::path::Path| {
+            path.file_name().map_or_else(
+                || display_path(path),
+                |name| display_path(std::path::Path::new(name)),
+            )
+        };
+        let Some(view) = &self.repository else {
+            return (name(&self.workspace), None);
+        };
+        // The main worktree is listed first and names the project.
+        let project = view
+            .worktrees
+            .first()
+            .map_or_else(|| name(&self.workspace), |entry| name(&entry.root));
+        let current = view
+            .worktrees
+            .iter()
+            .find(|entry| entry.root == view.comparison.workspace.root);
+        let worktree = current
+            .and_then(|entry| entry.branch.as_deref())
+            .map(|branch| display_text(branch.strip_prefix("refs/heads/").unwrap_or(branch)))
+            .or_else(|| Some(name(&view.comparison.workspace.root)))
+            .filter(|worktree| *worktree != project);
+        (project, worktree)
+    }
+
+    pub(crate) fn view_name(&self) -> String {
+        if self.explore.mode == MajorMode::Explore {
+            return "Whole files".into();
+        }
+        let mut name = String::from("Review");
+        if self.review.paired() {
+            name.push_str(", side by side");
+        } else if self.paired_requested {
+            name.push_str(", one column");
+        }
+        if self.review.single_file() {
+            name.push_str(", one file");
+        }
+        name
+    }
+
+    pub(crate) fn file_progress(&self) -> Option<String> {
+        self.repository.as_ref()?;
+        let progress = self.review.progress();
+        (progress.files > 0)
+            .then(|| format!("{} of {} files", progress.reviewed_files, progress.files))
     }
 
     /// Comments that the next review would send.

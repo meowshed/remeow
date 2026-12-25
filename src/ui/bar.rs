@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Draw the message line and the action bar below the panes.
+//! Draw the top line, and the message line and action bar below the panes.
 
 use ratatui::{
     Frame,
@@ -41,6 +41,7 @@ fn prefix(text: &str, width: u16) -> String {
 }
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App, layout: &PaneLayout, hits: &mut HitMap) {
+    draw_top(frame, app, layout.top, hits);
     draw_message(frame, app, layout.message, hits);
     draw_actions(frame, app, layout.actions, hits);
 }
@@ -77,13 +78,36 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap)
             left += reserved;
         }
     }
-    // Where the user is and the agent take only the space that is left.
+    // Where the user is takes only the space that is left.
     let state = format!(
         "{}  {}",
         app.interaction_mode_label(),
         app.reading_focus_label()
     );
-    let mut parts = vec![(state, None)];
+    let width = cells(&state);
+    if width <= area.right().saturating_sub(left) {
+        frame.render_widget(
+            Paragraph::new(state).style(color(ThemeRole::BarText)),
+            Rect::new(area.right() - width, area.y, width, 1),
+        );
+    }
+}
+
+/// The place on the left, then progress, the agent and its threads.
+fn draw_top(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap) {
+    let style = Style::new().fg(app
+        .settings
+        .theme
+        .color(ThemeRole::BarText)
+        .resolve(app.truecolor));
+    let (project, worktree) = app.place();
+    let view = app.view_name();
+    let place = worktree.as_ref().unwrap_or(&project).clone();
+    let full = worktree.as_ref().map_or_else(
+        || format!("{project} · {view}"),
+        |name| format!("{project} · {name} · {view}"),
+    );
+    let mut agent = Vec::new();
     if app.repository.is_some() {
         let icons = icons::Icons::new(app);
         if let Some(binding) = app.current_agent() {
@@ -94,40 +118,63 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap)
             } else {
                 format!("[{name} · {}{state}]", icons.activity(&state))
             };
-            parts.push((label, Some(Command::AgentStatus)));
-            parts.push((
-                format!("[{}Threads]", icons.prefix("󰍩 ")),
-                Some(Command::Threads),
-            ));
+            agent.push((label, Command::AgentStatus));
+            agent.push((format!("[{}Threads]", icons.prefix("󰍩 ")), Command::Threads));
         } else {
-            parts.push((
+            agent.push((
                 format!("[{}Connect agent]", icons.prefix("󰚩 ")),
-                Some(Command::AgentConnect),
+                Command::AgentConnect,
             ));
         }
     }
-    let mut free = area.right().saturating_sub(left);
-    let fitting = parts
-        .iter()
-        .take_while(|(text, _)| {
-            let width = cells(text) + 1;
-            let fits = width <= free + 1;
-            free = free.saturating_sub(width);
-            fits
-        })
-        .count();
-    let mut right = area.right();
-    for (text, command) in parts[..fitting].iter().rev() {
+    let mut all = Vec::new();
+    if let Some(progress) = app.file_progress() {
+        all.push((progress, Command::Activity));
+    }
+    all.extend(agent.iter().cloned());
+    let first = agent[..agent.len().min(1)].to_vec();
+    let short = format!("{place} · {view}");
+    let total = |parts: &[(String, Command)]| -> u16 {
+        parts.iter().map(|(text, _)| cells(text) + 2).sum()
+    };
+    // What goes first when space is short: project, progress, threads, view.
+    let (left, right) = [
+        (&full, &all),
+        (&short, &all),
+        (&short, &agent),
+        (&short, &first),
+        (&place, &agent),
+        (&place, &first),
+    ]
+    .into_iter()
+    .find(|(left, right)| cells(left) + total(right) <= area.width)
+    .map_or_else(
+        || {
+            // A long name gives way to the agent while enough of it stays.
+            let agent = total(&first);
+            if agent + 12 <= area.width {
+                (prefix(&place, area.width - agent), first.clone())
+            } else {
+                (prefix(&place, area.width), Vec::new())
+            }
+        },
+        |(left, right)| (left.clone(), right.clone()),
+    );
+    let rect = Rect::new(area.x, area.y, cells(&left), 1);
+    frame.render_widget(
+        Paragraph::new(left).style(style.add_modifier(Modifier::BOLD)),
+        rect,
+    );
+    if app.command_available(Command::Worktrees) {
+        hits.insert(rect, Hit::Action(Invocation::plain(Command::Worktrees)));
+    }
+    let mut end = area.right();
+    for (text, command) in right.iter().rev() {
         let width = cells(text);
-        let rect = Rect::new(right.saturating_sub(width).max(area.x), area.y, width, 1);
-        frame.render_widget(
-            Paragraph::new(text.as_str()).style(color(ThemeRole::BarText)),
-            rect,
-        );
-        if let Some(command) = command {
-            hits.insert(rect, Hit::Action(Invocation::plain(*command)));
-        }
-        right = rect.x.saturating_sub(1);
+        let rect = Rect::new(end - width, area.y, width, 1);
+        frame.render_widget(Paragraph::new(text.as_str()).style(style), rect);
+        hits.insert(rect, Hit::Action(Invocation::plain(*command)));
+        end = rect.x.saturating_sub(2);
     }
 }
 

@@ -79,13 +79,13 @@ the external editor destination.
 - `:review_info` shows the exact workspace path, backend,
   baseline revision or checkpoint, and current working-copy revision. The
   detail wraps at the terminal width and scrolls with `j/k`. The comparison
-  header is also a pointer target for these details.
+  in the title of the pane is also a pointer target for these details.
 
 ## Failure paths
 
 Side-by-side requires at least 72 cells in the main content area.
-If a resize or an auxiliary pane reduces that space, the header shows
-`Unified (narrow)`. ReMeow remembers the requested projection and
+If a resize or an auxiliary pane reduces that space, the top line shows
+`Review, one column`. ReMeow remembers the requested projection and
 restores it when enough space returns. The shared pane layout reserves at least 32 cells for the main pane when
 side panels fit beside it. Side splits require 80 columns, and the drawer
 split requires 14 rows. At smaller sizes a requested auxiliary pane remains
@@ -99,7 +99,7 @@ its draft. Rendering, viewport heights and pointer targets use the same
 pane geometry.
 
 Paths that cannot fit are abbreviated from the left. Compact comparison
-headers prioritize the short revision or checkpoint identity; the full
+titles prioritize the short revision or checkpoint identity; the full
 endpoint and workspace remain available in comparison details. Pickers
 reserve space for actions, conversation views prioritize reading and reply,
 and the handoff recipient and packet scroll while the confirmation remains

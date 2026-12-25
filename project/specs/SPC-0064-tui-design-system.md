@@ -55,6 +55,18 @@ no key at all. Every action is in All actions. Keys of windows that are not
 redesigned yet are in the `WINDOWS` list, which only shrinks. `:` stays in the
 classic set while these windows name commands instead of keys.
 
+## Top line
+
+The first line shows the project, the branch or folder of the worktree, and the
+view: **Review** or **Whole files**. The view adds `side by side`, `one column`
+when side by side does not fit, and `one file`. On the right are the accepted
+files, the agent and **Threads**. Each part is a button. When space is short,
+the project goes first, then the progress, **Threads**, the view and the agent.
+
+The title of the code pane shows the file with its section on the left. On the
+right it shows what the review compares, or whether the open file is part of the
+review. The code starts directly below it.
+
 ## Message line
 
 One line below the panes shows one message with at most one button. `!` presses
@@ -74,8 +86,7 @@ Items 4 and 5 come before a result when they are newer than it. Otherwise they
 return when the result is cleared. Changed files join a result without a button,
 because an agent at work changes files all the time. Work in progress ends with `…` and keeps its message.
 Leader `m` lists earlier messages. A message that does not fit loses its end,
-not its button. The mode, the focused pane, the agent and **Threads** use the
-space that is left.
+not its button. The mode and the focused pane use the space that is left.
 
 ## Action bar
 

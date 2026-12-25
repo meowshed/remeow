@@ -37,7 +37,7 @@ use the inspected syntax snapshot.
 
 ## Read and navigate the workspace
 
-1. Use `Space x` to toggle Explore and Review. `Space f` searches file names
+1. Use `Space x` to toggle Whole files and Review. `Space f` searches file names
    with fresh workspace paths and basename-first fuzzy ranking. Ctrl-r refreshes
    the catalog while the file picker is open.
    `Space /` starts live grep; `Space s` searches workspace symbols when the

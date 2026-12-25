@@ -413,11 +413,11 @@ fn theme_uses_ansi_fallback_and_truecolor_when_requested() {
     let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
     app.configure(settings.clone(), false);
     terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
-    assert_eq!(terminal.backend().buffer()[(0, 0)].fg, Color::Magenta);
+    assert_eq!(terminal.backend().buffer()[(0, 1)].fg, Color::Magenta);
     app.configure(settings, true);
     terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
     assert_eq!(
-        terminal.backend().buffer()[(0, 0)].fg,
+        terminal.backend().buffer()[(0, 1)].fg,
         Color::Rgb(170, 187, 204)
     );
 }
@@ -477,7 +477,7 @@ fn theme_presets_and_explicit_monochrome_preserve_focus_and_ascii_options() {
             true,
         );
         terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
-        assert_eq!(terminal.backend().buffer()[(0, 0)].fg, expected);
+        assert_eq!(terminal.backend().buffer()[(0, 1)].fg, expected);
     }
     let mut theme = remeow::config::Theme::default();
     assert!(!theme.colors_enabled(true, false));
@@ -524,8 +524,8 @@ fn border_presets_and_custom_glyphs_apply_only_to_dialogs() {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
             let buffer = terminal.backend().buffer();
-            assert_eq!(buffer[(0, 0)].symbol(), "M");
-            assert_eq!(buffer[(0, 0)].fg, Color::Cyan);
+            assert_eq!(buffer[(0, 1)].symbol(), "w");
+            assert_eq!(buffer[(0, 1)].fg, Color::Cyan);
             let expected = workbench
                 .entry((width, height))
                 .or_insert_with(|| buffer.clone());
