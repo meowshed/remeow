@@ -115,12 +115,12 @@ def documents(binary):
         name = "remeow" + (" " + " ".join(path) if path else "")
         cli.extend([f"## `{name}`", "", "```text", text, "```", ""])
     result["cli.md"] = "\n".join(cli)
-    mapping = ["# Default key reference", "", f"Generated from ReMeow {version} with built-in settings. `config show` reports the effective keymap for your workspace. `?` displays available actions in the current mode and pane.", "", "The default Leader is Space. Choose a set with `keymap(keys = \"vim\")` or `--keys vim`. The classic set is the default.", ""]
+    mapping = ["# Default key reference", "", f"Generated from ReMeow {version} with built-in settings. `config show` reports the effective keymap for your workspace. `?` displays available actions in the current mode and pane.", "", "The default Leader is Space. The Vim set is the default. Choose the other one with `keymap(keys = \"classic\")` or `--keys classic`. Alt is Option on macOS.", ""]
     shared = keymaps["classic"].items() & keymaps["vim"].items()
     for title, bindings in (
         ("Both sets", shared),
-        ("Classic set", keymaps["classic"].items() - shared),
         ("Vim set", keymaps["vim"].items() - shared),
+        ("Classic set", keymaps["classic"].items() - shared),
     ):
         mapping.extend([f"## {title}", "", "```text"])
         mapping.extend(f"{key:<24} {command}" for key, command in sorted(bindings))

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde::Deserialize;
 
@@ -58,9 +58,12 @@ pub enum Command {
     SelectRight,
     SelectUp,
     SelectDown,
+    SelectStart,
+    SelectEnd,
     SelectAll,
     Menu,
     LineMenu,
+    UseKeys,
     MessageAction,
     MenuRow,
     FocusNext,
@@ -447,11 +450,26 @@ impl Command {
         (Self::SelectUp, "select_up", "Extend selection up"),
         (Self::SelectDown, "select_down", "Extend selection down"),
         (
+            Self::SelectStart,
+            "select_start",
+            "Extend selection to line start",
+        ),
+        (
+            Self::SelectEnd,
+            "select_end",
+            "Extend selection to line end",
+        ),
+        (
             Self::SelectAll,
             "select_all",
             "Select everything in the pane",
         ),
         (Self::Menu, "menu", "Open the menu"),
+        (
+            Self::UseKeys,
+            "use_keys",
+            "Use and remember classic or vim keys",
+        ),
         (Self::LineMenu, "line_menu", "Show actions for this line"),
         (
             Self::MessageAction,
@@ -1381,11 +1399,37 @@ impl Command {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeySet {
-    /// Arrows, Shift to select and the usual Ctrl shortcuts.
-    #[default]
+    /// The usual Ctrl and function keys. Letters only act, they never move.
     Classic,
     /// Motions, text objects and other keys known from Vim.
+    #[default]
     Vim,
+}
+
+impl KeySet {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Vim => "vim",
+        }
+    }
+
+    /// The answer to the question of the first start. It applies until the
+    /// configuration or the command line selects a set.
+    pub fn remembered() -> Option<Self> {
+        let path = crate::store::key_choice_path(false).ok()?;
+        std::fs::read_to_string(path).ok()?.trim().parse().ok()
+    }
+
+    pub(crate) fn remember(self) -> Result<()> {
+        use std::io::Write as _;
+        let path = crate::store::key_choice_path(true)?;
+        let directory = path.parent().context("state directory")?;
+        let mut file = tempfile::NamedTempFile::new_in(directory)?;
+        writeln!(file, "{}", self.name())?;
+        file.persist(path)?;
+        Ok(())
+    }
 }
 
 impl std::str::FromStr for KeySet {
@@ -1416,6 +1460,23 @@ const COMMON: &[(&str, Command)] = &[
     ("End", Command::CaretEnd),
     ("PageUp", Command::CaretPageUp),
     ("PageDown", Command::CaretPageDown),
+    ("Ctrl-Home", Command::ReviewFirst),
+    ("Ctrl-End", Command::ReviewLast),
+    ("Shift-Left", Command::SelectLeft),
+    ("Shift-Right", Command::SelectRight),
+    ("Shift-Up", Command::SelectUp),
+    ("Shift-Down", Command::SelectDown),
+    ("Shift-Home", Command::SelectStart),
+    ("Shift-End", Command::SelectEnd),
+    // Words: Ctrl with arrows on Linux and Windows, Option with arrows on
+    // macOS, which some terminals send as Alt-b and Alt-f. All of them work
+    // everywhere, because over SSH the keyboard belongs to another system.
+    ("Ctrl-Left", Command::CaretWordPrevious),
+    ("Ctrl-Right", Command::CaretWordNext),
+    ("Alt-Left", Command::CaretWordPrevious),
+    ("Alt-Right", Command::CaretWordNext),
+    ("Alt-b", Command::CaretWordPrevious),
+    ("Alt-f", Command::CaretWordNext),
     ("Tab", Command::FocusNext),
     ("Shift-Tab", Command::FocusPrevious),
     ("c", Command::Directive),
@@ -1480,6 +1541,7 @@ pub(crate) const MENU: &[MenuEntry] = &[
     entry("Look at", "p", Command::Basket, "Pinned…"),
     entry("Look at", "i", Command::RiskSummary, "Findings…"),
     entry("Look at", "h", Command::Handoffs, "Sent reviews…"),
+    entry("Look at", "o", Command::MouseToggle, "Mouse on or off"),
     entry("Look at", "m", Command::Activity, "Messages…"),
     entry("Agent and app", "g", Command::AgentStatus, "Agent…"),
     entry("Agent and app", ",", Command::Themes, "Color scheme…"),
@@ -1488,16 +1550,17 @@ pub(crate) const MENU: &[MenuEntry] = &[
 ];
 
 const CLASSIC: &[(&str, Command)] = &[
-    ("Shift-Left", Command::SelectLeft),
-    ("Shift-Right", Command::SelectRight),
-    ("Shift-Up", Command::SelectUp),
-    ("Shift-Down", Command::SelectDown),
     ("Ctrl-a", Command::SelectAll),
-    ("Ctrl-Left", Command::CaretWordPrevious),
-    ("Ctrl-Right", Command::CaretWordNext),
     ("Ctrl-z", Command::UndoReject),
     ("Ctrl-f", Command::SourceSearch),
     ("F3", Command::SearchNext),
+    ("Shift-F3", Command::SearchPrevious),
+    ("Ctrl-g", Command::SearchNext),
+    ("F7", Command::ReviewNextHunk),
+    ("Shift-F7", Command::ReviewPreviousHunk),
+    ("Alt-Down", Command::ReviewNextHunk),
+    ("Alt-Up", Command::ReviewPreviousHunk),
+    ("Backspace", Command::JumpBack),
     ("F5", Command::Refresh),
     ("Ctrl-q", Command::Quit),
 ];
@@ -1543,6 +1606,8 @@ const VIM: &[(&str, Command)] = &[
     ("v", Command::VisualCharacter),
     ("V", Command::Visual),
     ("Ctrl-v", Command::VisualBlock),
+    // Terminals on Windows paste with Ctrl-v.
+    ("Ctrl-q", Command::VisualBlock),
     ("o", Command::VisualSwap),
     ("y", Command::VisualYank),
     ("y y", Command::CopyLine),
@@ -1658,6 +1723,9 @@ pub(super) struct KeymapPatch {
     pub context_hints: Option<bool>,
     pub chord_timeout_ms: Option<u16>,
     pub bindings: BTreeMap<String, Option<String>>,
+    /// Bindings that only apply to one key set.
+    pub classic: BTreeMap<String, Option<String>>,
+    pub vim: BTreeMap<String, Option<String>>,
     #[serde(skip)]
     pub location: Option<String>,
 }
@@ -1679,8 +1747,19 @@ impl KeymapPatch {
                 "chord_timeout_ms must be between 1 and 5000"
             );
         }
+        for bindings in [&self.bindings, &self.classic, &self.vim] {
+            self.validate_bindings(bindings, leader)?;
+        }
+        Ok(())
+    }
+
+    fn validate_bindings(
+        &self,
+        bindings: &BTreeMap<String, Option<String>>,
+        leader: Stroke,
+    ) -> Result<()> {
         let mut seen: Vec<(&str, Vec<Stroke>)> = Vec::new();
-        for (binding, command) in &self.bindings {
+        for (binding, command) in bindings {
             let chord = parse_chord(binding, leader)?;
             ensure!(
                 !chord.iter().any(|key| key.reserved()),
@@ -1984,8 +2063,8 @@ fn parse_stroke(label: &str) -> Result<Stroke> {
             matches!(
                 name,
                 "Tab" | "Up" | "Down" | "Left" | "Right" | "Home" | "End" | "PageUp" | "PageDown"
-            ),
-            "Shift is only supported with Tab, arrows, Home, End and Page keys"
+            ) || name.len() > 1 && name.starts_with('F'),
+            "Shift is only supported with Tab, arrows, Home, End, Page and function keys"
         );
         if name == "Tab" {
             return Ok(Stroke {

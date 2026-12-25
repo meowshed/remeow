@@ -348,7 +348,6 @@ fn command_completion_keeps_cursor_suffix_quoting_unicode_and_fresh_context() {
 #[test]
 fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
     let mut app = review_app();
-    assert_eq!(named(&mut app, "mouse_toggle"), Update::MouseCapture(true));
     render(&mut app);
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 1, 3);
     assert!(app.review.folded(app.review.cursor()));
@@ -410,7 +409,6 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
 #[test]
 fn named_and_pointer_worktree_actions_use_the_same_availability() {
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     assert_eq!(named(&mut app, "worktree 3"), Update::Redraw);
     assert!(prompt(&app).error.is_some());
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
@@ -426,7 +424,6 @@ fn named_and_pointer_worktree_actions_use_the_same_availability() {
 #[test]
 fn workspace_tree_groups_toggle_through_pointer_actions_at_compact_width() {
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     named(&mut app, "workspace_tree");
     assert!(render(&mut app).contains("* demo"));
     click_dialog_row(&mut app, "− demo");
@@ -440,7 +437,6 @@ fn workspace_tree_groups_toggle_through_pointer_actions_at_compact_width() {
 fn worktree_search_keeps_the_original_number_for_pointer_actions() {
     let mut app = review_app();
     app.repository.as_mut().unwrap().worktrees[1].branch = Some("refs/heads/another-topic".into());
-    named(&mut app, "mouse_toggle");
     named(&mut app, "worktrees");
     for key in "/anthtopic".chars() {
         press(&mut app, key);
@@ -455,7 +451,6 @@ fn worktree_search_keeps_the_original_number_for_pointer_actions() {
 #[test]
 fn agent_worktree_picker_reuses_named_and_pointer_actions() {
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     render(&mut app);
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 95, 0);
     assert!(matches!(
@@ -557,7 +552,6 @@ fn worktree_picker_dispatches_new_checkout_and_send_task_from_mouse() {
         root: format!("/demo/checkout-{index}").into(),
         ..more.clone()
     }));
-    named(&mut app, "mouse_toggle");
     named(&mut app, "worktrees");
     click_dialog_row(&mut app, "New worktree from issue");
     assert!(matches!(app.modal, Some(Modal::Tracker(_))));
@@ -697,7 +691,6 @@ def render(data, context):
         Update::Repository(RepositoryRequest::Worktree(2)),
     );
 
-    named(&mut app, "mouse_toggle");
     named(&mut app, "dashboard");
     evaluate(&mut app, 3);
     assert_eq!(
@@ -1175,7 +1168,6 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
 fn picker_retains_result_identity_across_batches_and_rejects_old_queries() {
     use super::search::{Batch, Hit, Location, Status, Work};
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     let hit = |name: &str| Hit {
         location: Location::Live {
             path: name.into(),
@@ -1286,7 +1278,6 @@ fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
             "protections",
         ] {
             let mut app = review_app();
-            named(&mut app, "mouse_toggle");
             app.handle(Event::Resize(width, height));
             named(&mut app, name);
             assert!(
@@ -1343,7 +1334,6 @@ fn every_popup_shares_the_frame_and_keeps_the_cursor_inside() {
 #[test]
 fn clicking_outside_a_popup_closes_it_but_not_a_draft_or_a_language_question() {
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     named(&mut app, "agent_status");
     render(&mut app);
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 50, 7);
@@ -1378,7 +1368,6 @@ fn text_line(app: &mut App) {
 #[test]
 fn the_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     press(&mut app, ' ');
     let screen = render(&mut app);
     for text in ["Go to", "f Files…", "q Quit", "Enter open"] {
@@ -1471,6 +1460,27 @@ fn unknown_keys_and_the_first_interrupt_explain_themselves() {
 }
 
 #[test]
+fn vim_keys_and_arrows_share_one_selection() {
+    let mut app = review_app();
+    text_line(&mut app);
+    app.use_keys(crate::config::KeySet::Vim);
+    let now = Instant::now();
+    input(&mut app, KeyCode::Right, KeyModifiers::SHIFT, now);
+    assert!(app.exact_visual());
+    press(&mut app, 'l');
+    assert!(!app.exact_visual(), "a motion without Shift ends it");
+    // After v every motion extends the selection until Esc.
+    press(&mut app, 'v');
+    press(&mut app, 'h');
+    input(&mut app, KeyCode::Right, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Right, KeyModifiers::SHIFT, now);
+    input(&mut app, KeyCode::Right, KeyModifiers::NONE, now);
+    assert!(app.exact_visual());
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    assert!(!app.exact_visual());
+}
+
+#[test]
 fn classic_keys_select_with_shift_and_copy_with_ctrl_c() {
     let mut app = review_app();
     text_line(&mut app);
@@ -1491,6 +1501,13 @@ fn classic_keys_select_with_shift_and_copy_with_ctrl_c() {
     assert!(app.exact_visual());
     input(&mut app, KeyCode::Left, KeyModifiers::NONE, now);
     assert!(!app.exact_visual(), "moving without Shift ends it");
+    input(&mut app, KeyCode::End, KeyModifiers::SHIFT, now);
+    assert!(app.exact_visual());
+    input(&mut app, KeyCode::Home, KeyModifiers::CONTROL, now);
+    assert!(!app.exact_visual(), "the start of the document ends it");
+    for key in [KeyCode::F(7), KeyCode::Down, KeyCode::Down] {
+        input(&mut app, key, KeyModifiers::NONE, now);
+    }
     // A selection from the menu stays while the arrows extend it.
     press(&mut app, ' ');
     press(&mut app, 'l');
@@ -1617,7 +1634,6 @@ fn a_background_result_is_newer_than_messages_that_were_waiting() {
 #[test]
 fn the_top_line_keeps_the_place_and_the_agent_when_it_gets_narrow() {
     let mut app = review_app();
-    named(&mut app, "mouse_toggle");
     let top = |app: &mut App, width: u16| {
         app.handle(Event::Resize(width, 20));
         let backend = ratatui::backend::TestBackend::new(width, 20);
@@ -1640,4 +1656,50 @@ fn the_top_line_keeps_the_place_and_the_agent_when_it_gets_narrow() {
     let column = wide[..wide.find(" files").unwrap()].chars().count() as u16;
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), column, 0);
     assert!(matches!(app.modal, Some(Modal::Activity(_))));
+}
+
+#[test]
+fn the_first_start_asks_for_a_key_set_and_leaves_no_question_later() {
+    let mut app = review_app();
+    app.settings = crate::config::Sources::new(crate::config::Options::default(), &app.workspace)
+        .unwrap()
+        .load(&app.workspace, &tokio_util::sync::CancellationToken::new())
+        .unwrap();
+    app.ask_keys();
+    assert!(render(&mut app).contains("How do you want to work?"));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert!(app.modal.is_none());
+    app.ask_keys();
+    assert_eq!(
+        press(&mut app, 'v'),
+        Update::RememberKeys(crate::config::KeySet::Vim)
+    );
+
+    let origin = app.settings.provenance.get_mut("keymap.keys").unwrap();
+    origin.layer = "remembered";
+    app.ask_keys();
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn all_actions_finds_commands_by_common_words() {
+    for (word, command) in [
+        ("revert", Command::Reject),
+        ("comment", Command::Directive),
+        ("approve", Command::ReviewAcceptHunk),
+        ("handoff", Command::Handoffs),
+    ] {
+        let mut app = review_app();
+        app.open_help(word);
+        let Some(Modal::Help(dialog)) = &app.modal else {
+            panic!("all actions must open");
+        };
+        let found: Vec<_> = dialog
+            .results
+            .iter()
+            .take(8)
+            .map(|index| dialog.entries[*index].action.command)
+            .collect();
+        assert!(found.contains(&command), "{word}: {found:?}");
+    }
 }

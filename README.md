@@ -61,8 +61,8 @@ For installation from archives and a complete walkthrough using a disposable
 repository, see [Complete a first local review](docs/tutorial.md).
 
 Press Space for the menu, `?` for all actions and Enter for the actions on a
-line. Arrows, Tab and Shift work as in most applications. Run
-`remeow --keys vim`, or set `keymap(keys = "vim")`, for Vim keys.
+line. The first start asks whether you want Vim or classic keys.
+Arrows and the mouse work with both. `:use_keys vim` and `:use_keys classic` change the answer.
 
 | Action                           | Default key                          |
 | -------------------------------- | ------------------------------------ |

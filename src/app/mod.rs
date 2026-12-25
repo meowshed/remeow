@@ -195,6 +195,7 @@ pub enum Update {
     Repository(RepositoryRequest),
     ReloadConfig,
     MouseCapture(bool),
+    RememberKeys(crate::config::KeySet),
     Explore(explore::Request),
     Search(search::Work),
     Language(language::Work),

@@ -922,7 +922,7 @@ fn remembered_trust_is_shared_by_worktrees_and_bound_to_every_file() {
     fs::write(root.join(".remeow/tool.sh"), "#!/bin/sh\n").unwrap();
     fs::write(
         root.join(".remeow/config.star"),
-        "settings = config(mouse_capture = True, command_profiles = [command_profile(id = 'tool', purpose = 'delivery', argv = ['./tool.sh', '\\x1b[2J'])])\n",
+        "settings = config(mouse_capture = False, command_profiles = [command_profile(id = 'tool', purpose = 'delivery', argv = ['./tool.sh', '\\x1b[2J'])])\n",
     )
     .unwrap();
     git(&["add", "--all"]);
@@ -940,7 +940,7 @@ fn remembered_trust_is_shared_by_worktrees_and_bound_to_every_file() {
     let loaded = |directory: &Path| {
         let output = run(directory, &["config", "show"]);
         let value = json(&output);
-        let applied = value["mouse"]["capture"] == true;
+        let applied = value["mouse"]["capture"] == false;
         let noticed = String::from_utf8_lossy(&output.stderr).contains("remeow config trust");
         assert_ne!(applied, noticed);
         applied
@@ -1028,4 +1028,77 @@ fn a_changed_script_withdraws_a_remembered_agent_config() {
     assert!(preview.status.success(), "{preview:?}");
     fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
     assert!(!run(&launch).status.success());
+}
+
+#[test]
+fn a_remembered_key_set_yields_to_the_configuration_and_the_command_line() {
+    use remeow::config::KeySet;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("config.star");
+    let load = |options: Options| {
+        Sources::new(options, temp.path())
+            .unwrap()
+            .load(temp.path(), &CancellationToken::new())
+            .unwrap()
+    };
+    fs::write(&path, "settings = config()\n").unwrap();
+    let options = Options {
+        user_config: Some(path.clone()),
+        remembered_keys: Some(KeySet::Vim),
+        ..Options::default()
+    };
+    let settings = load(options.clone());
+    assert_eq!(settings.keymap.keys, KeySet::Vim);
+    assert_eq!(settings.provenance["keymap.keys"].layer, "remembered");
+    fs::write(
+        &path,
+        "settings = config(keymap = keymap(keys = \"classic\"))\n",
+    )
+    .unwrap();
+    assert_eq!(load(options.clone()).keymap.keys, KeySet::Classic);
+    let options = Options {
+        keys: Some(KeySet::Vim),
+        ..options
+    };
+    assert_eq!(load(options).keymap.keys, KeySet::Vim);
+}
+
+#[test]
+fn bindings_can_apply_to_one_key_set() {
+    use remeow::config::KeySet;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("config.star");
+    fs::write(
+        &path,
+        r#"
+settings = config(keymap = keymap(
+    bindings = {"F6": "refresh", "F8": "refresh"},
+    vim = {"F6": "help", "s": None},
+    classic = {"g": "refresh", "Shift-F6": "close"},
+))
+"#,
+    )
+    .unwrap();
+    let load = |keys| {
+        Sources::new(
+            Options {
+                user_config: Some(path.clone()),
+                keys: Some(keys),
+                ..Options::default()
+            },
+            temp.path(),
+        )
+        .unwrap()
+        .load(temp.path(), &CancellationToken::new())
+        .unwrap()
+        .redacted()
+    };
+    let vim = load(KeySet::Vim)["keymap"]["bindings"].clone();
+    assert_eq!(vim["F6"], "help");
+    assert_eq!(vim["F8"], "refresh");
+    assert!(vim.get("s").is_none() && vim.get("g").is_none());
+    let classic = load(KeySet::Classic)["keymap"]["bindings"].clone();
+    assert_eq!(classic["F6"], "refresh");
+    assert_eq!(classic["g"], "refresh");
+    assert_eq!(classic["Shift-F6"], "close");
 }
