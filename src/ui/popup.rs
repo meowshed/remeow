@@ -127,7 +127,7 @@ pub(super) fn buttons(
 }
 
 /// Break sentences between words. Only a word longer than a row is cut.
-pub(super) fn prose(text: &str, width: u16) -> Vec<Line<'static>> {
+pub(crate) fn prose(text: &str, width: u16) -> Vec<Line<'static>> {
     let width = usize::from(width).max(1);
     let mut rows = vec![String::new()];
     for word in text.split_whitespace() {

@@ -669,20 +669,12 @@ impl Command {
             "review_info",
             "Inspect workspace and comparison endpoints",
         ),
-        (
-            Self::Activity,
-            "activity",
-            "Inspect workspace activity and review progress",
-        ),
-        (
-            Self::ActivitySelect,
-            "activity_select",
-            "Select activity row",
-        ),
+        (Self::Activity, "activity", "Messages"),
+        (Self::ActivitySelect, "activity_select", "Choose a message"),
         (
             Self::ActivityAcknowledge,
             "activity_acknowledge",
-            "Acknowledge activity notice",
+            "Remove the message",
         ),
         (
             Self::ReviewBaseColumn,

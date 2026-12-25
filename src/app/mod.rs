@@ -170,10 +170,6 @@ pub enum Modal {
         selected: usize,
         rows: Vec<explore::BasketRow>,
     },
-    HistoricalEditor {
-        path: PathBuf,
-        line: usize,
-    },
     DirectiveDraft(Box<directives::Draft>),
     Directives {
         selected: usize,
