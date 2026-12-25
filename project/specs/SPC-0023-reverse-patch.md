@@ -10,7 +10,7 @@ states: [REQ-0012]
 
 ## Scope
 
-Press `x` or run `:reject` on a regular text hunk in Review. The preview
+Run `:reject`, or press Enter and `r`, on a regular text hunk in Review. The preview
 shows the path, baseline and the reverse patch. In a Git or Jujutsu workspace it
 targets the pinned repository base. The iteration lens requires an exact match
 to a single hunk in the pinned-base comparison. In a plain directory the

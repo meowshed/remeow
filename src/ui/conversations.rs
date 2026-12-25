@@ -147,7 +147,7 @@ pub(super) fn lines(
                         if compact {
                             "[Send] · Esc cancel"
                         } else {
-                            "[Send] · Ctrl-s · Alt-Enter newline · Esc cancel"
+                            "[Send] · Ctrl-s · Ctrl-j newline · Esc cancel"
                         },
                         Some(Invocation::plain(Command::Choose)),
                     )

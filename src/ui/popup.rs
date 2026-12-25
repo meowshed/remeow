@@ -4,6 +4,7 @@
 //! The one frame that every popup uses: size, place, colors, the close control
 //! and the current row.
 
+use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Position, Rect},
@@ -59,6 +60,70 @@ pub(super) fn place(area: Rect, width: u16, rows: u16) -> Rect {
         width,
         height,
     )
+}
+
+/// Put a popup under the row it refers to, or above it, or in the center when
+/// neither side has the space.
+pub(super) fn place_at(area: Rect, width: u16, rows: u16, line: Option<u16>) -> Rect {
+    let mut rect = place(area, width, rows);
+    // The message line and the action bar stay readable.
+    let bottom = area.bottom().saturating_sub(2);
+    if let Some(line) = line
+        && rect != area
+    {
+        if line + 1 + rect.height <= bottom {
+            rect.y = line + 1;
+        } else if area.y + rect.height <= line {
+            rect.y = line - rect.height;
+        }
+    }
+    rect
+}
+
+/// Buttons in the bottom border: the main one first and Escape last. When they
+/// do not fit, the ones between go first.
+pub(super) fn buttons(
+    frame: &mut Frame<'_>,
+    app: &App,
+    rect: Rect,
+    buttons: &[(&str, &str, KeyCode, KeyModifiers)],
+    hits: &mut HitMap,
+) {
+    let mut shown: Vec<_> = buttons
+        .iter()
+        .map(|(key, label, code, modifiers)| (format!("[{key} {label}]"), *code, *modifiers))
+        .collect();
+    let cells = |text: &str| u16::try_from(Line::raw(text).width()).unwrap_or(u16::MAX);
+    while shown.len() > 1
+        && shown.iter().map(|(text, ..)| cells(text) + 1).sum::<u16>() + 3 > rect.width
+    {
+        let last = shown.len() - 1;
+        shown.remove(last.saturating_sub(1));
+    }
+    if rect.height < 2 {
+        return;
+    }
+    let style = Style::new().fg(app
+        .settings
+        .theme
+        .color(ThemeRole::FloatTitle)
+        .resolve(app.truecolor));
+    let row = Rect::new(
+        rect.x + 1,
+        rect.bottom() - 1,
+        rect.width.saturating_sub(2),
+        1,
+    );
+    let mut x = row.x + 1;
+    for (text, code, modifiers) in shown {
+        let button = Rect::new(x, row.y, cells(&text), 1).intersection(row);
+        x += cells(&text) + 1;
+        // A space on both sides separates the buttons from the border line.
+        let padded = Rect::new(button.x - 1, row.y, button.width + 2, 1).intersection(row);
+        frame.render_widget(Line::raw(" ".repeat(usize::from(padded.width))), padded);
+        frame.render_widget(Line::styled(text, style), button);
+        hits.insert(button, Hit::Key(code, modifiers));
+    }
 }
 
 /// Draw the empty frame and return the area for the content.

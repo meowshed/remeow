@@ -20,6 +20,31 @@ impl RetainedDraft {
     }
 }
 
+/// The scopes of comments start with this.
+const COMMENT_DRAFTS: &str = "directive:";
+
+/// New comments that were kept, with their places. Kept edits of a saved
+/// comment are found through that comment.
+pub(super) fn kept_comments(
+    store: &crate::store::Store,
+) -> anyhow::Result<Vec<super::directives::Draft>> {
+    let mut drafts = Vec::new();
+    for (key, payload) in store.retained_drafts(COMMENT_DRAFTS)? {
+        // A record from another version is still found when its line is opened.
+        let Ok(saved) = serde_json::from_str::<SavedBody>(&payload) else {
+            continue;
+        };
+        if let Some(capture) = saved.capture {
+            let mut draft = super::directives::Draft::new(capture);
+            draft.instruction = saved.body;
+            draft.kind = saved.kind.unwrap_or(draft.kind);
+            draft.editor.retained = Some(RetainedDraft { key, payload });
+            drafts.push(draft);
+        }
+    }
+    Ok(drafts)
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SavedBody {
     body: String,
@@ -28,6 +53,9 @@ struct SavedBody {
     task_fields: Option<[String; 3]>,
     #[serde(default)]
     carried_pins: Vec<crate::packet::Pin>,
+    /// Where a new comment belongs, so that its line can be found again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capture: Option<super::directives::Capture>,
 }
 
 /// Editing state for a human-authored body. The caller retains ownership of
@@ -141,7 +169,9 @@ impl Composer {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if key.code == KeyCode::Enter && alt && multiline {
+        let newline = (key.code == KeyCode::Enter && (alt || shift))
+            || (key.code == KeyCode::Char('j') && control);
+        if newline && multiline {
             self.paste_mode(body, "\n", limit, true);
             return true;
         }
@@ -307,11 +337,11 @@ impl super::App {
         let local = match &self.modal {
             Some(Modal::DirectiveDraft(draft)) => {
                 if let Some(key) = draft.recovery_key() {
-                    format!("directive:{key}")
+                    format!("{COMMENT_DRAFTS}{key}")
                 } else {
-                    let location = draft.reference()?;
+                    let location = &draft.capture()?.location;
                     let bytes = serde_json::to_vec(location).ok()?;
-                    format!("directive:{}", blake3::hash(&bytes))
+                    format!("{COMMENT_DRAFTS}{}", blake3::hash(&bytes))
                 }
             }
             Some(Modal::Conversation(conversations::Dialog::Thread {
@@ -548,9 +578,13 @@ impl super::App {
             options: None,
             task_fields: None,
             carried_pins: Vec::new(),
+            capture: None,
         };
         match &self.modal {
-            Some(Modal::DirectiveDraft(draft)) => saved.kind = Some(draft.kind),
+            Some(Modal::DirectiveDraft(draft)) => {
+                saved.kind = Some(draft.kind);
+                saved.capture = draft.capture().cloned();
+            }
             Some(Modal::Handoff(handoff::Dialog::Draft(draft))) => {
                 saved.options = Some([draft.pins, draft.directives, draft.references]);
                 saved.carried_pins = draft.carried_pins.clone();
@@ -577,7 +611,10 @@ impl super::App {
             .map(|retained| retained.payload.as_str());
         crate::store::Store::open(&workspace)?.keep_draft(&key, expected, &payload)?;
         self.draft_body_mut().unwrap().1.retained = Some(RetainedDraft { key, payload });
-        self.composer_notice = Some("Draft kept locally".into());
+        if let Some(Modal::DirectiveDraft(draft)) = &self.modal {
+            let kept = super::directives::Kept::of(draft);
+            self.keep_comment(kept);
+        }
         Ok(())
     }
 
@@ -639,11 +676,16 @@ impl super::App {
                     }
                     _ => {}
                 }
-                self.composer_notice = Some("Recovered locally kept draft".into());
+                self.composer_notice = Some("Your draft is back.".into());
             }
             Ok(None) => self.composer_notice = None,
             Err(error) => self.composer_notice = Some(format!("Draft recovery: {error:#}")),
         }
+    }
+
+    pub(super) fn draft_kept_before(&self) -> bool {
+        self.draft_body()
+            .is_some_and(|(_, editor)| editor.retained.is_some())
     }
 
     pub(super) fn discard_retained_draft(&mut self) -> anyhow::Result<()> {
@@ -652,6 +694,8 @@ impl super::App {
         };
         if let Some(retained) = &editor.retained {
             retained.remove(&self.repository.as_ref().unwrap().comparison.workspace)?;
+            let key = retained.key.clone();
+            self.drafts.retain(|kept| kept.retained.key != key);
         }
         if let Some((_, editor)) = self.draft_body_mut() {
             editor.retained = None;
@@ -677,6 +721,7 @@ pub(super) fn retain_created_task(
         options: Some([draft.pins, draft.directives, draft.references]),
         task_fields: None,
         carried_pins: draft.carried_pins.clone(),
+        capture: None,
     };
     crate::store::Store::open(workspace)?.keep_draft(
         "handoff:Task",

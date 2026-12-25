@@ -122,8 +122,8 @@ section acceptance and link handling.
 ## Send work and discuss changes
 
 1. In Explore or Review, pin useful source and write directives using `c`.
-   The multiline composer supports Shift-selection, Ctrl-z to undo, Alt-Enter
-   for a new line, Ctrl-e for an external editor and Ctrl-s to save or preview.
+   The multiline composer supports Shift-selection, Ctrl-z to undo, Ctrl-j
+   for a new line, Ctrl-e for an external editor and Ctrl-s to save or preview. Esc keeps the draft.
 2. Bind an agent with `:agent_connect` or launch one with `:new_agent`.
    For an existing session, select a discovery adapter with `j/k` and Enter,
    confirm discovery, select the session, and confirm the binding. For a new
@@ -156,8 +156,8 @@ section acceptance and link handling.
 last accept, resolved directive, removed pin or discarded draft. Accepted content
 that changes requires fresh inspection. Stage an exact accepted tracked Git
 hunk using `Alt-s` or `:stage_accepted`; confirm the displayed index patch.
-An index conflict or changed source requires a new preview. Use `x` to inspect
-a reverse patch and `:undo_reject` to inspect retained recovery evidence.
+An index conflict or changed source requires a new preview. Use `x` to ask the
+agent for a revert, `:reject` to inspect a reverse patch and `:undo_reject` to inspect retained recovery evidence.
 The current read-only workspaces require verified writer coordination before
 ReMeow can reverse source bytes. You can apply an inspected correction with
 your editor or Git. See the [reverse-patch boundary](../project/specs/SPC-0023-reverse-patch.md).

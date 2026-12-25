@@ -40,11 +40,18 @@ choose their own border, colors or position.
 - The current row starts with `›`, or `>` with ASCII glyphs, and uses the
   `selection` role.
 
+## Buttons and place
+
+`popup::buttons` puts buttons into the bottom border. The main one is first and
+Escape is last. Its label says what Escape does. When they do not fit, the ones
+between go first. `popup::place_at` puts a popup under the row it is about, or
+above it, or in the center. The comment editor uses both. Other windows follow.
+
 ## Leaving a popup
 
 A click on `[×]` or outside the popup does the same as
-Escape. In a filter, the first Escape can finish typing. A draft with text asks
-before it is discarded. The language server question has no `[×]` and ignores
+Escape. In a filter, the first Escape can finish typing. Closing an editor keeps its draft and
+says so. Only a draft that is open in an external editor asks first. The language server question has no `[×]` and ignores
 clicks outside, because Escape there records a refusal.
 
 ## Keys

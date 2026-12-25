@@ -91,6 +91,13 @@ impl App {
                 let message = Message::new(display_text(text));
                 if source == Source::Handoff && self.current_agent().is_none() {
                     message.button("Connect", Command::AgentConnect)
+                } else if source == Source::Directive
+                    && let Some(action) = &self.continue_draft
+                {
+                    Message {
+                        button: Some(("Continue", action.clone())),
+                        ..message
+                    }
                 } else if self.undo.offered() {
                     message.button("Undo", Command::Undo)
                 } else {
@@ -183,6 +190,7 @@ impl App {
         self.capture_activity();
         self.see_attention();
         self.undo.withdraw();
+        self.continue_draft = None;
         for notice in [
             &mut self.handoff_notice,
             &mut self.worktree_task_notice,
@@ -334,7 +342,7 @@ impl App {
                 Pane::Main if !source && !self.review.is_empty() => &[
                     (Command::Directive, "Comment"),
                     (Command::ReviewAcceptHunk, "Accept"),
-                    (Command::Reject, "Reverse patch"),
+                    (Command::AskRevert, "Ask to revert"),
                     (Command::FindFiles, "Files"),
                 ],
                 Pane::Main => &[(Command::FindFiles, "Files")],
