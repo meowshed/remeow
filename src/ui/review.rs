@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use std::{fmt::Write as _, ops::Range};
 
 use ratatui::{
@@ -18,7 +19,11 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
     let Some(repository) = &app.repository else {
         let mut lines = vec![Line::from(display_path(&app.workspace))];
         if let Some(notice) = &app.config_notice {
-            let style = Style::new().fg(app.settings.theme.muted.resolve(app.truecolor));
+            let style = Style::new().fg(app
+                .settings
+                .theme
+                .color(ThemeRole::Muted)
+                .resolve(app.truecolor));
             lines.push(Line::from(display_text(notice)).style(style));
         }
         return lines;
@@ -326,7 +331,7 @@ fn row_line(
     let tags = app.risk_labels(file, cursor.row);
     let mut value = match cursor.row {
         Row::File => {
-            style = style.fg(theme.active_border.resolve(app.truecolor));
+            style = style.fg(theme.color(ThemeRole::Accent).resolve(app.truecolor));
             let kind = match file.kind {
                 ChangeKind::Added if file.provenance.untracked => "untracked",
                 ChangeKind::Added => "added",
@@ -383,14 +388,14 @@ fn row_line(
             line
         }
         Row::Detail => {
-            style = style.fg(theme.muted.resolve(app.truecolor));
+            style = style.fg(theme.color(ThemeRole::Muted).resolve(app.truecolor));
             format!(
                 "{pointer}  {}",
                 file.description.as_deref().expect("projected detail")
             )
         }
         Row::Hunk(index) => {
-            style = style.fg(theme.active_border.resolve(app.truecolor));
+            style = style.fg(theme.color(ThemeRole::Accent).resolve(app.truecolor));
             let state = if accepted { " [accepted]" } else { "" };
             let directive = if app.needs_fix(cursor) {
                 " [needs fix]"
@@ -403,7 +408,7 @@ fn row_line(
             )
         }
         Row::Gap(_) => {
-            style = style.fg(theme.muted.resolve(app.truecolor));
+            style = style.fg(theme.color(ThemeRole::Muted).resolve(app.truecolor));
             let hidden = app.review.gap_hidden(cursor, file).unwrap_or_default();
             if hidden == 0 {
                 format!("{pointer}{icon} Unchanged context expanded · zc collapse")
@@ -417,11 +422,11 @@ fn row_line(
             let line = file.row_line(cursor.row).expect("projected source line");
             let marker = match (line.base, line.current) {
                 (_, None) => {
-                    style = style.fg(theme.diff_removed.resolve(app.truecolor));
+                    style = style.fg(theme.color(ThemeRole::DiffRemoved).resolve(app.truecolor));
                     '-'
                 }
                 (None, _) => {
-                    style = style.fg(theme.diff_added.resolve(app.truecolor));
+                    style = style.fg(theme.color(ThemeRole::DiffAdded).resolve(app.truecolor));
                     '+'
                 }
                 _ => ' ',
@@ -441,7 +446,7 @@ fn row_line(
         }
     };
     if !tags.is_empty() {
-        style = style.fg(theme.risk.resolve(app.truecolor));
+        style = style.fg(theme.color(ThemeRole::Warning).resolve(app.truecolor));
     }
     for tag in tags {
         write!(value, " [{tag}]").unwrap();
@@ -484,11 +489,11 @@ fn paired_line(
         let (marker, style) = match (row.base, row.current) {
             (_, None) => (
                 '-',
-                Style::new().fg(theme.diff_removed.resolve(app.truecolor)),
+                Style::new().fg(theme.color(ThemeRole::DiffRemoved).resolve(app.truecolor)),
             ),
             (None, _) => (
                 '+',
-                Style::new().fg(theme.diff_added.resolve(app.truecolor)),
+                Style::new().fg(theme.color(ThemeRole::DiffAdded).resolve(app.truecolor)),
             ),
             _ => (' ', Style::new()),
         };
@@ -511,7 +516,7 @@ fn paired_line(
     let mut spans = cell(Side::Base, left);
     spans.push(Span::styled(
         "│",
-        Style::new().fg(theme.border.resolve(app.truecolor)),
+        Style::new().fg(theme.color(ThemeRole::Border).resolve(app.truecolor)),
     ));
     spans.extend(cell(Side::Current, width.saturating_sub(left + 1)));
     Line::from(spans)
@@ -612,10 +617,18 @@ fn code_spans(
     }
     let marker_style = match marker {
         Some('●' | '*') => style
-            .fg(app.settings.theme.unread.resolve(app.truecolor))
+            .fg(app
+                .settings
+                .theme
+                .color(ThemeRole::Info)
+                .resolve(app.truecolor))
             .add_modifier(Modifier::BOLD),
         Some('!') => style
-            .fg(app.settings.theme.diagnostic.resolve(app.truecolor))
+            .fg(app
+                .settings
+                .theme
+                .color(ThemeRole::Warning)
+                .resolve(app.truecolor))
             .add_modifier(Modifier::BOLD),
         _ => style,
     };

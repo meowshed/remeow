@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
@@ -183,10 +184,18 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             let style = Style::new();
             let marker_style = match marker {
                 '●' | '*' => style
-                    .fg(app.settings.theme.unread.resolve(app.truecolor))
+                    .fg(app
+                        .settings
+                        .theme
+                        .color(ThemeRole::Info)
+                        .resolve(app.truecolor))
                     .add_modifier(Modifier::BOLD),
                 '!' => style
-                    .fg(app.settings.theme.diagnostic.resolve(app.truecolor))
+                    .fg(app
+                        .settings
+                        .theme
+                        .color(ThemeRole::Warning)
+                        .resolve(app.truecolor))
                     .add_modifier(Modifier::BOLD),
                 _ => style,
             };
