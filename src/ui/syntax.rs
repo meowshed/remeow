@@ -560,6 +560,7 @@ mod tests {
             ThemePreset::Dark,
             ThemePreset::Light,
             ThemePreset::HighContrast,
+            ThemePreset::HighContrastLight,
         ] {
             let mut theme = Theme::default();
             theme.apply_preset(preset);
@@ -572,10 +573,19 @@ mod tests {
             .load(dir.path(), &tokio_util::sync::CancellationToken::new())
             .unwrap();
         let ids = settings.themes.keys().cloned().collect::<Vec<_>>();
-        assert_eq!(ids.len(), 29);
+        assert_eq!(ids.len(), 59);
         for id in ids {
             settings.select_theme(&id).unwrap();
             check(&id, &settings.theme);
+            if id.ends_with("colorblind") {
+                // Blue and orange stay different without red or green vision.
+                let warmth = |role| match settings.theme.color(role).color {
+                    Color::Rgb(red, _, blue) => i16::from(red) - i16::from(blue),
+                    color => panic!("expected RGB, found {color:?}"),
+                };
+                assert!(warmth(ThemeRole::DiffAdded) < -80, "{id}");
+                assert!(warmth(ThemeRole::DiffRemoved) > 80, "{id}");
+            }
         }
         for background in [Color::Rgb(0, 0, 0), Color::Rgb(250, 250, 250)] {
             assert!(contrast(contrast_text(background), background) >= 4.5);
