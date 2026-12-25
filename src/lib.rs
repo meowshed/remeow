@@ -127,6 +127,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 };
                 let sources = Sources::new(options, &root).map_err(config_error)?;
                 let cancel = CancellationToken::new();
+                ask_trust(&sources, &root, directory_mode, &cancel)?;
                 let loaded = sources
                     .load_pair_for(&root, directory_mode, &cancel)
                     .map_err(config_error)?;
@@ -144,6 +145,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 let loaded = if target == root {
                     loaded
                 } else {
+                    ask_trust(&sources, &target, directory_mode, &cancel)?;
                     sources
                         .load_pair_for(&target, directory_mode, &cancel)
                         .map_err(config_error)?
@@ -171,6 +173,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let mut user_settings = loaded.user;
     terminal.mouse_capture(loaded.effective.mouse.capture)?;
     app.configure_terminal(loaded.effective, truecolor, indexed, no_color, dumb);
+    if loaded.undecided {
+        app.config_notice = Some(config::UNTRUSTED_NOTICE.into());
+    }
     let mut runtime = Runtime::new(Workers::<ReadResult>::new(Default::default()));
     let initial = if directory_mode {
         RepositoryRequest::OpenFolder(config_root.clone())
@@ -705,7 +710,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if matches!(app.modal, Some(app::Modal::Dashboard)) {
                             request_dashboard(&mut app, &mut runtime);
                         }
-                        app.config_notice = Some(if lsp_changed {
+                        app.config_notice = Some(if loaded.undecided {
+                            config::UNTRUSTED_NOTICE.into()
+                        } else if lsp_changed {
                             "Configuration reloaded. LSP changes apply at next server start.".into()
                         } else {
                             loaded.project_path.as_ref().map_or_else(
@@ -1516,6 +1523,45 @@ fn request_config(
                 .map_err(config_error)
         });
     runtime.invalidate();
+}
+
+/// Ask about an undecided workspace config before the terminal UI starts.
+fn ask_trust(
+    sources: &Sources,
+    root: &std::path::Path,
+    directory: bool,
+    cancel: &CancellationToken,
+) -> io::Result<()> {
+    use std::io::Write as _;
+
+    if !io::stdin().is_terminal()
+        || !io::stdout().is_terminal()
+        || !sources.needs_trust(root, directory)
+    {
+        return Ok(());
+    }
+    let mut output = io::stdout();
+    let review = match sources.review_trust(root, directory, cancel) {
+        Ok(review) => review,
+        Err(error) => {
+            // The workspace config stays unused. The UI repeats that it needs review.
+            writeln!(output, "Cannot review the workspace config: {error:#}")?;
+            return Ok(());
+        }
+    };
+    write!(
+        output,
+        "{review}Trust it for this project and its linked worktrees?\n\
+         [y] trust  [n] never for this version  [Enter] not now: "
+    )?;
+    output.flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    match answer.trim() {
+        "y" | "Y" | "yes" => review.decide(true).map_err(config_error),
+        "n" | "N" | "no" => review.decide(false).map_err(config_error),
+        _ => Ok(()),
+    }
 }
 
 fn config_error(error: anyhow::Error) -> io::Error {

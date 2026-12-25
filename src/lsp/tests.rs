@@ -43,6 +43,7 @@ fn mock_plan(encoding: &str) -> (tempfile::TempDir, PathBuf, Plan) {
             layer: "test",
             source: None,
             location: None,
+            guard: None,
         },
         value: serde_json::from_value::<LanguageServer>(
             json!({"argv":["python3", code, log, encoding],"filetypes":["c"]}),
@@ -298,7 +299,7 @@ async fn real_rust_analyzer_produces_semantic_parameter_tokens() {
     let text = "fn example(value: i32) -> i32 { value + 1 }\nfn main() { let _ = example(2); }\n";
     fs::write(root.join(&path), text).unwrap();
     let workspace = crate::vcs::discover_workspace(&root, Some(&root)).unwrap();
-    let entry = Entry { origin: crate::config::Origin { layer: "test", source: None, location: None }, value: serde_json::from_value::<LanguageServer>(json!({"argv":["rust-analyzer"],"filetypes":["rust"],"root_markers":["Cargo.toml"],"workspace_opt_in":[root],"env_allow":["PATH","HOME","RUSTUP_HOME","CARGO_HOME","RUSTUP_TOOLCHAIN"]})).unwrap() };
+    let entry = Entry { origin: crate::config::Origin { layer: "test", source: None, location: None, guard: None }, value: serde_json::from_value::<LanguageServer>(json!({"argv":["rust-analyzer"],"filetypes":["rust"],"root_markers":["Cargo.toml"],"workspace_opt_in":[root],"env_allow":["PATH","HOME","RUSTUP_HOME","CARGO_HOME","RUSTUP_TOOLCHAIN"]})).unwrap() };
     let plan = Plan::prepare(
         workspace,
         "rust-analyzer".into(),

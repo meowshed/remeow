@@ -11,6 +11,7 @@ pub(crate) mod keys;
 pub(crate) mod load;
 mod project;
 mod schema;
+pub(crate) mod trust;
 
 use std::{
     collections::BTreeMap,
@@ -35,6 +36,8 @@ pub use schema::{
 use schema::{Declaration, Layer};
 
 const OVERLAY: &str = ".remeow/config.star";
+pub const UNTRUSTED_NOTICE: &str =
+    ".remeow/config.star is not trusted and was not loaded; review it with remeow config trust";
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -64,6 +67,14 @@ pub struct Origin {
     pub layer: &'static str,
     pub source: Option<PathBuf>,
     pub location: Option<String>,
+    pub(crate) guard: Option<trust::Guard>,
+}
+
+impl Origin {
+    /// Confirm that remembered trust still covers the declaring files.
+    pub(crate) fn verify(&self) -> Result<()> {
+        self.guard.as_ref().map_or(Ok(()), trust::Guard::verify)
+    }
 }
 
 impl Serialize for Origin {
@@ -118,6 +129,49 @@ pub(crate) struct Loaded {
     pub user: Settings,
     pub effective: Settings,
     pub project_path: Option<PathBuf>,
+    /// The workspace has a config that still needs a trust decision.
+    pub undecided: bool,
+}
+
+/// A checked-in configuration presented for a trust decision.
+pub struct TrustReview {
+    store: trust::Store,
+    files: BTreeMap<String, String>,
+    pub path: PathBuf,
+    /// File names that differ from the last trusted version.
+    pub changed: Option<Vec<String>>,
+    /// Programs declared by the configuration, with their purpose.
+    pub programs: Vec<String>,
+}
+
+impl TrustReview {
+    pub fn decide(self, trust: bool) -> Result<()> {
+        self.store.decide(self.files, trust)
+    }
+}
+
+impl std::fmt::Display for TrustReview {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(
+            output,
+            "Workspace config: {}",
+            crate::vcs::display_path(&self.path)
+        )?;
+        if let Some(changed) = &self.changed {
+            writeln!(output, "Changed since you last trusted it:")?;
+            for name in changed {
+                writeln!(output, "  {}", name.escape_debug())?;
+            }
+        }
+        if self.programs.is_empty() {
+            return writeln!(output, "It declares no programs.");
+        }
+        writeln!(output, "It can run these programs:")?;
+        for program in &self.programs {
+            writeln!(output, "  {program}")?;
+        }
+        Ok(())
+    }
 }
 
 impl Sources {
@@ -237,7 +291,20 @@ impl Sources {
     ) -> Result<Loaded> {
         let mut builder = self.user_layers(cancel)?;
         let user = self.finalize(builder.clone())?;
-        if self.trusts(workspace) {
+        let mut undecided = false;
+        let mut guard = None;
+        if !self.trusts(workspace) && has_overlay(workspace) {
+            // Unreadable or unsupported files stay unused until a review explains them.
+            match self
+                .trust_store(workspace, directory)
+                .and_then(|store| store.decision())
+            {
+                Ok(trust::Decision::Trusted(value)) => guard = Some(value),
+                Ok(trust::Decision::Declined) => {}
+                Ok(trust::Decision::Unknown) | Err(_) => undecided = true,
+            }
+        }
+        if self.trusts(workspace) || guard.is_some() {
             let entry = Path::new(OVERLAY);
             let path = workspace.join(entry);
             if let Some(layer) = load::evaluate(workspace, entry, cancel)
@@ -249,9 +316,13 @@ impl Sources {
                         layer: "worktree",
                         source: Some(path),
                         location: None,
+                        guard: guard.clone(),
                     },
                     Some(workspace),
                 )?;
+            }
+            if let Some(guard) = &guard {
+                guard.verify()?;
             }
         }
         let mut project_path = None;
@@ -265,6 +336,7 @@ impl Sources {
                     layer: "project",
                     source: Some(path.clone()),
                     location: None,
+                    guard: None,
                 },
                 None,
             )?;
@@ -274,7 +346,69 @@ impl Sources {
             effective: self.finalize(builder)?,
             user,
             project_path,
+            undecided,
         })
+    }
+
+    fn trust_store(&self, workspace: &Path, plain: bool) -> Result<trust::Store> {
+        Ok(project::External::new(Path::new(""), workspace, plain)?.trust())
+    }
+
+    /// Whether an interactive caller should ask about this workspace config.
+    pub fn needs_trust(&self, workspace: &Path, plain: bool) -> bool {
+        !self.trusts(workspace)
+            && has_overlay(workspace)
+            && matches!(
+                self.trust_store(workspace, plain)
+                    .and_then(|store| store.decision()),
+                Ok(trust::Decision::Unknown) | Err(_)
+            )
+    }
+
+    /// Read a checked-in config for review without applying it.
+    pub fn review_trust(
+        &self,
+        workspace: &Path,
+        plain: bool,
+        cancel: &CancellationToken,
+    ) -> Result<TrustReview> {
+        let store = self.trust_store(workspace, plain)?;
+        let (files, changed) = store.compare()?;
+        let path = workspace.join(OVERLAY);
+        let layer = load::evaluate(workspace, Path::new(OVERLAY), cancel)
+            .with_context(|| format!("worktree config {}", crate::vcs::display_path(&path)))?
+            .with_context(|| format!("{} was not found", crate::vcs::display_path(&path)))?;
+        let line = |kind: &str, id: &str, argv: &[String]| {
+            let argv = argv
+                .iter()
+                .map(|item| item.escape_debug().to_string())
+                .collect::<Vec<_>>();
+            format!("{kind} {}: {}", id.escape_debug(), argv.join(" "))
+        };
+        let programs = layer
+            .command_profiles
+            .iter()
+            .filter_map(|entry| Some(line("profile", &entry.id, &entry.value.as_ref()?.argv)))
+            .chain(layer.language_servers.iter().filter_map(|entry| {
+                Some(line(
+                    "language server",
+                    &entry.id,
+                    &entry.value.as_ref()?.argv,
+                ))
+            }))
+            .collect();
+        Ok(TrustReview {
+            store,
+            files,
+            path,
+            changed,
+            programs,
+        })
+    }
+
+    /// Remove every remembered decision for this project.
+    pub fn forget_trust(&self, workspace: &Path, plain: bool) -> Result<bool> {
+        self.trust_store(workspace, plain)?.forget()
     }
 
     fn project_config(&self, workspace: &Path, plain: bool) -> Result<Option<project::External>> {
@@ -304,6 +438,7 @@ impl Sources {
                 layer: "built-in",
                 source: None,
                 location: None,
+                guard: None,
             },
             None,
         )?;
@@ -328,6 +463,7 @@ impl Sources {
                             layer: "user",
                             source: Some(path),
                             location: None,
+                            guard: None,
                         },
                         None,
                     )?,
@@ -352,6 +488,10 @@ impl Sources {
         }
         builder.finish()
     }
+}
+
+fn has_overlay(workspace: &Path) -> bool {
+    fs::symlink_metadata(workspace.join(OVERLAY)).is_ok()
 }
 
 pub fn workspace_root(directory: &Path) -> Result<PathBuf> {
@@ -383,6 +523,7 @@ fn cli_origin() -> Origin {
         layer: "cli",
         source: None,
         location: None,
+        guard: None,
     }
 }
 
@@ -431,6 +572,7 @@ impl Default for Builder {
                     layer: "built-in",
                     source: None,
                     location: None,
+                    guard: None,
                 },
             );
         }

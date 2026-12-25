@@ -868,3 +868,132 @@ fn repository_config_is_portable_and_wakes_every_configured_agent() {
         );
     }
 }
+
+#[test]
+fn remembered_trust_is_shared_by_worktrees_and_bound_to_every_file() {
+    let temp = TempDir::new().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let (home, state) = (base.join("home"), base.join("state"));
+    let (root, linked) = (base.join("repo"), base.join("linked"));
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(["-c", "user.name=F", "-c", "user.email=f@example.invalid"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    fs::create_dir_all(root.join(".remeow")).unwrap();
+    git(&["init", "--initial-branch=main"]);
+    fs::write(root.join(".remeow/tool.sh"), "#!/bin/sh\n").unwrap();
+    fs::write(
+        root.join(".remeow/config.star"),
+        "settings = config(mouse_capture = True, command_profiles = [command_profile(id = 'tool', purpose = 'delivery', argv = ['./tool.sh', '\\x1b[2J'])])\n",
+    )
+    .unwrap();
+    git(&["add", "--all"]);
+    git(&["commit", "-m", "config"]);
+    git(&["worktree", "add", "-b", "other", linked.to_str().unwrap()]);
+    let run = |directory: &Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .env("XDG_CONFIG_HOME", &home)
+            .env("XDG_STATE_HOME", &state)
+            .current_dir(directory)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let loaded = |directory: &Path| {
+        let output = run(directory, &["config", "show"]);
+        let value = json(&output);
+        let applied = value["mouse"]["capture"] == true;
+        let noticed = String::from_utf8_lossy(&output.stderr).contains("remeow config trust");
+        assert_ne!(applied, noticed);
+        applied
+    };
+    assert!(!loaded(&root));
+    assert!(!state.join("remeow/workspace-trust").exists());
+
+    let trusted = run(&root, &["config", "trust"]);
+    assert!(trusted.status.success(), "{trusted:?}");
+    let text = String::from_utf8(trusted.stdout).unwrap();
+    assert!(text.contains("profile tool: ./tool.sh"));
+    assert!(!text.contains('\x1b'));
+    assert!(loaded(&root) && loaded(&linked));
+
+    // A bundled script counts even though the config itself is unchanged.
+    fs::write(linked.join(".remeow/tool.sh"), "#!/bin/sh\nexit 1\n").unwrap();
+    assert!(loaded(&root) && !loaded(&linked));
+    let text = String::from_utf8(run(&linked, &["config", "trust"]).stdout).unwrap();
+    assert!(text.contains("Changed since") && text.contains("  tool.sh\n"));
+    assert!(!text.contains("  config.star\n"));
+    assert!(
+        loaded(&root) && loaded(&linked),
+        "both versions stay trusted"
+    );
+
+    fs::write(root.join(".remeow/added.star"), "value = 1\n").unwrap();
+    assert!(!loaded(&root));
+    fs::remove_file(root.join(".remeow/added.star")).unwrap();
+    assert!(loaded(&root));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/bin/sh", root.join(".remeow/link")).unwrap();
+        assert!(!loaded(&root));
+        assert!(!run(&root, &["config", "trust"]).status.success());
+        fs::remove_file(root.join(".remeow/link")).unwrap();
+    }
+    assert!(run(&linked, &["config", "untrust"]).status.success());
+    assert!(!loaded(&root) && !loaded(&linked));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_changed_script_withdraws_a_remembered_agent_config() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let temp = TempDir::new().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let root = base.join("repo");
+    fs::create_dir_all(root.join(".remeow")).unwrap();
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let script = root.join(".remeow/launch.sh");
+    fs::write(&script, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    // The module is read only when an operation is prepared.
+    fs::write(
+        root.join(".remeow/agent.star"),
+        "api_version = 1\ndef launch(request, context):\n    return {'profile': 'start', 'timeout_ms': 1000}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join(".remeow/config.star"),
+        "settings = config(command_profiles = [command_profile(id = 'start', purpose = 'launch', target_kind = 'workspace', argv = ['./launch.sh', '{target.path}'])], adapters = [adapter(id = 'sample', module = 'agent.star', agents = {'sample': {'provider': 'sample', 'models': ['default']}}, lifecycle = {'launch': 'launch', 'profiles': ['start']})])\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_remeow"))
+            .env("XDG_CONFIG_HOME", base.join("home"))
+            .env("XDG_STATE_HOME", base.join("state"))
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let launch = ["adapter", "launch", "sample"];
+    assert!(!run(&launch).status.success());
+    assert!(run(&["config", "trust"]).status.success());
+    let preview = run(&launch);
+    assert!(preview.status.success(), "{preview:?}");
+    fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+    assert!(!run(&launch).status.success());
+}

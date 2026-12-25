@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 ReMeow contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Interactive agent sessions in the Rex session containing ReMeow. Loaded only
-# with --trust-workspace-config. Requires the remeow-<agent> helpers on PATH.
+# Interactive agent sessions in the Rex session containing ReMeow. Review it
+# once with remeow config trust. Requires the remeow-<agent> helpers on PATH.
 common = ["HOME", "PATH", "TMPDIR", "REX_BLOCK", "REMEOW_BINARY", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"]
 terminal = ["rex", "--autostart=false", "run", "-c", "{target.path}", "--focus=false", "--shell=none"]
 
