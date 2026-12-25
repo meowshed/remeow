@@ -13,40 +13,6 @@ use crate::{
     vcs::display_text,
 };
 
-pub(super) fn activity(app: &App) -> Option<String> {
-    let entries = app.protection_entries();
-    if entries.is_empty() {
-        return None;
-    }
-    let changed = entries
-        .iter()
-        .filter(|entry| entry.status.changed())
-        .count();
-    let pending = app
-        .repository
-        .as_ref()
-        .and_then(|view| view.watch.as_ref())
-        .is_some_and(|watch| {
-            entries.iter().any(|entry| {
-                entry
-                    .saved
-                    .region
-                    .location
-                    .path
-                    .to_native()
-                    .is_ok_and(|path| watch.monitor.might_affect(&path))
-            })
-        });
-    let text = if changed != 0 {
-        format!("Protection changed ({changed})")
-    } else if pending {
-        "Protection check pending".into()
-    } else {
-        format!("Protected regions ({})", entries.len())
-    };
-    Some(text)
-}
-
 pub(super) fn list(
     app: &App,
     selected: usize,

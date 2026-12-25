@@ -27,6 +27,7 @@ pub(crate) mod layout;
 pub(crate) mod live_status;
 pub(crate) mod markdown;
 pub(crate) mod menu;
+pub(crate) mod message;
 mod pointer;
 mod popup;
 mod prompt;
@@ -261,6 +262,8 @@ pub struct App {
     reattach_directive: Option<(String, u64)>,
     draft_retry: Option<Box<directives::Draft>>,
     pub(crate) repository_notice: Option<String>,
+    /// The last read of the workspace failed and the notice says why.
+    pub(crate) repository_failed: bool,
     pub(crate) navigation: worktree_navigation::History,
     pub(crate) sessions: workspace_sessions::State,
     pub(crate) dashboard: dashboard::Dashboard,
@@ -277,6 +280,10 @@ pub struct App {
     chord: Option<Chord>,
     /// What the last key could not do. The next key clears it.
     pub(crate) key_notice: Option<String>,
+    /// The event that waited for the user at the last input.
+    pub(crate) attention_seen: Option<message::Attention>,
+    /// The result in the previous frame.
+    pub(crate) result_seen: Option<String>,
     interrupt_at: Option<Instant>,
     pub(crate) hits: HitMap,
     popup_focus: Option<popup::Focus>,
@@ -311,6 +318,8 @@ impl App {
             explore: Explore::default(),
             carets: caret::State::default(),
             key_notice: None,
+            attention_seen: None,
+            result_seen: None,
             interrupt_at: None,
             reading_view: viewport::State::default(),
             search: search::State::default(),
@@ -345,6 +354,7 @@ impl App {
             reattach_directive: None,
             draft_retry: None,
             repository_notice: None,
+            repository_failed: false,
             navigation: worktree_navigation::History::default(),
             sessions: workspace_sessions::State::default(),
             dashboard: dashboard::Dashboard::default(),
@@ -466,6 +476,7 @@ impl App {
             self.chord = None;
         }
         self.invalidate_rendered_context();
+        self.repository_failed = false;
         self.repository_notice = Some(if self.repository.is_some() {
             "Refreshing workspace…".into()
         } else {
@@ -597,6 +608,7 @@ impl App {
                 self.pending_jump = None;
                 self.sessions.pending = None;
                 self.sessions.attaching = false;
+                self.repository_failed = true;
                 self.repository_notice = Some(
                     error
                         .to_string()
@@ -668,7 +680,11 @@ impl App {
         {
             self.reading_view.manual_vertical = true;
         }
+        let answers = matches!(event, Event::Key(_) | Event::Mouse(_) | Event::Paste(_));
         let update = self.reduce_event(event, now);
+        if answers {
+            self.see_attention();
+        }
         self.sync_source_viewports();
         update
     }

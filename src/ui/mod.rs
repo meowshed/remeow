@@ -4,6 +4,7 @@
 mod activity;
 mod artifacts;
 mod auxiliary;
+mod bar;
 mod composer;
 mod conversations;
 mod dashboard;
@@ -25,12 +26,10 @@ use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Clear, Paragraph, Wrap},
+    widgets::{Block, Paragraph, Wrap},
 };
 
-use crate::app::{
-    App, Hit, HitMap, Modal, Pane, Prompt, explore::MajorMode, handoff::Dialog, watch,
-};
+use crate::app::{App, Hit, HitMap, Modal, Pane, Prompt, explore::MajorMode, handoff::Dialog};
 use crate::config::{
     Command, ThemeRole,
     invocation::{Argument, Invocation},
@@ -55,212 +54,8 @@ pub(crate) fn draw_with_hits(frame: &mut Frame<'_>, app: &App) -> HitMap {
         return hits;
     }
     let body = layout.body;
-    let status = layout.status;
     draw_panes(frame, app, &layout, &mut hits);
-    let mode = app.interaction_mode_label();
-    let focus_label = app.reading_focus_label();
-    let mut hints = vec![(
-        Command::Help,
-        format!("{} help", app.key_hint(Command::Help)),
-    )];
-    if status.width >= 100 {
-        hints.extend(app.reading_hints());
-    }
-    let hint = if let Some(prefix) = app.chord_label() {
-        format!("{prefix} … · Esc cancel")
-    } else {
-        hints
-            .iter()
-            .map(|(_, label)| label.as_str())
-            .collect::<Vec<_>>()
-            .join(" · ")
-    };
-    let notice = app
-        .key_notice
-        .as_deref()
-        .or_else(|| app.notice_sources().next().map(|(_, text)| text));
-    let protection = protections::activity(app);
-    let selected_diagnostic = app
-        .focused_diagnostic()
-        .and_then(|item| item.text.lines().next());
-    let caret_hint = app.caret_hint();
-    let selected_notice = caret_hint
-        .as_deref()
-        .or(notice)
-        .or(selected_diagnostic)
-        .or(protection.as_deref())
-        .filter(|_| app.chord_label().is_none());
-    let fs_status = app.watch_status();
-    let fs = match fs_status {
-        Some(watch::Status::Changed(count)) => Some(format!("FS changed (+{count} files)")),
-        Some(watch::Status::Unknown) => Some("FS changed (count unknown)".into()),
-        Some(watch::Status::Manual) => Some("FS watcher unavailable · manual refresh".into()),
-        _ => None,
-    };
-    // Hints use the same commands as the keyboard and only become pointer
-    // targets on an idle status line, without competing with live notices.
-    let show_hints = !layout.compact
-        && fs.is_none()
-        && selected_notice.is_none()
-        && app.chord_label().is_none()
-        && app
-            .delivery_counts()
-            .is_none_or(|(_, failed, _)| failed == 0);
-    let failure = app.delivery_counts().and_then(|(_, failed, stale)| {
-        (failed > 0).then(|| format!("{}!{failed} failed", if stale { "stale " } else { "" }))
-    });
-    let has_message = selected_notice.is_some() || failure.is_some() || fs.is_some();
-    let mut extra = match (fs, selected_notice, app.chord_label()) {
-        (Some(fs), Some(notice), _) if status.width >= 75 && failure.is_none() => {
-            format!("{} · {fs}", display_text(notice))
-        }
-        (Some(fs), Some(notice), _) => format!("{fs} · {}", display_text(notice)),
-        (Some(fs), _, Some(_)) => format!("{fs} · {hint}"),
-        (Some(fs), _, _) => {
-            let binding = app
-                .settings
-                .keymap
-                .bindings()
-                .filter(|(_, command)| *command == Command::Refresh)
-                .min_by_key(|(key, _)| key.len())
-                .map_or_else(|| ":refresh".into(), |(key, _)| format!("[{key}] refresh"));
-            format!("{fs} · {binding}")
-        }
-        _ => selected_notice.map_or(hint, display_text),
-    };
-    if let Some(failure) = failure
-        && app.chord_label().is_none()
-    {
-        extra = format!("{failure} · {extra}");
-    }
-    let style = Style::new().fg(app
-        .settings
-        .theme
-        .color(ThemeRole::BarText)
-        .resolve(app.truecolor));
-    let status_text = if !layout.compact
-        && status.width < 65
-        && app.chord_label().is_none()
-        && app
-            .delivery_counts()
-            .is_some_and(|(_, failed, _)| failed > 0)
-    {
-        let (_, failed, stale) = app.delivery_counts().expect("known failed delivery count");
-        let fs = match fs_status {
-            Some(watch::Status::Changed(count)) => format!("FS+{count}"),
-            Some(watch::Status::Unknown) => "FS changed".into(),
-            Some(watch::Status::Manual) | None => "FS?".into(),
-            Some(watch::Status::Clean) => "FS clean".into(),
-        };
-        format!(
-            "{mode}  {}  {}!{failed} {fs}",
-            focus_label,
-            if stale { "~" } else { "" }
-        )
-    } else if layout.compact {
-        format!("{mode}  {}  Esc back · {extra}", focus_label)
-    } else {
-        format!("{mode}  {}  {extra}", focus_label)
-    };
-    frame.render_widget(Paragraph::new(status_text.as_str()).style(style), status);
-    let mut hint_width = status.width;
-    if app.repository.is_some() && app.chord_label().is_none() {
-        let icons = icons::Icons::new(app);
-        let label = app.current_agent().map_or_else(
-            || format!("[{}Connect agent]", icons.prefix("󰚩 ")),
-            |binding| {
-                let state = agent_activity_label(app, binding.id);
-                let name = short_agent_name(&binding.observation);
-                if state == "unknown" {
-                    format!("[{}{name}]", icons.prefix("󰚩 "))
-                } else {
-                    format!("[{name} · {}{state}]", icons.activity(&state))
-                }
-            },
-        );
-        let chat = if app.chat.status.unread > 0 {
-            format!("[{}{} new]", icons.prefix("󰍩 "), app.chat.status.unread)
-        } else if app.current_agent().is_some() {
-            format!("[{}Threads]", icons.prefix("󰍩 "))
-        } else {
-            String::new()
-        };
-        let chat_width = u16::try_from(Line::raw(chat.as_str()).width()).unwrap_or(u16::MAX);
-        let gap = u16::from(chat_width > 0);
-        let width = u16::try_from(Line::raw(label.as_str()).width()).unwrap_or(u16::MAX);
-        let chat_rect = Rect::new(
-            status.right().saturating_sub(chat_width),
-            status.y,
-            chat_width.min(status.width),
-            status.height,
-        );
-        hint_width = hint_width.saturating_sub(chat_width);
-        hits.insert(chat_rect, Hit::Action(Invocation::plain(Command::Threads)));
-        // The result of the last action has priority over the agent shortcut.
-        let needed = if has_message {
-            Line::raw(status_text.as_str()).width() + 1
-        } else {
-            18
-        };
-        if usize::from(status.width.saturating_sub(chat_width + gap)) >= usize::from(width) + needed
-        {
-            let rect = Rect::new(chat_rect.x - width - gap, status.y, width, status.height);
-            let clipped = Rect::new(
-                status.x,
-                status.y,
-                rect.x.saturating_sub(status.x + 1),
-                status.height,
-            );
-            hint_width = clipped.width;
-            frame.render_widget(Clear, status);
-            frame.render_widget(Paragraph::new(status_text).style(style), clipped);
-            frame.render_widget(Paragraph::new(label).style(style), rect);
-            let command = if app.current_agent().is_some() {
-                Command::AgentStatus
-            } else {
-                Command::AgentConnect
-            };
-            hits.insert(rect, Hit::Action(Invocation::plain(command)));
-        }
-        if chat_width > 0 {
-            frame.render_widget(Paragraph::new(chat).style(style), chat_rect);
-        }
-    }
-    if show_hints {
-        let mut start = u16::try_from(Line::raw(format!("{mode}  {}  ", focus_label)).width())
-            .unwrap_or(u16::MAX);
-        for (command, label) in &hints {
-            let width = u16::try_from(Line::raw(label.as_str()).width()).unwrap_or(u16::MAX);
-            if start.saturating_add(width) > hint_width {
-                break;
-            }
-            hits.insert(
-                Rect::new(status.x + start, status.y, width, 1),
-                Hit::Action(Invocation::plain(*command)),
-            );
-            start = start.saturating_add(width + 3);
-        }
-    }
-    if app.repository.is_some() && app.chord_label().is_none() && status.width >= 32 {
-        // The progress header and explicit activity command provide a stable route
-        // to all sources, including notices that cannot fit on the status line.
-        if app
-            .delivery_counts()
-            .is_some_and(|(_, failed, _)| failed > 0)
-        {
-            let start = u16::try_from(Line::raw(format!("{mode}  {}  ", focus_label)).width())
-                .unwrap_or(u16::MAX);
-            hits.insert(
-                Rect::new(
-                    status.x + start,
-                    status.y,
-                    status.width.saturating_sub(start).min(10),
-                    1,
-                ),
-                Hit::Action(Invocation::plain(Command::Activity)),
-            );
-        }
-    }
+    bar::draw(frame, app, &layout, &mut hits);
     let mut cursor =
         popup::take_caret(frame).or_else(|| popup::current_row(frame, layout.content(app.focus)));
     if let Some(modal) = &app.modal {

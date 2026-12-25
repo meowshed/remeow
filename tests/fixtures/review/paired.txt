@@ -10,5 +10,5 @@ Side-by-side · git · Base HEAD (0123456789ab) → current · all
  ▾ beta.bin · untracked [UNTRACKED]
    Base: absent · Current: binary (3 bytes)
 
-
-NORMAL  Main:base  ? help                                                      [Connect agent]
+                                                             NORMAL  Main:base [Connect agent]
+[c Comment] [a Accept] [x Reverse patch] [Space f Files]        [S Send] [Space Menu] [? Help]

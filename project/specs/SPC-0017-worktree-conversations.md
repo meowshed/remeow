@@ -12,7 +12,7 @@ states: [REQ-0029, REQ-0069, REQ-0092]
 
 Leader `t` and `:threads` show the main thread, **Main thread (General)**, first, then the current review
 session's code threads. The list identifies each thread and shows unread
-agent messages. The status bar opens the same list. Enter opens a thread.
+agent messages. **Threads** in the message line opens the same list. Enter opens a thread.
 `:thread general` and `:thread ID` open one directly. Press Enter in a
 directive's history to open its conversation. Esc returns to the current
 code view. Closing an unsent reply requires a discard decision and keeps the conversation accessible. Each worktree has its own General thread and review history.

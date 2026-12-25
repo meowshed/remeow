@@ -51,7 +51,7 @@ coverage or projection.
 The main screen uses flat panes with a title row and a single shared divider
 on each visible split. The sidebar draws its right edge, Context its left
 edge, and the Drawer its top edge. A full-width or zoomed pane has no outer
-frame. The focused title is emphasized, and the status bar identifies focus.
+frame. The focused title is emphasized, and the message line identifies focus.
 The content rectangle excludes only the title and any shared vertical edge;
 rendering, pointer targets, caret viewport sizing and splitter resizing use
 that geometry. Popup frame glyphs are configured independently in

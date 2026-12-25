@@ -10,5 +10,5 @@ git · Base HEAD (0123456789ab) → current · file
 
 
 
-
-NORMAL  Main:base  ? help                  [Connect agent]
+                         NORMAL  Main:base [Connect agent]
+[c Comment] [a Accept]      [S Send] [Space Menu] [? Help]
