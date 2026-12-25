@@ -45,8 +45,8 @@ it, select the scheme in Starlark. `config show` lists every available ID.
 settings = config(theme = theme(scheme = "catppuccin-mocha"))
 ```
 
-Add a custom variant in any configuration layer using the same color-role
-names accepted by `theme`.
+Add a custom variant in any configuration layer. Its palette takes the same
+roles and values as `colors`.
 
 ```python
 settings = config(
@@ -58,10 +58,43 @@ settings = config(
 )
 ```
 
-Independent syntax colors are `syntax_keyword`, `syntax_string`,
-`syntax_comment`, `syntax_constant`, `syntax_type`, `syntax_function`,
-`syntax_heading`, `syntax_variable`, `syntax_parameter`, `syntax_property`,
-`syntax_namespace`, `syntax_operator`, and `syntax_macro`. See the
+### Color roles
+
+A theme sets a few base roles: `text`, `background`, `muted`, `accent`,
+`error`, `warning` and `success`. Every other role links to one of them until
+a theme or your configuration sets it. For example, `comment_fix` and
+`diff_removed` follow `error`. Override roles with `colors`:
+
+```python
+settings = config(theme = theme(
+    scheme = "catppuccin-mocha",
+    colors = {
+        "comment_design": "#f5c2e7",
+        "float_border": link("accent"),
+        "selection": mix("background", "accent", 30, fallback = "reverse"),
+        "match": style(background = link("warning"), bold = True),
+    },
+))
+```
+
+| Group    | Roles                                                                                                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Meaning  | `info`, `disabled`, `line_number`, `comment_fix`, `comment_question`, `comment_design`, `comment_rule`                                                                   |
+| Rows     | `cursor_line`, `selection`, `visual`, `match`, `match_current`                                                                                                           |
+| Surfaces | `float_text`, `float_background`, `float_border`, `float_title`, `border`, `border_active`, `bar_text`, `bar_background`                                                 |
+| Changes  | `diff_added`, `diff_removed`, `diff_added_line`, `diff_removed_line`, `diff_added_word`, `diff_removed_word`                                                             |
+| Cursor   | `caret`, `jump_label`                                                                                                                                                    |
+| Code     | `syntax_` followed by `keyword`, `string`, `comment`, `constant`, `type`, `function`, `heading`, `variable`, `parameter`, `property`, `namespace`, `operator` or `macro` |
+
+A color is a terminal color name, an RGB value such as `"#82C8FF"`, or a list
+with an RGB value and the name to use without true color. `mix` takes two
+roles and the percentage of the second. ReMeow lowers the percentage when text
+would become hard to read. The fallback is a color name, `reverse`,
+`underline`, `bold` or `none`. It applies when the terminal does not show true
+color or the theme uses terminal colors. `remeow config show` prints every
+resolved role.
+
+See the
 [full palette catalog](../themes/README.md) for all families and variants.
 
 ## Trust a workspace config
@@ -198,16 +231,11 @@ The `reading` dictionary accepts `wrap` (false), `intraline` (true),
 `mouse_capture` and `mouse_scroll_lines` are fields of `config`.
 
 `theme` accepts the preset, color mode and depth, Nerd Font preference,
-ASCII glyph preference and popup border style described above. Color roles
-are `text`, `muted`, `border`, `active_border`, `modal_border`, `status`,
-`diff_added`, `diff_removed`, `background`, `caret_foreground`,
-`caret_background`, `flash_foreground`, `flash_background`, `risk`,
-`unread`, `diagnostic`, and `disabled`. Supply a terminal color name, an
-RGB hex string, or `["#RRGGBB", "fallback-name"]` for an explicit palette
-fallback. A custom popup border dictionary provides `top_left`,
-`top_right`, `bottom_left`, `bottom_right`, `horizontal_top`,
-`horizontal_bottom`, `vertical_left` and `vertical_right` as single-cell
-graphemes. Check exact values with `config show`.
+ASCII glyph preference, popup border style and `colors` described above. A custom popup
+border dictionary provides `top_left`, `top_right`, `bottom_left`,
+`bottom_right`, `horizontal_top`, `horizontal_bottom`, `vertical_left` and
+`vertical_right` as single-cell graphemes. Check exact values with
+`config show`.
 
 The `keymap` constructor accepts `leader`, `hint_delay_ms`,
 `context_hints`, `chord_timeout_ms`, and `bindings`, a dictionary from key

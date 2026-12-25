@@ -2,7 +2,7 @@
 id: SPC-0060
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-0080, REQ-0075]
 ---
 
@@ -18,7 +18,8 @@ the same or an earlier layer, followed by any explicit color overrides.
 A higher layer replacing the selected palette reapplies that palette before
 its own color overrides. Removing the active scheme requires a new selection.
 `scheme` and `preset` are mutually exclusive. Palette declarations accept
-color roles, including independent syntax colors. Terminal capabilities,
+the roles and values of `theme(colors = ...)`. A shipped palette sets the base
+roles and its syntax colors, and the remaining roles link to them. Terminal capabilities,
 Nerd Font options and popup frame shape remain independent.
 
 `:themes` opens a filterable list. Changing the selected row previews the

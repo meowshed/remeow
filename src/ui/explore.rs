@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::config::ThemeRole;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -154,10 +155,18 @@ pub(super) fn lines(
         };
         let marker_style = match separator {
             '●' | '*' => style
-                .fg(app.settings.theme.unread.resolve(app.truecolor))
+                .fg(app
+                    .settings
+                    .theme
+                    .color(ThemeRole::Info)
+                    .resolve(app.truecolor))
                 .add_modifier(Modifier::BOLD),
             '!' => style
-                .fg(app.settings.theme.diagnostic.resolve(app.truecolor))
+                .fg(app
+                    .settings
+                    .theme
+                    .color(ThemeRole::Warning)
+                    .resolve(app.truecolor))
                 .add_modifier(Modifier::BOLD),
             _ => style,
         };

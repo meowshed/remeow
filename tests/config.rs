@@ -10,7 +10,7 @@ use std::{
 use ratatui::{Terminal, backend::TestBackend, style::Color};
 use remeow::{
     app::App,
-    config::{Options, Sources},
+    config::{Options, Sources, ThemeRole},
     ui,
 };
 use serde_json::Value;
@@ -51,14 +51,14 @@ fn cli_defaults_worktree_trust_precedence_and_redaction() {
     assert_eq!(defaults["reading"]["wrap"], false);
     assert_eq!(defaults["reading"]["scrolloff"], 2);
     assert_eq!(
-        defaults["provenance"]["theme.active_border"]["layer"],
+        defaults["provenance"]["theme.colors.accent"]["layer"],
         "built-in"
     );
     fs::write(
         &config_file,
         r##"
 settings = config(
-    theme = theme(active_border = ["#AABBCC", "blue"], nerd_fonts = True, border_style = "double"),
+    theme = theme(colors = {"accent": ["#AABBCC", "blue"]}, nerd_fonts = True, border_style = "double"),
     keymap = keymap(leader = ";", context_hints = False, bindings = {"<Leader> h": "help"}),
     mouse_capture = True,
     reading = {"wrap": True, "scrolloff": 6},
@@ -80,7 +80,7 @@ settings = config(
         workspace.join(".remeow/config.star"),
         r#"
 settings = config(
-    theme = theme(active_border = "magenta", status = "yellow", nerd_fonts = False, border_style = "ascii"),
+    theme = theme(colors = {"accent": "magenta", "bar_text": "yellow"}, nerd_fonts = False, border_style = "ascii"),
     keymap = keymap(leader = ","),
     reading = {"relative_numbers": True, "wrap": False},
     language_servers = [language_server(id = "sample", enabled = False)],
@@ -96,7 +96,10 @@ settings = config(
         regular["provenance"]["keymap.context_hints"]["layer"],
         "user"
     );
-    assert_eq!(regular["theme"]["active_border"]["color"], "#AABBCC");
+    assert_eq!(
+        regular["theme"]["colors"]["border_active"]["foreground"]["color"],
+        "#AABBCC"
+    );
     assert_eq!(regular["theme"]["nerd_fonts"], true);
     assert_eq!(regular["theme"]["border_style"], "double");
     assert_eq!(regular["reading"]["wrap"], true);
@@ -121,7 +124,10 @@ settings = config(
     assert_eq!(trusted["keymap"]["leader"], "@");
     assert_eq!(trusted["keymap"]["bindings"]["@ h"], "help");
     assert_eq!(trusted["mouse"]["capture"], false);
-    assert_eq!(trusted["theme"]["active_border"]["color"], "Magenta");
+    assert_eq!(
+        trusted["theme"]["colors"]["border_active"]["foreground"]["color"],
+        "Magenta"
+    );
     assert_eq!(trusted["theme"]["nerd_fonts"], false);
     assert_eq!(trusted["theme"]["border_style"], "ascii");
     assert_eq!(trusted["reading"]["wrap"], false);
@@ -134,7 +140,7 @@ settings = config(
     );
     assert!(trusted["language_servers"].get("sample").is_none());
     assert_eq!(
-        trusted["provenance"]["theme.active_border"]["layer"],
+        trusted["provenance"]["theme.colors.accent"]["layer"],
         "worktree"
     );
     assert_eq!(trusted["provenance"]["keymap.leader"]["layer"], "cli");
@@ -151,7 +157,7 @@ fn imports_stay_in_scope_and_trust_does_not_transfer_to_another_worktree() {
     fs::write(&user, "settings = config()").unwrap();
     fs::write(
         root.join(".remeow/theme.star"),
-        "palette = theme(active_border = \"red\")",
+        "palette = theme(colors = {\"accent\": \"red\"})",
     )
     .unwrap();
     fs::write(
@@ -179,7 +185,7 @@ fn imports_stay_in_scope_and_trust_does_not_transfer_to_another_worktree() {
             .load(&root.canonicalize().unwrap(), &token)
             .unwrap()
             .theme
-            .active_border
+            .color(ThemeRole::BorderActive)
             .color,
         Color::Red
     );
@@ -188,7 +194,7 @@ fn imports_stay_in_scope_and_trust_does_not_transfer_to_another_worktree() {
             .load(&second.canonicalize().unwrap(), &token)
             .unwrap()
             .theme
-            .active_border
+            .color(ThemeRole::BorderActive)
             .color,
         Color::Cyan
     );
@@ -313,7 +319,7 @@ fn trusted_workspace_cannot_load_a_module_through_a_symlink() {
     fs::create_dir_all(workspace.join(".remeow")).unwrap();
     fs::create_dir_all(&home).unwrap();
     let outside = temp.path().join("outside.star");
-    fs::write(&outside, "palette = theme(active_border = \"red\")").unwrap();
+    fs::write(&outside, "palette = theme(colors = {\"accent\": \"red\"})").unwrap();
     std::os::unix::fs::symlink(&outside, workspace.join(".remeow/escape.star")).unwrap();
     fs::write(
         workspace.join(".remeow/config.star"),
@@ -344,11 +350,11 @@ fn source_diagnostics_cover_schema_roles_keys_and_id_collisions() {
             "unsupported config schema version",
         ),
         (
-            "settings = config(theme = theme(unknown_role = \"blue\"))",
+            "settings = config(theme = theme(colors = {\"unknown_role\": \"blue\"}))",
             "unknown_role",
         ),
         (
-            "settings = config(theme = theme(active_border = \"fictional\"))",
+            "settings = config(theme = theme(colors = {\"accent\": \"fictional\"}))",
             "unknown terminal color",
         ),
         (
@@ -389,7 +395,7 @@ fn theme_uses_ansi_fallback_and_truecolor_when_requested() {
     let path = temp.path().join("theme.star");
     fs::write(
         &path,
-        "settings = config(theme = theme(active_border = [\"#AABBCC\", \"magenta\"]))",
+        "settings = config(theme = theme(colors = {\"accent\": [\"#AABBCC\", \"magenta\"]}))",
     )
     .unwrap();
     let sources = Sources::new(
@@ -420,7 +426,7 @@ fn theme_uses_ansi_fallback_and_truecolor_when_requested() {
 fn theme_presets_and_explicit_monochrome_preserve_focus_and_ascii_options() {
     let temp = TempDir::new().unwrap();
     let path = temp.path().join("theme.star");
-    fs::write(&path, r##"settings = config(theme = theme(preset = "light", color_mode = "never", ascii_glyphs = True, active_border = "#101010"))"##).unwrap();
+    fs::write(&path, r##"settings = config(theme = theme(preset = "light", color_mode = "never", ascii_glyphs = True, colors = {"accent": "#101010"}))"##).unwrap();
     let sources = Sources::new(
         Options {
             user_config: Some(path.clone()),
@@ -457,7 +463,7 @@ fn theme_presets_and_explicit_monochrome_preserve_focus_and_ascii_options() {
         ("ansi256", Color::Indexed(196)),
         ("truecolor", Color::Rgb(255, 0, 0)),
     ] {
-        fs::write(&path, format!(r##"settings = config(theme = theme(color_mode = "always", color_depth = "{depth}", active_border = ["#FF0000", "196"]))"##)).unwrap();
+        fs::write(&path, format!(r##"settings = config(theme = theme(color_mode = "always", color_depth = "{depth}", colors = {{"accent": ["#FF0000", "196"]}}))"##)).unwrap();
         let source = Sources::new(
             Options {
                 user_config: Some(path.clone()),
@@ -620,7 +626,7 @@ fn external_overrides_share_a_git_project_and_isolate_namesakes_and_plain_direct
     fs::create_dir_all(global.parent().unwrap()).unwrap();
     fs::write(
         &global,
-        "settings = config(theme = theme(text = \"blue\"))\n",
+        "settings = config(theme = theme(colors = {\"text\": \"blue\"}))\n",
     )
     .unwrap();
     for root in [&first, &second] {
@@ -631,7 +637,7 @@ fn external_overrides_share_a_git_project_and_isolate_namesakes_and_plain_direct
         first.join(".remeow/config.star"),
         r#"
 settings = config(
-    theme = theme(text = "green", status = "yellow", nerd_fonts = True),
+    theme = theme(colors = {"text": "green", "bar_text": "yellow"}, nerd_fonts = True),
     keymap = keymap(leader = ";"),
     command_profiles = [command_profile(id = "repo", purpose = "delivery", argv = ["cat"])],
 )
@@ -671,7 +677,7 @@ settings = config(
         fs::create_dir_all(overlay.parent().unwrap()).unwrap();
         fs::write(
             overlay.parent().unwrap().join("palette.star"),
-            format!("palette = theme(text = \"{color}\", nerd_fonts = False)\n"),
+            format!("palette = theme(colors = {{\"text\": \"{color}\"}}, nerd_fonts = False)\n"),
         )
         .unwrap();
         fs::write(overlay, format!(r#"
@@ -684,7 +690,10 @@ settings = config(
 "#)).unwrap();
     }
     let linked_config = json(&cli(&home, &linked, &["config", "show"]));
-    assert_eq!(linked_config["theme"]["text"]["color"], "Magenta");
+    assert_eq!(
+        linked_config["theme"]["colors"]["text"]["foreground"]["color"],
+        "Magenta"
+    );
     assert_eq!(linked_config["keymap"]["leader"], ",");
     assert!(linked_config["command_profiles"].get("repo").is_none());
     assert_eq!(
@@ -703,19 +712,31 @@ settings = config(
         ],
     );
     let settings = json(&effective);
-    assert_eq!(settings["theme"]["text"]["color"], "Magenta");
-    assert_eq!(settings["theme"]["status"]["color"], "Yellow");
+    assert_eq!(
+        settings["theme"]["colors"]["text"]["foreground"]["color"],
+        "Magenta"
+    );
+    assert_eq!(
+        settings["theme"]["colors"]["bar_text"]["foreground"]["color"],
+        "Yellow"
+    );
     assert_eq!(settings["theme"]["nerd_fonts"], false);
     assert_eq!(
         settings["provenance"]["theme.nerd_fonts"]["layer"],
         "project"
     );
     assert_eq!(settings["keymap"]["leader"], "@");
-    assert_eq!(settings["provenance"]["theme.text"]["layer"], "project");
-    assert_eq!(settings["provenance"]["theme.status"]["layer"], "worktree");
+    assert_eq!(
+        settings["provenance"]["theme.colors.text"]["layer"],
+        "project"
+    );
+    assert_eq!(
+        settings["provenance"]["theme.colors.bar_text"]["layer"],
+        "worktree"
+    );
     assert_eq!(settings["provenance"]["keymap.leader"]["layer"], "cli");
     assert!(
-        settings["provenance"]["theme.text"]["source"]
+        settings["provenance"]["theme.colors.text"]["source"]
             .as_str()
             .unwrap()
             .ends_with(first_config.file_name().unwrap().to_str().unwrap())
@@ -726,11 +747,11 @@ settings = config(
             .contains("private-transport-secret")
     );
     assert_eq!(
-        json(&cli(&home, &second, &["config", "show"]))["theme"]["text"]["color"],
+        json(&cli(&home, &second, &["config", "show"]))["theme"]["colors"]["text"]["foreground"]["color"],
         "Red"
     );
     assert_eq!(
-        json(&cli(&home, &plain, &["config", "show"]))["theme"]["text"]["color"],
+        json(&cli(&home, &plain, &["config", "show"]))["theme"]["colors"]["text"]["foreground"]["color"],
         "Cyan"
     );
 
@@ -755,14 +776,23 @@ fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
     let settings = source.load(temp.path(), &CancellationToken::new()).unwrap();
     assert_eq!(settings.themes.len(), 29);
     assert_eq!(settings.theme.scheme.as_deref(), Some("catppuccin-mocha"));
-    assert_eq!(settings.theme.background.color, Color::Rgb(30, 30, 46));
+    assert_eq!(
+        settings.theme.color(ThemeRole::Background).color,
+        Color::Rgb(30, 30, 46)
+    );
     assert!(settings.theme.nerd_fonts);
-    assert!(settings.theme.syntax_keyword.is_some());
+    assert_eq!(
+        settings.theme.color(ThemeRole::SyntaxMacro),
+        settings.theme.color(ThemeRole::SyntaxKeyword)
+    );
     assert_eq!(settings.redacted()["theme"]["border_style"], "double");
     fs::write(&user, r##"settings = config(themes = [theme_variant(id = "custom", family = "Local", name = "Custom", dark = False, palette = {"background": "#ffffff", "syntax_function": "blue"})], theme = theme(scheme = "custom"))"##).unwrap();
     let settings = source.load(temp.path(), &CancellationToken::new()).unwrap();
     assert_eq!(settings.themes.len(), 30);
-    assert_eq!(settings.theme.syntax_function.unwrap().color, Color::Blue);
+    assert_eq!(
+        settings.theme.color(ThemeRole::SyntaxFunction).color,
+        Color::Blue
+    );
     assert_eq!(settings.theme.scheme.as_deref(), Some("custom"));
     let workspace = temp.path().canonicalize().unwrap();
     let overlay = workspace.join(".remeow/config.star");
@@ -777,7 +807,10 @@ fn named_themes_are_embedded_and_custom_variants_can_be_selected() {
     )
     .unwrap();
     let settings = trusted.load(&workspace, &CancellationToken::new()).unwrap();
-    assert_eq!(settings.theme.syntax_function.unwrap().color, Color::Red);
+    assert_eq!(
+        settings.theme.color(ThemeRole::SyntaxFunction).color,
+        Color::Red
+    );
     fs::write(
         &overlay,
         r#"settings = config(themes = [theme_variant(id = "custom", enabled = False)])"#,
