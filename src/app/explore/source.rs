@@ -193,6 +193,8 @@ pub enum Request {
     AddPin(SourceLocation),
     AddSearchPins(Vec<SearchPin>),
     Unpin(String),
+    /// Put a removed pin back where it was.
+    RestorePin(Box<Pin>, usize),
 }
 
 impl Request {
@@ -403,6 +405,18 @@ impl Request {
                 |pins| {
                     pins.retain(|pin| pin.id != id);
                     Ok("Pin removed")
+                },
+                true,
+                cancel,
+            ),
+            Self::RestorePin(pin, index) => mutate(
+                &context,
+                |pins| {
+                    if !pins.iter().any(|existing| existing.id == pin.id) {
+                        ensure!(pins.len() < MAX_PINS, "context basket is full");
+                        pins.insert(index.min(pins.len()), (*pin).clone());
+                    }
+                    Ok("Pin restored")
                 },
                 true,
                 cancel,

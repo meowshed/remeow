@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    fmt::Write as _,
     io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -709,7 +710,7 @@ pub enum Request {
     Resolution {
         id: String,
         version: u64,
-        resolve: bool,
+        status: DirectiveStatus,
     },
     Reattach {
         id: String,
@@ -724,6 +725,8 @@ pub enum Request {
     Mark {
         ids: Vec<String>,
         accept: bool,
+        /// Hunks left out because of an open Fix, for the message.
+        skipped: usize,
     },
     Expire {
         ids: Vec<String>,
@@ -874,13 +877,29 @@ impl Request {
                     Ok(session.state.marks.len() < count)
                 })?;
             let mut state = State::from_session(comparison, session, cancel);
+            if let Self::Mark {
+                accept: true,
+                skipped,
+                ..
+            } = request
+            {
+                let mut text = "Accepted. Your files are not changed.".to_owned();
+                if skipped > 0 {
+                    let changes = if skipped == 1 { "change" } else { "changes" };
+                    write!(text, " Skipped {skipped} {changes} with an open Fix.")?;
+                }
+                state.notice = Some(text);
+                return Ok(Response::State(state));
+            }
             state.notice = match request {
                 Self::Save(_) => Some("Directive saved"),
-                Self::Resolution { resolve: true, .. } => Some("Directive resolved"),
-                Self::Resolution { resolve: false, .. } => Some("Directive reopened"),
+                Self::Resolution {
+                    status: DirectiveStatus::Resolved,
+                    ..
+                } => Some("Directive resolved"),
+                Self::Resolution { .. } => Some("Directive reopened"),
                 Self::Reattach { .. } => Some("Directive reattached"),
-                Self::Mark { accept: true, .. } => Some("Review state saved"),
-                Self::Mark { accept: false, .. } => Some("Review decision reopened"),
+                Self::Mark { .. } => Some("No longer accepted"),
                 Self::Expire { .. } if retired => {
                     Some("Changed accepted content returned to review")
                 }
@@ -965,15 +984,11 @@ impl Request {
             Self::Resolution {
                 id,
                 version,
-                resolve,
+                status,
             } => {
                 let index = find(entries, id, *version)?;
                 let entry = &mut entries[index];
-                entry.status = if *resolve {
-                    DirectiveStatus::Resolved
-                } else {
-                    DirectiveStatus::Open
-                };
+                entry.status = *status;
                 entry.delivery_version += 1;
             }
             Self::Reattach {
@@ -994,7 +1009,7 @@ impl Request {
                 entry.delivery_version += 1;
             }
             Self::ReattachCandidate { .. } => unreachable!("candidate verified before edit"),
-            Self::Mark { ids, accept } => {
+            Self::Mark { ids, accept, .. } => {
                 let ids: HashSet<_> = ids.iter().collect();
                 let marks = &mut session.state.marks;
                 marks.retain(|mark| !ids.contains(&mark.hunk_id));

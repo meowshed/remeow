@@ -84,7 +84,7 @@ c                        directive
 d                        workspace_detach
 p                        pin
 r                        refresh
-u                        undo_reject
+u                        undo
 x                        reject
 ```
 
@@ -210,7 +210,7 @@ Ctrl-a                   select_all
 Ctrl-f                   source_search
 Ctrl-g                   search_next
 Ctrl-q                   quit
-Ctrl-z                   undo_reject
+Ctrl-z                   undo
 F3                       search_next
 F5                       refresh
 F7                       review_next_hunk

@@ -55,7 +55,13 @@ impl App {
                 if matches!(self.modal, Some(Modal::Conversation(_))) {
                     self.cancel_conversation_draft();
                 } else {
-                    self.modal = None;
+                    let draft = self.modal.take();
+                    if command == Command::Choose
+                        && let Some(draft) = draft
+                    {
+                        self.undo.push(super::undo::Step::Discard(Box::new(draft)));
+                        self.directives.notice = Some("Draft discarded".into());
+                    }
                 }
             }
             return Some(Update::Redraw);

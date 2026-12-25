@@ -1548,8 +1548,7 @@ mod tests {
         keys(&mut app, "gg");
         assert!(render(&app, 72, 12).contains("[accepted]"));
         keys(&mut app, "A");
-        assert!(render(&app, 72, 12).contains("Accept file"));
-        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert!(app.modal.is_none());
         keys(&mut app, "za]cza");
         assert!(render(&app, 72, 12).contains("новая"));
         load(&mut app, sample());
@@ -1560,6 +1559,53 @@ mod tests {
         let view = render(&app, 72, 12);
         assert!(view.contains("new replacement"));
         assert!(!view.contains("[accepted]"));
+    }
+
+    #[test]
+    fn accept_covers_a_selection_and_a_file_and_undo_takes_it_back() {
+        use crate::app::{Update, directives::Request};
+        let mut app = App::new("/demo", 100, 40);
+        app.use_keys(crate::config::KeySet::Vim);
+        let original = (0..60).map(|n| format!("line {n}\n")).collect::<String>();
+        let current = original
+            .replace("line 10\n", "first\n")
+            .replace("line 30\n", "second\n")
+            .replace("line 50\n", "third\n");
+        load(&mut app, vec![change("long.rs", &original, &current)]);
+        let ids: Vec<_> = {
+            let view = app.repository.as_ref().unwrap();
+            view.review.mark_ids(0).collect()
+        };
+        let marked = |update| match update {
+            Update::Directive(Request::Mark { ids, accept, .. }) => (ids, accept),
+            other => panic!("{other:?}"),
+        };
+        let press =
+            |app: &mut App, code| app.handle(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        keys(&mut app, "]cjV]cj");
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        let update = press(&mut app, KeyCode::Char('a'));
+        assert_eq!(marked(update), (ids[..2].to_vec(), true));
+        assert_eq!(app.mode, crate::app::Mode::Normal);
+        // The store answers later, so these marks are repeated by hand.
+        app.directives.marks = ids[..2]
+            .iter()
+            .map(|id| crate::store::ReviewMark {
+                hunk_id: id.clone(),
+                state: crate::store::ReviewState::Accepted,
+            })
+            .collect();
+        keys(&mut app, "gg");
+        let update = press(&mut app, KeyCode::Char('a'));
+        assert_eq!(marked(update), (ids.clone(), true));
+        assert!(app.review.accepted(app.review.cursor()));
+        // Undo leaves alone what was accepted before.
+        let update = press(&mut app, KeyCode::Char('u'));
+        assert_eq!(marked(update), (ids[2..].to_vec(), false));
+        let update = press(&mut app, KeyCode::Char('u'));
+        assert_eq!(marked(update), (ids[..2].to_vec(), false));
+        keys(&mut app, "u");
+        assert!(render(&app, 100, 40).contains("Nothing to undo"));
     }
 
     #[test]

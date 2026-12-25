@@ -275,12 +275,7 @@ impl App {
                 continue;
             }
             let action = Invocation::plain(command);
-            let reason = match command {
-                Command::ReviewAcceptHunk if !self.action_available(&action) => {
-                    Some("This line has not changed")
-                }
-                _ => self.menu_reason(&action),
-            };
+            let reason = self.menu_reason(&action);
             items.push(Item {
                 section: "",
                 key: key.into(),

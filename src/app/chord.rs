@@ -206,7 +206,11 @@ impl App {
                 return Update::Unchanged;
             }
             let delay = self.settings.keymap.hint_delay_ms;
+            // In a selection the first key of a text object never accepts.
             let execute_at = direct
+                .filter(|action| {
+                    self.mode == super::Mode::Normal || action.command != Command::ReviewAcceptHunk
+                })
                 .and(self.settings.keymap.chord_timeout_ms)
                 .map(|ms| now + Duration::from_millis(u64::from(ms)));
             self.chord = Some(Chord {

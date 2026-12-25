@@ -562,29 +562,23 @@ impl App {
             return Update::Redraw;
         }
         if let Some(directive) = thread.directive_id {
-            let Some(entry) = self
-                .directives
-                .entries
-                .iter()
-                .find(|entry| entry.saved.directive.id == directive)
-            else {
+            return self.resolve_directive(&directive).unwrap_or_else(|| {
                 self.conversation_notice("Directive is not loaded".into());
-                return Update::Redraw;
-            };
-            return Update::Directive(super::directives::Request::Resolution {
-                id: directive,
-                version: entry.saved.delivery_version,
-                resolve: entry.actionable(),
+                Update::Redraw
             });
         }
         let Some(view) = &self.repository else {
             return Update::Unchanged;
         };
+        let resolve = thread.state == crate::store::ThreadState::Open;
+        if resolve {
+            self.undo.push(super::undo::Step::ResolveThread(id));
+        }
         Update::Conversation(Box::new(Request::Resolution {
             workspace: view.comparison.workspace.clone(),
             id,
             expected: thread.state,
-            resolve: thread.state == crate::store::ThreadState::Open,
+            resolve,
         }))
     }
 
@@ -963,6 +957,7 @@ impl App {
                 self.conversation_notice(response.notice);
             }
             Err(error) => {
+                self.undo.failed();
                 self.conversation_notice(error.to_string());
             }
         }

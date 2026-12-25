@@ -91,6 +91,8 @@ impl App {
                 let message = Message::new(display_text(text));
                 if source == Source::Handoff && self.current_agent().is_none() {
                     message.button("Connect", Command::AgentConnect)
+                } else if self.undo.offered() {
+                    message.button("Undo", Command::Undo)
                 } else {
                     message
                 }
@@ -180,6 +182,7 @@ impl App {
     pub(super) fn clear_results(&mut self) {
         self.capture_activity();
         self.see_attention();
+        self.undo.withdraw();
         for notice in [
             &mut self.handoff_notice,
             &mut self.worktree_task_notice,

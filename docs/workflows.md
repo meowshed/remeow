@@ -152,7 +152,8 @@ section acceptance and link handling.
 
 ## Review decisions and direct changes
 
-`a` marks a hunk reviewed and folds it; `A` marks a file. Accepted content
+`a` marks a hunk reviewed and folds it; `A` marks a file. `u` takes back the
+last accept, resolved directive, removed pin or discarded draft. Accepted content
 that changes requires fresh inspection. Stage an exact accepted tracked Git
 hunk using `Alt-s` or `:stage_accepted`; confirm the displayed index patch.
 An index conflict or changed source requires a new preview. Use `x` to inspect
