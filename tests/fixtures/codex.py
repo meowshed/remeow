@@ -25,6 +25,13 @@ def main():
         assert str(cwd) == os.environ["REMEOW_CODEX_WORKSPACE"]
         (root / "interactive").write_text(json.dumps(args))
         return
+    if args[0] == "queue":
+        assert args[1] == "--thread" and args[3] == "--message" and len(args) == 5
+        if (root / "fault").exists():
+            sys.exit(1)
+        with (root / "wake-log").open("a") as log:
+            log.write(json.dumps({"thread": args[2], "message": args[4], "home": str(home)}) + "\n")
+        return
     assert args == ["app-server", "--listen", "stdio://"]
     started = None
     store = home / "sessions"

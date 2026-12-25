@@ -35,7 +35,8 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
   Press Enter or Ctrl-`s` again to publish. Escape from preview returns to the draft; closing a modified draft requires confirmation. The packet gets its snapshot ID during publication. With a
   configured lifecycle `review_wake_profile`, the TUI can request a
   notification for the recorded binding after publication. The preview
-  identifies this action when the binding has a saved observation.
+  identifies this action when the binding supports it. Without a notification,
+  the receipt says that the agent was not notified.
 - Leader `h` or `:handoffs` shows pending, claimed and acknowledged
   iterations. Agent status can remain unknown while an item waits for the
   receiver to call the CLI.

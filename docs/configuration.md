@@ -197,7 +197,7 @@ return value and approval preview.
 | `command_profile(id, ...)`           | `argv`, `purpose`, `env_allow`, `env_set`, `allow_no_match` (VCS read only), `target_kind`, `parameters` (`token`, `text`, `u16`) |
 | `adapter(id, ...)`                   | `module`, `entry` (defaults to `prepare`), `profiles`, `review_delivery`, `agents`, `lifecycle`, `tracker`, `checks`              |
 | `agents` within an adapter           | Agent-name keys; each value contains `provider`, `models`, `default_model`                                                        |
-| `lifecycle` within an adapter        | `discover`, `launch`, `profiles`, `focus_profile`, `chat_wake_profile`, `review_wake_profile`                                     |
+| `lifecycle` within an adapter        | `discover`, `launch`, `profiles`, `focus_profile`, `chat_wake_profile`, `review_wake_profile`, `wake_from_binding`                |
 | `tracker`/`checks` within an adapter | `prepare`, `decode`, `profiles`                                                                                                   |
 | `agent_defaults`                     | `adapter`, `agent`, `model`, `worktree_base`, `worktree_prefix`, `worktree_directory`                                             |
 | `editor`                             | `module`, `entry` (defaults to `open_editor`), `profiles`                                                                         |

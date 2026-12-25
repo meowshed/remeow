@@ -10,7 +10,7 @@ states: [REQ-0029, REQ-0069, REQ-0092]
 
 ## Scope
 
-Leader `t` and `:threads` show General first, then the current review
+Leader `t` and `:threads` show the main thread, **Main thread (General)**, first, then the current review
 session's code threads. The list identifies each thread and shows unread
 agent messages. The status bar opens the same list. Enter opens a thread.
 `:thread general` and `:thread ID` open one directly. Press Enter in a

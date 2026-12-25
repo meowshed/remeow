@@ -38,9 +38,11 @@ windows or sessions without changing the saved agent binding.
 Leader `T` in the workbench or conversation invokes the configured focus
 profile. Focus performs only the Rex block focus action; it has no terminal
 input, submission or permission behavior. The native receiver retains the
-same pull queue. The current native Codex and AGY integration contracts offer
-no verified way to wake an arbitrary interactive terminal without possible
-permission-prompt interference. The local queue and explicit native pickup
+same pull queue. Codex is notified through its own thread queue, as described
+in [the Codex integration](SPC-0035-codex-integration.md), without terminal
+input. The current Claude and AGY presets have no verified way to wake an
+arbitrary interactive terminal without possible permission-prompt
+interference. The local queue and explicit native pickup
 remain available. Native agent hooks can signal pending feedback on the next
 user prompt.
 

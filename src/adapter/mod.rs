@@ -66,11 +66,14 @@ impl HostRequest {
                 let observed = Observation::from_file(&path)?;
                 store.verify_active_agent(DEFAULT_SESSION, self.binding, &observed)?
             } else {
-                ensure!(self.delivery.is_none(), "wake requires a fresh observation document");
                 let active = store.active_agent(DEFAULT_SESSION)?.context("session has no bound agent")?;
-                ensure!(provider_focus(&settings, &active.observation.adapter), "this adapter requires a fresh observation document for focus");
-                // The declared provider focus profile must independently verify the native
-                // identity and terminal. The binding is its expected identity, not proof of liveness.
+                if self.delivery.is_some() {
+                    ensure!(provider_wake(&settings, &active.observation.adapter), "this adapter requires a fresh observation document for wake");
+                } else {
+                    ensure!(provider_focus(&settings, &active.observation.adapter), "this adapter requires a fresh observation document for focus");
+                }
+                // The declared provider profile must independently verify the native identity.
+                // The binding is its expected identity, not proof of liveness.
                 store.verify_active_agent(DEFAULT_SESSION, self.binding, &active.observation)?
             };
             let (purpose, action, name, arguments) = if let Some(delivery) = self.delivery {
@@ -96,7 +99,11 @@ impl HostRequest {
                 entry.value.purpose == purpose,
                 "profile does not authorize agent {action}"
             );
-            let timeout = if purpose == Purpose::Focus && provider_focus(&settings, &bound.observation.adapter) {
+            let native = match purpose {
+                Purpose::Focus => provider_focus(&settings, &bound.observation.adapter),
+                _ => provider_wake(&settings, &bound.observation.adapter),
+            };
+            let timeout = if native {
                 15_000
             } else {
                 5_000
@@ -123,6 +130,21 @@ pub(crate) fn provider_focus(settings: &Settings, adapter: &str) -> bool {
         .get(adapter)
         .and_then(|entry| entry.value.lifecycle.as_ref())
         .is_some_and(|lifecycle| lifecycle.focus_from_binding && lifecycle.focus_profile.is_some())
+}
+
+pub(crate) fn provider_wake(settings: &Settings, adapter: &str) -> bool {
+    settings
+        .adapters
+        .get(adapter)
+        .and_then(|entry| entry.value.lifecycle.as_ref())
+        .is_some_and(|lifecycle| lifecycle.wake_from_binding)
+}
+
+/// Whether publishing to this binding will also request a native notification.
+pub(crate) fn notifies(settings: &Settings, observation: &Observation, chat: bool) -> bool {
+    wake_profile(settings, &observation.adapter, chat).is_some()
+        && (provider_wake(settings, &observation.adapter)
+            || observation.target.fields.contains_key("observation_file"))
 }
 
 pub(crate) fn wake_profile(settings: &Settings, adapter: &str, chat: bool) -> Option<String> {
@@ -182,9 +204,16 @@ pub(crate) async fn notify_queued(
             ));
         }
     };
-    let result = if let Some(path) = binding.observation.target.fields.get("observation_file") {
+    let observation = binding
+        .observation
+        .target
+        .fields
+        .get("observation_file")
+        .map(|path| workspace.root.join(path));
+    let result = if observation.is_some() || provider_wake(&settings, &binding.observation.adapter)
+    {
         HostRequest {
-            observation: Some(workspace.root.join(path)),
+            observation,
             workspace: workspace.clone(),
             binding: recipient,
             delivery: Some(delivery),

@@ -346,7 +346,16 @@ impl App {
                     "awaiting acknowledgement"
                 };
                 self.handoff_notice = Some(notification.map_or_else(
-                    || format!("Queued iteration {} · {state}", receipt.iteration),
+                    || {
+                        if receipt.acknowledged {
+                            format!("Queued iteration {} · {state}", receipt.iteration)
+                        } else {
+                            format!(
+                                "Queued iteration {} · {state} · agent not notified, ask it to check ReMeow",
+                                receipt.iteration
+                            )
+                        }
+                    },
                     |notice| format!("{notice} · iteration {}", receipt.iteration),
                 ));
                 return true;
