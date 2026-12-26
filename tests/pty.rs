@@ -2832,7 +2832,7 @@ def open_editor(location, context):
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     let revision = fixture_git(&root, &["rev-parse", "HEAD"])?;
-    terminal.expect(&revision.as_bytes()[..12], 0)?;
+    terminal.expect_workspace_ready(&revision[..12])?;
     terminal.send(b":open \"file name.rs\"\r")?;
     terminal.expect_visible("editor_line")?;
     let after = terminal.output.len();
@@ -2947,7 +2947,7 @@ settings = config(
         .arg(config);
     let mut terminal = Pty::spawn(&mut command, false)?;
     let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_workspace_ready(&head[..12])?;
     terminal.send(b":open design.md\r")?;
     terminal.expect(b"TASK_CONTEXT_PIN", 0)?;
     terminal.send(b"Vp")?;
@@ -4047,7 +4047,8 @@ fn picker_quickfix_opens_folded_left_side_and_rejects_stale_live_results() -> io
     terminal.expect_visible("NORMAL  Main")?;
     let before = terminal.output.len();
     terminal.send(b" /\x13\x13HISTORICAL_LINE")?;
-    terminal.expect_visible("HISTORICAL_LINE")?;
+    // The result has these words as well, before all of them are typed.
+    terminal.expect_visible("Search: HISTORICAL_LINE")?;
     terminal.expect_visible("1 match")?;
     terminal.send(b"\x11")?;
     terminal.expect(b"Quickfix", before)?;

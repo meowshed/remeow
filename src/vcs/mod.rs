@@ -316,7 +316,7 @@ pub struct FileVersion {
     pub content: Content,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum ChangeKind {
     Added,
     Deleted,
