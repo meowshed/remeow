@@ -276,4 +276,132 @@ mod tests {
             if span.line == 3 && span.bytes.is_empty())
         );
     }
+
+    struct Fixture {
+        area: tempfile::TempDir,
+        workspace: Workspace,
+        base: Baseline,
+    }
+
+    const TEXT: &str = "one\ntwo\nprotected\nfour\nfive\n";
+
+    impl Fixture {
+        fn new() -> Self {
+            let area = tempfile::tempdir().unwrap();
+            let root = area.path().canonicalize().unwrap();
+            let workspace = crate::vcs::discover_workspace(&root, Some(&root)).unwrap();
+            let base = Baseline {
+                label: "folder".into(),
+                revision: None,
+            };
+            let fixture = Self {
+                area,
+                workspace,
+                base,
+            };
+            fixture.write(TEXT);
+            fixture
+        }
+
+        fn write(&self, text: &str) {
+            std::fs::write(self.workspace.root.join("source.md"), text).unwrap();
+        }
+
+        fn protect(&self, record: &StoredProtection) -> Result<()> {
+            save(
+                &self.workspace,
+                &self.base,
+                &record.region.location,
+                &record.evidence,
+            )
+        }
+
+        fn entries(&self) -> Vec<Entry> {
+            load(&self.workspace, &CancellationToken::new()).unwrap()
+        }
+    }
+
+    fn refused(result: Result<impl std::fmt::Debug>, reason: &str) {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+
+    #[test]
+    fn a_protection_is_saved_once_and_only_for_the_text_that_was_selected() {
+        let fixture = Fixture::new();
+        let record = saved(TEXT);
+        assert!(fixture.entries().is_empty());
+        fixture.write("other\ntwo\nprotected\nfour\nfive\n");
+        refused(fixture.protect(&record), "Source changed");
+        assert!(fixture.entries().is_empty());
+        fixture.write(TEXT);
+        fixture.protect(&record).unwrap();
+        refused(fixture.protect(&record), "already has a protection");
+        let mut old = record.clone();
+        old.region.location.side = Side::Baseline;
+        refused(fixture.protect(&old), "current source range");
+        let entries = fixture.entries();
+        assert_eq!(entries.len(), 1);
+        assert!(matches!(entries[0].status, Status::Verified(_)));
+
+        remove(
+            &fixture.workspace,
+            &fixture.base,
+            &entries[0].saved.region.id,
+        )
+        .unwrap();
+        assert!(fixture.entries().is_empty());
+        refused(
+            remove(
+                &fixture.workspace,
+                &fixture.base,
+                &entries[0].saved.region.id,
+            ),
+            "no longer exists",
+        );
+        refused(
+            restore(&fixture.workspace, &entries[0].saved),
+            "no longer exists",
+        );
+    }
+
+    #[test]
+    fn the_patch_of_a_protection_brings_back_exactly_its_text() {
+        let fixture = Fixture::new();
+        fixture.protect(&saved(TEXT)).unwrap();
+        let entry = fixture.entries().remove(0);
+        refused(
+            restore(&fixture.workspace, &entry.saved),
+            "no unique replacement location",
+        );
+
+        fixture.write(&TEXT.replace("protected\n", "changed\nmore\n"));
+        assert!(fixture.entries()[0].status.changed());
+        let plan = restore(&fixture.workspace, &entry.saved).unwrap();
+        let patch = plan.export(Path::new("restore.patch")).unwrap();
+        // An existing file is never replaced.
+        refused(
+            plan.export(Path::new("restore.patch")),
+            "create a new patch file",
+        );
+        let output = std::process::Command::new("git")
+            .args(["apply", "--unsafe-paths"])
+            .arg(&patch)
+            .current_dir(fixture.area.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let file = fixture.workspace.root.join("source.md");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), TEXT);
+
+        // The file changed after the preview.
+        refused(plan.export(Path::new("late.patch")), "source changed since");
+        assert!(!fixture.workspace.root.join("late.patch").exists());
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(fixture.entries()[0].status, Status::Removed);
+    }
 }
