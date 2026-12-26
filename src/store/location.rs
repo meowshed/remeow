@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(not(test))]
+use std::env;
 use std::{
-    env,
     ffi::{OsStr, OsString},
     fs::{self, OpenOptions},
     io,
@@ -13,6 +14,16 @@ use anyhow::{Context, Result, ensure};
 
 use crate::vcs::Workspace;
 
+/// A unit test has its own state and never touches that of the contributor.
+#[cfg(test)]
+pub(super) fn default_home() -> Result<PathBuf> {
+    thread_local! {
+        static STATE: tempfile::TempDir = tempfile::tempdir().unwrap();
+    }
+    Ok(STATE.with(|state| state.path().join("remeow")))
+}
+
+#[cfg(not(test))]
 pub(super) fn default_home() -> Result<PathBuf> {
     let home = env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)

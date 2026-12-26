@@ -61,17 +61,28 @@ pub(crate) fn stage_source(workspace: &Workspace, path: &Path) -> Result<IndexSo
     })
 }
 
-pub(crate) fn check_stage_attributes(workspace: &Workspace, path: &Path) -> Result<()> {
-    let output = run(
-        &workspace.root,
-        ["config", "--type=bool", "--get", "core.autocrlf"],
-    )?;
+/// Git must store the text as it is. `core.autocrlf=input` changes only CRLF.
+pub(crate) fn check_stage_attributes(
+    workspace: &Workspace,
+    path: &Path,
+    text: &[u8],
+) -> Result<()> {
+    let output = run(&workspace.root, ["config", "--get", "core.autocrlf"])?;
+    // Git refuses to convert the value while a wider scope has `input`.
     if output.status.code() != Some(1) || !output.stderr.is_empty() {
         let value = checked(output).context("Staging requires core.autocrlf to be disabled")?;
-        ensure!(
-            line(&value) == b"false",
-            "Staging requires core.autocrlf to be disabled"
-        );
+        let value = line(&value).to_ascii_lowercase();
+        if value == b"input" {
+            ensure!(
+                !text.windows(2).any(|pair| pair == b"\r\n"),
+                "Staging requires core.autocrlf to be disabled for a file with CRLF"
+            );
+        } else {
+            ensure!(
+                matches!(value.as_slice(), b"false" | b"no" | b"off" | b"0"),
+                "Staging requires core.autocrlf to be disabled"
+            );
+        }
     }
     let names = ["text", "eol", "filter", "working-tree-encoding", "ident"];
     let mut args = vec![OsStr::new("check-attr"), OsStr::new("-z")];

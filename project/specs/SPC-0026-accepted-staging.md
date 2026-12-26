@@ -41,7 +41,7 @@ reviewed bytes shown in the preview. [Git apply](https://git-scm.com/docs/git-ap
 Empty or missing index entries, conflicts, sparse entries, symlinks, mode
 differences, and overlapping changes with no exact index hunk require a different
 staging path. So do entries marked assume-unchanged, new, deleted and renamed
-files, files over 1 MiB or without UTF-8 text, `core.autocrlf` other than false,
+files, files over 1 MiB or without UTF-8 text, `core.autocrlf` other than false or, for text without CRLF, `input`,
 and a set `text`, `eol`, `filter`, `working-tree-encoding` or `ident` attribute. A
 changed index, source, HEAD or review decision between preview and confirmation
 requires a new preview. A refusal leaves the review decision available, and the
