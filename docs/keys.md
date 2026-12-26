@@ -101,17 +101,27 @@ Ctrl-b                   caret_page_up
 Ctrl-d                   review_half_down
 Ctrl-e                   reading_scroll_down
 Ctrl-f                   caret_page_down
+Ctrl-h                   focus_left
 Ctrl-i                   jump_forward
+Ctrl-j                   focus_down
+Ctrl-k                   focus_up
+Ctrl-l                   focus_right
 Ctrl-o                   jump_back
 Ctrl-q                   visual_block
 Ctrl-u                   review_half_up
 Ctrl-v                   visual_block
-Ctrl-w h                 focus_sidebar
-Ctrl-w j                 focus_drawer
-Ctrl-w k                 focus_main
-Ctrl-w l                 focus_context
+Ctrl-w Down              focus_down
+Ctrl-w Left              focus_left
+Ctrl-w Right             focus_right
+Ctrl-w Up                focus_up
+Ctrl-w W                 focus_previous
+Ctrl-w h                 focus_left
+Ctrl-w j                 focus_down
+Ctrl-w k                 focus_up
+Ctrl-w l                 focus_right
 Ctrl-w s                 toggle_drawer
 Ctrl-w v                 toggle_context
+Ctrl-w w                 focus_next
 Ctrl-w z                 zoom
 Ctrl-y                   reading_scroll_up
 E                        caret_big_word_end
@@ -122,6 +132,7 @@ K                        lsp_hover
 L                        caret_screen_bottom
 M                        caret_screen_middle
 N                        search_previous
+Space Space              flash_jump
 T                        caret_till_back
 V                        visual
 W                        caret_big_word_next

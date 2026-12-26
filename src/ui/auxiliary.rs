@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Hit, HitMap, Pane},
+    app::{App, Hit, HitMap, Pane, auxiliary::list_top},
     config::{
         Command,
         invocation::{Argument, Invocation},
@@ -33,11 +33,13 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     };
     let height = usize::from(area.height);
     let visible = height.saturating_sub(1);
-    let selected = app
-        .auxiliary
-        .sidebar
-        .min(view.review.files.len().saturating_sub(1));
-    let first = selected.saturating_sub(visible.saturating_sub(1));
+    let selected = app.sidebar_row();
+    let first = list_top(
+        app.auxiliary.sidebar_scroll,
+        selected.unwrap_or(0),
+        view.review.files.len(),
+        visible,
+    );
     let mut lines = Vec::new();
     for (index, file) in view
         .review
@@ -65,8 +67,21 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             .first()
             .map_or_else(String::new, |tag| format!(" [{tag}]"));
         let icons = super::icons::Icons::new(app);
-        let text = format!("{} {}{tag}", icons.review(status), icons.path(&file.path));
-        let style = selected_style(app, Pane::Sidebar, index == selected);
+        let current = selected == Some(index);
+        let pointer = match (current, app.settings.theme.ascii_glyphs) {
+            (false, _) => ' ',
+            (true, false) => '›',
+            (true, true) => '>',
+        };
+        let text = format!(
+            "{pointer}{} {}{tag}",
+            icons.review(status),
+            icons.path(&file.path)
+        );
+        let mut style = selected_style(app, Pane::Sidebar, current);
+        if current {
+            style = style.add_modifier(Modifier::BOLD);
+        }
         row_hit(
             hits,
             area,
@@ -233,7 +248,7 @@ fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     if let Some(rows) = &app.search.quickfix {
         let visible = visible.saturating_sub(1);
         let selected = app.auxiliary.drawer.min(rows.len().saturating_sub(1));
-        let first = selected.saturating_sub(visible.saturating_sub(1));
+        let first = list_top(app.auxiliary.drawer_scroll, selected, rows.len(), visible);
         let mut lines = vec![Line::raw(format!(
             "Quickfix · {} results · [q / ]q",
             rows.len()
@@ -258,11 +273,9 @@ fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         }
         return lines;
     }
-    let selected = app
-        .auxiliary
-        .drawer
-        .min(app.drawer_entries().count().saturating_sub(1));
-    let first = selected.saturating_sub(visible.saturating_sub(1));
+    let count = app.drawer_entries().count();
+    let selected = app.auxiliary.drawer.min(count.saturating_sub(1));
+    let first = list_top(app.auxiliary.drawer_scroll, selected, count, visible);
     let mut lines = Vec::new();
     for (index, entry) in app.drawer_entries().enumerate().skip(first).take(visible) {
         let location = entry.location();

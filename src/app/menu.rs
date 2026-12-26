@@ -11,9 +11,9 @@ use crate::{
     config::{
         Command, KeySet,
         invocation::{Argument, Invocation},
-        keys::{MENU, Stroke},
+        keys::{Stroke, menu_entries},
     },
-    review::Row,
+    review::{Row, Side},
     ui::popup,
 };
 
@@ -133,7 +133,13 @@ impl App {
             Command::Choose if idle && matches!(self.focus, Pane::Main | Pane::Context) => {
                 Some(self.line_menu_possible())
             }
-            Command::FocusNext | Command::FocusPrevious | Command::MessageAction => Some(idle),
+            Command::FocusNext
+            | Command::FocusPrevious
+            | Command::FocusLeft
+            | Command::FocusDown
+            | Command::FocusUp
+            | Command::FocusRight
+            | Command::MessageAction => Some(idle),
             _ => None,
         }
     }
@@ -149,11 +155,11 @@ impl App {
         }
     }
 
-    pub(super) fn open_menu(&mut self) -> Update {
+    /// What the keys after Leader do, in the order of the menu.
+    pub(super) fn leader_items(&self) -> Vec<Item> {
         let Some(leader) = self.settings.keymap.leader_node() else {
-            return Update::Unchanged;
+            return Vec::new();
         };
-        let mut items: Vec<Item> = Vec::new();
         let bound: Vec<(String, Invocation)> = self
             .settings
             .keymap
@@ -167,8 +173,7 @@ impl App {
             .collect();
         let mut own = Vec::new();
         for (key, action) in bound {
-            let entry = MENU
-                .iter()
+            let entry = menu_entries()
                 .enumerate()
                 .find(|(_, entry)| entry.key == key && Invocation::plain(entry.command) == action);
             let (order, section, label) = match entry {
@@ -200,7 +205,14 @@ impl App {
             ));
         }
         own.sort_by_key(|(order, _)| *order);
-        items.extend(own.into_iter().map(|(_, item)| item));
+        own.into_iter().map(|(_, item)| item).collect()
+    }
+
+    pub(super) fn open_menu(&mut self) -> Update {
+        let items = self.leader_items();
+        if items.is_empty() {
+            return Update::Unchanged;
+        }
         let selected = items
             .iter()
             .position(|item| item.reason.is_none())
@@ -349,7 +361,7 @@ impl App {
                 format!("{name}: saved, but the configuration or --keys selects another set.")
             }
             Ok(()) => format!(
-                "{name}. {} opens the menu, {} lists all actions.",
+                "{name}. {} shows the menu, {} lists all actions.",
                 self.settings.keymap.leader,
                 self.key_hint(Command::Help)
             ),
@@ -504,6 +516,51 @@ impl App {
         Some(self.run_menu_item())
     }
 
+    /// Move the focus to the side, as between windows in Vim. The columns of a
+    /// side by side review count as windows.
+    pub(super) fn focus_side(&mut self, command: Command) -> Update {
+        let columns = self.focus == Pane::Main
+            && self.explore.mode == MajorMode::Review
+            && self.review.paired();
+        let column = match (command, self.review.column()) {
+            (Command::FocusLeft, Side::Current) if columns => Some(Command::ReviewBaseColumn),
+            (Command::FocusRight, Side::Base) if columns => Some(Command::ReviewCurrentColumn),
+            _ => None,
+        };
+        if let Some(column) = column {
+            return self.invoke(Invocation::plain(column));
+        }
+        let (next, side) = match (command, self.focus) {
+            (Command::FocusLeft, Pane::Main) => (Some(Pane::Sidebar), "on the left"),
+            (Command::FocusLeft, Pane::Context) => (Some(Pane::Main), "on the left"),
+            (Command::FocusLeft, _) => (None, "on the left"),
+            (Command::FocusRight, Pane::Main) => (Some(Pane::Context), "on the right"),
+            (Command::FocusRight, Pane::Sidebar) => (Some(Pane::Main), "on the right"),
+            (Command::FocusRight, _) => (None, "on the right"),
+            (Command::FocusDown, Pane::Drawer) => (None, "below"),
+            (Command::FocusDown, _) => (Some(Pane::Drawer), "below"),
+            (_, Pane::Drawer) => (Some(Pane::Main), "above"),
+            _ => (None, "above"),
+        };
+        let Some(next) = next.filter(|pane| self.pane_requested(*pane)) else {
+            self.key_notice = Some(format!("No pane {side}."));
+            return Update::Redraw;
+        };
+        self.focus_pane(next)
+    }
+
+    pub(super) fn focus_pane(&mut self, pane: Pane) -> Update {
+        if pane == Pane::Sidebar {
+            self.select_current_file();
+        }
+        self.zoom = false;
+        self.focus = pane;
+        self.hits = Default::default();
+        self.fit_review();
+        self.fit_explore();
+        Update::Redraw
+    }
+
     pub(super) fn focus_step(&mut self, forward: bool) -> Update {
         let panes: Vec<Pane> = [Pane::Main, Pane::Context, Pane::Drawer, Pane::Sidebar]
             .into_iter()
@@ -525,12 +582,37 @@ impl App {
         } else {
             (index + panes.len() - 1) % panes.len()
         };
-        self.zoom = false;
-        self.focus = panes[next];
-        self.hits = Default::default();
-        self.fit_review();
-        self.fit_explore();
-        Update::Redraw
+        self.focus_pane(panes[next])
+    }
+
+    /// A letter after Leader that runs nothing. It must not act on its own,
+    /// because the person meant a key of the menu.
+    pub(super) fn unknown_leader_key(&mut self, key: KeyEvent) -> Option<Update> {
+        let KeyCode::Char(ch) = key.code else {
+            return None;
+        };
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return None;
+        }
+        let leader = &self.settings.keymap.leader;
+        let reason = Stroke::new(key)
+            .zip(self.settings.keymap.leader_node())
+            .and_then(|(stroke, node)| self.settings.keymap.child(node, stroke))
+            .and_then(|(_, node)| self.settings.keymap.invocation(node))
+            .map(|action| self.menu_reason(action).unwrap_or("Not available here"));
+        let ch = if ch == ' ' {
+            "Space".into()
+        } else {
+            ch.to_string()
+        };
+        self.key_notice = Some(match reason {
+            Some(reason) => format!("{leader} {ch}: {reason}."),
+            None => format!("{leader} {ch} is not assigned."),
+        });
+        Some(Update::Redraw)
     }
 
     /// Say what an unassigned key would need instead of ignoring it.

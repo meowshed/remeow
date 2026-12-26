@@ -609,19 +609,21 @@ fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
     if hints.is_empty() || app.settings.screen_reader || body.height < 3 || body.width < 5 {
         return;
     }
-    let lines: Vec<_> = hints
+    // A strip at the bottom in columns, so that the source stays in view.
+    let texts: Vec<_> = hints
         .iter()
-        .map(|(key, text, _)| Line::raw(format!("{key}  {text}")))
+        .map(|(key, text, _)| format!("{key}  {text}"))
         .collect();
-    let width = lines.iter().map(Line::width).max().unwrap_or(0) + 2;
-    let width = body
-        .width
-        .min(u16::try_from(width).unwrap_or(u16::MAX))
-        .max(5);
-    let height = body
-        .height
-        .min(u16::try_from(lines.len() + 2).unwrap_or(u16::MAX));
-    let rect = Rect::new(body.right() - width, body.bottom() - height, width, height);
+    let widest = texts.iter().map(|text| Line::raw(text).width()).max();
+    let inside = usize::from(body.width - 2);
+    let cell = (widest.unwrap_or(0) + 2).min(inside);
+    let columns = (inside / cell).max(1);
+    let rows = texts
+        .len()
+        .div_ceil(columns)
+        .min(usize::from(body.height - 2));
+    let height = rows as u16 + 2;
+    let rect = Rect::new(body.x, body.bottom() - height, body.width, height);
     let inner = popup::frame(
         frame,
         app,
@@ -629,15 +631,23 @@ fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
         rect,
         hits,
     );
-    for (index, (_, _, action)) in hints.into_iter().take(usize::from(height - 2)).enumerate() {
+    for (index, ((_, _, action), text)) in hints
+        .into_iter()
+        .zip(texts)
+        .take(rows * columns)
+        .enumerate()
+    {
+        let cell = Rect::new(
+            inner.x + (index / rows * cell) as u16,
+            inner.y + (index % rows) as u16,
+            cell as u16,
+            1,
+        );
         if let Some(action) = action {
-            hits.insert(
-                Rect::new(rect.x + 1, rect.y + 1 + index as u16, width - 2, 1),
-                Hit::Action(action),
-            );
+            hits.insert(cell, Hit::Action(action));
         }
+        frame.render_widget(Paragraph::new(text), cell);
     }
-    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// Abbreviate paths from the left so the filename and useful suffix survive.
