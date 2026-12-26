@@ -2,7 +2,7 @@
 id: SPC-0064
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0066, REQ-0075]
 ---
 
@@ -30,10 +30,10 @@ choose their own border, colors or position.
 | Medium | 86    | Lists, conversations, details and prompts |
 | Large  | 120   | Pickers with a preview                    |
 
-- A popup is centered. It fills the screen when its width plus four columns
-  does not fit, or the screen has fewer than 20 rows. The hierarchy window
-  keeps its own size, the start page takes the whole height, and key
-  hints stay in the lower right corner.
+- A popup is centered. It fills the screen when its width plus four columns does not
+  fit, or the screen has fewer than 20 rows. The hierarchy window keeps its own
+  size, the start page takes the whole height, and key hints stay in the lower right
+  corner. A window made of rows is at most 24 rows high.
 - The title is at the top left and `[×]` at the top right, or `[x]` with ASCII
   glyphs. `[×]` is left out when the title needs the space.
 - Text, background, border and title use the `float_*` roles.
@@ -44,10 +44,10 @@ choose their own border, colors or position.
 
 `popup::buttons` puts buttons into the bottom border. The main one is first and
 Escape is last. Its label says what Escape does. When they do not fit, the ones
-between go first. `popup::place_at` puts a popup under the row it is about, or
-above it, or in the center. The comment editor uses both. Every window made of rows is drawn by
-`window::Window`, which adds the pointer, the clicks and the buttons. Escape in a window that was opened from **Threads**
-returns to the same row there.
+between go first. `popup::place_at` puts a popup under the row it is about, or above
+it, or in the center. The comment editor uses both. Every window made of rows is
+drawn by `window::Window`, which adds the pointer, the clicks and the buttons.
+Escape in a window that was opened from **Threads** returns to the same row there.
 
 ## Words
 
@@ -81,21 +81,26 @@ classic set while these windows name commands instead of keys.
 ## Top line
 
 The first line shows the project, the branch or folder of the worktree, and the
-view: **Review** or **Whole files**. The view adds `side by side`, `one column`
-when side by side does not fit, and `one file`. On the right are the accepted
-files, the agent and **Threads**. Each part is a button. When space is short,
-the project goes first, then the progress, **Threads**, the view and the agent.
+view: **Review** or **Whole files**. The view adds `side by side`, `one column` when
+side by side does not fit, and `one file`. On the right are the accepted files, the
+agent, **Needs you** with the number of worktrees that wait, and **Threads**.
+Without an agent, **Connect agent** takes the place of the agent and **Threads**.
+Each part is a button. When space is short, the project goes first, then the
+progress, **Threads**, the view and the agent. **Needs you** goes together with the
+agent.
 
-The title of the code pane shows the file with its section on the left. On the
-right it shows what the review compares, or whether the open file is part of the
-review. The code starts directly below it.
+The title of the code pane shows the file with its section on the left. On the right
+it shows what the review compares, or whether the open file is part of the review.
+The code starts directly below it. Another pane that fills a compact screen has
+`[Esc back]` there.
 
 ## Message line
 
 One line below the panes shows one message with at most one button. `!` presses
 it. The first of these is shown:
 
-1. A pending key sequence, or the answer to the last key.
+1. A pending key sequence, or the answer to the last key. In the screen reader mode
+   also the number of selected lines.
 2. A refresh of the workspace that is still running.
 3. The result of the last action. The next action clears it.
 4. Failed deliveries, with **Check**, and then a configuration error, with
@@ -113,11 +118,12 @@ not its button. The mode and the focused pane use the space that is left.
 
 ## Action bar
 
-The last line has buttons for the focused pane on the left, and **Send**,
-**Menu** and **Help** on the right. Each button names its key. Send counts the
-comments that were not sent yet. When space is short, the left buttons go first,
-from the right, then Send, then Help. A button whose action does not apply is
-muted, and its key says why. `src/app/message.rs` holds both lines.
+The last line has buttons for the focused pane on the left, and **Send**, **Menu**
+and **Help** on the right. Each button names its key. Send counts the comments that
+were not sent yet. When space is short, the left buttons go first, from the right,
+then Send, then Help. A button whose action does not apply is muted, and its key
+says why. `src/app/message.rs` decides what both lines say, and `src/ui/bar.rs`
+draws them.
 
 ## Terminal cursor
 

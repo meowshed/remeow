@@ -2,7 +2,7 @@
 id: SPC-0007
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-26
 states: [REQ-0009]
 ---
 
@@ -13,8 +13,8 @@ states: [REQ-0009]
 A user-authored adapter selects recipients, formats a review packet and returns
 an ordered delivery plan. Users register adapters and command profiles in
 Starlark configuration. The headless CLI exposes the plan and an explicit
-approval step. The durable outbox and TUI Send flow use this contract in
-[#14](https://github.com/meowshed/remeow/issues/14).
+approval step. Sending from the TUI does not run a delivery plan. It uses the
+[durable queue](SPC-0015-durable-handoff.md).
 
 ## Boundary
 
@@ -54,13 +54,14 @@ as an executable with an argument vector and an explicitly populated
 environment. A configured clipboard profile can use its fixed local
 recipient. Other profiles bind at least one concrete target field.
 
-The preview shows every recipient, resolved operation, exact UTF-8 payload,
-byte count and approval token. Environment values are bound to approval and
-excluded from the preview. Execution recomputes the plan and checks the
-provided token before performing any operation. The token incorporates the
-packet, candidate targets, selected recipient and payload, the script and
-loaded modules, the profile, executable contents, relevant arguments and
-environment. Changing any of those inputs requires a new preview.
+The preview shows every recipient, resolved operation, exact UTF-8 payload, byte
+count and approval token. It names the environment variables. Their values, also
+those from `env_set`, are bound to approval and excluded from the preview.
+Execution recomputes the plan and checks the provided token before performing
+any operation. The token incorporates the packet, candidate targets, selected
+recipient and payload, the script and loaded modules, the profile, executable
+contents, relevant arguments and environment. Changing any of those inputs
+requires a new preview.
 
 A profile completion reports a successful process exit and bounded output.
 A file publication writes the previewed bytes and creates the destination
@@ -74,17 +75,19 @@ server, session and block, autostart disabled and a single-line JSON packet.
 
 Missing, duplicate or wrong-kind targets, invalid parameters, disallowed
 profiles, unknown API versions and unsupported plans stop preparation. The
-target document is bounded to 64 KiB and 64 targets. A step can carry up to
-192 KiB of payload, and the plan can carry up to 256 KiB. Evaluation may
-reject a plan whose complete returned data exceeds the evaluator's limit.
+target document is bounded to 64 KiB and 64 targets. A target has 1 to 16 fields
+of at most 4096 bytes each, without control characters. A step label has at most
+256 bytes. A step can carry up to 192 KiB of payload, and the plan can carry up
+to 256 KiB. Evaluation may reject a plan whose complete returned data exceeds
+the evaluator's limit.
 
 A process receives up to 30 seconds per step, with a default of five seconds.
-Stdout and stderr are each bounded to 64 KiB. The host stops and reaps a
-timed-out direct child and reports the transport outcome as unknown.
-A changed approval or a replaced output destination requires review. If
-an adapter cannot prepare, `remeow packet markdown FILE` provides a
-headless representation for copying or saving, and the file adapter can
-prepare an explicit alternate delivery.
+Stdout and stderr are each bounded to 64 KiB, and more output fails the step
+with an unknown outcome. The host stops and reaps a timed-out direct child and
+reports the transport outcome as unknown. A changed approval or a replaced
+output destination requires review. If an adapter cannot prepare,
+`remeow packet markdown FILE` provides a headless representation for copying or
+saving, and the file adapter can prepare an explicit alternate delivery.
 
 ## Examples
 

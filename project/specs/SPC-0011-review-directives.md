@@ -42,16 +42,17 @@ source defers that retirement.
   | File header or description       | The whole file                                               |
 
   An excerpt has at most 16 KiB. A longer place is shortened at a line, and the
-  composer says so. Protected regions need text and are never shortened.
-  The editor opens beside the line, shows the code and names the place. Tab
-  moves to the type: Fix, Question, Design or Rule. Left, Right, Space or a click
-  chooses it, and any other letter goes on with the text. Enter saves the
-  directive and ends the selection. Use the [shared composer](SPC-0056-multiline-composer.md) for
-  multiline editing and external editor import. On a line with a
-  draft or an unsent directive `c` opens that one, says so and names
-  `:thread_new`, which writes another one. With several, choose from a
-  list. A selection or a whole hunk continues only the draft or directive of
-  exactly the same lines, so select the line to add a separate one.
+  composer says so. Protected regions need text and are never shortened. The
+  editor opens beside the line, shows the code and names the place. Tab moves to
+  the type: Fix, Question, Design or Rule. Left, Right, Space or a click chooses
+  it, and any other letter goes on with the text. Enter saves the directive and
+  ends the selection. Use the [shared composer](SPC-0056-multiline-composer.md)
+  for multiline editing and external editor import. On a line with a draft `c`
+  opens the draft and says so. On a line with an unsent directive it opens that
+  one and names `:thread_new`, which writes another one. With several unsent
+  directives, choose from a list. A selection or a whole hunk continues only the
+  draft or directive of exactly the same lines, so select the line to add a
+  separate one.
 
 - Press `x` in Review to ask for a revert. It opens the same editor for the whole
   hunk, the selection or the file with "Revert this change." ReMeow does not
@@ -83,12 +84,11 @@ source defers that retirement.
   anywhere in it. Neither asks first. Hunks with an open Fix are skipped, and the
   message says how many and that files are not changed. In a selection with Vim
   keys `a` begins a text object, so the line menu (Enter) offers accepting.
-- `u` takes back the last accept, resolved directive or thread, removed pin or
-  discarded draft, newest first, up to 32 steps. The message about each of them
-  has an **Undo** button. Undo leaves alone what was accepted before the step. A
-  resolved directive returns to its earlier status. The steps end with the
-  program or a change of worktree. Sending and discarded replies in threads
-  cannot be taken back.
+- `u` takes back the last accept, resolved directive or thread, removed pin,
+  discarded draft or discarded reply, newest first, up to 32 steps. The message
+  about each of them has an **Undo** button. Undo leaves alone what was accepted
+  before the step. A resolved directive returns to its earlier status. The steps
+  end with the program or a change of worktree. Sending cannot be taken back.
   Accepted changes leave the review and the list of changed files, and the
   cursor goes on to the next change. Leader `a` or `:show_accepted` shows them
   folded and hides them again. A jump shows the accepted change that it leads
@@ -103,15 +103,15 @@ source defers that retirement.
 
 ## Failure paths
 
-If the target was rewritten, the comment stays at the nearest place in its
-file, as in [SPC-0013](SPC-0013-review-threads.md). It says that the code
-changed, keeps the earlier text and can be moved. A delivery has the new
-place, the earlier text and a note about it. A comment without a place,
-because its file is gone, is left out of a delivery and stays in the list.
-The reviewer controls resolution. A conflicting concurrent edit keeps
-the durable revision, retains the draft and reports that the directive
-needs refreshing.
-When the accepted content changes, a refreshed view reopens that review
+If the target was rewritten, the comment stays at the nearest place in its file,
+as in [SPC-0013](SPC-0013-review-threads.md). It says that the code changed,
+keeps the earlier text and can be moved. A delivery has the new place, the
+earlier text and a note about it. A comment without a place, because its file is
+gone, is left out of a delivery and stays in the list. The reviewer controls
+resolution. A conflicting concurrent edit keeps the durable revision, retains
+the draft and reports that the directive needs refreshing. A session holds up to
+256 directives, and resolved ones count too. Saving one more fails and keeps the
+draft. When the accepted content changes, a refreshed view reopens that review
 decision without assigning an author or changing files or the index.
 
 Closing a directive keeps its draft without a question. The message names the

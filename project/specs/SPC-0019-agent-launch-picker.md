@@ -2,7 +2,7 @@
 id: SPC-0019
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0032]
 ---
 
@@ -28,9 +28,10 @@ provider profile returns a concrete observation scoped to that worktree.
 
 One form has the agent, the model, the place and an optional task. It names the
 agent that is replaced and says that the agent sets its own rights. Tab goes
-through the rows. The arrows or Space change the agent and the model. Letters go
-to the task. **New worktree…** leads to the form for a worktree with a task.
-Alt-`x` shows the exact command and starts nothing.
+through the rows. The arrows or Space change the agent and the model. Ctrl-s
+starts from every row. Letters go to the task. In Git, **New worktree…** leads
+to the form for a worktree with a task. Alt-`x` shows the exact command and
+starts nothing.
 
 Enter starts the agent. This one approval covers the launch and the connection.
 ReMeow connects the returned session when the connection is still the one that the
@@ -43,11 +44,12 @@ Closing the start form keeps the task for the next time.
 
 ## Failure paths
 
-A missing launcher or invalid provider choice gives an actionable status.
-A failed launcher returns to the form with its choices and its task and preserves
-the existing binding. Before binding, ReMeow again verifies the previous active
-binding. If it changed while the provider started, the newer binding is preserved
-until the reviewer decides.
+A missing launcher or invalid provider choice gives an actionable status. A
+failed launcher returns to the form with its choices and its task and preserves
+the existing binding. The attempt still counts as uncertain, because the
+launcher may have started something. The next `:new_agent` says so. Before
+binding, ReMeow again verifies the previous active binding. If it changed while
+the provider started, the newer binding is preserved until the reviewer decides.
 
 ## Interrupted launch recovery
 

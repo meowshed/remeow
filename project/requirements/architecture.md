@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: architecture
-revised: 2026-12-20
+revised: 2026-12-26
 ---
 
 # Architecture requirements
@@ -13,7 +13,7 @@ revised: 2026-12-20
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: Product brief and owner follow-up
-- tests: [tests/runtime.rs, tests/shell.rs, tests/pty.rs]
+- tests: [tests/runtime.rs, tests/pty.rs]
 
 Remeow MUST keep terminal input responsive while repository and integration workers are busy.
 
@@ -26,7 +26,7 @@ Verification and scope are specified in [#3](https://github.com/meowshed/remeow/
 - revised: 2026-12-23
 - verification: evaluation
 - imposed: Product brief and owner follow-up
-- tests: [tests/adapters.rs, tests/codex.rs, tests/jujutsu.rs, tests/opencode.rs, tests/pty.rs, tests/runtime.rs, tests/sapling.rs, tests/store.rs, tests/workflows.rs]
+- tests: [tests/adapters.rs, tests/agy.rs, tests/claude.rs, tests/codex.rs, tests/copilot.rs, tests/git_backend.rs, tests/jujutsu.rs, tests/opencode.rs, tests/pi.rs, tests/pty.rs, tests/runtime.rs, tests/sapling.rs, tests/store.rs, tests/workflows.rs]
 
 Remeow MUST pass the documented integration, recovery and supported-terminal
 gates for the release's declared compatibility. Each release report MUST
@@ -103,7 +103,7 @@ and [SPC-0038](../specs/SPC-0038-workspace-dashboard.md).
 - revised: 2026-12-23
 - verification: behavioural
 - imposed: Repository tooling parity decision
-- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tools/license-headers.py, mise.toml]
+- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tools/check-contribution.py, tools/license-headers.py, mise.toml]
 
 Repository checks MUST run through shared pinned local and CI entry points.
 The required gate MUST verify the actual merge-group revision before a
@@ -120,7 +120,7 @@ Verification and scope are specified in [#153](https://github.com/meowshed/remeo
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Critical workflow coverage decision
-- tests: [.github/workflows/ci.yml, tools/test-repository-checks.py, tests/store.rs, tests/git_backend.rs, tests/setup.rs, src/app/tests.rs]
+- tests: [.github/workflows/ci.yml, tools/check-coverage.py, tools/test-repository-checks.py, mise.toml]
 
 The repository MUST measure first-party Rust coverage through a pinned
 entry point that includes unit, CLI integration and PTY tests. CI MUST
@@ -137,7 +137,7 @@ Verification and scope are specified in [#154](https://github.com/meowshed/remeo
 - revised: 2026-12-23
 - verification: behavioural
 - imposed: Candidate SBOM decision
-- tests: [.github/workflows/candidate.yml, tools/package-candidate.sh, tools/test-repository-checks.py]
+- tests: [.github/workflows/candidate.yml, tools/package-candidate.sh, tools/release-sbom.py, tools/test-repository-checks.py]
 
 Each candidate archive MUST have a valid CycloneDX SBOM for its exact
 source revision, target, binary and agent assets. The inventory MUST come
@@ -153,7 +153,7 @@ Verification and scope are specified in [#157](https://github.com/meowshed/remeo
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Candidate integrity decision
-- tests: [.github/workflows/release-integrity.yml, tools/verify-release.py, tools/promote-release.py, tools/test-repository-checks.py]
+- tests: [.github/workflows/release-integrity.yml, tools/signed-candidate.py, tools/verify-release.py, tools/promote-release.py, tools/test-repository-checks.py]
 
 A candidate integrity dry run MUST attest the verified candidate archive
 and CycloneDX inventory from protected `main`. A signing run MUST use a
@@ -226,7 +226,7 @@ and [SPC-0058](../specs/SPC-0058-user-journey-validation.md).
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Owner follow-up and UX research
-- tests: [tools/user-reference.py, tools/package-candidate.sh, tests/pty.rs, .github/workflows/ci.yml, .github/workflows/candidate.yml]
+- tests: [tools/user-reference.py, tools/package-candidate.sh, tools/test-repository-checks.py, tests/pty.rs, .github/workflows/ci.yml, .github/workflows/candidate.yml]
 
 ReMeow MUST distribute a versioned offline user manual and man pages that
 cover the primary review and agent workflows. CLI options and default key

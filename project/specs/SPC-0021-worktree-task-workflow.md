@@ -2,7 +2,7 @@
 id: SPC-0021
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0034]
 ---
 
@@ -12,12 +12,13 @@ states: [REQ-0034]
 
 From the worktree picker, choose **New** (`n`), **New with a task** (`t`) or
 **Send a task** (`s`), which goes to the selected worktree. The corresponding
-commands are `:new_worktree [BRANCH]`,
-`:new_task_worktree [BRANCH]`, and `:send_agent_task [WORKTREE]`.
-`:new_worktree` opens worktree creation. `:send_agent_task` or the button in General
-starts a task in the current worktree. A worktree argument can be an
-available worktree's number or absolute path. Choose **New worktree from
-issue** for the separate [tracker workflow](SPC-0033-worktree-issues.md).
+commands are `:new_worktree [BRANCH]`, `:new_task_worktree [BRANCH]`, and
+`:send_agent_task [WORKTREE]`. `:new_worktree` opens worktree creation.
+`:send_agent_task` or the button in General starts a task in the current worktree.
+A worktree argument can be an available worktree's number, absolute path or
+unambiguous branch name. Creation needs Git. A task can also start in a Jujutsu
+workspace or a plain directory. Choose **New from an issue** (`i`) for the
+separate [tracker workflow](SPC-0033-worktree-issues.md).
 
 The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.
 
@@ -25,11 +26,14 @@ The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-au
 
 **New worktree** shows the branch, the folder and where it starts from. Set
 `agent_defaults.worktree_base`, `worktree_prefix` and an absolute
-`worktree_directory` in Starlark to change the defaults. The base normally
-starts at HEAD and the folder is beside the current worktree.
-Tab changes the selected field, Ctrl-u clears it and Enter opens
-**Create this worktree?** It resolves the base to a commit and shows the canonical destination.
-It leaves the checkout and branch untouched until confirmed.
+`worktree_directory` in Starlark to change the defaults. The base normally starts
+at HEAD and the folder is beside the current worktree. The branch is `task-` with
+the first number that no branch and no folder has. The folder has the name of the
+branch, with `-` for `/`. Tab changes the selected field, Ctrl-u clears it and
+Enter opens **Create this worktree?** In the task text Alt-Enter adds a line and
+Ctrl-e opens an editor. The confirmation resolves the base to a commit and shows
+the canonical destination. It leaves the checkout and branch untouched until
+confirmed.
 
 ## Behaviour
 
@@ -51,12 +55,13 @@ The destination records its own checkpoint and durable task receipt.
 
 ## Failure paths
 
-An existing path, branch or worktree registration prevents creation. Git
-validates literal branch names before approval. Reserved names and branch
-shorthand are rejected. Esc before approval returns to editing or cancels
-the operation. Closing a modified draft keeps it.
-If agent launch or handoff fails, the checkout stays available in
-`:worktrees` and the current TUI keeps the unsent goal and carried pins
-available for retry. A task published successfully uses the normal outbox
-receipt and acknowledgement. Retrying agent selection or delivery does
-not recreate the checkout.
+An existing path, branch or worktree registration prevents creation. Git validates
+literal branch names before approval. Reserved names and branch shorthand are
+rejected. Esc before approval returns to editing or cancels the operation.
+Creation that has started cannot be cancelled. A missing parent folder, a folder
+inside the Git data directory and a repository without a commit are refused.
+Closing a modified draft keeps it. If agent launch or handoff fails, the checkout
+stays available in `:worktrees` and the current TUI keeps the unsent goal and
+carried pins available for retry. A task published successfully uses the normal
+outbox receipt and acknowledgement. Retrying agent selection or delivery does not
+recreate the checkout.

@@ -2,7 +2,7 @@
 id: SPC-0047
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-26
 states: [REQ-0049]
 ---
 
@@ -10,11 +10,11 @@ states: [REQ-0049]
 
 ## Scope
 
-The Pi 1.8 preset opens an ordinary interactive terminal using the
-selected model and a full native session UUID. The launcher waits for the
-extension's session observation and returns it for the user to bind.
-Discovery lists observations in the current worktree. Restart Pi with the
-same UUID to continue that conversation and retain its unread cursor.
+The Pi 1.8 preset opens an ordinary interactive terminal using the selected
+model and a full native session UUID. The launcher waits for the extension's
+session observation for 10 seconds and returns it for the user to bind.
+Discovery lists observations in the current worktree, at most 20. Restart Pi
+with the same UUID to continue that conversation and retain its unread cursor.
 
 ## Boundary
 
@@ -44,18 +44,19 @@ The extension receives the private signal for its exact session and starts a
 turn, or queues a follow-up message while Pi is working. A session that has
 exited or was opened without the extension reports an unavailable notification.
 
-The extension records the exact native session under the private ReMeow
-state directory. The receiver verifies the saved file header, Pi settings
-locations, canonical workspace and active ReMeow binding. Pi creates its
-transcript after the first model turn. A freshly observed but unwritten
-session has a short registration window.
+The extension records the exact native session under the private ReMeow state
+directory. The receiver verifies the saved file header, Pi settings locations,
+canonical workspace and active ReMeow binding. Pi creates its transcript after
+the first model turn. A freshly observed but unwritten session has a
+registration window of 120 seconds.
 
 ## Failure paths
 
 A missing transcript for a recorded, persisted session makes the target
 unavailable.
 
-Lifecycle hooks report idle, working and offline with a limited lifetime.
-A missing signal yields unknown status. Native permission prompts remain
-in the agent terminal. Pickup in a busy session leaves the queue available
-for an idle turn. ReMeow sends no terminal keystrokes as part of this preset.
+Lifecycle hooks report idle, working and offline. A report expires after 30
+seconds. A missing signal yields unknown status. Native permission prompts
+remain in the agent terminal. Pickup in a busy session leaves the queue
+available for an idle turn. ReMeow sends no terminal keystrokes as part of this
+preset.

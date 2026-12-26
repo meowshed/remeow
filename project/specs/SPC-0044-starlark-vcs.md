@@ -2,7 +2,7 @@
 id: SPC-0044
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-26
 states: [REQ-0023]
 ---
 
@@ -26,21 +26,20 @@ native command. Changing the implementation, an imported module, the read
 profile or its executable changes the approval. Approval applies to a single
 repository root. Native command profiles are trusted programs.
 
-The host processes each recipe as a complete argv list in its validated
-working directory, with a closed stdin and a restricted environment.
-`env_allow` inherits named variables and optional `env_set` supplies literal
-values. Doctor displays environment names. The loader bounds evaluation,
-output, invocation time and cancellation. The backend can declare
-`absent_metadata` paths relative to its marker when a local metadata class
-is outside its tested read contract.
+The host processes each recipe as a complete argv list in its validated working
+directory, with a closed stdin and a restricted environment. `env_allow` inherits
+named variables and optional `env_set` supplies literal values. Doctor displays
+environment names. The loader bounds evaluation, output, invocation time and
+cancellation. The backend can declare up to 16 `absent_metadata` paths relative to
+its marker when a local metadata class is outside its tested read contract.
 
 ## Behaviour
 
 Use `--vcs ID` or `REMEOW_VCS=ID` to select a configured provider. Declare
-`auto_discover = True` for a provider with a verified side-effect-free read
-path. Auto discovery selects the nearest matching root and gives native
-Git or Jujutsu precedence at the same root. An ambiguous marker requires
-explicit selection.
+`auto_discover = True` for a provider with a verified side-effect-free read path.
+Auto discovery selects the nearest matching root and gives native Git or Jujutsu
+precedence at the same root. An ambiguous marker requires explicit selection. The
+marker is one directory name other than `.git` or `.jj`.
 
 A version 1 module defines `prepare(request, context)` and
 `decode(input, context)`. Context supplies `backend` and canonical `worktree`.
@@ -55,7 +54,7 @@ tool returns exit status 1 and valid structured output for an empty match.
 | ----------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `probe`     | None                                                                 | A small object showing the verified provider                                      |
 | `head`      | `selector` is `HEAD`                                                 | Immutable `revision` and optional `label`                                         |
-| `resolve`   | `selector` is the provided revision expression                       | One immutable `revision` and optional `label`                                     |
+| `resolve`   | `selector` is the provided revision expression, or `HEAD`            | One immutable `revision` and optional `label`                                     |
 | `inventory` | `base` is the pinned revision or null for a current source inventory | `entries` containing each relative path once                                      |
 | `file_info` | `path`, `revision`                                                   | `mode` or null for a missing historical file, with optional `bytes` for preflight |
 | `file`      | `path`, `revision`                                                   | Raw bytes on stdout                                                               |
@@ -75,10 +74,11 @@ namespace for its checkout.
 
 ## Failure paths
 
-Doctor reports missing tooling and requires new approval after a change.
-Malformed metadata, unsafe paths and over-budget outputs fail the read.
-An unavailable source inventory leaves the last comparison usable and
-reports why source enumeration failed. Use an explicit supported native
-backend or filesystem review for a checkout outside a provider's contract.
-Scripted providers expose the selected checkout without managing VCS
+Doctor reports missing tooling and requires new approval after a change. Malformed
+metadata, unsafe paths and over-budget outputs fail the read. Metadata output
+holds at most 2 MiB, a file 1 MiB and an inventory 100,000 paths. An unavailable
+source inventory leaves the last comparison usable and reports why source
+enumeration failed. Use an explicit supported native backend or filesystem review
+for a checkout outside a provider's contract. Comparison of two past revisions
+needs Git. Scripted providers expose the selected checkout without managing VCS
 history, an index or aggregate workspace sessions.

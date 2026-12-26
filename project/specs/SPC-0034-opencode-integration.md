@@ -2,7 +2,7 @@
 id: SPC-0034
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-26
 states: [REQ-0039]
 ---
 
@@ -40,18 +40,17 @@ validates that selection. [OpenCode CLI](https://opencode.ai/docs/cli/)
 ## Behaviour
 
 Start an authenticated server on loopback. Keep the receiver helper and
-`remeow-receiver.sh` together, and add their directory to `PATH` or
-configure the helper's absolute path. Set the same endpoint in the
-Starlark preset and the OpenCode plugin. Set the Rex socket and session
-in the terminal command or replace it with a launcher that accepts an
-executable and its argument vector. For the default Rex preset, set
-`REMEOW_OPENCODE_PASSWORD_FILE` to the absolute path of a user-owned
-file with mode 0600 containing the server password on one line. The Rex
-config stores the reference. The helper loads the password into the
-environment of the native OpenCode process. Install the plugin by
-adding its local directory to the trusted OpenCode configuration. The optional
-`receiver` selects the helper executable, and `reviewSession` defaults to
-`default`.
+`remeow-receiver.sh` together, and add their directory to `PATH` or configure
+the helper's absolute path. Set the same endpoint in the Starlark preset and the
+OpenCode plugin. Set the Rex socket and session in the terminal command or
+replace it with a launcher that accepts an executable and its argument vector.
+For the default Rex preset, set `REMEOW_OPENCODE_PASSWORD_FILE` to the absolute
+path of a user-owned file with mode 0600 containing the server password on one
+line. A symbolic link, a file that others can read or one above 4096 bytes is
+refused. The Rex config stores the reference. The helper loads the password into
+the environment of the native OpenCode process. Install the plugin by adding its
+local directory to the trusted OpenCode configuration. The optional `receiver`
+selects the helper executable, and `reviewSession` defaults to `default`.
 
 ```json
 {
@@ -87,11 +86,12 @@ remeow-opencode --server http://127.0.0.1:4096 --workspace "$PWD" receive "$SESS
 remeow-opencode --server http://127.0.0.1:4096 --workspace "$PWD" receive "$SESSION_ID" comments list
 ```
 
-Run `receive SESSION_ID activity` to record a short-lived sample. It uses
-the session's pending permission list and the server's active-session
-list. A permission request reports `needs_attention`, a running session
-reports `working`, and an inactive session reports `idle`. A queued
-delivery, an activity sample, and acknowledgement are separate events.
+Run `receive SESSION_ID activity` to record a short-lived sample. It uses the
+session's pending permission list and the server's active-session list. A
+permission request reports `needs_attention`, a running session reports
+`working`, and an inactive session reports `idle`. A sample expires after 30
+seconds. Discovery lists at most 20 sessions. A queued delivery, an activity
+sample, and acknowledgement are separate events.
 
 ## Native pickup notification
 
