@@ -219,6 +219,7 @@ impl App {
             watch::Status::Changed(count) => {
                 format!("{} changed on disk.", plural(count, "file", "files"))
             }
+            watch::Status::Records => "Git has another commit or other staged changes.".into(),
             watch::Status::Unknown => "Files changed on disk.".into(),
             watch::Status::Manual => "Changes on disk are not watched.".into(),
             watch::Status::Clean => return None,

@@ -778,7 +778,11 @@ impl App {
     ) {
         let stale_workspace = matches!(
             self.watch_status(),
-            Some(super::watch::Status::Changed(_) | super::watch::Status::Unknown)
+            Some(
+                super::watch::Status::Changed(_)
+                    | super::watch::Status::Records
+                    | super::watch::Status::Unknown
+            )
         );
         let measurement = match result {
             Ok(crate::lsp::Answer::Locations(locations)) => {

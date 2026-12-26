@@ -11,8 +11,14 @@ const SUBDIRECTORIES: [&str; 3] = ["refs", "info", "worktrees"];
 pub(crate) enum MetadataEvent {
     Ignore,
     Changed,
+    /// The commit, the index or a list of branches or worktrees.
+    Record,
+    /// The folder with all linked worktrees came or went.
+    Worktrees,
     Reattach,
 }
+
+const WORKTREES: &str = "worktrees";
 
 #[derive(Clone)]
 pub(crate) struct MetadataPaths {
@@ -38,6 +44,12 @@ impl MetadataPaths {
         })
     }
 
+    /// Only the reconciliation asks for this.
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    pub(crate) fn lists_worktrees(&self, path: &Path) -> bool {
+        path == self.common.join(WORKTREES)
+    }
+
     pub(crate) fn classify(&self, path: &Path, structural: bool) -> Option<MetadataEvent> {
         let relative = [&self.git, &self.common]
             .into_iter()
@@ -46,25 +58,30 @@ impl MetadataPaths {
             || SUBDIRECTORIES
                 .into_iter()
                 .any(|name| relative == Path::new(name));
+        if structural && relative == Path::new(WORKTREES) {
+            return Some(MetadataEvent::Worktrees);
+        }
         if structural && topology {
             return Some(MetadataEvent::Reattach);
         }
         let current = [
-            "HEAD",
-            "index",
             "config",
             "config.worktree",
             "commondir",
-            "packed-refs",
             "info/exclude",
             "info/sparse-checkout",
         ]
         .into_iter()
         .any(|entry| relative == Path::new(entry));
+        let record = ["HEAD", "index", "packed-refs"]
+            .into_iter()
+            .any(|entry| relative == Path::new(entry));
         let reference = (relative.starts_with("refs") || relative.starts_with("worktrees"))
             && !relative.as_os_str().as_encoded_bytes().ends_with(b".lock");
-        Some(if current || (reference && !topology) {
+        Some(if current {
             MetadataEvent::Changed
+        } else if record || (reference && !topology) {
+            MetadataEvent::Record
         } else {
             MetadataEvent::Ignore
         })
