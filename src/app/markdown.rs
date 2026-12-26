@@ -89,7 +89,12 @@ impl<'a> Source<'a> {
     fn metadata(self) -> Option<Arc<Metadata>> {
         match self {
             Self::Document(doc, _) => doc.syntax.as_ref()?.markdown.clone(),
-            Self::Diff(file, side, _) => file.syntax(side)?.markdown.clone(),
+            // The sections decide which commands apply, also before any worker has
+            // read this file.
+            Self::Diff(file, side, _) => crate::syntax::Syntax::is_markdown(self.path())
+                .then(|| file.read_syntax(side, &CancellationToken::new()))??
+                .markdown
+                .clone(),
         }
     }
 

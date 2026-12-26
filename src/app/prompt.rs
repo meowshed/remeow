@@ -103,6 +103,7 @@ impl App {
                 }
                 if let Some(Modal::Prompt(prompt)) = &mut self.modal {
                     prompt.error = Some(match parsed {
+                        Ok(_) if self.first_read => "The files are still being read".into(),
                         Ok(_) => "Command unavailable here".into(),
                         Err(error) => error.to_string(),
                     });

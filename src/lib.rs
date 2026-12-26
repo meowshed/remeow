@@ -201,6 +201,8 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     } else {
         RepositoryRequest::Refresh
     };
+    let (found_sender, mut found_receiver) = tokio::sync::mpsc::unbounded_channel();
+    app.found_sender = Some(found_sender);
     request_repository(&mut app, &mut runtime, initial);
 
     let mut chat_tick = tokio::time::interval(Duration::from_millis(750));
@@ -250,6 +252,12 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
             Some(batch) = picker_receiver.recv() => {
                 let update = app.picker_batch(batch);
                 apply_search_result(&mut app, &mut runtime, update);
+                continue;
+            },
+            Some(found) = found_receiver.recv() => {
+                if app.found(found) {
+                    runtime.invalidate();
+                }
                 continue;
             },
             Some(event) = language_receiver.recv() => {

@@ -28,9 +28,9 @@ pub(super) fn lines(app: &App, pane: Pane, area: Rect, hits: &mut HitMap) -> Vec
 }
 
 fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
-    let Some(view) = &app.repository else {
+    if app.repository.is_none() && app.found.is_none() {
         return Vec::new();
-    };
+    }
     let height = usize::from(area.height);
     let visible = height.saturating_sub(1);
     let rows = app.file_rows();
@@ -64,7 +64,9 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             let (mark, role) = mark(kind);
             status = mark;
             style = style.fg(color(role));
-        } else if let Some(Mark::Review(number)) = row.mark {
+        } else if let Some(Mark::Review(number)) = row.mark
+            && let Some(view) = &app.repository
+        {
             let file = &view.review.files[number];
             let cursor = Cursor {
                 file: number,
