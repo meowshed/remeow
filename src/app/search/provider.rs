@@ -37,6 +37,10 @@ pub(crate) enum Scope {
     DocumentSymbols,
     SyntaxSymbols,
     Jumps,
+    /// Found by the shape of the code, without a language server.
+    Definitions,
+    /// Every place with the word.
+    Uses,
 }
 
 impl Scope {
@@ -55,11 +59,16 @@ impl Scope {
             Self::Threads => "Find text · Threads",
             Self::Symbols => "Find symbols",
             Self::Jumps => "Recent places and marks",
+            Self::Definitions => "Definitions · by name, no language server",
+            Self::Uses => "Uses · by name, no language server",
         }
     }
 
     pub(crate) fn is_text(self) -> bool {
-        !matches!(self, Self::Files | Self::Jumps) && !self.is_symbols()
+        !matches!(
+            self,
+            Self::Files | Self::Jumps | Self::Definitions | Self::Uses
+        ) && !self.is_symbols()
     }
 
     pub(crate) fn is_symbols(self) -> bool {
@@ -412,7 +421,10 @@ impl Query {
             _ if self.query.is_empty() && self.scope != Scope::Todos => return Ok(()),
             _ => {}
         }
-        let expression = if self.options.literal {
+        let by_name = matches!(self.scope, Scope::Definitions | Scope::Uses);
+        let expression = if by_name {
+            format!(r"\b{}\b", regex::escape(&self.query))
+        } else if self.options.literal {
             regex::escape(&self.query)
         } else {
             self.query.clone()
@@ -428,7 +440,8 @@ impl Query {
                 io::Error::other(format!("Invalid regex · {reason}"))
             })?;
         match self.scope {
-            Scope::Repo | Scope::Tracked | Scope::Todos | Scope::Changed => {
+            Scope::Definitions => self.definitions(&pattern, cancel, output),
+            Scope::Repo | Scope::Tracked | Scope::Todos | Scope::Changed | Scope::Uses => {
                 self.grep(&pattern, cancel, output)
             }
             Scope::Open => self.grep_open(&pattern, cancel, output),
@@ -663,6 +676,57 @@ impl Query {
                     ) {
                         return Ok(());
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn definitions(
+        &self,
+        pattern: &Regex,
+        cancel: &CancellationToken,
+        output: &mut Output<impl FnMut(Batch)>,
+    ) -> io::Result<()> {
+        let workspace = &self.workspace;
+        if workspace.backend().discover(&workspace.root)?.as_ref() != Some(workspace) {
+            return Err(io::Error::other("Search workspace identity changed"));
+        }
+        let reader = TextReader::open(workspace)?;
+        let mut paths = workspace.source_paths()?;
+        paths.retain(|path| crate::syntax::Syntax::supports(path));
+        // The file that the question comes from is the best place to look.
+        if let Some(source) = self.sources.first() {
+            paths.sort_by_key(|path| path != source.path());
+        }
+        let mut bytes = 0;
+        for (index, path) in paths.iter().enumerate() {
+            if cancel.is_cancelled() {
+                break;
+            }
+            if index >= PATH_LIMIT || bytes >= BYTE_LIMIT {
+                output.scan_limit = true;
+                break;
+            }
+            let Ok(raw) = reader.read(path) else {
+                output.skipped += 1;
+                continue;
+            };
+            bytes += raw.len();
+            let text = std::str::from_utf8(&raw).expect("text reader validates UTF-8");
+            if !pattern.is_match(text) {
+                continue;
+            }
+            let found = crate::syntax::Syntax::definitions(path, text, &self.query, cancel);
+            for (line, byte) in found {
+                let location = Location::Live {
+                    path: path.clone(),
+                    line: Some(line),
+                    byte,
+                    identity: Some(blake3::hash(&raw)),
+                };
+                if !output.push(location, text.lines().nth(line).unwrap_or_default()) {
+                    return Ok(());
                 }
             }
         }

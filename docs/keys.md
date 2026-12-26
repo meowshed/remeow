@@ -55,7 +55,11 @@ Space ,                  themes
 Space /                  search_text
 Space ?                  help
 Space A                  accept_all
+Space D                  lsp_definition
 Space E                  all_files
+Space I                  lsp_implementations
+Space K                  lsp_hover
+Space R                  lsp_references
 Space T                  file_tree
 Space V                  all_worktrees
 Space a                  show_accepted
@@ -223,17 +227,21 @@ z z                      reading_recenter
 
 ```text
 Alt-Down                 review_next_change
+Alt-F12                  lsp_hover
 Alt-Up                   review_previous_change
 Backspace                jump_back
+Ctrl-F12                 lsp_implementations
 Ctrl-a                   select_all
 Ctrl-f                   source_search
 Ctrl-g                   search_next
 Ctrl-q                   quit
 Ctrl-z                   undo
+F12                      lsp_definition
 F3                       search_next
 F5                       refresh
 F7                       review_next_change
 F8                       pane_wider
+Shift-F12                lsp_references
 Shift-F3                 search_previous
 Shift-F7                 review_previous_change
 Shift-F8                 pane_narrower

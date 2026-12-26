@@ -393,6 +393,10 @@ impl App {
                 ],
                 Pane::Sidebar | Pane::Drawer => &[(Command::Choose, "Open")],
             });
+            if self.focus == Pane::Main && self.mode != Mode::Visual && self.language_ready() {
+                let last = buttons.len().saturating_sub(1);
+                buttons.insert(last, (Command::LanguageDefinition, "Definition"));
+            }
             if self.focus == Pane::Sidebar {
                 let list = &self.auxiliary.files;
                 let files = if list.all {

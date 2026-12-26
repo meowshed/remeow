@@ -302,6 +302,40 @@ impl Syntax {
         }
     }
 
+    /// The lines and bytes where a file gives something this name. It goes by the
+    /// shape of the code and knows nothing about scopes and types.
+    pub(crate) fn definitions(
+        path: &Path,
+        text: &str,
+        name: &str,
+        cancel: &CancellationToken,
+    ) -> Vec<(usize, usize)> {
+        let Some(queries) = Grammar::for_path(path)
+            .filter(|_| text.len() <= MAX_BYTES)
+            .and_then(Grammar::queries)
+        else {
+            return Vec::new();
+        };
+        let deadline = Instant::now() + ANALYSIS_LIMIT;
+        let interrupted = || cancel.is_cancelled() || Instant::now() >= deadline;
+        let Some(tree) = parse(&queries.language, text.as_bytes(), &interrupted) else {
+            return Vec::new();
+        };
+        let mut found: Vec<_> = nodes(tree.root_node())
+            .filter_map(defined_name)
+            .filter_map(|node| {
+                let label = &text[node.byte_range()];
+                // Lua and C++ write the owner in front of the name.
+                let own = label.rsplit(['.', ':']).next()?;
+                let start = node.start_position();
+                (own == name).then(|| (start.row, start.column + label.len() - own.len()))
+            })
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
     pub(crate) fn supports(path: &Path) -> bool {
         Grammar::for_path(path).is_some()
     }
@@ -346,27 +380,7 @@ impl Syntax {
         } = grammar.queries()?;
         let source = text.as_bytes();
         let interrupted = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let tree = PARSER.with(|parser| {
-            let mut parser = parser.borrow_mut();
-            parser.set_language(language).ok()?;
-            let mut read = |offset, _| source.get(offset..).unwrap_or_default();
-            let mut progress = |_: &tree_sitter::ParseState| {
-                if interrupted() {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            };
-            let tree = parser.parse_with_options(
-                &mut read,
-                None,
-                Some(ParseOptions::new().progress_callback(&mut progress)),
-            );
-            if tree.is_none() {
-                parser.reset();
-            }
-            tree
-        })?;
+        let tree = parse(language, source, &interrupted)?;
 
         let mut cursor = QueryCursor::new();
         cursor.set_match_limit(4096);
@@ -497,6 +511,69 @@ impl Syntax {
     pub(crate) fn rust_scope(node: Node<'_>, source: &str) -> Option<Scope> {
         scope_for(node, source)
     }
+}
+
+fn parse(language: &Language, source: &[u8], interrupted: &dyn Fn() -> bool) -> Option<Tree> {
+    PARSER.with(|parser| {
+        let mut parser = parser.borrow_mut();
+        parser.set_language(language).ok()?;
+        let mut read = |offset, _| source.get(offset..).unwrap_or_default();
+        let mut progress = |_: &tree_sitter::ParseState| {
+            if interrupted() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+        let tree = parser.parse_with_options(
+            &mut read,
+            None,
+            Some(ParseOptions::new().progress_callback(&mut progress)),
+        );
+        if tree.is_none() {
+            parser.reset();
+        }
+        tree
+    })
+}
+
+/// The name that a node gives to something, in any of the grammars.
+fn defined_name(node: Node<'_>) -> Option<Node<'_>> {
+    let kind = node.kind();
+    match kind {
+        "function_declarator" | "type_definition" => {
+            return node
+                .child_by_field_name("declarator")
+                .filter(|name| name.child_count() == 0 || name.kind() == "qualified_identifier");
+        }
+        // Only a name at the top of a Python file is more than a local variable.
+        "assignment" => {
+            let top = node.parent()?.parent()?.kind() == "module";
+            return node
+                .child_by_field_name("left")
+                .filter(|name| top && name.kind() == "identifier");
+        }
+        _ => {}
+    }
+    let defines = [
+        "_item",
+        "_definition",
+        "_declaration",
+        "_declarator",
+        "_signature",
+        "_spec",
+        "_variant",
+        "_assignment",
+    ]
+    .iter()
+    .any(|end| kind.ends_with(end))
+        || matches!(kind, "associated_type" | "method_elem")
+        // A type in C is only defined where its fields are.
+        || kind.ends_with("_specifier") && node.child_by_field_name("body").is_some();
+    if !defines || kind.contains("import") {
+        return None;
+    }
+    node.child_by_field_name("name")
 }
 
 pub(crate) fn trimmed(text: &str, bytes: Range<usize>) -> Option<Range<usize>> {
@@ -699,6 +776,43 @@ pub(crate) fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn definitions_are_found_by_name_and_uses_are_not() {
+        let cancel = CancellationToken::new();
+        for (path, text, expected) in [
+            (
+                "a.rs",
+                "use x::item;\nfn item() {}\nstruct S { item: u8 }\nfn other() { item(); }\n",
+                vec![(1, 3), (2, 11)],
+            ),
+            (
+                "a.py",
+                "from x import item\nitem = 1\ndef f():\n    item = 2\nclass C:\n    def item(self): pass\n",
+                vec![(1, 0), (5, 8)],
+            ),
+            (
+                "a.go",
+                "package a\ntype item struct{}\nfunc (s S) item() {}\nfunc f() { item() }\n",
+                vec![(1, 5), (2, 11)],
+            ),
+            (
+                "a.ts",
+                "import { item } from 'x';\nconst item = 1;\ninterface I { item(): void }\nitem();\n",
+                vec![(1, 6), (2, 14)],
+            ),
+            (
+                "a.c",
+                "struct item { int a; };\nstruct item *item(void) { struct item x; return item(); }\n",
+                vec![(0, 7), (1, 13)],
+            ),
+            ("a.lua", "function M.item() end\nM.item()\n", vec![(0, 11)]),
+            ("a.txt", "item\n", vec![]),
+        ] {
+            let found = Syntax::definitions(Path::new(path), text, "item", &cancel);
+            assert_eq!(found, expected, "{path}");
+        }
+    }
 
     #[test]
     fn rust_queries_reuse_content_across_paths_and_keep_multiline_unicode_ranges() {

@@ -7553,3 +7553,38 @@ fn sending_a_review_shows_what_is_sent_and_asks_again_after_a_change() -> io::Re
     terminal.finish(true)?;
     terminal.restored()
 }
+
+#[test]
+fn code_navigation_works_by_name_without_a_language_server() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("helper.rs"), "// comment\npub fn wanted() {}\n")?;
+    fs::write(root.join("main.rs"), "fn main() {}\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "fixture"])?;
+    fs::write(
+        root.join("main.rs"),
+        "fn main() {}\nfn next() { wanted(); }\n",
+    )?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command
+        .current_dir(&root)
+        .env("XDG_STATE_HOME", area.path().join("state"));
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("fn next() { wanted(); }")?;
+    // Down to the added line and right to the name.
+    terminal.send(b"]cG0fwgd")?;
+    terminal.expect_visible("pub fn wanted() {}")?;
+    terminal.expect_visible("helper.rs")?;
+    terminal.send(b"0fwgr")?;
+    terminal.expect_visible("Uses · by name, no language server")?;
+    terminal.expect_visible("main.rs:2")?;
+    terminal.expect_visible("helper.rs:2")?;
+    terminal.send(b"\x1b")?;
+    thread::sleep(Duration::from_millis(60));
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
