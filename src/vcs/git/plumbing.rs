@@ -371,7 +371,21 @@ pub(in crate::vcs) struct Objects {
     output: BufReader<ChildStdout>,
     cached_blobs: HashMap<String, Content>,
     cached_bytes: usize,
+    /// What was asked for in advance, until the next time.
+    ahead: HashMap<String, Ahead>,
 }
+
+enum Ahead {
+    Missing,
+    Oversized(u64),
+    Data(Vec<u8>),
+}
+
+/// Requests that are sent before the first answer is read. They must fit into a
+/// small pipe, because Git may wait with its answers until somebody reads them.
+const REQUESTS: usize = 32;
+/// The contents that are read in advance, except for one larger blob.
+const AHEAD_BYTES: u64 = 8 * 1024 * 1024;
 
 const BLOB_CACHE_ENTRIES: usize = 4096;
 const BLOB_CACHE_BYTES: usize = 16 * 1024 * 1024;
@@ -402,11 +416,100 @@ impl Objects {
             output,
             cached_blobs: HashMap::new(),
             cached_bytes: 0,
+            ahead: HashMap::new(),
         })
     }
 
-    fn query(&mut self, command: &str, oid: &str) -> io::Result<Option<u64>> {
-        writeln!(self.input, "{command} {oid}")?;
+    /// Ask for many blobs at once. Waiting for every single answer takes much
+    /// longer than reading it.
+    pub(super) fn prepare<'a>(
+        &mut self,
+        entries: impl IntoIterator<Item = &'a ObjectEntry>,
+    ) -> io::Result<()> {
+        self.ahead.clear();
+        let mut asked = HashSet::new();
+        let wanted: Vec<_> = entries
+            .into_iter()
+            .filter(|entry| entry.mode != FileMode::Gitlink)
+            .map(|entry| entry.oid.as_str())
+            .filter(|oid| !self.cached_blobs.contains_key(*oid) && asked.insert(*oid))
+            .collect();
+        let mut room = AHEAD_BYTES;
+        for oids in wanted.chunks(REQUESTS) {
+            self.ask("info", oids)?;
+            let mut present = Vec::with_capacity(oids.len());
+            for oid in oids {
+                match self.answer(oid)? {
+                    None => {
+                        self.ahead.insert((*oid).into(), Ahead::Missing);
+                    }
+                    Some(bytes) if bytes > MAX_FILE_BYTES => {
+                        self.ahead.insert((*oid).into(), Ahead::Oversized(bytes));
+                    }
+                    // The others are read when somebody needs them.
+                    Some(bytes) if bytes <= room => {
+                        room -= bytes;
+                        present.push((*oid, bytes));
+                    }
+                    Some(_) => {}
+                }
+            }
+            let oids: Vec<_> = present.iter().map(|(oid, _)| *oid).collect();
+            self.ask("contents", &oids)?;
+            for (oid, bytes) in present {
+                let found = match self.answer(oid)? {
+                    None => Ahead::Missing,
+                    Some(length) => Ahead::Data(self.data(length, bytes)?),
+                };
+                self.ahead.insert(oid.into(), found);
+            }
+        }
+        Ok(())
+    }
+
+    fn ask(&mut self, command: &str, oids: &[&str]) -> io::Result<()> {
+        let mut requests = String::new();
+        for oid in oids {
+            for part in [command, " ", oid, "\n"] {
+                requests.push_str(part);
+            }
+        }
+        self.input.write_all(requests.as_bytes())
+    }
+
+    fn data(&mut self, length: u64, expected: u64) -> io::Result<Vec<u8>> {
+        if length != expected {
+            return Err(invalid("Git blob length changed between requests"));
+        }
+        let mut data = vec![0; usize::try_from(length).expect("bounded blob")];
+        self.output.read_exact(&mut data)?;
+        let mut delimiter = [0];
+        self.output.read_exact(&mut delimiter)?;
+        if delimiter != *b"\n" {
+            return Err(invalid("missing Git blob delimiter"));
+        }
+        Ok(data)
+    }
+
+    fn fetch(&mut self, oid: &str) -> io::Result<Ahead> {
+        if let Some(found) = self.ahead.remove(oid) {
+            return Ok(found);
+        }
+        self.ask("info", &[oid])?;
+        Ok(match self.answer(oid)? {
+            None => Ahead::Missing,
+            Some(bytes) if bytes > MAX_FILE_BYTES => Ahead::Oversized(bytes),
+            Some(bytes) => {
+                self.ask("contents", &[oid])?;
+                match self.answer(oid)? {
+                    None => Ahead::Missing,
+                    Some(length) => Ahead::Data(self.data(length, bytes)?),
+                }
+            }
+        })
+    }
+
+    fn answer(&mut self, oid: &str) -> io::Result<Option<u64>> {
         let mut header = String::new();
         self.output.by_ref().take(256).read_line(&mut header)?;
         let mut fields = header.split_ascii_whitespace();
@@ -445,23 +548,10 @@ impl Objects {
         {
             content.clone()
         } else {
-            match self.query("info", &entry.oid)? {
-                None => Content::Unavailable(Unavailable::Unreadable),
-                Some(bytes) if bytes > MAX_FILE_BYTES => Content::Oversized { bytes },
-                Some(bytes) => {
-                    let Some(length) = self.query("contents", &entry.oid)? else {
-                        return Ok(Content::Unavailable(Unavailable::Unreadable));
-                    };
-                    if length != bytes {
-                        return Err(invalid("Git blob length changed between requests"));
-                    }
-                    let mut data = vec![0; usize::try_from(length).expect("bounded blob")];
-                    self.output.read_exact(&mut data)?;
-                    let mut delimiter = [0];
-                    self.output.read_exact(&mut delimiter)?;
-                    if delimiter != *b"\n" {
-                        return Err(invalid("missing Git blob delimiter"));
-                    }
+            match self.fetch(&entry.oid)? {
+                Ahead::Missing => Content::Unavailable(Unavailable::Unreadable),
+                Ahead::Oversized(bytes) => Content::Oversized { bytes },
+                Ahead::Data(data) => {
                     if entry.mode == FileMode::Symlink {
                         Content::Symlink(PathBuf::from(os_string(&data)?))
                     } else {

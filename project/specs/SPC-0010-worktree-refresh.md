@@ -42,6 +42,9 @@ the current review line budget.
 - A start shows the changed files of the last run at once and says that it is
   checking them. Only a worktree that already has saved state keeps this list,
   as `changes.json` beside its database. A missing or damaged list is ignored.
+- A comparison starts only when the worktree is watched, so that no write is missed.
+  The program starts the watch together with itself, while it reads the
+  settings. A watch of another worktree than the chosen one is dropped.
 - The first read of a Git worktree shows the list of changed files before it reads
   their contents, with the number of files and whether each one is new, deleted
   or changed. A few of them may turn out to be unchanged. A file that is chosen

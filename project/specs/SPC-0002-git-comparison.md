@@ -2,7 +2,7 @@
 id: SPC-0002
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states: [REQ-0002, REQ-0072]
 ---
 
@@ -52,7 +52,8 @@ nested repositories.
   mode, size and times. Both times must be at least two seconds older than the
   comparison that read it, so that a coarse clock cannot hide a write. This check
   does not depend on the watcher. Other files are read by up to four readers at
-  once. Worktrees, references, recent commits and the list of files are read at
+  once. Each reader asks Git for the objects of 32 files together and then reads
+  the answers, up to 8 MiB in advance. Worktrees, references, recent commits and the list of files are read at
   the same time as the comparison.
 - Nonignored new paths are marked untracked. Ignored paths are reported
   separately. Unique byte-identical additions and deletions are paired as

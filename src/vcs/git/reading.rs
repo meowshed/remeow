@@ -25,6 +25,8 @@ use crate::vcs::{Change, ChangeKind, Content, FileVersion, Provenance};
 const READERS: usize = 4;
 /// Fewer files than this are not worth another process.
 const FILES_PER_READER: usize = 32;
+/// The objects of so many files are asked for together.
+const FILES_AT_ONCE: usize = 32;
 /// A file system may only keep whole seconds or two. A file that was written this
 /// recently can change again without a new time.
 const SETTLED: Duration = Duration::from_secs(2);
@@ -79,22 +81,28 @@ impl Reading<'_> {
             let mut objects = None;
             let mut done = Vec::new();
             loop {
-                let at = next.fetch_add(1, Ordering::Relaxed);
-                let Some(path) = paths.get(at) else {
+                let first = next.fetch_add(FILES_AT_ONCE, Ordering::Relaxed);
+                let Some(rest) = paths.get(first..).filter(|rest| !rest.is_empty()) else {
                     return Ok(done);
                 };
-                let read = if cancel.is_cancelled() {
-                    Err(io::ErrorKind::Interrupted.into())
-                } else {
-                    self.read(path, &mut objects, &bytes)
-                };
-                match read {
-                    Ok(read) => done.push((at, read)),
-                    Err(error) => {
-                        // The others have nothing left to do either.
-                        next.store(paths.len(), Ordering::Relaxed);
-                        return Err(error);
+                let part = &rest[..rest.len().min(FILES_AT_ONCE)];
+                let mut read = || -> io::Result<()> {
+                    if cancel.is_cancelled() {
+                        return Err(io::ErrorKind::Interrupted.into());
                     }
+                    self.prepare(part, &mut objects)?;
+                    for (at, path) in (first..).zip(part) {
+                        if cancel.is_cancelled() {
+                            return Err(io::ErrorKind::Interrupted.into());
+                        }
+                        done.push((at, self.read(path, &mut objects, &bytes)?));
+                    }
+                    Ok(())
+                };
+                if let Err(error) = read() {
+                    // The others have nothing left to do either.
+                    next.store(paths.len(), Ordering::Relaxed);
+                    return Err(error);
                 }
             }
         };
@@ -122,6 +130,33 @@ impl Reading<'_> {
             files.insert(paths[at].clone(), known);
         }
         Ok((changes, files))
+    }
+
+    /// Ask for the objects that no earlier comparison knows. An unchanged file
+    /// that somebody wrote since then asks for its own.
+    fn prepare(&self, paths: &[&PathBuf], objects: &mut Option<Objects>) -> io::Result<()> {
+        let mut wanted = Vec::new();
+        for path in paths {
+            let base = self.base.get(*path);
+            let index = self
+                .index
+                .get(*path)
+                .and_then(|entry| entry.object.as_ref());
+            let known = self.seen.and_then(|seen| seen.files.get(*path));
+            if !known
+                .is_some_and(|known| known.base.as_ref() == base && known.index.as_ref() == index)
+            {
+                wanted.extend(base.into_iter().chain(index));
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let objects = match objects {
+            Some(objects) => objects,
+            None => objects.insert(Objects::open(self.root)?),
+        };
+        objects.prepare(wanted)
     }
 
     fn read(
@@ -266,6 +301,50 @@ mod tests {
 
     use super::*;
     use crate::vcs::{VcsBackend, git::GitBackend};
+
+    #[test]
+    fn many_objects_are_read_like_single_ones() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let git = |args: &[&str]| {
+            let output = Command::new("git").current_dir(root).args(args).output();
+            let output = output.unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "--initial-branch=main"]);
+        // More than one round of requests, and more than is read in advance.
+        let mut texts: Vec<String> = (0..70).map(|index| format!("text {index}\n")).collect();
+        texts.extend((0..10).map(|index| format!("{index}").repeat(1024 * 1024)));
+        texts.push(String::new());
+        texts.push("x".repeat(1024 * 1024 + 1));
+        let mut entries: Vec<_> = texts
+            .iter()
+            .map(|text| {
+                fs::write(root.join("object"), text).unwrap();
+                ObjectEntry {
+                    mode: crate::vcs::FileMode::Regular,
+                    oid: git(&["hash-object", "-w", "object"]),
+                }
+            })
+            .collect();
+        entries.push(ObjectEntry {
+            oid: "1".repeat(40),
+            ..entries[0].clone()
+        });
+        entries.push(entries[3].clone());
+        let single = |entry| Objects::open(root).unwrap().read(entry).unwrap();
+        let mut objects = Objects::open(root).unwrap();
+        objects.prepare(&entries).unwrap();
+        for (index, entry) in entries.iter().enumerate() {
+            assert!(objects.read(entry).unwrap() == single(entry), "{index}");
+        }
+        // What nobody asked for in time does not disturb the next answers.
+        objects.prepare(&entries[..5]).unwrap();
+        objects.prepare(&entries[60..]).unwrap();
+        assert!(objects.read(&entries[1]).unwrap() == single(&entries[1]));
+        assert!(objects.read(&entries[80]).unwrap() == single(&entries[80]));
+    }
 
     #[test]
     fn only_files_that_may_have_changed_are_read_again() {

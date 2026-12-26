@@ -106,6 +106,9 @@ struct DirectiveCompletion {
 pub async fn run_with_config(options: Options) -> io::Result<()> {
     let workspace = std::env::current_dir()?;
     let backend_choice = options.backend.clone();
+    daemon::enable();
+    let early_monitor = (options.directory.is_none() && backend_choice == vcs::BackendChoice::Auto)
+        .then(|| app::watch::Early::start(workspace.clone()));
     let (mut sources, mut config_root, mut directory_mode, loaded, navigation) =
         tokio::task::spawn_blocking({
             let workspace = workspace.clone();
@@ -160,7 +163,6 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
         })
         .await
         .map_err(io::Error::other)??;
-    daemon::enable();
     let stop = stop_signal()?;
     pin_mut!(stop);
     let mut terminal = TerminalSession::enter()?;
@@ -203,6 +205,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     };
     let (found_sender, mut found_receiver) = tokio::sync::mpsc::unbounded_channel();
     app.found_sender = Some(found_sender);
+    app.early_monitor = early_monitor;
     request_repository(&mut app, &mut runtime, initial);
 
     let mut chat_tick = tokio::time::interval(Duration::from_millis(750));
