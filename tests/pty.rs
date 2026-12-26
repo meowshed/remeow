@@ -7681,6 +7681,24 @@ fn sending_a_review_shows_what_is_sent_and_asks_again_after_a_change() -> io::Re
     terminal.expect_visible("REWRITTEN")?;
     terminal.send(b" t")?;
     terminal.expect_visible("Code changed, answered: CHANGED_COMMENT")?;
+    // The comment is still open, so it goes with the next review as well.
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("Code changed, answered: CHANGED_COMMENT")?;
+    terminal.send(b"S")?;
+    terminal.expect_visible("[x] 1 comment")?;
+    terminal.expect_visible("[Enter Send now]")?;
+    terminal.send(b"\r")?;
+    terminal.expect_hidden("Message (optional):")?;
+    let deadline = Instant::now() + WAIT;
+    while store
+        .queued_handoffs("default")
+        .map_err(io::Error::other)?
+        .len()
+        != 2
+    {
+        assert!(Instant::now() < deadline, "the second review was not sent");
+        terminal.receive(Duration::from_millis(20))?;
+    }
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()
