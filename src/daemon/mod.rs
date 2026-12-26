@@ -41,6 +41,8 @@ const MAX_SUBSCRIPTIONS: usize = 256;
 const MAX_CONNECTIONS: usize = MAX_SUBSCRIPTIONS + 32;
 const HANDSHAKE: Duration = Duration::from_secs(3);
 const IDLE: Duration = Duration::from_secs(5);
+/// Open connections and language servers have time to close.
+const STOP: Duration = Duration::from_secs(10);
 static ENABLED: OnceLock<()> = OnceLock::new();
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -297,11 +299,25 @@ pub fn status() -> Result<()> {
 }
 
 pub fn stop() -> Result<()> {
-    let (_, response) = connect(&directory()?, Request::Stop)?;
+    let directory = directory()?;
+    let token = endpoint(&directory)?.token;
+    let (_, response) = connect(&directory, Request::Stop)?;
     ensure!(
         matches!(response, Response::Ready),
         "Unexpected daemon response"
     );
+    // The answer comes before the end. A command after this one must not find
+    // the old daemon, and a new daemon needs its lock.
+    let deadline = Instant::now() + STOP;
+    let lock = private_file(&directory.join("daemon.lock"), false)?;
+    while endpoint(&directory).is_ok_and(|now| now.token == token) || lock.try_lock().is_err() {
+        // Another process may have started the next daemon already.
+        if endpoint(&directory).is_ok_and(|now| now.token != token) {
+            break;
+        }
+        ensure!(Instant::now() < deadline, "The daemon is still stopping");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     Ok(())
 }
 
