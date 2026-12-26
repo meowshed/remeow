@@ -27,17 +27,21 @@ const PATH_LIMIT: usize = 256;
 
 #[cfg(any(target_os = "macos", all(test, unix)))]
 mod reconcile;
+mod records;
 
 struct WatchHandle {
     _native: RecommendedWatcher,
     #[cfg(target_os = "macos")]
     _reconciliation: Option<reconcile::Reconciler>,
+    _records: Option<records::Records>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Status {
     Clean,
     Changed(usize),
+    /// The files are the same, but Git has another commit or index.
+    Records,
     Unknown,
     Manual,
 }
@@ -55,6 +59,8 @@ struct Pending {
     observed_at: Option<u64>,
     last_path: Option<PathBuf>,
     paths: BTreeSet<PathBuf>,
+    records: bool,
+    lists: bool,
     unknown: bool,
     restart: bool,
     manual: bool,
@@ -83,6 +89,11 @@ impl Pending {
                 self.restart |= restart;
             }
             Signal::Paths(_) => {}
+            Signal::Records => self.records = true,
+            Signal::Lists { restart } => {
+                self.lists = true;
+                self.restart |= restart;
+            }
         }
         self.observed_at = Some(
             SystemTime::now()
@@ -99,10 +110,12 @@ impl Pending {
             Status::Unknown
         } else if self.manual {
             Status::Manual
-        } else if self.paths.is_empty() {
-            Status::Clean
-        } else {
+        } else if !self.paths.is_empty() {
             Status::Changed(self.paths.len())
+        } else if self.records {
+            Status::Records
+        } else {
+            Status::Clean
         }
     }
 
@@ -111,6 +124,8 @@ impl Pending {
             self.paths.clear();
             self.last_path = None;
             self.observed_at = None;
+            self.records = false;
+            self.lists = false;
             self.unknown = false;
         }
     }
@@ -212,6 +227,12 @@ impl Monitor {
         self.signals.pending.lock().unwrap().restart
     }
 
+    /// Branches or worktrees came or went. Nothing else needs a new comparison.
+    pub(crate) fn lists_changed(&self) -> bool {
+        let pending = self.signals.pending.lock().unwrap();
+        pending.lists && pending.status() == Status::Clean
+    }
+
     pub(crate) fn might_affect(&self, path: &Path) -> bool {
         let pending = self.signals.pending.lock().unwrap();
         pending.unknown
@@ -243,7 +264,15 @@ impl Monitor {
 pub(crate) enum Signal {
     Ignore,
     Paths(#[serde(with = "native_paths")] Vec<PathBuf>),
-    Unknown { restart: bool },
+    Unknown {
+        restart: bool,
+    },
+    /// Another commit, branch or index.
+    Records,
+    /// Other branches or worktrees, or records with the same content.
+    Lists {
+        restart: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -311,16 +340,33 @@ impl WatchPaths {
 
     fn start(
         self,
-        _workspace: &Workspace,
+        workspace: &Workspace,
         receive: impl Fn(Signal) + Send + Sync + 'static,
     ) -> io::Result<WatchHandle> {
         let paths = self.inventory()?;
         let classifier = self.clone();
         let receive = Arc::new(receive);
         let callback = receive.clone();
+        let records = if self.metadata.is_some() {
+            records::Records::start(workspace.clone(), receive.clone()).ok()
+        } else {
+            None
+        };
+        let record_hint = records.as_ref().map(|worker| worker.hint.clone());
+        let callback = move |signal| match (&signal, &record_hint) {
+            (Signal::Records, Some(hint)) => {
+                let _ = hint.try_send(());
+            }
+            _ => callback(signal),
+        };
         #[cfg(target_os = "macos")]
-        let reconciliation = if _workspace.script.is_none() {
-            reconcile::Reconciler::start(_workspace.clone(), self.clone(), receive.clone()).ok()
+        let reconciliation = if workspace.script.is_none() {
+            reconcile::Reconciler::start(
+                workspace.clone(),
+                self.clone(),
+                Arc::new(callback.clone()),
+            )
+            .ok()
         } else {
             None
         };
@@ -370,6 +416,7 @@ impl WatchPaths {
             _native: watcher,
             #[cfg(target_os = "macos")]
             _reconciliation: reconciliation,
+            _records: records,
         })
     }
 
@@ -392,6 +439,7 @@ impl WatchPaths {
             EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
         );
         let mut paths = Vec::new();
+        let mut record = false;
         for path in event.paths {
             if path == self.root {
                 if structural {
@@ -405,6 +453,11 @@ impl WatchPaths {
                 .and_then(|metadata| metadata.classify(&path, structural))
             {
                 Some(MetadataEvent::Ignore) => continue,
+                Some(MetadataEvent::Record) => {
+                    record = true;
+                    continue;
+                }
+                Some(MetadataEvent::Worktrees) => return Signal::Lists { restart: true },
                 Some(MetadataEvent::Changed) => return Signal::Unknown { restart: false },
                 Some(MetadataEvent::Reattach) => return Signal::Unknown { restart: true },
                 None => {}
@@ -432,10 +485,12 @@ impl WatchPaths {
             }
             paths.push(relative.to_owned());
         }
-        if paths.is_empty() {
-            Signal::Ignore
-        } else {
+        if !paths.is_empty() {
             Signal::Paths(paths)
+        } else if record {
+            Signal::Records
+        } else {
+            Signal::Ignore
         }
     }
 }
@@ -453,7 +508,10 @@ impl Feed {
         let restart = Arc::new(AtomicBool::new(false));
         let invalidated = Arc::clone(&restart);
         let watcher = WatchPaths::for_workspace(workspace)?.start(workspace, move |signal| {
-            if matches!(signal, Signal::Unknown { restart: true }) {
+            if matches!(
+                signal,
+                Signal::Unknown { restart: true } | Signal::Lists { restart: true }
+            ) {
                 invalidated.store(true, Ordering::Release);
             }
             if !matches!(signal, Signal::Ignore) {
@@ -576,8 +634,10 @@ mod tests {
                 )
             )
         );
-        assert_eq!(pending.status(), Status::Unknown);
+        assert_eq!(pending.status(), Status::Records);
         pending.scanned(pending.sequence);
+        assert_eq!(pending.status(), Status::Clean);
+        assert!(!pending.apply(Signal::Lists { restart: false }));
         assert_eq!(pending.status(), Status::Clean);
         assert!(pending.apply(paths.classify(Event::new(EventKind::Other).set_flag(Flag::Rescan))));
         assert!(pending.restart);

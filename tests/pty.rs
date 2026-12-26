@@ -760,6 +760,42 @@ fn the_file_list_opens_a_file_of_another_worktree() -> io::Result<()> {
 }
 
 #[test]
+fn records_of_git_ask_for_a_refresh_only_when_the_review_would_change() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("repo");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("live.txt"), "FIRST\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "first"])?;
+    fs::write(root.join("live.txt"), "SECOND_VERSION\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("SECOND_VERSION")?;
+    fixture_git(&root, &["branch", "side"])?;
+    fixture_git(&root, &["worktree", "add", "../side-tree", "side"])?;
+    // Longer than the watcher needs for one round.
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        terminal.receive(Duration::from_millis(50))?;
+        terminal.expect_hidden("Refresh]")?;
+    }
+    terminal.send(b" v")?;
+    terminal.expect_visible("side-tree")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_hidden("side-tree")?;
+    fixture_git(&root, &["add", "."])?;
+    terminal.expect_visible("Git has another commit or other staged changes.")?;
+    terminal.send(b"r")?;
+    terminal.expect_hidden("Git has another commit")?;
+    fs::write(root.join("live.txt"), "THIRD_VERSION\n")?;
+    terminal.expect_visible("1 file changed on disk.")?;
+    terminal.send(b"r")?;
+    terminal.expect_visible("THIRD_VERSION")
+}
+
+#[test]
 fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();

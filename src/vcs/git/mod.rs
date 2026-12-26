@@ -375,6 +375,25 @@ impl GitBackend {
             .and_then(crate::tracker::github_remote))
     }
 
+    /// What Git has recorded and a review shows: the branch, its commit and the
+    /// index. A changed time stamp in the index does not count.
+    pub(crate) fn records(&self, workspace: &Workspace) -> io::Result<blake3::Hash> {
+        let root = &workspace.root;
+        let (branch, commit, index) = std::thread::scope(|scope| {
+            // Both have no answer before the first commit.
+            let branch = scope.spawn(|| run(root, ["symbolic-ref", "-q", "HEAD"]));
+            let commit = scope.spawn(|| run(root, ["rev-parse", "-q", "--verify", "HEAD"]));
+            let index = run(root, ["ls-files", "-v", "--stage", "-z"]);
+            (joined(branch), joined(commit), index)
+        });
+        let mut hash = blake3::Hasher::new();
+        for part in [branch?.stdout, commit?.stdout, checked(index?)?] {
+            hash.update(&part.len().to_le_bytes());
+            hash.update(&part);
+        }
+        Ok(hash.finalize())
+    }
+
     pub(crate) fn metadata_paths(&self, workspace: &Workspace) -> io::Result<MetadataPaths> {
         let common = path_result(
             &workspace.root,

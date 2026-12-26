@@ -147,7 +147,7 @@ impl Entry {
                 }
                 watch::Status::Unknown => badges.push("files changed".into()),
                 watch::Status::Manual => badges.push("Files not watched".into()),
-                watch::Status::Clean => {}
+                watch::Status::Clean | watch::Status::Records => {}
             }
         }
         (!badges.is_empty()).then(|| badges.join(" · "))
@@ -156,7 +156,7 @@ impl Entry {
     fn json(&self) -> Value {
         let files = self.files.as_ref().map(|files| {
             let (state, count) = match files.status {
-                watch::Status::Clean => ("clean", Some(0)),
+                watch::Status::Clean | watch::Status::Records => ("clean", Some(0)),
                 watch::Status::Changed(count) => ("changed", Some(count)),
                 watch::Status::Unknown => ("changed", None),
                 watch::Status::Manual => ("unknown", None),

@@ -45,7 +45,11 @@ impl App {
     pub(crate) fn expire_review_marks(&self) -> Option<Request> {
         if matches!(
             self.watch_status(),
-            Some(super::watch::Status::Changed(_) | super::watch::Status::Unknown)
+            Some(
+                super::watch::Status::Changed(_)
+                    | super::watch::Status::Records
+                    | super::watch::Status::Unknown
+            )
         ) {
             return None;
         }

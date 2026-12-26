@@ -35,7 +35,7 @@ use crate::{
     vcs::{BackendChoice, Workspace, WorkspaceId, discover_workspace_with},
 };
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 // Multiple TUI readers and their watchers can share each of the 64 servers.
 const MAX_SUBSCRIPTIONS: usize = 256;
 const MAX_CONNECTIONS: usize = MAX_SUBSCRIPTIONS + 32;

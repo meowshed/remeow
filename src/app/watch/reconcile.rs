@@ -57,9 +57,11 @@ struct WatchedDirectory {
 }
 
 struct Snapshot {
+    worktrees: Option<WatchedDirectory>,
     topology: Vec<WatchedDirectory>,
     files: BTreeMap<PathBuf, Option<[i128; 8]>>,
     metadata: BTreeMap<PathBuf, Option<Stamp>>,
+    records: BTreeMap<PathBuf, Option<Stamp>>,
 }
 
 impl Snapshot {
@@ -76,8 +78,16 @@ impl Snapshot {
                 })
             })
             .collect::<io::Result<_>>()?;
+        let worktrees = topology
+            .iter()
+            .position(|directory| {
+                let metadata = paths.metadata.as_ref();
+                metadata.is_some_and(|metadata| metadata.lists_worktrees(&directory.path))
+            })
+            .map(|index| topology.remove(index));
         let files = workspace.source_fingerprints()?;
         let mut metadata = BTreeMap::new();
+        let mut records = BTreeMap::new();
         // A linked worktree's .git marker is a file, and Jujutsu's marker is
         // a directory. Retain the identity of either across replacement.
         for marker in [".git", ".jj"] {
@@ -104,16 +114,21 @@ impl Snapshot {
                 for entry in walker {
                     let entry = entry.map_err(io::Error::other)?;
                     let path = entry.into_path();
-                    if matches!(paths.classify(&path, false), Some(MetadataEvent::Changed)) {
-                        metadata.insert(path.clone(), stamp(&path)?);
-                    }
+                    let kept = match paths.classify(&path, false) {
+                        Some(MetadataEvent::Changed) => &mut metadata,
+                        Some(MetadataEvent::Record) => &mut records,
+                        _ => continue,
+                    };
+                    kept.insert(path.clone(), stamp(&path)?);
                 }
             }
         }
         Ok(Self {
+            worktrees,
             topology,
             files,
             metadata,
+            records,
         })
     }
 
@@ -195,7 +210,20 @@ impl Reconciler {
                         (Some(_), None) => Signal::Unknown { restart: true },
                         (None, Some(_)) => Signal::Unknown { restart: false },
                     };
+                    let (records, lists) = match (&previous, &current) {
+                        (Some(previous), Some(current)) => (
+                            previous.records != current.records,
+                            previous.worktrees != current.worktrees,
+                        ),
+                        _ => (false, false),
+                    };
                     previous = current;
+                    if records {
+                        receive(Signal::Records);
+                    }
+                    if lists {
+                        receive(Signal::Lists { restart: true });
+                    }
                     if !matches!(signal, Signal::Ignore) {
                         receive(signal);
                     }

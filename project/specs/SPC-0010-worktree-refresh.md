@@ -28,8 +28,12 @@ the current review line budget.
 - The message line shows `N files changed on disk.` with a **Refresh** button
   for a known number of
   distinct reported paths. Duplicate notifications for a path share one
-  entry. Directory changes, Git metadata and overflow can make the count
+  entry. Directory changes, Git settings and overflow can make the count
   unknown. The displayed generation stays in place until the user refreshes.
+- Another branch, commit or index content shows `Git has another commit or other
+staged changes.` with the same button. A new time stamp in the index, other
+  branches, a fetch and other worktrees do not ask, because the review stays the
+  same. The worktree list reads them again when it opens.
 - Native watch paths are registered as a batch, and the inventory is checked
   again after registration. On macOS, filesystem event hints request a
   rate-limited metadata reconciliation of the reviewable source inventory,

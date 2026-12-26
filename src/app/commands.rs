@@ -872,7 +872,10 @@ impl App {
             }
             (Command::Integrations, _) => self.modal = Some(Modal::Integrations { offset: 0 }),
             (Command::Prompt, _) => self.modal = Some(Modal::Prompt(Prompt::default())),
-            (Command::Worktrees, _) => self.open_worktree_picker(),
+            (Command::Worktrees, _) => {
+                self.open_worktree_picker();
+                return self.current_lists();
+            }
             (Command::PreviousWorktree, _) => {
                 if let Some(number) = self.previous_worktree() {
                     return Update::Repository(RepositoryRequest::Worktree(number));

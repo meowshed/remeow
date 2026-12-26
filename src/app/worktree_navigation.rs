@@ -293,6 +293,20 @@ impl App {
         self.modal = Some(Modal::Worktrees(picker));
     }
 
+    /// Read the branches and worktrees again when they changed. The files did not,
+    /// so the review stays as it is.
+    pub(super) fn current_lists(&self) -> Update {
+        let watch = self
+            .repository
+            .as_ref()
+            .and_then(|view| view.watch.as_ref());
+        if watch.is_some_and(|watch| watch.monitor.lists_changed()) {
+            Update::Repository(super::RepositoryRequest::Refresh)
+        } else {
+            Update::Redraw
+        }
+    }
+
     pub(super) fn refresh_worktree_picker(&mut self) {
         if let (Some(Modal::Worktrees(picker)), Some(view)) = (&mut self.modal, &self.repository) {
             picker.refresh(view, &self.navigation, picker.number());
