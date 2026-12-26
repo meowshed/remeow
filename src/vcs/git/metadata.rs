@@ -44,6 +44,8 @@ impl MetadataPaths {
         })
     }
 
+    /// Only the reconciliation asks for this.
+    #[cfg(any(target_os = "macos", all(test, unix)))]
     pub(crate) fn lists_worktrees(&self, path: &Path) -> bool {
         path == self.common.join(WORKTREES)
     }
