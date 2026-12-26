@@ -231,9 +231,11 @@ Alt-F12                  lsp_hover
 Alt-Up                   review_previous_change
 Backspace                jump_back
 Ctrl-F12                 lsp_implementations
+Ctrl-F8                  panes_reset
 Ctrl-a                   select_all
 Ctrl-f                   source_search
 Ctrl-g                   search_next
+Ctrl-p                   find_files
 Ctrl-q                   quit
 Ctrl-z                   undo
 F12                      lsp_definition
@@ -241,8 +243,10 @@ F3                       search_next
 F5                       refresh
 F7                       review_next_change
 F8                       pane_wider
+F9                       pane_taller
 Shift-F12                lsp_references
 Shift-F3                 search_previous
 Shift-F7                 review_previous_change
 Shift-F8                 pane_narrower
+Shift-F9                 pane_shorter
 ```

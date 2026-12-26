@@ -241,7 +241,15 @@ impl App {
             .bindings()
             .filter(|(_, candidate)| *candidate == command)
             .min_by_key(|(key, _)| key.len())
-            .map_or_else(|| format!(":{}", command.name()), |(key, _)| key)
+            .map_or_else(
+                || match command {
+                    // These keys are not in the tables, because they do more.
+                    Command::Cancel => "Esc".into(),
+                    Command::VisualYank => "Ctrl-c".into(),
+                    _ => format!(":{}", command.name()),
+                },
+                |(key, _)| key,
+            )
     }
 
     fn help_entries(&self) -> Vec<Entry> {
@@ -563,6 +571,7 @@ impl App {
     }
 
     pub(crate) fn interaction_mode_label(&self) -> &'static str {
+        let classic = self.settings.keymap.keys == crate::config::KeySet::Classic;
         match &self.modal {
             Some(Modal::Prompt(_)) => "COMMAND",
             Some(Modal::Help(_)) => "ACTIONS",
@@ -575,7 +584,18 @@ impl App {
                 | Modal::Conversation(super::conversations::Dialog::Thread {
                     draft: Some(_), ..
                 }),
-            ) => "DRAFT",
+            ) => {
+                if classic {
+                    "WRITING"
+                } else {
+                    "DRAFT"
+                }
+            }
+            // Only Vim has modes. The others select or they do not.
+            _ if classic => match self.mode {
+                super::Mode::Normal => "",
+                super::Mode::Visual => "SELECTING",
+            },
             _ => match self.mode {
                 super::Mode::Normal => "NORMAL",
                 super::Mode::Visual => self.visual_mode_label(),
