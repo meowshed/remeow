@@ -93,7 +93,11 @@ pub(super) fn draw(
         }
         Status::Error(error) => display_text(error.lines().next().unwrap_or(error)),
     };
-    let status = picker.notice.map_or(status, str::to_owned);
+    // The notice stays, so it must not hide the count or an error.
+    let status = match picker.notice {
+        Some(notice) => format!("{status} · {notice}"),
+        None => status,
+    };
     let marked = picker
         .rows
         .iter()
