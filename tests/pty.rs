@@ -559,7 +559,7 @@ fn review_hidden_context_can_be_expanded_and_collapsed_without_mutating_the_patc
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_workspace_ready("17 unchanged lines hidden")?;
     terminal.send(b"jzo")?;
-    terminal.expect_visible("Unchanged context expanded")?;
+    terminal.expect_visible("Unchanged lines shown")?;
     terminal.expect_visible("SOURCE_000")?;
     terminal.send(b"j:review_source\r")?;
     terminal.expect_visible("Context")?;
