@@ -33,6 +33,7 @@ pub(crate) struct Provider {
     pub root: PathBuf,
     pub marker: PathBuf,
     source: PathBuf,
+    origin: crate::config::Origin,
     module: PathBuf,
     profiles: BTreeMap<String, Entry<CommandProfile>>,
     absent_metadata: Vec<PathBuf>,
@@ -91,6 +92,7 @@ impl Provider {
                 .clone()
                 .context("configured backend has no repository marker")?,
             source,
+            origin: entry.origin.clone(),
             module: entry.value.module.clone(),
             profiles,
             absent_metadata: entry.value.absent_metadata.clone(),
@@ -98,6 +100,7 @@ impl Provider {
     }
 
     fn context(&self) -> Result<Value> {
+        self.origin.verify()?;
         let worktree = self
             .root
             .to_str()

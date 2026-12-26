@@ -68,6 +68,7 @@ impl Plan {
         path: &Path,
         cancel: &CancellationToken,
     ) -> Result<Self> {
+        declaration.origin.verify()?;
         let server = &declaration.value;
         ensure!(
             server.workspace_enabled(&workspace.root),
@@ -134,6 +135,7 @@ impl Plan {
     }
 
     fn command(&self, cancel: &CancellationToken) -> Result<std::process::Command> {
+        self.declaration.origin.verify()?;
         ensure!(
             profile::fingerprint(&self.executable, cancel)? == self.executable_identity,
             "Language-server executable changed after approval"

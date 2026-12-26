@@ -87,7 +87,8 @@ pub(super) fn draw_checks(
     window.row(app.checks_coverage_label());
     if checks.notice.is_some() {
         window.notice(checks.notice.as_deref());
-    } else if let Some(age) = checks.fetched() {
+    }
+    if let Some(age) = checks.fetched() {
         let seconds = i64::try_from(age.as_secs()).unwrap_or(i64::MAX);
         window.row(&format!("Read {}", seconds_ago(seconds)));
     }

@@ -320,6 +320,33 @@ impl App {
         before != self.source_row()
     }
 
+    fn select_review_file(&mut self) -> Update {
+        if self.current_address().is_none() {
+            self.move_text_row(false);
+        }
+        self.go_file_end(true);
+        if self.current_address().is_none() {
+            return Update::Unchanged;
+        }
+        self.begin_selection(SelectionKind::Line);
+        self.go_file_end(false);
+        self.sync_selection();
+        self.carets.extending = true;
+        Update::Redraw
+    }
+
+    /// The first or last row of this file that has text.
+    fn go_file_end(&mut self, backwards: bool) {
+        let file = self.review.cursor().file;
+        let mut last = self.current_address();
+        while self.move_text_row(backwards) && self.review.cursor().file == file {
+            last = self.current_address();
+        }
+        if let Some(address) = last {
+            self.go_address(&address);
+        }
+    }
+
     fn move_text_row(&mut self, backwards: bool) -> bool {
         while self.move_row(backwards) {
             if self.source_line_in(self.focus).is_some() {
@@ -434,6 +461,10 @@ impl App {
             let temporary = self.carets.extending || !self.exact_visual();
             if command == Command::SelectAll {
                 self.clear_exact_selection();
+                // A selection stays in one file, and a review can have several.
+                if self.focus == Pane::Main && self.explore.mode == MajorMode::Review {
+                    return Some(self.select_review_file());
+                }
                 self.invoke_once(Invocation::plain(Command::ReviewFirst));
                 if self.current_address().is_none() {
                     self.move_text_row(false);

@@ -347,6 +347,20 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_attribute_does_not_move_the_ones_after_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let status = Command::new("git").current_dir(root).arg("init").output();
+        assert!(status.unwrap().status.success());
+        fs::write(root.join(".gitattributes"), "a filter=\nc filter=other\n").unwrap();
+        let paths = ["a", "b", "c"].map(PathBuf::from);
+        let asked: Vec<_> = paths.iter().collect();
+        let converted = super::super::plumbing::converted_paths(root, &asked).unwrap();
+        assert!(!converted.contains(Path::new("b")), "{converted:?}");
+        assert!(converted.contains(Path::new("c")), "{converted:?}");
+    }
+
+    #[test]
     fn only_files_that_may_have_changed_are_read_again() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().canonicalize().unwrap();
