@@ -2603,6 +2603,82 @@ fn the_list_of_comments_edits_finishes_and_moves_one() {
 }
 
 #[test]
+fn a_draft_of_an_editor_comes_back_only_when_nothing_gets_lost() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    text_line(&mut app);
+    let control = |app: &mut App, ch: char| {
+        input(
+            app,
+            KeyCode::Char(ch),
+            KeyModifiers::CONTROL,
+            Instant::now(),
+        )
+    };
+    let body = |app: &App| match &app.modal {
+        Some(Modal::DirectiveDraft(draft)) => draft.instruction.clone(),
+        other => panic!("{other:?}"),
+    };
+    press(&mut app, 'c');
+    app.handle(Event::Paste("one\ntwo".into()));
+    control(&mut app, 'r');
+    assert_eq!(
+        app.composer_notice.as_deref(),
+        Some("No external draft to import")
+    );
+    let Update::Editor(request) = control(&mut app, 'e') else {
+        panic!("{:?}", app.composer_notice)
+    };
+    assert!(request.draft);
+    assert_eq!((request.line, request.byte), (1, 3));
+    assert_eq!(std::fs::read_to_string(&request.path).unwrap(), "one\ntwo");
+    // The same text uses the same file again.
+    let Update::Editor(again) = control(&mut app, 'e') else {
+        panic!("{:?}", app.composer_notice)
+    };
+    assert_eq!(again.path, request.path);
+
+    // The window was edited too, so one of the texts would get lost.
+    std::fs::write(&request.path, "from\r\neditor").unwrap();
+    press(&mut app, '!');
+    control(&mut app, 'r');
+    assert_eq!(body(&app), "one\ntwo!");
+    assert!(
+        app.composer_notice
+            .as_deref()
+            .unwrap()
+            .contains("Local draft changed")
+    );
+    control(&mut app, 'e');
+    assert!(
+        app.composer_notice
+            .as_deref()
+            .unwrap()
+            .contains("Import the previous draft")
+    );
+    input(
+        &mut app,
+        KeyCode::Backspace,
+        KeyModifiers::NONE,
+        Instant::now(),
+    );
+
+    // Text that cannot be a comment stays in its file.
+    let large = "x".repeat(17 * 1024);
+    for (text, reason) in [("bad\u{1b}[0m", "control characters"), (&large, "16 KiB")] {
+        std::fs::write(&request.path, text).unwrap();
+        control(&mut app, 'r');
+        assert_eq!(body(&app), "one\ntwo");
+        assert!(app.composer_notice.as_deref().unwrap().contains(reason));
+    }
+    std::fs::write(&request.path, "from\r\neditor").unwrap();
+    control(&mut app, 'r');
+    assert_eq!(body(&app), "from\neditor");
+    assert!(!request.path.exists());
+}
+
+#[test]
 fn the_line_menu_opens_an_editor_without_an_adapter() {
     let mut app = review_app();
     app.handle(Event::Resize(120, 40));
