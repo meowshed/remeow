@@ -370,3 +370,74 @@ fn extension_media(path: &Path) -> ArtifactMedia {
         _ => ArtifactMedia::Other,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::review::stage::tests::Fixture;
+
+    #[test]
+    fn a_link_is_https_or_leads_to_this_computer() {
+        for good in [
+            "https://example.com/report",
+            "http://localhost/report",
+            "http://127.0.0.1:8080/?a=1",
+            "http://[::1]:3000",
+        ] {
+            assert!(valid_uri(good), "{good}");
+        }
+        let long = format!("http://localhost/{}", "a".repeat(2048));
+        for bad in [
+            "http://example.com",
+            "http://localhost.example.com",
+            "http://localhost@example.com",
+            "http://localhost:0",
+            "http://localhost:port",
+            "http://localhost/a b",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "",
+            &long,
+        ] {
+            assert!(!valid_uri(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_kind_of_a_file_comes_from_its_bytes() {
+        for (name, bytes, media) in [
+            ("a.txt", &b"\x89PNG\r\n\x1a\n"[..], ArtifactMedia::Png),
+            ("a.png", b"\xff\xd8\xff\xe0", ArtifactMedia::Jpeg),
+            ("a.HTML", b"<p>", ArtifactMedia::Report),
+            ("a.png", b"text", ArtifactMedia::Text),
+            ("a.txt", b"a\0b", ArtifactMedia::Other),
+        ] {
+            assert_eq!(detect_media(Path::new(name), bytes), media, "{name}");
+        }
+        for (name, media) in [
+            ("a.jpeg", ArtifactMedia::Jpeg),
+            ("a.MOV", ArtifactMedia::Recording),
+            ("a.log", ArtifactMedia::Text),
+            ("a", ArtifactMedia::Other),
+        ] {
+            assert_eq!(extension_media(Path::new(name)), media, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_read_from_the_worktree_only() {
+        let fixture = Fixture::new();
+        let read = |path: &str, limit| read_file(&fixture.workspace, Path::new(path), limit);
+        assert!(read("a.txt", 1024).unwrap().starts_with(b"ONE"));
+        for path in [".git/config", "../a.txt", "missing", "."] {
+            assert!(read(path, 1024).is_err(), "{path}");
+        }
+        assert!(read("a.txt", 4).is_err());
+        #[cfg(unix)]
+        {
+            let link = fixture.workspace.root.join("link");
+            std::os::unix::fs::symlink("a.txt", link).unwrap();
+            assert!(read("link", 1024).is_err());
+        }
+    }
+}

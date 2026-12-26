@@ -247,3 +247,107 @@ fn collect(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> (tempfile::TempDir, PathBuf, Store) {
+        let area = tempfile::tempdir().unwrap();
+        let root = area.path().canonicalize().unwrap();
+        let project = root.join(DIRECTORY);
+        fs::create_dir(&project).unwrap();
+        fs::write(project.join("config.star"), "settings = config()\n").unwrap();
+        let store = Store::new(root, project.clone(), "key".into());
+        (area, project, store)
+    }
+
+    fn trust(store: &Store) {
+        let (files, _) = store.compare().unwrap();
+        store.decide(files, true).unwrap();
+        assert!(matches!(store.decision().unwrap(), Decision::Trusted(_)));
+    }
+
+    #[test]
+    fn a_damaged_record_and_a_change_during_the_review_grant_nothing() {
+        let (_area, project, store) = fixture();
+        let (files, changed) = store.compare().unwrap();
+        assert!(changed.is_none());
+        fs::write(project.join("config.star"), "settings = config() # other\n").unwrap();
+        let error = store.decide(files, true).unwrap_err().to_string();
+        assert!(error.contains("changed during review"), "{error}");
+        assert!(matches!(store.decision().unwrap(), Decision::Unknown));
+
+        trust(&store);
+        let record = store.path(false).unwrap();
+        let bytes = fs::read(&record).unwrap();
+        fs::write(&record, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(matches!(store.decision().unwrap(), Decision::Unknown));
+
+        trust(&store);
+        assert!(store.forget().unwrap());
+        assert!(!store.forget().unwrap());
+        assert!(matches!(store.decision().unwrap(), Decision::Unknown));
+    }
+
+    #[test]
+    fn a_trusted_version_counts_again_and_a_refusal_holds_for_one() {
+        let (_area, project, store) = fixture();
+        let config = project.join("config.star");
+        trust(&store);
+        fs::write(&config, "settings = config() # other\n").unwrap();
+        fs::write(project.join("module.star"), "").unwrap();
+        let (files, changed) = store.compare().unwrap();
+        assert_eq!(changed.unwrap(), ["config.star", "module.star"]);
+        store.decide(files, false).unwrap();
+        assert!(matches!(store.decision().unwrap(), Decision::Declined));
+        fs::remove_file(project.join("module.star")).unwrap();
+        assert!(matches!(store.decision().unwrap(), Decision::Unknown));
+        fs::write(&config, "settings = config()\n").unwrap();
+        assert!(matches!(store.decision().unwrap(), Decision::Trusted(_)));
+    }
+
+    #[test]
+    fn what_cannot_be_reviewed_completely_cannot_be_trusted() {
+        let refused = |change: fn(&Path), reason: &str| {
+            let (_area, project, store) = fixture();
+            trust(&store);
+            change(&project);
+            for error in [
+                store.compare().map(|_| ()).unwrap_err(),
+                store.decision().map(|_| ()).unwrap_err(),
+            ] {
+                let error = format!("{error:#}");
+                assert!(error.contains(reason), "{error}");
+            }
+        };
+        refused(
+            |project| {
+                fs::create_dir_all(project.join("a/b/c/d/e/f/g/h")).unwrap();
+            },
+            "nested too deeply",
+        );
+        refused(
+            |project| {
+                for index in 0..MAX_FILES {
+                    fs::write(project.join(index.to_string()), "").unwrap();
+                }
+            },
+            "too many files",
+        );
+        refused(
+            |project| {
+                let file = File::create(project.join("large")).unwrap();
+                file.set_len(MAX_BYTES).unwrap();
+            },
+            "exceed 8 MiB",
+        );
+        #[cfg(unix)]
+        refused(
+            |project| {
+                std::os::unix::fs::symlink("config.star", project.join("link")).unwrap();
+            },
+            "must be a regular file",
+        );
+    }
+}

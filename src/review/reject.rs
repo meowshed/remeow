@@ -299,3 +299,75 @@ fn path_label(prefix: &str, path: &Path) -> String {
     label.push('"');
     label
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::{
+        review::stage::tests::{BEFORE, Fixture, git, refused},
+        vcs::{VcsBackend as _, git::GitBackend},
+    };
+
+    fn plan(fixture: &Fixture, file: &File, index: usize, iteration: bool) -> Result<Plan> {
+        let base = GitBackend.resolve_base(&fixture.workspace, "HEAD")?;
+        prepare(
+            &fixture.workspace,
+            &base,
+            file,
+            index,
+            iteration,
+            &CancellationToken::new(),
+        )
+    }
+
+    #[test]
+    fn the_patch_takes_back_one_hunk_and_is_never_written_over_a_file() {
+        let fixture = Fixture::new();
+        let plan = plan(&fixture, &fixture.file(), 1, false).unwrap();
+        let area = tempfile::tempdir().unwrap();
+        let target = area.path().join("undo.patch");
+        let written = plan.export(&target).unwrap();
+        git(
+            &fixture.workspace.root,
+            &["apply", written.to_str().unwrap()],
+        );
+        let text = fs::read_to_string(fixture.workspace.root.join("a.txt")).unwrap();
+        assert_eq!(text, BEFORE.replace("one", "ONE"));
+        assert!(plan.export(&target).is_err());
+    }
+
+    #[test]
+    fn a_patch_needs_the_text_that_was_reviewed() {
+        let fixture = Fixture::new();
+        let mut file = fixture.file();
+        refused(
+            plan(&fixture, &file, 9, false),
+            "select a regular text hunk",
+        );
+        fixture.write(&BEFORE.replace("one", "OTHER"));
+        refused(plan(&fixture, &file, 0, false), "source changed since");
+        file.renamed_from = Some("old.txt".into());
+        refused(plan(&fixture, &file, 0, false), "only regular file");
+    }
+
+    #[test]
+    fn a_change_of_an_iteration_is_looked_up_in_the_base() {
+        let fixture = Fixture::new();
+        let file = fixture.file();
+        let direct = plan(&fixture, &file, 0, false).unwrap();
+        assert_eq!(plan(&fixture, &file, 0, true).unwrap(), direct);
+        // The same text is committed now, so the base has no such change.
+        fixture.git(&["commit", "--quiet", "-am", "next"]);
+        refused(plan(&fixture, &file, 0, true), "no pinned-base counterpart");
+        // The line has another old text there.
+        fixture.write(&BEFORE.replace("one", "first"));
+        fixture.git(&["commit", "--quiet", "-am", "other"]);
+        fixture.write(&BEFORE.replace("one", "ONE").replace("last", "LAST"));
+        refused(
+            plan(&fixture, &file, 0, true),
+            "no exact base-relative match",
+        );
+    }
+}

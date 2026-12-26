@@ -717,3 +717,130 @@ fn validate_id(value: &str) -> Result<()> {
 fn transaction(connection: &mut Connection) -> Result<Transaction<'_>> {
     Ok(connection.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A plain folder with a store and an open session.
+    pub(crate) fn plain() -> (tempfile::TempDir, Workspace, Store, Baseline) {
+        let area = tempfile::tempdir().unwrap();
+        let root = area.path().canonicalize().unwrap();
+        let workspace = crate::vcs::discover_workspace(&root, Some(&root)).unwrap();
+        let base = Baseline {
+            label: "folder".into(),
+            revision: None,
+        };
+        let mut store = Store::open(&workspace).unwrap();
+        store.open_session(DEFAULT_SESSION, &base).unwrap();
+        (area, workspace, store, base)
+    }
+
+    pub(crate) fn refused(result: Result<impl std::fmt::Debug>, reason: &str) {
+        let error = format!("{:#}", result.unwrap_err());
+        assert!(error.contains(reason), "{error}");
+    }
+
+    fn accept(session: &mut Session, id: &str) {
+        session.state.marks.push(ReviewMark {
+            hunk_id: id.into(),
+            state: ReviewState::Accepted,
+        });
+    }
+
+    #[test]
+    fn a_database_of_a_newer_version_is_refused_and_not_changed() {
+        let (_area, workspace, store, _) = plain();
+        let newer = SCHEMA_VERSION + 1;
+        store
+            .connection
+            .pragma_update(None, "user_version", newer)
+            .unwrap();
+        drop(store);
+        assert!(Store::open(&workspace).is_err());
+        assert!(Store::existing(&workspace).is_err());
+        let file = location::database(&location::default_home().unwrap(), &workspace).unwrap();
+        let (_, version) = schema(&Connection::open(file).unwrap()).unwrap();
+        assert_eq!(version, newer);
+    }
+
+    #[test]
+    fn an_edit_is_repeated_on_the_state_that_another_instance_saved() {
+        let (_area, workspace, mut store, base) = plain();
+        let other = std::cell::RefCell::new(Store::open(&workspace).unwrap());
+        let rounds = std::cell::Cell::new(0);
+        let (session, ()) = store
+            .edit_default(&base, |session| {
+                if rounds.replace(rounds.get() + 1) == 0 {
+                    let mut other = other.borrow_mut();
+                    let mut newer = other.session(DEFAULT_SESSION)?.unwrap();
+                    accept(&mut newer, "theirs");
+                    other.save_state(&newer)?;
+                }
+                accept(session, "ours");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(rounds.get(), 2);
+        let marks: Vec<_> = session
+            .state
+            .marks
+            .iter()
+            .map(|mark| &mark.hunk_id)
+            .collect();
+        assert_eq!(marks, ["theirs", "ours"]);
+
+        // It does not go on for ever, and the state of the other one stays.
+        let result = store.edit_default(&base, |session| {
+            let mut other = other.borrow_mut();
+            let mut newer = other.session(DEFAULT_SESSION)?.unwrap();
+            accept(&mut newer, "more");
+            other.save_state(&newer)?;
+            accept(session, "lost");
+            Ok(())
+        });
+        refused(result.map(|_| ()), "changing in another instance");
+        let saved = store.session(DEFAULT_SESSION).unwrap().unwrap();
+        assert!(!saved.state.marks.iter().any(|mark| mark.hunk_id == "lost"));
+        assert_eq!(saved.state.marks.len(), 5);
+    }
+
+    #[test]
+    fn a_state_that_is_too_large_leaves_the_saved_one() {
+        let (_area, _, mut store, base) = plain();
+        let result = store.edit_default(&base, |session| {
+            accept(session, &"x".repeat(MAX_STATE_BYTES));
+            Ok(())
+        });
+        refused(result.map(|_| ()), "session state exceeds");
+        let saved = store.session(DEFAULT_SESSION).unwrap().unwrap();
+        assert!(saved.state.marks.is_empty());
+    }
+
+    #[test]
+    fn a_stopped_language_server_keeps_its_approval() {
+        let (_area, workspace, store, _) = plain();
+        let root = &workspace.root;
+        store
+            .remember_language_choice(root, "rust", "digest", true)
+            .unwrap();
+        store
+            .remember_language_choice(root, "c", "digest", false)
+            .unwrap();
+        let running = |store: &Store| {
+            let rows = store.running_languages().unwrap();
+            rows.into_iter().map(|(_, id, _)| id).collect::<Vec<_>>()
+        };
+        assert_eq!(running(&store), ["rust"]);
+        store.stop_languages().unwrap();
+        assert!(running(&store).is_empty());
+        assert!(!store.language_running(root, "rust").unwrap());
+        let choice = |digest| store.language_choice(root, "rust", digest).unwrap();
+        assert_eq!(choice("digest"), Some(true));
+        assert_eq!(choice("other"), None);
+        store
+            .remember_language_choice(root, "rust", "digest", true)
+            .unwrap();
+        assert_eq!(running(&store), ["rust"]);
+    }
+}

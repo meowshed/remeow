@@ -29,13 +29,13 @@ ENTRY_POINTS = (
 )
 
 LINE_FLOORS = {
-    "Workspace": 84,
-    "Durable state": 89,
-    "Checkpoints and VCS": 82,
-    "Agent delivery": 78,
-    "Configuration and adapters": 88,
-    "Review and directive anchors": 83,
-    "Terminal lifecycle": 85,
+    "Workspace": 86,
+    "Durable state": 91,
+    "Checkpoints and VCS": 85,
+    "Agent delivery": 80,
+    "Configuration and adapters": 90,
+    "Review and directive anchors": 87,
+    "Terminal lifecycle": 92,
 }
 
 

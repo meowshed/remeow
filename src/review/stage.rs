@@ -43,7 +43,10 @@ impl Plan {
             GitBackend.resolve_base(&self.workspace, "HEAD")?.revision == self.head,
             "HEAD changed after the staging preview; refresh and select the hunk again"
         );
-        check_stage_attributes(&self.workspace, &self.path)?;
+        let SnapshotFile::Regular { bytes, .. } = &self.working else {
+            bail!("The reviewed file is no longer a regular file");
+        };
+        check_stage_attributes(&self.workspace, &self.path, bytes)?;
         ensure!(
             stage_source(&self.workspace, &self.path)? == self.expected,
             "Index changed after the staging preview; refresh and select the hunk again"
@@ -74,12 +77,12 @@ pub(crate) fn prepare(
     let accepted = file.hunks.get(hunk).context("Select an accepted hunk")?;
     verify_acceptance(workspace, &mark)?;
     let head = GitBackend.resolve_base(workspace, "HEAD")?.revision;
-    check_stage_attributes(workspace, &file.path)?;
     let expected = stage_source(workspace, &file.path)?;
     let working = checkpoint::observe_file(workspace, &file.path, FILE_BYTES)?;
     let SnapshotFile::Regular { permissions, bytes } = &working else {
         bail!("The reviewed file is no longer a regular file");
     };
+    check_stage_attributes(workspace, &file.path, bytes)?;
     let Content::Text(index_bytes) = &expected.version.content else {
         bail!("The index source is not text")
     };
@@ -191,4 +194,193 @@ fn verify_acceptance(workspace: &Workspace, mark: &str) -> Result<()> {
         "The hunk is no longer accepted"
     );
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::{fs, path::Path, process::Command};
+
+    use super::*;
+    use crate::{review::Review, store::ReviewMark};
+
+    pub(crate) struct Fixture {
+        area: tempfile::TempDir,
+        pub(crate) workspace: Workspace,
+    }
+
+    pub(crate) const BEFORE: &str = "one\n2\n3\n4\n5\n6\n7\n8\n9\nlast\n";
+
+    impl Fixture {
+        pub(crate) fn new() -> Self {
+            let area = tempfile::tempdir().unwrap();
+            let root = area.path().canonicalize().unwrap();
+            git(&root, &["init", "--quiet", "--template="]);
+            git(&root, &["config", "core.autocrlf", "false"]);
+            fs::write(root.join("a.txt"), BEFORE).unwrap();
+            git(&root, &["add", "."]);
+            git(&root, &["commit", "--quiet", "-m", "base"]);
+            let workspace = GitBackend.discover(&root).unwrap().unwrap();
+            let fixture = Self { area, workspace };
+            fixture.write(&BEFORE.replace("one", "ONE").replace("last", "LAST"));
+            fixture.accept(true);
+            fixture
+        }
+
+        pub(crate) fn write(&self, text: &str) {
+            fs::write(self.workspace.root.join("a.txt"), text).unwrap();
+        }
+
+        pub(crate) fn git(&self, args: &[&str]) -> String {
+            git(&self.workspace.root, args)
+        }
+
+        fn accept(&self, accepted: bool) {
+            let base = GitBackend.resolve_base(&self.workspace, "HEAD").unwrap();
+            let mut store = Store::open(&self.workspace).unwrap();
+            store
+                .edit_default(&base, |session| {
+                    session.state.marks.clear();
+                    session.state.marks.extend(accepted.then(|| ReviewMark {
+                        hunk_id: "first".into(),
+                        state: ReviewState::Accepted,
+                    }));
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        pub(crate) fn file(&self) -> File {
+            let cancel = CancellationToken::new();
+            let base = GitBackend.resolve_base(&self.workspace, "HEAD").unwrap();
+            let comparison = GitBackend.compare(&self.workspace, &base, &cancel).unwrap();
+            let review = Review::build(&comparison, Default::default(), &cancel).unwrap();
+            let mut files = review.files.into_iter();
+            let file = files.find(|file| file.path == Path::new("a.txt"));
+            Arc::into_inner(file.unwrap()).unwrap()
+        }
+
+        fn plan(&self, file: &File) -> Result<Plan> {
+            prepare(
+                &self.workspace,
+                file,
+                0,
+                "first".into(),
+                &CancellationToken::new(),
+            )
+        }
+
+        fn index(&self) -> String {
+            self.git(&["show", ":a.txt"])
+        }
+    }
+
+    pub(crate) fn git(root: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    pub(crate) fn refused(result: Result<impl std::fmt::Debug>, reason: &str) {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+
+    #[test]
+    fn only_the_accepted_hunk_goes_to_the_index() {
+        let fixture = Fixture::new();
+        let plan = fixture.plan(&fixture.file()).unwrap();
+        assert!(!plan.partly_staged);
+        assert_eq!(fixture.index(), BEFORE, "a preview changes nothing");
+        plan.apply(&CancellationToken::new()).unwrap();
+        assert_eq!(fixture.index(), BEFORE.replace("one", "ONE"));
+        let working = fs::read_to_string(fixture.workspace.root.join("a.txt")).unwrap();
+        assert!(working.contains("LAST"));
+        assert!(fixture.area.path().exists());
+    }
+
+    #[test]
+    fn nothing_is_staged_when_something_changed_after_the_preview() {
+        type Change = fn(&Fixture);
+        let changes: [(&str, Change); 5] = [
+            ("no longer accepted", |fixture| fixture.accept(false)),
+            ("HEAD changed", |fixture| {
+                fixture.git(&["commit", "--quiet", "--allow-empty", "-m", "other"]);
+            }),
+            ("Index changed", |fixture| {
+                fixture.git(&["add", "a.txt"]);
+            }),
+            ("Source changed", |fixture| fixture.write("other\n")),
+            ("without Git content transformations", |fixture| {
+                fs::write(
+                    fixture.workspace.root.join(".gitattributes"),
+                    "a.txt text\n",
+                )
+                .unwrap();
+            }),
+        ];
+        for (reason, change) in changes {
+            let fixture = Fixture::new();
+            let plan = fixture.plan(&fixture.file()).unwrap();
+            change(&fixture);
+            let before = fixture.index();
+            refused(plan.apply(&CancellationToken::new()), reason);
+            assert_eq!(fixture.index(), before, "{reason}");
+        }
+        let fixture = Fixture::new();
+        let plan = fixture.plan(&fixture.file()).unwrap();
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        refused(plan.apply(&cancel), "cancelled");
+        assert_eq!(fixture.index(), BEFORE);
+    }
+
+    #[test]
+    fn a_preview_is_refused_when_the_index_cannot_take_the_hunk() {
+        let fixture = Fixture::new();
+        let file = fixture.file();
+        fixture.write("other\n");
+        refused(fixture.plan(&file), "Source changed since");
+
+        let fixture = Fixture::new();
+        let file = fixture.file();
+        fixture.git(&["add", "a.txt"]);
+        refused(fixture.plan(&file), "already staged");
+
+        // Another edit of the same lines is in the index.
+        let fixture = Fixture::new();
+        let file = fixture.file();
+        let reviewed = fs::read_to_string(fixture.workspace.root.join("a.txt")).unwrap();
+        fixture.write(&BEFORE.replace("one", "Other"));
+        fixture.git(&["add", "a.txt"]);
+        fixture.write(&reviewed);
+        refused(fixture.plan(&file), "No exact index hunk");
+
+        let fixture = Fixture::new();
+        fixture.git(&["config", "core.autocrlf", "true"]);
+        refused(fixture.plan(&fixture.file()), "core.autocrlf");
+        // `input` would only change CRLF, and this file has none.
+        fixture.git(&["config", "core.autocrlf", "input"]);
+        let plan = fixture.plan(&fixture.file()).unwrap();
+        plan.apply(&CancellationToken::new()).unwrap();
+        assert_eq!(fixture.index(), BEFORE.replace("one", "ONE"));
+        let fixture = Fixture::new();
+        fixture.write(&BEFORE.replace("one\n", "ONE\r\n"));
+        fixture.git(&["config", "core.autocrlf", "input"]);
+        refused(fixture.plan(&fixture.file()), "a file with CRLF");
+
+        let fixture = Fixture::new();
+        let mut file = fixture.file();
+        file.kind = ChangeKind::Added;
+        refused(fixture.plan(&file), "existing regular text files");
+    }
 }
