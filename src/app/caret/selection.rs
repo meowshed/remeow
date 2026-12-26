@@ -102,7 +102,12 @@ impl App {
             return;
         };
         let anchor = selection.anchor.clone();
-        if !same_source(&anchor.key, &end.key) {
+        if both_sides(&anchor, &end) {
+            // Characters of two texts have no order. Whole lines have one.
+            if let Some(selection) = &mut self.carets.selection {
+                selection.kind = SelectionKind::Line;
+            }
+        } else if !same_source(&anchor.key, &end.key) {
             self.go_address(&anchor);
             return;
         }
@@ -162,6 +167,12 @@ impl App {
             .filter(|_| self.exact_visual())
             .and_then(|selection| {
                 let end = self.current_address()?;
+                if both_sides(&selection.anchor, &end) {
+                    let width = cell_column(text, line_text(text).len());
+                    return self
+                        .selects_line(&selection.anchor, &end, key)
+                        .then_some(0..width.max(1));
+                }
                 selection.cells(&end, key, text)
             });
         let flash = self
@@ -200,6 +211,32 @@ impl App {
         }
     }
 
+    /// Whether a line is between two rows of the review.
+    fn selects_line(&self, anchor: &Address, end: &Address, key: &LineKey) -> bool {
+        let (SourceRow::Review(first), SourceRow::Review(last)) = (anchor.row, end.row) else {
+            return false;
+        };
+        let row = || {
+            let file = self.repository.as_ref()?.review.files.get(first.file)?;
+            let line = u32::try_from(key.line).ok()?;
+            let here = key.pane == anchor.key.pane
+                && (key.path == anchor.key.path || key.path == end.key.path);
+            let row = file.row_for_source(key.side, line).filter(|_| here)?;
+            self.review.row_number(crate::review::Cursor {
+                file: first.file,
+                row,
+            })
+        };
+        let (Some(first), Some(last), Some(row)) = (
+            self.review.row_number(first),
+            self.review.row_number(last),
+            row(),
+        ) else {
+            return false;
+        };
+        (first.min(last)..=first.max(last)).contains(&row)
+    }
+
     pub(super) fn yank_selection(&mut self) -> Update {
         let Some(end) = self.current_address() else {
             return Update::Unchanged;
@@ -207,6 +244,15 @@ impl App {
         let Some(selection) = &self.carets.selection else {
             return Update::Unchanged;
         };
+        if both_sides(&selection.anchor, &end) {
+            let review = self.repository.as_ref().map(|view| &view.review);
+            let Some(text) = review.and_then(|review| self.review.selected_text(review)) else {
+                return Update::Unchanged;
+            };
+            self.clear_exact_selection();
+            self.explore.notice = Some(format!("Yanked {} bytes", text.len()));
+            return Update::Yank(text);
+        }
         let (start, last) = ordered(&selection.anchor, &end);
         if !same_source(&start.key, &last.key) {
             return Update::Unchanged;
@@ -249,6 +295,13 @@ impl App {
         self.explore.notice = Some(format!("Yanked {} bytes", result.len()));
         Update::Yank(result)
     }
+}
+
+/// A selection from a removed to an added line of the same change, or back.
+pub(super) fn both_sides(a: &Address, b: &Address) -> bool {
+    matches!((a.row, b.row), (SourceRow::Review(a), SourceRow::Review(b)) if a.file == b.file)
+        && a.key.pane == b.key.pane
+        && a.key.side != b.key.side
 }
 
 fn ordered<'a>(a: &'a Address, b: &'a Address) -> (&'a Address, &'a Address) {

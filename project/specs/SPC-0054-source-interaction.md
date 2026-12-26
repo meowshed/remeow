@@ -2,7 +2,7 @@
 id: SPC-0054
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0058, REQ-0059, REQ-0060, REQ-0082]
 ---
 
@@ -49,6 +49,9 @@ or Enter dismisses the overlay. Character-motion repeat retains the searched
 character and direction independently of source-local search.
 
 Visual selections extend from their anchor through the same source document.
+Between a removed and an added line of one file the selection takes whole rows
+of both sides. Copying gives all of these rows in screen order, and a comment
+belongs to the current lines among them.
 The selection highlight follows characters or display columns. Linewise
 review directives and pins preserve the selected source-line range. The `iw` and `aw` text objects select a word and optionally its adjacent whitespace. Copying
 a character or rectangular selection returns the selected text. Terminals

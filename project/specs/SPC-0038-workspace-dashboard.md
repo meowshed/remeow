@@ -2,7 +2,7 @@
 id: SPC-0038
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0043, REQ-0073]
 ---
 
@@ -104,7 +104,7 @@ resuming a task, opening the agent and capturing a checkpoint. The clean
 review's starter actions include checkpoint creation and the start page.
 The workflow widget is independently configurable in start page profiles.
 
-`Space w` or `:finish_review` opens **Finish review** in live Review. It identifies
+`Space w` or `:finish_review` opens **Finish review** in live Review and in whole files. It identifies
 the comparison, checkpoint when selected, latest published iteration,
 reviewed and unavailable changes, open comments and what the checks cover.
 Tab changes the answer between **Approve** and **Ask for changes**. Enter

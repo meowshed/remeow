@@ -2,7 +2,7 @@
 id: SPC-0018
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0031, REQ-0092]
 ---
 
@@ -12,7 +12,8 @@ states: [REQ-0031, REQ-0092]
 
 ReMeow lists configured adapters, their agents, selectable models and host
 operations. `remeow adapter list` returns the catalogue as JSON. `:agent_setup`
-and `:agent_setup` show the catalogue in the TUI. A provider with an
+shows the catalogue in the TUI. Without agents it names the settings file, the
+examples to copy and the commands that follow. A provider with an
 existing observation document can always use `remeow agent connect`.
 
 A Starlark adapter can plan discovery and launch. The headless commands
