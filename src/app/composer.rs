@@ -343,8 +343,9 @@ impl super::App {
         let _ = self.repository.as_ref()?;
         let local = match &self.modal {
             Some(Modal::DirectiveDraft(draft)) => {
-                if let Some(key) = draft.recovery_key() {
-                    format!("{COMMENT_DRAFTS}{key}")
+                // The version changes with every decision about the comment.
+                if let Some(id) = draft.id() {
+                    format!("{COMMENT_DRAFTS}{id}")
                 } else {
                     let location = &draft.capture()?.location;
                     let bytes = serde_json::to_vec(location).ok()?;

@@ -127,6 +127,9 @@ impl App {
             return false;
         }
         let saved = draft.is_some();
+        if matches!(outcome, Ok(Response::State(_))) {
+            self.undo.saved();
+        }
         match outcome {
             Ok(Response::State(state)) if ticket.workspace == self.repository_version => {
                 if let Some(view) = &self.repository {

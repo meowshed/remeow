@@ -96,6 +96,8 @@ Protect action tracked in [#55](https://github.com/meowshed/remeow/issues/55).
 A different binding, changed review state or source mismatch requires a fresh
 preview on the command line and another look in the form. The approval also
 covers the capture scope and limits. A draft can be edited again after an error.
+When the retention budget is full, the oldest reviews that have arrived, or that are
+older than one that has, are forgotten. The last sent review stays.
 A failed capture, or a retention budget that is full of protected snapshots,
 stops the publication as a whole. Cancellation before publication leaves the
 queue and snapshot history intact. Reusing an approved token for an existing

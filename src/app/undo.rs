@@ -34,6 +34,8 @@ pub(crate) struct State {
     steps: Vec<Step>,
     /// The message about the newest step still offers to take it back.
     offered: bool,
+    /// The step that is being taken back, until that is saved.
+    taken: Option<Step>,
 }
 
 impl State {
@@ -43,6 +45,7 @@ impl State {
         }
         self.steps.push(step);
         self.offered = true;
+        self.taken = None;
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -65,9 +68,21 @@ impl State {
         self.offered = false;
     }
 
-    /// The newest decision was not saved, so there is nothing to take back.
+    pub(super) fn saved(&mut self) {
+        self.taken = None;
+    }
+
+    fn take_back(&mut self, step: Step) {
+        self.offered = false;
+        self.taken = Some(step);
+    }
+
+    /// The newest decision was not saved, so there is nothing to take back. A step
+    /// that could not be taken back stays the newest one.
     pub(super) fn failed(&mut self) {
-        if std::mem::take(&mut self.offered) {
+        if let Some(step) = self.taken.take() {
+            self.steps.push(step);
+        } else if std::mem::take(&mut self.offered) {
             self.steps.pop();
         }
     }
@@ -79,6 +94,7 @@ impl App {
         while let Some(step) = self.undo.steps.pop() {
             match step {
                 Step::Accept(ids) => {
+                    self.undo.take_back(Step::Accept(ids.clone()));
                     return Update::Directive(directives::Request::Mark {
                         ids,
                         accept: false,
@@ -93,8 +109,10 @@ impl App {
                         .iter()
                         .find(|entry| entry.saved.directive.id == id && !entry.actionable())
                     {
+                        let version = entry.saved.delivery_version;
+                        self.undo.take_back(Step::Resolve(id.clone(), status));
                         return Update::Directive(directives::Request::Resolution {
-                            version: entry.saved.delivery_version,
+                            version,
                             id,
                             status,
                         });
@@ -102,6 +120,7 @@ impl App {
                 }
                 Step::ResolveThread(id) => {
                     if let Some(view) = &self.repository {
+                        self.undo.take_back(Step::ResolveThread(id));
                         return Update::Conversation(Box::new(
                             conversations::Request::Resolution {
                                 workspace: view.comparison.workspace.clone(),
@@ -113,6 +132,7 @@ impl App {
                     }
                 }
                 Step::Unpin(pin, index) => {
+                    self.undo.take_back(Step::Unpin(pin.clone(), index));
                     return Update::Explore(explore::Request::RestorePin(pin, index));
                 }
                 Step::Reply(id, body) => {

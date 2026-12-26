@@ -424,6 +424,7 @@ impl App {
                 self.explore.notice = None;
             }
             Ok(Response::Saved(notice, rows)) => {
+                self.undo.saved();
                 if let Some(rows) = rows
                     && let Some(Modal::Basket {
                         rows: previous,
