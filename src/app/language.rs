@@ -22,9 +22,11 @@ use crate::{
     review::{Row, Side},
     vcs::Workspace,
 };
+use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Work {
+    Resume,
     Prepare,
     Remember,
     Start,
@@ -46,6 +48,43 @@ impl Preparation {
             && self.id == other.id
             && self.entry == other.entry
             && self.path.parent() == other.path.parent()
+    }
+}
+
+/// What has to be looked up to start the servers of the last run.
+pub(crate) struct Resume {
+    workspace: Workspace,
+    servers: BTreeMap<String, Entry<LanguageServer>>,
+}
+
+impl Resume {
+    /// The servers that ran, as far as their approval still holds.
+    pub(crate) fn plans(self, cancel: &CancellationToken) -> io::Result<Vec<lsp::Plan>> {
+        let Some(store) =
+            crate::store::Store::existing(&self.workspace).map_err(io::Error::other)?
+        else {
+            return Ok(Vec::new());
+        };
+        let mut plans = Vec::new();
+        for (root, id, digest) in store.running_languages().map_err(io::Error::other)? {
+            let Some(entry) = self.servers.get(&id) else {
+                continue;
+            };
+            let Ok(folder) = root.strip_prefix(&self.workspace.root) else {
+                continue;
+            };
+            // Any name in the folder leads to its root.
+            let path = folder.join("source");
+            let plan = lsp::Plan::prepare(self.workspace.clone(), id, entry.clone(), &path, cancel);
+            // A server that cannot start asks again when one of its files opens.
+            if let Ok(plan) = plan
+                && plan.key.root == root
+                && plan.approval_digest().is_ok_and(|now| now == digest)
+            {
+                plans.push(plan);
+            }
+        }
+        Ok(plans)
     }
 }
 
@@ -131,6 +170,12 @@ pub(crate) struct State {
     /// The reviewer said "not now", so these are not offered again in this run.
     later: std::collections::BTreeSet<lsp::Key>,
     stopped_workspace: Option<Workspace>,
+    /// The workspace whose servers of the last run were looked up.
+    resumed: Option<Workspace>,
+    pub resume: Option<Resume>,
+    /// Servers that start one after another.
+    queue: std::collections::VecDeque<lsp::Plan>,
+    pub stop: Option<Workspace>,
     pub send: Option<(u64, lsp::Intent)>,
     active: BTreeMap<u64, Active>,
     failed: BTreeMap<lsp::Key, std::time::Instant>,
@@ -141,6 +186,12 @@ pub(crate) struct State {
     occurrence_candidate: Option<(OccurrenceSite, std::time::Instant)>,
     occurrence_report: Option<OccurrenceReport>,
     occurrence_motion: Option<(OccurrenceSite, bool)>,
+}
+
+impl State {
+    pub(crate) fn is_automatic(&self) -> bool {
+        self.automatic
+    }
 }
 
 struct Site<'a> {
@@ -299,7 +350,7 @@ impl App {
             Command::OccurrenceNext | Command::OccurrencePrevious => {
                 Some(self.source_line_in(self.focus).is_some())
             }
-            Command::LanguageStart => Some(self.repository.is_some()),
+            Command::LanguageStart | Command::LanguageRestart => Some(self.repository.is_some()),
             Command::LanguageStop => Some(!self.language.active.is_empty()),
             Command::LanguageDefinition
             | Command::LanguageContext
@@ -346,6 +397,7 @@ impl App {
                 return Some(self.occurrence_motion(command == Command::OccurrencePrevious));
             }
             Command::LanguageStart => return Some(self.prepare_language()),
+            Command::LanguageRestart => return Some(self.restart_language()),
             Command::LanguageStop => {
                 self.language.stopped_workspace = self
                     .repository
@@ -355,6 +407,8 @@ impl App {
                 for id in active {
                     self.forget_language(id);
                 }
+                self.language.queue.clear();
+                self.language.stop = self.language.stopped_workspace.clone();
                 self.language.diagnostics.clear();
                 self.language.pending = None;
                 self.language.notice = Some("Language servers stopped".into());
@@ -690,6 +744,23 @@ impl App {
         {
             return None;
         }
+        if let Some(plan) = self.language.queue.pop_front() {
+            return match self.start_language(Box::new(plan)) {
+                Update::Language(work) => Some(work),
+                _ => None,
+            };
+        }
+        let workspace = &self.repository.as_ref()?.comparison.workspace;
+        if !self.settings.language_servers.is_empty()
+            && self.language.resumed.as_ref() != Some(workspace)
+        {
+            self.language.resumed = Some(workspace.clone());
+            self.language.resume = Some(Resume {
+                workspace: workspace.clone(),
+                servers: self.settings.language_servers.clone(),
+            });
+            return Some(Work::Resume);
+        }
         let preparation = self.language_preparation().ok()?;
         if !preparation
             .entry
@@ -711,6 +782,53 @@ impl App {
         self.language.automatic = true;
         self.language.remembering = false;
         Some(Work::Prepare)
+    }
+
+    /// The settings have other servers, so look again for those of the last run.
+    pub(crate) fn language_servers_changed(&mut self) {
+        self.language.resumed = None;
+    }
+
+    pub(crate) fn resume_languages(&mut self, ticket: Ticket, plans: Vec<lsp::Plan>) {
+        if self.language.ticket == Some(ticket) {
+            self.language.ticket = None;
+            self.language.queue = plans
+                .into_iter()
+                .filter(|plan| {
+                    let mut active = self.language.active.values();
+                    !active.any(|entry| entry.plan.key == plan.key)
+                })
+                .collect();
+        }
+    }
+
+    /// Give the server of this file, or every server, a new process.
+    fn restart_language(&mut self) -> Update {
+        self.language.failed.clear();
+        self.language.stopped_workspace = None;
+        let here = self.language_preparation();
+        let running = here
+            .as_ref()
+            .ok()
+            .and_then(|here| self.language_client(&here.path))
+            .map(|(id, _)| id);
+        let ids: Vec<_> = match (running, &here) {
+            (Some(id), _) => vec![id],
+            (None, Err(_)) if !self.language.active.is_empty() => {
+                self.language.active.keys().copied().collect()
+            }
+            _ => return self.prepare_language(),
+        };
+        for id in ids {
+            if let Some(active) = self.language.active.get(&id) {
+                let mut plan = active.plan.clone();
+                plan.fresh = true;
+                self.language.queue.push_back(plan);
+            }
+            self.forget_language(id);
+        }
+        self.language.notice = Some("Language server restarting…".into());
+        Update::Language(Work::Stop)
     }
 
     fn prepare_language(&mut self) -> Update {
@@ -802,6 +920,10 @@ impl App {
             }
         }
         self.language.preview = Some(plan);
+        if choice == Some(true) {
+            // It was approved as it is, so there is nothing to ask.
+            return self.remember_language(true);
+        }
         self.modal = Some(Modal::LanguagePreview { offset: 0 });
         Update::Redraw
     }
@@ -1217,6 +1339,7 @@ impl App {
                     return Update::Unchanged;
                 };
                 active.ready = true;
+                self.language.failed.remove(&active.plan.key);
                 self.language.occurrence_report = None;
                 self.language.occurrence_candidate = None;
                 let label = active.plan.key.id.clone();

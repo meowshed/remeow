@@ -38,6 +38,7 @@ pub(super) struct Launch {
     executable: Vec<u8>,
     fingerprint: String,
     environment: BTreeMap<String, Option<Vec<u8>>>,
+    fresh: bool,
 }
 
 impl Launch {
@@ -59,6 +60,7 @@ impl Launch {
                     )
                 })
                 .collect(),
+            fresh: plan.fresh,
         })
     }
 
@@ -103,6 +105,7 @@ impl Launch {
                 .into_iter()
                 .map(|(name, value)| Ok((name, value.map(store::decode_path).transpose()?)))
                 .collect::<Result<_>>()?,
+            fresh: self.fresh,
         })
     }
 }
@@ -336,7 +339,8 @@ impl Pool {
         while workers.join_next().await.is_some() {}
     }
 
-    async fn broker(&self, launch: Launch) -> Result<Arc<Broker>> {
+    async fn broker(&self, mut launch: Launch) -> Result<Arc<Broker>> {
+        let fresh = std::mem::take(&mut launch.fresh);
         let key = blake3::hash(&serde_json::to_vec(&launch)?)
             .to_hex()
             .to_string();
@@ -347,7 +351,12 @@ impl Pool {
                 .is_some_and(|broker| !broker.closed.load(Ordering::Acquire))
         });
         if let Some(broker) = brokers.get(&key).and_then(Weak::upgrade) {
-            return Ok(broker);
+            if !fresh {
+                return Ok(broker);
+            }
+            // Every reviewer of this server loses it. The new one starts clean.
+            broker.cancel.cancel();
+            brokers.remove(&key);
         }
         ensure!(
             brokers.len() < lsp::MAX_SERVERS,

@@ -74,7 +74,7 @@ pub(crate) use location::{
     daemon_directory, decode as decode_path, encode as encode_path, verify_private_file,
 };
 
-const SCHEMA_VERSION: i64 = 18;
+const SCHEMA_VERSION: i64 = 19;
 const APPLICATION_ID: i64 = 0x524D454F;
 const MAX_STATE_BYTES: usize = 512 * 1024;
 const MAX_SESSIONS: i64 = 64;
@@ -191,6 +191,37 @@ impl Store {
         ).optional()?)
     }
 
+    /// The approved servers that ran when the last run ended, with their approval.
+    pub(crate) fn running_languages(&self) -> Result<Vec<(std::path::PathBuf, String, String)>> {
+        let mut query = self.connection.prepare(
+            "SELECT root, profile, digest FROM language_choice
+             WHERE allowed = 1 AND running = 1 ORDER BY root, profile LIMIT 64",
+        )?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.map(|row| {
+            let (root, profile, digest) = row?;
+            Ok((location::decode(root)?.into(), profile, digest))
+        })
+        .collect()
+    }
+
+    /// Whether an approved server was on, or the reviewer had stopped it.
+    pub(crate) fn language_running(&self, root: &Path, profile: &str) -> Result<bool> {
+        let running = self.connection.query_row(
+            "SELECT running FROM language_choice WHERE root = ?1 AND profile = ?2",
+            params![location::encode(root.as_os_str()), profile],
+            |row| row.get(0),
+        );
+        Ok(running.optional()?.unwrap_or(true))
+    }
+
+    /// The reviewer stopped the servers. Their approval stays.
+    pub(crate) fn stop_languages(&self) -> Result<()> {
+        self.connection
+            .execute("UPDATE language_choice SET running = 0", [])?;
+        Ok(())
+    }
+
     pub(crate) fn remember_language_choice(
         &self,
         root: &Path,
@@ -200,7 +231,7 @@ impl Store {
     ) -> Result<()> {
         self.connection.execute(
             "INSERT INTO language_choice(root, profile, digest, allowed) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(root, profile) DO UPDATE SET digest = excluded.digest, allowed = excluded.allowed",
+             ON CONFLICT(root, profile) DO UPDATE SET digest = excluded.digest, allowed = excluded.allowed, running = 1",
             params![location::encode(root.as_os_str()), profile, digest, allowed],
         )?;
         Ok(())
@@ -613,6 +644,12 @@ fn open_schema(connection: &mut Connection, workspace: &Workspace) -> Result<()>
             allowed INTEGER NOT NULL CHECK (allowed IN (0, 1)),
             PRIMARY KEY (root, profile)
         ) STRICT",
+        )?;
+    }
+    if version < 19 {
+        tx.execute_batch(
+            "ALTER TABLE language_choice ADD COLUMN running INTEGER NOT NULL DEFAULT 1
+                CHECK (running IN (0, 1))",
         )?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;

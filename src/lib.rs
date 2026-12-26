@@ -59,6 +59,8 @@ enum ReadResult {
     PickerPreview(Box<search::Preview>),
     SymbolQuery(u64),
     LanguagePlan(Box<lsp::Plan>, Option<bool>),
+    LanguageResume(Vec<lsp::Plan>),
+    LanguageStopped(io::Result<()>),
     LanguageChoice(io::Result<(Box<lsp::Plan>, Option<bool>)>),
     Directive(Box<DirectiveCompletion>),
     Binding(Box<io::Result<binding::Response>>),
@@ -823,6 +825,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded))) => {
                         let lsp_changed =
                             app.settings.language_servers != loaded.effective.language_servers;
+                        if lsp_changed {
+                            app.language_servers_changed();
+                        }
                         terminal.mouse_capture(loaded.effective.mouse.capture)?;
                         user_settings = loaded.user;
                         app.configure_terminal(
@@ -1071,6 +1076,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         }
                         _ => {}
                     },
+                    (Lane::Read(ReadKind::LanguagePlan), Ok(ReadResult::LanguageResume(plans))) => {
+                        app.resume_languages(completion.ticket, plans)
+                    }
+                    (Lane::Effect, Ok(ReadResult::LanguageStopped(Err(error)))) => {
+                        app.language.notice = Some(format!(
+                            "The language servers will start again next time · {error}"
+                        ));
+                    }
+                    (Lane::Effect, Ok(ReadResult::LanguageStopped(Ok(())))) => {}
                     (Lane::Read(ReadKind::LanguagePlan), result) => {
                         let outcome = result.and_then(|result| match result {
                             ReadResult::LanguagePlan(plan, choice) => Ok((plan, choice)),
@@ -1317,6 +1331,7 @@ impl LanguageClients {
         match work {
             language::Work::Prepare => {
                 if let Some(plan) = app.language.preparation.take() {
+                    let automatic = app.language.is_automatic();
                     app.language.ticket = Some(runtime.workers.read_blocking(
                         ReadKind::LanguagePlan,
                         move |cancel| {
@@ -1330,11 +1345,12 @@ impl LanguageClients {
                             .map_err(io::Error::other)?;
                             let choice = store::Store::open(&plan.workspace)
                                 .and_then(|store| {
-                                    store.language_choice(
-                                        &plan.key.root,
-                                        &plan.key.id,
-                                        &plan.approval_digest()?,
-                                    )
+                                    let (root, id) = (&plan.key.root, &plan.key.id);
+                                    let digest = plan.approval_digest()?;
+                                    let choice = store.language_choice(root, id, &digest)?;
+                                    // A stopped server waits until somebody asks for it.
+                                    let waits = automatic && !store.language_running(root, id)?;
+                                    Ok(choice.map(|allowed| allowed && !waits))
                                 })
                                 .map_err(io::Error::other)?;
                             Ok(ReadResult::LanguagePlan(Box::new(plan), choice))
@@ -1391,7 +1407,36 @@ impl LanguageClients {
                     apply_search_result(app, runtime, update);
                 }
             }
-            language::Work::Stop => self.sync(app),
+            language::Work::Resume => {
+                if let Some(resume) = app.language.resume.take() {
+                    app.language.ticket = Some(runtime.workers.read_blocking(
+                        ReadKind::LanguagePlan,
+                        // The question about a server comes with its files.
+                        move |cancel| {
+                            Ok(ReadResult::LanguageResume(
+                                resume.plans(&cancel).unwrap_or_default(),
+                            ))
+                        },
+                    ));
+                }
+            }
+            language::Work::Stop => {
+                if let Some(workspace) = app.language.stop.take() {
+                    let saved = runtime.workers.effect(move |_| async move {
+                        let saved = tokio::task::spawn_blocking(move || {
+                            store::Store::open(&workspace)
+                                .and_then(|store| store.stop_languages())
+                                .map_err(io::Error::other)
+                        });
+                        let saved = saved.await.map_err(io::Error::other);
+                        Ok(ReadResult::LanguageStopped(saved.and_then(|saved| saved)))
+                    });
+                    if let Err(error) = saved {
+                        app.language.notice = Some(error.to_string());
+                    }
+                }
+                self.sync(app);
+            }
         }
         runtime.invalidate();
     }

@@ -180,8 +180,9 @@ example. On first opening a matching current source file, inspect the launch
 preview. Enter connects and remembers the approval. `n` refuses and
 remembers that choice. Escape asks again in the next run. ReMeow remembers each exact server profile and root
 in the private worktree database; an approved unchanged profile reconnects
-automatically. Use `:lsp_start` to change the decision and `:lsp_stop` to
-stop the active servers for the current run. The daemon shares approved
+automatically when the worktree opens. Use `:lsp_start` to change the decision,
+`:lsp_restart` (Leader `L`) to restart and `:lsp_stop` (Leader `X`) to stop the
+servers. Stopped servers stay off in the next run too. The daemon shares approved
 server connections for the same worktree, root and configuration. Configure
 additional servers in the same list for other languages and roots. `gd`, `gD`, `gr`, `gi`, `K`, workspace symbols and diagnostics
 become available according to server capabilities. See

@@ -56,6 +56,8 @@ pub(crate) struct Plan {
     pub executable: PathBuf,
     pub(crate) executable_identity: String,
     pub(crate) environment: BTreeMap<String, Option<OsString>>,
+    /// Replace a server that already runs for this profile and root.
+    pub(crate) fresh: bool,
 }
 
 impl Plan {
@@ -106,9 +108,12 @@ impl Plan {
             executable,
             executable_identity,
             environment,
+            fresh: false,
         })
     }
 
+    /// What an approval covers. It has the names of the environment and not their
+    /// values, which come from the reviewer and differ between terminals.
     pub(crate) fn approval_digest(&self) -> Result<String> {
         let encode = crate::store::encode_path;
         let data = serde_json::to_vec(&(
@@ -123,10 +128,7 @@ impl Plan {
                 .map(|path| encode(path.as_os_str())),
             encode(self.executable.as_os_str()),
             &self.executable_identity,
-            self.environment
-                .iter()
-                .map(|(name, value)| (name, value.as_ref().map(|value| encode(value))))
-                .collect::<Vec<_>>(),
+            self.environment.keys().collect::<Vec<_>>(),
         ))?;
         Ok(blake3::hash(&data).to_hex().to_string())
     }

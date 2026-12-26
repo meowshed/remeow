@@ -81,6 +81,17 @@ fn records(log: &Path) -> Vec<Value> {
         .collect()
 }
 
+#[test]
+fn an_approval_covers_the_names_of_the_environment_and_not_their_values() {
+    let (_area, _log, mut plan) = mock_plan("utf-8");
+    plan.environment.insert("TAB".into(), Some("one".into()));
+    let approved = plan.approval_digest().unwrap();
+    plan.environment.insert("TAB".into(), Some("two".into()));
+    assert_eq!(plan.approval_digest().unwrap(), approved);
+    plan.environment.insert("OTHER".into(), None);
+    assert_ne!(plan.approval_digest().unwrap(), approved);
+}
+
 #[tokio::test]
 async fn approved_server_negotiates_utf8_and_utf16_and_closes_cleanly() {
     for (encoding, expected) in [("utf-8", 5), ("utf-16", 3)] {

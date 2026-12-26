@@ -53,6 +53,7 @@ impl App {
                     | Command::OpenSource
                     | Command::OpenContext
                     | Command::LanguageStart
+                    | Command::LanguageRestart
                     | Command::LanguageReferences
                     | Command::LanguageImplementations
                     | Command::LanguageDeclaration
