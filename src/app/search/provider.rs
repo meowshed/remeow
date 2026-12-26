@@ -97,13 +97,16 @@ impl Scope {
 pub(crate) struct Options {
     pub case_sensitive: bool,
     pub literal: bool,
+    /// A definition may only contain the text, for a search while typing.
+    pub part_of_name: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
             case_sensitive: true,
-            literal: false,
+            literal: true,
+            part_of_name: false,
         }
     }
 }
@@ -422,7 +425,10 @@ impl Query {
             _ => {}
         }
         let by_name = matches!(self.scope, Scope::Definitions | Scope::Uses);
-        let expression = if by_name {
+        let part = self.scope == Scope::Definitions && self.options.part_of_name;
+        let expression = if part {
+            regex::escape(&self.query)
+        } else if by_name {
             format!(r"\b{}\b", regex::escape(&self.query))
         } else if self.options.literal {
             regex::escape(&self.query)
@@ -430,7 +436,7 @@ impl Query {
             self.query.clone()
         };
         let pattern = RegexBuilder::new(&expression)
-            .case_insensitive(!self.options.case_sensitive)
+            .case_insensitive(part || !self.options.case_sensitive)
             .size_limit(1024 * 1024)
             .dfa_size_limit(1024 * 1024)
             .build()
@@ -717,7 +723,14 @@ impl Query {
             if !pattern.is_match(text) {
                 continue;
             }
-            let found = crate::syntax::Syntax::definitions(path, text, &self.query, cancel);
+            let named = |name: &str| {
+                if self.options.part_of_name {
+                    pattern.is_match(name)
+                } else {
+                    name == self.query
+                }
+            };
+            let found = crate::syntax::Syntax::definitions(path, text, named, cancel);
             for (line, byte) in found {
                 let location = Location::Live {
                     path: path.clone(),
@@ -1110,6 +1123,7 @@ mod tests {
         drop(temp);
         let (_temp, mut query, _) = fixture();
         query.query = "[".into();
+        query.options.literal = false;
         assert!(
             matches!(collect(query).1, Status::Error(error) if error.contains("Invalid regex"))
         );

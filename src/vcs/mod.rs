@@ -457,6 +457,12 @@ fn append_display(out: &mut String, text: &str) {
     }
 }
 
+/// A number with its word, as in "1 file" and "2 files".
+pub fn counted(count: usize, word: &str) -> String {
+    let end = if count == 1 { "" } else { "s" };
+    format!("{count} {word}{end}")
+}
+
 pub fn display_text(text: &str) -> String {
     let mut result = String::new();
     append_display(&mut result, text);

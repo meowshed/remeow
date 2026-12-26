@@ -39,9 +39,9 @@ it, as does `r` in the results, including newly created paths and excluding dele
 The best 200 results retain stable path identities. Results show review
 marks from the active comparison for changed, accepted and needs-fix files.
 
-Leader `/` searches a case-sensitive Unicode regular expression one line at
-a time. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
-Alt-r toggles literal/regex matching.
+Leader `/` searches case-sensitive literal text one line at a time. Every result
+shows its line, also beside a preview. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
+Alt-r turns on Unicode regular expressions.
 
 | Scope         | Search input                                                                                                                                                                           |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

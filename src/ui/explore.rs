@@ -266,7 +266,10 @@ pub(super) fn lines(
         if visual.segment == 0
             && let Some(count) = source.folded_lines(index)
         {
-            spans.push(Span::styled(format!(" · {count} lines folded"), style));
+            spans.push(Span::styled(
+                format!(" · {} folded", crate::vcs::counted(count, "line")),
+                style,
+            ));
         }
         if visual.segment + 1 == starts.len()
             && let Some(note) = app.thread_note(

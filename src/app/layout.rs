@@ -297,8 +297,13 @@ pub(crate) fn wrap_cells(text: &str, width: u16) -> Vec<String> {
 }
 
 impl App {
-    pub(crate) fn comparison_details(&self) -> String {
+    /// Revisions have twelve characters here, unless somebody asks for all.
+    pub(crate) fn comparison_details(&self, full: bool) -> String {
         use crate::vcs::{display_path, display_text};
+        let id = |id: &str| {
+            let end = if full { id.len() } else { 12 };
+            display_text(id.get(..end).unwrap_or(id))
+        };
         let Some(view) = &self.repository else {
             return String::new();
         };
@@ -325,37 +330,28 @@ impl App {
                 details,
                 "Baseline {}\n{}",
                 display_text(&comparison.base.label),
-                comparison.base.revision.as_ref().map_or_else(
-                    || "empty tree".into(),
-                    |revision| display_text(&revision.id)
-                )
+                comparison
+                    .base
+                    .revision
+                    .as_ref()
+                    .map_or_else(|| "empty tree".into(), |revision| id(&revision.id))
             )
             .unwrap();
         }
         if let Some(target) = &comparison.target {
-            write!(
-                details,
-                "Target: historical revision\n{}",
-                display_text(&target.id)
-            )
-            .unwrap();
+            write!(details, "Target: historical revision\n{}", id(&target.id)).unwrap();
             return details;
         }
         details.push_str("Target: current working files");
         if let Some(head) = &comparison.head {
-            write!(
-                details,
-                "\nWorking-copy revision\n{}",
-                display_text(&head.id)
-            )
-            .unwrap();
+            write!(details, "\nWorking-copy revision\n{}", id(&head.id)).unwrap();
         }
         details
     }
 
     pub(crate) fn comparison_info_rows(&self) -> Vec<String> {
         wrap_cells(
-            &self.comparison_details(),
+            &self.comparison_details(true),
             crate::ui::popup::content_width(self.width, crate::ui::popup::MEDIUM),
         )
     }

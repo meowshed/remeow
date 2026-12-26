@@ -425,7 +425,12 @@ fn row_line(
         style = style.fg(theme.color(ThemeRole::Warning).resolve(app.truecolor));
     }
     for tag in tags {
-        write!(value, " [{tag}]").unwrap();
+        // A cut word says nothing. A shorter one or none is better.
+        let room = usize::from(width).saturating_sub(Line::raw(value.as_str()).width());
+        let words = [tag, crate::review::risk::Rule::short(tag)];
+        if let Some(tag) = words.into_iter().find(|tag| tag.len() + 3 <= room) {
+            write!(value, " [{tag}]").unwrap();
+        }
     }
     if matches!(cursor.row, Row::File)
         && let Some(hint) = file.risk.noise
@@ -1675,7 +1680,7 @@ mod tests {
         let text = render(&app, 150, 25);
         for value in [
             "side by side",
-            "[Pinned sections]",
+            "[Pinned]",
             "Historical source",
             "Confirm the new name",
             "[needs fix]",
@@ -1734,7 +1739,6 @@ mod tests {
         assert!(screen.contains("Weaker test"));
         assert!(screen.contains("Public interface"));
         assert!(screen.contains("No source rule for this type: 120"));
-        keys(&mut app, "jj");
         key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         let cursor = app.review.cursor();
         assert_eq!(selected(&app), Some("fn t() { assert!(true); }\n"));
@@ -1750,7 +1754,7 @@ mod tests {
         named(&mut app, "review_all");
         assert_eq!(app.review.cursor(), cursor);
         named(&mut app, "risk_summary");
-        keys(&mut app, "jjj");
+        keys(&mut app, "j");
         key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
         assert_eq!(selected(&app), Some("pub fn api() -> u64 { 0 }\n"));
     }
@@ -1931,6 +1935,25 @@ mod tests {
             assert!(screen.contains(hide) && screen.contains("line 3"));
             key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
             assert!(!render(&app, 96, 20).contains("line 3"));
+        }
+    }
+
+    #[test]
+    fn a_label_in_the_file_list_is_never_cut() {
+        let mut app = App::new("/demo", 120, 20);
+        app.use_keys(crate::config::KeySet::Vim);
+        let test = |body: &str| format!("#[test]\nfn t() {{{body}}}\n");
+        let changes = ["t.rs", "a_much_longer_name.rs"]
+            .map(|name| change(name, &test(" assert!(true); "), &test("")));
+        load(&mut app, changes.to_vec());
+        named(&mut app, "toggle_sidebar");
+        for width in [120, 100, 90, 80, 70] {
+            app.handle(Event::Resize(width, 20));
+            let screen = render(&app, width, 20);
+            for row in screen.lines().filter(|row| row.contains(" [")) {
+                let labels = row.matches('[').count();
+                assert_eq!(labels, row.matches(']').count(), "{width}: {row}");
+            }
         }
     }
 

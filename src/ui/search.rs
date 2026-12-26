@@ -84,7 +84,10 @@ pub(super) fn draw(
                 status.push_str(" · not everything searched");
             }
             if *skipped != 0 {
-                status.push_str(&format!(" · {skipped} files not readable as text"));
+                status.push_str(&format!(
+                    " · {} not readable as text",
+                    crate::vcs::counted(*skipped, "file")
+                ));
             }
             status
         }
@@ -175,12 +178,11 @@ pub(super) fn draw(
             let marker = if index == picker.selected { '>' } else { ' ' };
             let icons = super::icons::Icons::new(app);
             let mark = icons.review(app.picker_file_mark(hit));
-            let detail =
-                if preview_width == 0 && !hit.snippet.is_empty() && !picker.scope.is_symbols() {
-                    format!("  {}", display_text(&hit.snippet))
-                } else {
-                    String::new()
-                };
+            let detail = if !hit.snippet.is_empty() && !picker.scope.is_symbols() {
+                format!("  {}", display_text(hit.snippet.trim_start()))
+            } else {
+                String::new()
+            };
             let label = if picker.scope.is_symbols() {
                 format!("{} · {}", display_text(&hit.snippet), hit.location.label())
             } else {

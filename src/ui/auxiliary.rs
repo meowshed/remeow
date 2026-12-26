@@ -54,7 +54,7 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         let indent = "  ".repeat(row.depth);
         let mut style = selected_style(app, Pane::Sidebar, current);
         let mut status = ' ';
-        let mut tag = String::new();
+        let mut tag = None;
         let mark = |kind| match kind {
             ChangeKind::Deleted => ('-', ThemeRole::DiffRemoved),
             ChangeKind::Added => ('+', ThemeRole::DiffAdded),
@@ -81,10 +81,7 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 mark
             };
             style = style.fg(color(role));
-            tag = app
-                .risk_labels(file, Row::File)
-                .first()
-                .map_or_else(String::new, |tag| format!(" [{tag}]"));
+            tag = app.risk_labels(file, Row::File).first().copied();
         } else if row.root {
             style = style.fg(color(ThemeRole::Accent));
         } else if row.changed > 0 && app.auxiliary.files.all {
@@ -109,7 +106,16 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             Command::FileListRow,
             Argument::Number(index + 1),
         );
-        lines.push(Line::raw(format!("{pointer}{status} {indent}{name}{tag}")).style(style));
+        let mut line = format!("{pointer}{status} {indent}{name}");
+        // A cut word says nothing, so a narrow list has a shorter one or none.
+        if let Some(tag) = tag {
+            let room = usize::from(area.width).saturating_sub(Line::raw(line.as_str()).width());
+            let words = [tag, crate::review::risk::Rule::short(tag)];
+            if let Some(tag) = words.into_iter().find(|tag| tag.len() + 3 <= room) {
+                line.push_str(&format!(" [{tag}]"));
+            }
+        }
+        lines.push(Line::raw(line).style(style));
     }
     if visible != 0 && lines.is_empty() {
         lines.push(Line::raw(if app.review.all_accepted() {
@@ -119,7 +125,7 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         }));
     }
     row_hit(hits, area, lines.len(), Command::Basket, Argument::None);
-    lines.push(Line::raw("[Pinned sections]"));
+    lines.push(Line::raw("[Pinned]"));
     lines
 }
 

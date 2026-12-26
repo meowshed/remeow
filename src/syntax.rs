@@ -309,7 +309,7 @@ impl Syntax {
     pub(crate) fn definitions(
         path: &Path,
         text: &str,
-        name: &str,
+        named: impl Fn(&str) -> bool,
         cancel: &CancellationToken,
     ) -> Vec<(usize, usize)> {
         let Some(queries) = Grammar::for_path(path)
@@ -330,7 +330,7 @@ impl Syntax {
                 // Lua and C++ write the owner in front of the name.
                 let own = label.rsplit(['.', ':']).next()?;
                 let start = node.start_position();
-                (own == name).then(|| (start.row, start.column + label.len() - own.len()))
+                named(own).then(|| (start.row, start.column + label.len() - own.len()))
             })
             .collect();
         found.sort_unstable();
@@ -816,7 +816,7 @@ mod tests {
             ("a.lua", "function M.item() end\nM.item()\n", vec![(0, 11)]),
             ("a.txt", "item\n", vec![]),
         ] {
-            let found = Syntax::definitions(Path::new(path), text, "item", &cancel);
+            let found = Syntax::definitions(Path::new(path), text, |name| name == "item", &cancel);
             assert_eq!(found, expected, "{path}");
         }
     }

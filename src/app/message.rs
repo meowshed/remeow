@@ -340,8 +340,13 @@ impl App {
     pub(crate) fn file_progress(&self) -> Option<String> {
         self.repository.as_ref()?;
         let progress = self.review.progress();
-        (progress.files > 0)
-            .then(|| format!("{} of {} files", progress.reviewed_files, progress.files))
+        (progress.files > 0).then(|| {
+            format!(
+                "{} of {}",
+                progress.reviewed_files,
+                crate::vcs::counted(progress.files, "file")
+            )
+        })
     }
 
     /// Comments that the next review would send.

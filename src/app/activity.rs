@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::{App, Modal, Update, watch};
 use crate::{
     config::{Command, invocation::Invocation},
-    vcs::display_path,
+    vcs::{counted, display_path},
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -228,8 +228,11 @@ impl App {
     pub(crate) fn review_progress_label(&self) -> String {
         let progress = self.review.progress();
         format!(
-            "{} of {} files · {} of {} changes",
-            progress.reviewed_files, progress.files, progress.reviewed_hunks, progress.hunks
+            "{} of {} · {} of {}",
+            progress.reviewed_files,
+            counted(progress.files, "file"),
+            progress.reviewed_hunks,
+            counted(progress.hunks, "change")
         )
     }
 
@@ -258,10 +261,41 @@ impl App {
                 .count();
             items.push(Item::new(
                 "Comparison",
-                self.comparison_details(),
+                self.comparison_details(false),
                 Some(Command::ReviewInfo),
             ));
-            items.push(Item::new(format!("Review {}", self.review_progress_label()), format!("{} files and {} changes are left. {} files cannot be read. The view hides {} files and {} changes. {} comments are open. The code of {} changed.", progress.files.saturating_sub(progress.reviewed_files + progress.unavailable_files), progress.hunks.saturating_sub(progress.reviewed_hunks), progress.unavailable_files, progress.hidden_files, progress.hidden_hunks, open, stale), Some(Command::Directives)));
+            items.push(Item::new(
+                format!("Review {}", self.review_progress_label()),
+                {
+                    let left = progress
+                        .files
+                        .saturating_sub(progress.reviewed_files + progress.unavailable_files);
+                    let changes = progress.hunks.saturating_sub(progress.reviewed_hunks);
+                    let mut text = format!(
+                        "Left: {}, {}.",
+                        counted(left, "file"),
+                        counted(changes, "change")
+                    );
+                    for (count, word, what) in [
+                        (progress.unavailable_files, "file", "cannot be read"),
+                        (progress.hidden_files, "file", "not shown by the filter"),
+                        (open, "open comment", ""),
+                        (stale, "comment", "on code that changed"),
+                    ] {
+                        if count > 0 {
+                            text.push(' ');
+                            text.push_str(counted(count, word).as_str());
+                            if !what.is_empty() {
+                                text.push(' ');
+                                text.push_str(what);
+                            }
+                            text.push('.');
+                        }
+                    }
+                    text
+                },
+                Some(Command::Directives),
+            ));
             let observation = view.watch.as_ref().map(|watch| watch.monitor.observation());
             let label = match observation.as_ref().map(|value| value.status) {
                 Some(watch::Status::Clean) => "Files are up to date".to_owned(),

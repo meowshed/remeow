@@ -14,7 +14,7 @@ use remeow::{
     config::{Options, Sources},
     packet::{Reference, ReferenceKind, RepoPath},
     store::Store,
-    vcs::{ChangeKind, checkpoint, display_path},
+    vcs::{ChangeKind, checkpoint, counted, display_path},
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -143,11 +143,11 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     if let Some(metadata) = store.checkpoint_metadata(session_id, snapshot.id)? {
                         writeln!(
                             output,
-                            "Checkpoint {}{} · {} · {} files, {} left out",
+                            "Checkpoint {}{} · {} · {}, {} left out",
                             snapshot.id,
                             pinned,
                             metadata.label,
-                            metadata.coverage.included,
+                            counted(metadata.coverage.included, "file"),
                             metadata.coverage.excluded
                         )?;
                     } else if snapshot.editor_image {
@@ -294,11 +294,11 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             )?;
             writeln!(
                 output,
-                "Accepted {} of {} files, {} of {} changes; {} cannot be shown",
+                "Accepted {} of {}, {} of {}; {} cannot be shown",
                 review.reviewed_files,
-                review.files.len(),
+                counted(review.files.len(), "file"),
                 review.reviewed_hunks,
-                review.hunks,
+                counted(review.hunks, "change"),
                 review.unavailable_files
             )?;
             for file in review.files {
@@ -455,8 +455,10 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
             }
             writeln!(
                 output,
-                "{} · {} files, {} left out",
-                metadata.label, metadata.coverage.included, metadata.coverage.excluded
+                "{} · {}, {} left out",
+                metadata.label,
+                counted(metadata.coverage.included, "file"),
+                metadata.coverage.excluded
             )?;
             for path in metadata.policy.scope.include {
                 writeln!(

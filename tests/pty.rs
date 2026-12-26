@@ -5057,14 +5057,14 @@ def render(data, context):
     terminal.expect_visible("1 need attention")?;
     // The native watcher can lose the exact count after observing the file change.
     terminal.expect_visible_any(&[
-        "needs_attention · +1 files",
+        "needs_attention · +1 file",
         "needs_attention · files changed",
     ])?;
 
     store
         .report_agent_activity(&access, report(2, Activity::Offline, 30))
         .map_err(io::Error::other)?;
-    terminal.expect_visible_any(&["offline · +1 files", "offline · files changed"])?;
+    terminal.expect_visible_any(&["offline · +1 file", "offline · files changed"])?;
     store
         .report_agent_activity(&access, report(3, Activity::Working, 2))
         .map_err(io::Error::other)?;
@@ -5077,7 +5077,7 @@ def render(data, context):
             .report_agent_activity(&access, report(4, Activity::NeedsAttention, 60))
             .is_err()
     );
-    terminal.expect_visible_any(&["unknown · +1 files", "unknown · files changed"])?;
+    terminal.expect_visible_any(&["unknown · +1 file", "unknown · files changed"])?;
     terminal.expect_hidden("stale working")?;
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("Layout")?;
@@ -5948,7 +5948,7 @@ fn compact_context_picker_and_comparison_details_survive_resize() -> io::Result<
     terminal.expect_visible("CURRENT_FIXTURE")?;
     terminal.send(b":comparison\r")?;
     terminal.expect_visible("Last commit → files on disk")?;
-    terminal.expect_visible("0 of 1 files · 0 of 1 changes")?;
+    terminal.expect_visible("0 of 1 file · 0 of 1 change")?;
     terminal.expect_hidden("Baseline HEAD")?;
     terminal.send(b"i")?;
     terminal.expect_visible("Baseline HEAD")?;
@@ -6082,6 +6082,8 @@ fn picker_edits_middle_queries_marks_subsets_and_toggles_search_semantics() -> i
     terminal.expect_hidden("Find files")?;
     terminal.expect_visible("PICKER_ENGINE_CONTENT")?;
     terminal.send(b" /[")?;
+    terminal.expect_visible("Alt-r [ ] Regular expression")?;
+    terminal.send(b"\x1br")?;
     terminal.expect_visible("Invalid regex")?;
     terminal.send(b"\x1brneedle")?;
     terminal.expect_visible("No matches")?;
@@ -6921,10 +6923,10 @@ fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()>
     terminal.send(b"\x1b")?;
     terminal.expect_hidden("no language server")?;
     terminal.send(b" ssyntax_only")?;
-    terminal.expect_visible("Find text · All files")?;
+    terminal.expect_visible("Definitions · by name")?;
     terminal.expect_visible("1 match")?;
     terminal.send(b"\x1b")?;
-    terminal.expect_hidden("Find text · All files")?;
+    terminal.expect_hidden("Definitions · by name")?;
     terminal.send(b":compare_commit HEAD^\r")?;
     terminal.expect_visible("historical_only")?;
     terminal.send(b":find_document_symbols\r")?;
@@ -7264,10 +7266,10 @@ fn undo_takes_back_accept_done_a_pin_and_a_discarded_draft() -> io::Result<()> {
     terminal.send(b"A")?;
     terminal.expect_visible("Accepted. Your files are not changed.")?;
     terminal.expect_visible("[! Undo]")?;
-    terminal.expect_visible("1 of 1 files")?;
+    terminal.expect_visible("1 of 1 file")?;
     terminal.send(b"!")?;
     terminal.expect_visible("No longer accepted")?;
-    terminal.expect_visible("0 of 1 files")?;
+    terminal.expect_visible("0 of 1 file")?;
 
     // A discarded draft comes back with its text.
     terminal.send(b"]ccUNDO_DRAFT\x1b")?;
