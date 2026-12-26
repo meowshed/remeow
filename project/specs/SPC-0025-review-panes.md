@@ -111,7 +111,8 @@ the external editor destination.
   can be dragged. `Ctrl-w >` and `Ctrl-w <` make the focused pane or the column
   of the cursor wider and narrower, `Ctrl-w +` and `Ctrl-w -` change the height,
   and `Ctrl-w =` resets all sizes. With classic keys F8
-  and Shift-F8 change the width. `:pane_taller` and `:panes_reset` work in both sets. The main pane grows at the cost of
+  and Shift-F8 change the width, F9 and Shift-F9 the height, and Ctrl-F8 resets
+  all sizes. `:pane_taller` and `:panes_reset` work in both sets. The main pane grows at the cost of
   the pane beside it. A side pane has 12 cells to half of the screen, the main
   pane at least 32 and a column at least 16. The columns keep their proportion
   when the terminal changes its size.

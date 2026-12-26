@@ -41,7 +41,8 @@ defaults to 300 milliseconds and can be set to zero.
   - The Vim set keeps the meaning that a key has in Vim. Source is read-only, so
     letters that edit in Vim are free for actions such as `c`, `a`, `x` and `u`.
   - The classic set uses common Ctrl and function keys. Its letters only act and
-    never move the cursor.
+    never move the cursor. Hints name its own keys, and the bar shows no modes,
+    only `SELECTING` and `WRITING`.
 - The keys of macOS, Linux and Windows work at the same time. ReMeow does not
   guess the system, because over SSH the keyboard belongs to another one. Ctrl or
   Alt (Option) with arrows moves by word, and Alt-b and Alt-f do the same for
@@ -66,11 +67,11 @@ defaults to 300 milliseconds and can be set to zero.
   sets. Bindings of the user that start with Leader are listed under
   **Your keys**. Accepting and sending are not in the menu.
 - Enter on a source line lists the actions for that line and says why one is
-  unavailable. On a file or change header it folds, and on hidden lines it
-  shows them.
+  unavailable. On a file or change header it folds, and on a block of unchanged
+  lines it shows or hides them.
 - Shift with arrows, Home or End selects, and moving without Shift ends that
   selection. After `v`, `V` or Ctrl-v every motion extends the selection until
-  Esc. In the classic set a letter without an action says so in the message line, and
+  Esc. A key without an action says so, also with Ctrl or Alt, in the message line, and
   a key whose action does not apply says why.
 - Every active incomplete chord can open a continuation popup. This includes
   `g`, `z`, `[`, `]`, `Ctrl-w` and configured sequences at any depth.

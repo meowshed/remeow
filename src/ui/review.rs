@@ -382,12 +382,17 @@ fn row_line(
         Row::Gap(_) => {
             style = style.fg(theme.color(ThemeRole::Muted).resolve(app.truecolor));
             let hidden = app.review.gap_hidden(cursor, file).unwrap_or_default();
-            if hidden == 0 {
-                format!("{pointer}{icon} Unchanged context expanded · zc collapse")
-            } else {
-                format!(
-                    "{pointer}{icon} … {hidden} unchanged lines hidden · zo expand · zc collapse"
-                )
+            let vim = app.settings.keymap.keys == crate::config::KeySet::Vim;
+            let lines = if hidden == 1 { "line" } else { "lines" };
+            match (hidden, vim) {
+                (0, true) => format!("{pointer}{icon} Unchanged lines shown · zc hide"),
+                (0, false) => format!("{pointer}{icon} Unchanged lines shown · Enter hide"),
+                (_, true) => format!(
+                    "{pointer}{icon} … {hidden} unchanged {lines} hidden · zo show · zc hide"
+                ),
+                (_, false) => {
+                    format!("{pointer}{icon} … {hidden} unchanged {lines} hidden · Enter show")
+                }
             }
         }
         Row::Line(_, _) | Row::Context(_, _) => {
@@ -1902,6 +1907,31 @@ mod tests {
             action.argument,
             crate::config::invocation::Argument::Text("d-1".into())
         );
+    }
+
+    #[test]
+    fn enter_shows_and_hides_unchanged_lines_in_both_sets() {
+        let mut app = App::new("/demo", 96, 20);
+        let before: String = (0..12).map(|n| format!("line {n}\n")).collect();
+        let after = before.replace("line 11\n", "new\n");
+        load(&mut app, vec![change("src.rs", &before, &after)]);
+        for (keys, show, hide) in [
+            (crate::config::KeySet::Classic, "Enter show", "Enter hide"),
+            (crate::config::KeySet::Vim, "zo show", "zc hide"),
+        ] {
+            app.use_keys(keys);
+            key(&mut app, KeyCode::Home, KeyModifiers::CONTROL);
+            while app.review.cursor().row.gap().is_none() {
+                key(&mut app, KeyCode::Down, KeyModifiers::NONE);
+            }
+            assert!(render(&app, 96, 20).contains(show));
+            key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+            let screen = render(&app, 96, 20);
+            assert!(screen.contains("Unchanged lines shown"), "{screen}");
+            assert!(screen.contains(hide) && screen.contains("line 3"));
+            key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+            assert!(!render(&app, 96, 20).contains("line 3"));
+        }
     }
 
     #[test]

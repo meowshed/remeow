@@ -1634,6 +1634,26 @@ fn a_command_that_does_not_apply_closes_the_prompt_and_says_why() {
     assert!(prompt(&app).error.is_some());
 }
 
+#[test]
+fn the_classic_set_names_only_its_own_keys() {
+    let mut app = review_app();
+    text_line(&mut app);
+    app.use_keys(crate::config::KeySet::Classic);
+    let now = Instant::now();
+    assert!(!render(&mut app).contains("NORMAL"));
+    input(&mut app, KeyCode::Down, KeyModifiers::SHIFT, now);
+    let screen = render(&mut app);
+    for text in ["[Ctrl-c Copy]", "[Esc Clear]", "SELECTING"] {
+        assert!(screen.contains(text), "{text} missing in {screen}");
+    }
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Char('y'), KeyModifiers::CONTROL, now);
+    let notice = app.key_notice.clone().unwrap();
+    assert!(notice.starts_with("Ctrl-y does nothing here."), "{notice}");
+    input(&mut app, KeyCode::Char('p'), KeyModifiers::CONTROL, now);
+    assert!(matches!(app.modal, Some(Modal::Picker)));
+}
+
 fn text_line(app: &mut App) {
     // The first changed line of the first file.
     for ch in "]cjj".chars() {

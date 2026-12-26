@@ -252,13 +252,22 @@ impl App {
             .or_else(|| (!self.action_available(action)).then_some("Not available here"))
     }
 
-    /// Enter on the main screen: show hidden lines, fold a header, or list the
+    /// Enter on the main screen: show or hide unchanged lines, fold a header, or list the
     /// actions for a line.
     pub(super) fn choose_line(&mut self) -> Update {
         if self.focus == Pane::Main && self.explore.mode == MajorMode::Review {
             match self.review.cursor().row {
                 Row::Gap(_) => {
-                    return self.invoke_once(Invocation::plain(Command::ReviewGapExpand));
+                    let open = self.repository.as_ref().is_some_and(|view| {
+                        let cursor = self.review.cursor();
+                        let file = &view.review.files[cursor.file];
+                        self.review.gap_hidden(cursor, file) == Some(0)
+                    });
+                    return self.invoke_once(Invocation::plain(if open {
+                        Command::ReviewGapCollapse
+                    } else {
+                        Command::ReviewGapExpand
+                    }));
                 }
                 Row::File | Row::Hunk(_) if self.mode == Mode::Normal => {
                     return self.invoke_once(Invocation::plain(Command::ReviewToggleFold));
@@ -630,13 +639,16 @@ impl App {
         let KeyCode::Char(ch) = key.code else {
             return Update::Unchanged;
         };
-        if self.modal.is_some()
-            || key
-                .modifiers
-                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        {
+        if self.modal.is_some() {
             return Update::Unchanged;
         }
+        let prefix = if key.modifiers.contains(KeyModifiers::CONTROL) {
+            "Ctrl-"
+        } else if key.modifiers.contains(KeyModifiers::ALT) {
+            "Alt-"
+        } else {
+            ""
+        };
         // A key with an action that does not apply here says why.
         let reason = Stroke::new(key)
             .and_then(|stroke| self.settings.keymap.child(0, stroke))
@@ -645,11 +657,11 @@ impl App {
         self.key_notice = Some(reason.map_or_else(
             || {
                 format!(
-                    "{ch} does nothing here. Press {} for all actions.",
+                    "{prefix}{ch} does nothing here. Press {} for all actions.",
                     self.key_hint(Command::Help)
                 )
             },
-            |reason| format!("{ch}: {reason}."),
+            |reason| format!("{prefix}{ch}: {reason}."),
         ));
         Update::Redraw
     }

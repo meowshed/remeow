@@ -79,11 +79,9 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitMap)
         }
     }
     // Where the user is takes only the space that is left.
-    let state = format!(
-        "{}  {}",
-        app.interaction_mode_label(),
-        app.reading_focus_label()
-    );
+    let mode = app.interaction_mode_label();
+    let gap = if mode.is_empty() { "" } else { "  " };
+    let state = format!("{mode}{gap}{}", app.reading_focus_label());
     let width = cells(&state);
     if width <= area.right().saturating_sub(left) {
         frame.render_widget(
