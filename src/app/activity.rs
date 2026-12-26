@@ -303,6 +303,9 @@ impl App {
                     1 => "1 file changed on disk".into(),
                     _ => format!("{count} files changed on disk"),
                 },
+                Some(watch::Status::Records) => {
+                    "Git has another commit or other staged changes".into()
+                }
                 Some(watch::Status::Unknown) => "Files changed on disk".into(),
                 _ => "Files are not watched. r reads them again.".into(),
             };
