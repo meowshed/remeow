@@ -16,6 +16,7 @@ pub(crate) use storage::{
 pub use storage::{Capture, Draft, History, Request};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use tokio_util::sync::CancellationToken;
 
 use super::{App, HitMap, Modal, Pane, Update, explore::MajorMode};
 use crate::{
@@ -368,7 +369,7 @@ impl App {
             let (text, syntax, side, revision) = match source {
                 ContextSource::Explore(doc) => (
                     doc.text(),
-                    doc.syntax.as_deref(),
+                    doc.syntax.clone(),
                     Side::Current,
                     &view.comparison.head,
                 ),
@@ -393,7 +394,7 @@ impl App {
                     (
                         file.source_text(*side)
                             .context("Context source unavailable")?,
-                        file.syntax(*side),
+                        file.read_syntax(*side, &CancellationToken::new()),
                         packet_side,
                         revision,
                     )
@@ -406,7 +407,7 @@ impl App {
                 text,
                 range,
             )
-            .map(|capture| capture.with_syntax(text, syntax));
+            .map(|capture| capture.with_syntax(text, syntax.as_deref()));
         }
         if self.explore.mode == MajorMode::Explore {
             let (path, text, range) = self
@@ -483,7 +484,10 @@ impl App {
             text,
             range,
         )
-        .map(|capture| capture.with_syntax(text, file.syntax(revision_side)))
+        .map(|capture| {
+            let syntax = file.read_syntax(revision_side, &CancellationToken::new());
+            capture.with_syntax(text, syntax.as_deref())
+        })
     }
 
     /// Continue what is on this line, or start a comment.

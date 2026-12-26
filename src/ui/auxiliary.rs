@@ -131,6 +131,7 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         .min(source.len().saturating_sub(1));
     let (syntax, start) = source.syntax_site(selected);
     let crumb = syntax
+        .as_ref()
         .and_then(|syntax| syntax.markdown.as_ref())
         .and_then(|markdown| markdown.at(start))
         .map_or_else(String::new, |heading| {
@@ -245,7 +246,7 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 app,
                 text,
                 start,
-                syntax,
+                syntax.as_deref(),
                 style,
                 super::syntax::SourceViewport {
                     identity: source.current_identity(),

@@ -69,6 +69,8 @@ enum ReadResult {
     WorktreeFiles(app::file_list::Reading),
     /// The binding that was asked, and whether it listens.
     AgentCheck(i64, Option<Result<(), String>>),
+    /// The files keep their colors themselves.
+    Colors,
     Checks(Vec<checks::CheckRun>),
     OpenLink(io::Result<()>),
     References(Vec<packet::Reference>),
@@ -218,6 +220,19 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                 .read(ReadKind::AgentCheck, move |cancel| async move {
                     let answer = adapter::check_agent(workspace, &agent, settings, cancel).await;
                     Ok(ReadResult::AgentCheck(agent.id, answer))
+                });
+        }
+        let uncolored = app.uncolored();
+        if !uncolored.is_empty() {
+            runtime
+                .workers
+                .read_blocking(ReadKind::Colors, move |cancel| {
+                    for file in uncolored {
+                        for side in [review::Side::Current, review::Side::Base] {
+                            file.read_syntax(side, &cancel);
+                        }
+                    }
+                    Ok(ReadResult::Colors)
                 });
         }
         let event = tokio::select! {
@@ -657,6 +672,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     if app.live_status_finished(completion.ticket, result) {
                         runtime.invalidate();
                     }
+                    continue;
+                }
+                if completion.lane == Lane::Read(ReadKind::Colors) {
+                    app.colored();
+                    runtime.invalidate();
                     continue;
                 }
                 if completion.lane == Lane::Read(ReadKind::AgentCheck) {

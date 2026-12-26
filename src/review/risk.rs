@@ -12,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
-use tree_sitter::Node;
+use tree_sitter::{Node, Tree};
 
 use super::{File, Row, Side};
 use crate::syntax::{Syntax, nodes};
@@ -159,7 +159,11 @@ impl Default for FileRisk {
 }
 
 impl FileRisk {
-    pub(crate) fn analyse(file: &File, cancel: &CancellationToken) -> Self {
+    pub(crate) fn analyse(
+        file: &File,
+        trees: &[Option<Tree>; 2],
+        cancel: &CancellationToken,
+    ) -> Self {
         let mut risk = Self::default();
         let before = file.source_text(Side::Base);
         let after = file.source_text(Side::Current);
@@ -177,10 +181,8 @@ impl FileRisk {
         if is_rust(&file.path) {
             let get = |side: Side, text: Option<&str>| match text {
                 Some(text) => {
-                    let syntax = file
-                        .syntax(side)
-                        .filter(|syntax| syntax.parsed_without_errors())?;
-                    rust_facts(text, syntax, cancel)
+                    let root = clean_root(trees, side)?;
+                    rust_facts(text, root, cancel)
                 }
                 None if file.side_absent(side) => Some(BTreeMap::new()),
                 None => None,
@@ -225,7 +227,7 @@ impl FileRisk {
                 risk.coverage = Coverage::Partial;
             }
         }
-        risk.noise = noise(file, before, after);
+        risk.noise = noise(file, trees, before, after);
         for mut evidence in signals {
             if evidence.lines.is_empty() {
                 risk.evidence.push(evidence);
@@ -326,9 +328,9 @@ struct Fact {
 
 type Facts = BTreeMap<String, Option<Fact>>;
 
-fn rust_facts(text: &str, syntax: &Syntax, cancel: &CancellationToken) -> Option<Facts> {
+fn rust_facts(text: &str, root: Node<'_>, cancel: &CancellationToken) -> Option<Facts> {
     let mut facts = BTreeMap::new();
-    for node in nodes(syntax.root()) {
+    for node in nodes(root) {
         if cancel.is_cancelled() {
             return None;
         }
@@ -650,7 +652,22 @@ fn dependencies(text: &str) -> BTreeMap<(&str, &str), (u32, &str)> {
     items
 }
 
-fn noise(file: &File, before: Option<&str>, after: Option<&str>) -> Option<Noise> {
+/// Whether the risks of this file come from its syntax.
+pub(super) fn needs_syntax(path: &Path) -> bool {
+    is_rust(path)
+}
+
+fn clean_root(trees: &[Option<Tree>; 2], side: Side) -> Option<Node<'_>> {
+    let root = trees[side.index()].as_ref()?.root_node();
+    (!root.has_error()).then_some(root)
+}
+
+fn noise(
+    file: &File,
+    trees: &[Option<Tree>; 2],
+    before: Option<&str>,
+    after: Option<&str>,
+) -> Option<Noise> {
     if file
         .path
         .file_name()
@@ -675,14 +692,8 @@ fn noise(file: &File, before: Option<&str>, after: Option<&str>) -> Option<Noise
     {
         return None;
     }
-    let old = file
-        .syntax(Side::Base)
-        .filter(|syntax| syntax.parsed_without_errors())?
-        .root();
-    let new = file
-        .syntax(Side::Current)
-        .filter(|syntax| syntax.parsed_without_errors())?
-        .root();
+    let old = clean_root(trees, Side::Base)?;
+    let new = clean_root(trees, Side::Current)?;
     (tokens(old, before, before.len()) == tokens(new, after, after.len()))
         .then_some(Noise::Whitespace)
 }

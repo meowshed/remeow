@@ -9,6 +9,7 @@ pub(crate) mod caret;
 pub(crate) mod checkpoints;
 pub(crate) mod checks;
 mod chord;
+mod colors;
 mod commands;
 pub(crate) mod composer;
 pub(crate) mod conversations;
@@ -298,6 +299,7 @@ pub struct App {
     /// The worktree whose need is opened as soon as it is there.
     pub(crate) needs_next: Option<std::path::PathBuf>,
     pub(crate) activity: activity::Log,
+    colors: colors::Colors,
     repository_version: WorkspaceVersion,
     pub(crate) focus: Pane,
     pub(crate) mode: Mode,
@@ -396,6 +398,7 @@ impl App {
             live_status: live_status::LiveStatus::default(),
             needs_next: None,
             activity: activity::Log::default(),
+            colors: colors::Colors::default(),
             repository_version: WorkspaceVersion::default(),
             focus: Pane::Main,
             mode: Mode::Normal,
