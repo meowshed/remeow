@@ -197,21 +197,21 @@ fn verify_acceptance(workspace: &Workspace, mark: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{fs, path::Path, process::Command};
 
     use super::*;
     use crate::{review::Review, store::ReviewMark};
 
-    struct Fixture {
+    pub(crate) struct Fixture {
         area: tempfile::TempDir,
-        workspace: Workspace,
+        pub(crate) workspace: Workspace,
     }
 
-    const BEFORE: &str = "one\n2\n3\n4\n5\n6\n7\n8\n9\nlast\n";
+    pub(crate) const BEFORE: &str = "one\n2\n3\n4\n5\n6\n7\n8\n9\nlast\n";
 
     impl Fixture {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let area = tempfile::tempdir().unwrap();
             let root = area.path().canonicalize().unwrap();
             git(&root, &["init", "--quiet", "--template="]);
@@ -226,11 +226,11 @@ mod tests {
             fixture
         }
 
-        fn write(&self, text: &str) {
+        pub(crate) fn write(&self, text: &str) {
             fs::write(self.workspace.root.join("a.txt"), text).unwrap();
         }
 
-        fn git(&self, args: &[&str]) -> String {
+        pub(crate) fn git(&self, args: &[&str]) -> String {
             git(&self.workspace.root, args)
         }
 
@@ -249,7 +249,7 @@ mod tests {
                 .unwrap();
         }
 
-        fn file(&self) -> File {
+        pub(crate) fn file(&self) -> File {
             let cancel = CancellationToken::new();
             let base = GitBackend.resolve_base(&self.workspace, "HEAD").unwrap();
             let comparison = GitBackend.compare(&self.workspace, &base, &cancel).unwrap();
@@ -274,7 +274,7 @@ mod tests {
         }
     }
 
-    fn git(root: &Path, args: &[&str]) -> String {
+    pub(crate) fn git(root: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(["-c", "commit.gpgsign=false"])
@@ -290,7 +290,7 @@ mod tests {
         String::from_utf8(output.stdout).unwrap()
     }
 
-    fn refused(result: Result<impl std::fmt::Debug>, reason: &str) {
+    pub(crate) fn refused(result: Result<impl std::fmt::Debug>, reason: &str) {
         let error = result.unwrap_err().to_string();
         assert!(error.contains(reason), "{error}");
     }
