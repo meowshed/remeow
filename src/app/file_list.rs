@@ -712,6 +712,7 @@ mod tests {
                 ..Default::default()
             },
             root: PathBuf::from("/demo"),
+            checked: true,
             files: vec![
                 (PathBuf::from("src/new.rs"), ChangeKind::Added),
                 (PathBuf::from("src/old.rs"), ChangeKind::Deleted),

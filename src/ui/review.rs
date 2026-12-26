@@ -116,7 +116,12 @@ fn found(app: &App, height: usize) -> Vec<Line<'static>> {
         return Vec::new();
     };
     let count = found.files.len();
-    let files = if count == 1 { "file" } else { "files" };
+    let title = match (count, found.checked) {
+        (1, true) => "Reading 1 changed file…".into(),
+        (_, true) => format!("Reading {count} changed files…"),
+        (1, false) => "1 file was changed last time. Checking…".into(),
+        (_, false) => format!("{count} files were changed last time. Checking…"),
+    };
     let color = |role: ThemeRole| app.settings.theme.color(role).resolve(app.truecolor);
     let icons = super::icons::Icons::new(app);
     let rows = found.files.iter().map(|(path, kind)| {
@@ -128,7 +133,7 @@ fn found(app: &App, height: usize) -> Vec<Line<'static>> {
         let style = Style::new().fg(color(role));
         Line::styled(format!("{mark} {}", icons.path(path)), style)
     });
-    std::iter::once(Line::from(format!("Reading {count} changed {files}…")))
+    std::iter::once(Line::from(title))
         .chain(rows)
         .take(height)
         .collect()
@@ -1363,11 +1368,17 @@ mod tests {
             (PathBuf::from("src/new.rs"), ChangeKind::Added),
             (PathBuf::from("src/old.rs"), ChangeKind::Modified),
         ];
-        app.found(crate::app::repository::Found {
+        let found = |checked| crate::app::repository::Found {
             version: WorkspaceVersion::default(),
             root: PathBuf::from("/demo"),
-            files,
-        });
+            checked,
+            files: files.clone(),
+        };
+        app.found(found(false));
+        let screen = render(&app, 60, 14);
+        assert!(screen.contains("2 files were changed last time. Checking…"));
+        assert!(screen.contains("+ src/new.rs"));
+        app.found(found(true));
         let screen = render(&app, 60, 14);
         assert!(screen.contains("Reading 2 changed files…"), "{screen}");
         assert!(screen.contains("+ src/new.rs") && screen.contains("~ src/old.rs"));

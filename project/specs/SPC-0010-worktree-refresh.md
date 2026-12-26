@@ -39,6 +39,9 @@ the current review line budget.
   spent scanning; hints may request an earlier bounded scan. This avoids
   treating older queued events as new edits and avoids traversing ignored
   build outputs. A reported loss of events still invalidates the watch.
+- A start shows the changed files of the last run at once and says that it is
+  checking them. Only a worktree that already has saved state keeps this list,
+  as `changes.json` beside its database. A missing or damaged list is ignored.
 - The first read of a Git worktree shows the list of changed files before it reads
   their contents, with the number of files and whether each one is new, deleted
   or changed. A few of them may turn out to be unchanged. A file that is chosen
