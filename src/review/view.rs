@@ -1229,6 +1229,8 @@ impl ReviewView {
             .filter(|mark| mark.state == ReviewState::Accepted)
             .map(|mark| mark.hunk_id.as_str())
             .collect();
+        // A jump keeps showing what was accepted before it. What is accepted now goes.
+        self.revealed = self.revealed.filter(|cursor| self.accepted(*cursor));
         for (index, marks) in self.marks.iter_mut().enumerate() {
             let previously_accepted = marks.accepted();
             if marks.hunks.is_empty() {

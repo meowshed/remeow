@@ -2235,11 +2235,26 @@ fn accepted_changes_leave_the_screen_and_everything_can_be_accepted() {
     assert_eq!(accepted(&mut app, update), 1);
     app.explore.mode = explore::MajorMode::Review;
 
+    // A file that a jump has shown goes at once as well.
+    let view = app.repository.as_ref().unwrap();
+    app.review.select_file(&view.review, 2, 30);
+    assert!(render(&mut app).contains("code-02.rs"));
+    let update = press(&mut app, 'A');
+    assert_eq!(accepted(&mut app, update), 1);
+    assert!(!render(&mut app).contains("code-02.rs"));
+    // A jump to it shows it until the next one.
+    let view = app.repository.as_ref().unwrap();
+    app.review.select_file(&view.review, 2, 30);
+    assert!(render(&mut app).contains("code-02.rs"));
+    let view = app.repository.as_ref().unwrap();
+    app.review.select_file(&view.review, 3, 30);
+    assert!(!render(&mut app).contains("code-02.rs"));
+
     assert_eq!(named(&mut app, "accept_all"), Update::Redraw);
     let screen = render(&mut app);
-    assert!(screen.contains("Accepts 18 changes"), "{screen}");
+    assert!(screen.contains("Accepts 17 changes"), "{screen}");
     let update = input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
-    assert_eq!(accepted(&mut app, update), 18);
+    assert_eq!(accepted(&mut app, update), 17);
     let screen = render(&mut app);
     assert!(screen.contains("Everything is accepted."), "{screen}");
     assert!(screen.contains("Finish review"), "{screen}");
