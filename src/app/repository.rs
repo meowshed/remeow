@@ -93,6 +93,7 @@ pub(crate) struct RepositoryScan {
     backend_choice: BackendChoice,
     retained: Vec<super::worktree_navigation::Bookmark>,
     found: Option<UnboundedSender<Found>>,
+    early: Option<super::watch::Early>,
 }
 
 /// The changed files before anything is read from them. Nobody can accept or send
@@ -177,6 +178,7 @@ impl RepositoryScan {
                     backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
                     found: None,
+                    early: None,
                 });
             }
             RepositoryRequest::OpenWorktree(path) => {
@@ -192,6 +194,7 @@ impl RepositoryScan {
                     backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
                     found: None,
+                    early: None,
                 });
             }
             RepositoryRequest::OpenFolder(path) => {
@@ -207,6 +210,7 @@ impl RepositoryScan {
                     backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
                     found: None,
+                    early: None,
                 });
             }
             RepositoryRequest::Worktree(number) => {
@@ -237,6 +241,7 @@ impl RepositoryScan {
             backend_choice: BackendChoice::Auto,
             retained: Vec::new(),
             found: None,
+            early: None,
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
                 .map(|view| PreviousView {
@@ -249,6 +254,10 @@ impl RepositoryScan {
     }
 
     /// Say what changed as soon as it is known.
+    pub(super) fn watched_by(&mut self, early: super::watch::Early) {
+        self.early = Some(early);
+    }
+
     pub(super) fn report(&mut self, found: UnboundedSender<Found>) {
         self.found = Some(found);
     }
@@ -344,7 +353,13 @@ impl RepositoryScan {
         let monitor = previous
             .as_ref()
             .and_then(|view| view.monitor.as_ref().filter(|watch| watch.reusable()))
-            .map_or_else(|| Arc::new(Monitor::start(&workspace)), Arc::clone);
+            .cloned()
+            .or_else(|| {
+                self.early
+                    .and_then(|early| early.take(&workspace))
+                    .map(Arc::new)
+            })
+            .unwrap_or_else(|| Arc::new(Monitor::start(&workspace)));
         let sequence = monitor.sequence();
         let base = match self.baseline {
             Selection::Resolve(selector) => backend.resolve_base(&workspace, &selector)?,

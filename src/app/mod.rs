@@ -293,6 +293,7 @@ pub struct App {
     pub(crate) found: Option<repository::Found>,
     /// Where a scan sends this list.
     pub(crate) found_sender: Option<tokio::sync::mpsc::UnboundedSender<repository::Found>>,
+    pub(crate) early_monitor: Option<watch::Early>,
     /// The last read of the workspace failed and the notice says why.
     pub(crate) repository_failed: bool,
     pub(crate) navigation: worktree_navigation::History,
@@ -398,6 +399,7 @@ impl App {
             first_read: false,
             found: None,
             found_sender: None,
+            early_monitor: None,
             navigation: worktree_navigation::History::default(),
             sessions: workspace_sessions::State::default(),
             dashboard: dashboard::Dashboard::default(),
@@ -494,6 +496,9 @@ impl App {
             && let Some(sender) = &self.found_sender
         {
             scan.report(sender.clone());
+        }
+        if let Some(early) = self.early_monitor.take() {
+            scan.watched_by(early);
         }
         if let Some(retained) = self.sessions.retained() {
             scan.restore(retained);
