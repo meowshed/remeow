@@ -735,7 +735,55 @@ fn code_spans(
     {
         spans.push(Span::styled(" [no newline]", colors.sign));
     }
+    let last = !app.settings.reading.wrap
+        || visual.segment + 1 == visual.source.starts[side.index()].len();
+    if last
+        && let Some(note) = app.thread_note(
+            path,
+            app.review_packet_side(side),
+            number as usize,
+            file.source_identity(side),
+        )
+    {
+        append_note(app, &mut spans, &note, width, colors.text);
+    }
     spans
+}
+
+/// Fewer cells than this say nothing about a comment.
+const NOTE_CELLS: usize = 12;
+
+/// A comment after the code of its line, as far as there is room for it.
+pub(super) fn append_note(
+    app: &App,
+    spans: &mut Vec<Span<'static>>,
+    note: &str,
+    width: u16,
+    row: Style,
+) {
+    let used: usize = spans.iter().map(Span::width).sum();
+    let free = usize::from(width).saturating_sub(used + 3);
+    if free < NOTE_CELLS {
+        return;
+    }
+    let theme = &app.settings.theme;
+    let mut text = String::new();
+    let mut cells = 0;
+    let dots = if theme.ascii_glyphs { "..." } else { "…" };
+    let room = free - Span::raw(dots).width();
+    let whole = Span::raw(note).width() <= free;
+    for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(note, true) {
+        cells += Span::raw(cluster).width();
+        if !whole && cells > room {
+            text.push_str(dots);
+            break;
+        }
+        text.push_str(cluster);
+    }
+    let muted = theme.color(ThemeRole::Muted).resolve(app.truecolor);
+    let style = row.fg(muted).add_modifier(Modifier::ITALIC);
+    spans.push(Span::styled("  ", row));
+    spans.push(Span::styled(text, style));
 }
 
 /// Append terminal-safe source and report whether it fit the formatting budget.
@@ -1782,6 +1830,94 @@ mod tests {
                 assert_eq!((side, range.start, range.end), (Side::Base, 2, 4));
             }
         }
+    }
+
+    #[test]
+    fn a_search_opens_hidden_lines_in_the_order_of_the_file() {
+        let mut app = App::new("/demo", 96, 20);
+        app.use_keys(crate::config::KeySet::Vim);
+        let line = |n: usize| match n {
+            5 | 40 => format!("needle {n}\n"),
+            _ => format!("line {n}\n"),
+        };
+        let before: String = (0..60).map(line).collect();
+        let after = before.replace("line 20\n", "needle new\n");
+        load(&mut app, vec![change("src.rs", &before, &after)]);
+        keys(&mut app, "/needle");
+        assert!(render(&app, 96, 20).contains("3 matches"));
+        key(&mut app, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(selected(&app), Some("needle 5\n"));
+        for expected in ["needle new\n", "needle 40\n", "needle 5\n"] {
+            keys(&mut app, "n");
+            assert_eq!(selected(&app), Some(expected));
+        }
+        for expected in ["needle 40\n", "needle new\n", "needle 5\n"] {
+            keys(&mut app, "N");
+            assert_eq!(selected(&app), Some(expected));
+        }
+    }
+
+    #[test]
+    fn a_blocked_accept_leads_to_its_comment() {
+        use crate::{
+            app::directives::Entry,
+            packet::{Directive, DirectiveKind, LineRange, Location, RepoPath, Side},
+            store::{DirectiveStatus, StoredDirective},
+        };
+        let mut app = App::new("/demo", 120, 25);
+        app.use_keys(crate::config::KeySet::Vim);
+        load(&mut app, sample());
+        let location = Location {
+            path: RepoPath::from_relative(std::path::Path::new("alpha.rs")).unwrap(),
+            side: Side::Current,
+            range: Some(LineRange { start: 2, end: 2 }),
+            symbol: None,
+            source_generation: "disk".into(),
+            excerpt: None,
+            provenance: None,
+        };
+        app.directives.entries.push(Entry {
+            saved: StoredDirective {
+                directive: Directive {
+                    id: "d-1".into(),
+                    kind: DirectiveKind::Fix,
+                    location: location.clone(),
+                    instruction: "Confirm the new name".into(),
+                },
+                status: DirectiveStatus::Open,
+                evidence: None,
+                original_location: None,
+                delivery_version: 0,
+            },
+            attached: Some(location),
+            rewritten: false,
+        });
+        keys(&mut app, "]cjja");
+        let message = app.message().unwrap();
+        assert_eq!(message.text, "An open Fix comment blocks this change.");
+        let (label, action) = message.button.unwrap();
+        assert_eq!(label, "Open");
+        assert_eq!(action.command, crate::config::Command::DirectiveThread);
+        assert_eq!(
+            action.argument,
+            crate::config::invocation::Argument::Text("d-1".into())
+        );
+    }
+
+    #[test]
+    fn a_comment_note_uses_only_the_free_space() {
+        let app = App::new("/demo", 80, 20);
+        let note = |width| {
+            let mut spans = vec![Span::raw("12345678")];
+            super::append_note(&app, &mut spans, "Проверь границы", width, Style::new());
+            spans
+                .iter()
+                .map(|span| span.content.as_ref())
+                .collect::<String>()
+        };
+        assert_eq!(note(20), "12345678");
+        assert_eq!(note(24), "12345678  Проверь гран…");
+        assert_eq!(note(40), "12345678  Проверь границы");
     }
 
     #[test]
