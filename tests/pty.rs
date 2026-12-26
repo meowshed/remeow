@@ -721,6 +721,40 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
 }
 
 #[test]
+fn the_file_list_opens_a_file_of_another_worktree() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("primary");
+    let linked = temp.path().join("linked");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fixture_git(&root, &["commit", "--allow-empty", "-m", "base"])?;
+    fixture_git(
+        &root,
+        &["worktree", "add", "-b", "topic", linked.to_str().unwrap()],
+    )?;
+    fs::write(root.join("here.rs"), "text of this worktree\n")?;
+    fs::write(linked.join("first.rs"), "first text there\n")?;
+    fs::write(linked.join("second.rs"), "second text there\n")?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_visible("text of this worktree")?;
+    terminal.send(b":all_worktrees\r")?;
+    terminal.expect_visible("linked · topic")?;
+    terminal.expect_hidden("second.rs")?;
+    terminal.send(b"Gl")?;
+    terminal.expect_visible("second.rs")?;
+    terminal.send(b"G\r")?;
+    // The other worktree is the current one now, and the tree stays.
+    terminal.expect_visible("second text there")?;
+    terminal.expect_visible("primary · main")?;
+    terminal.expect_visible("here.rs")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn watch_reports_external_changes_without_replacing_the_view_until_refresh() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();

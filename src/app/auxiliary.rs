@@ -203,6 +203,11 @@ impl App {
                 Some(self.pane_visible(Pane::Sidebar) && !self.file_rows().is_empty())
             }
             Command::AllFiles | Command::FileTree => Some(self.repository.is_some()),
+            Command::AllWorktrees => Some(
+                self.repository
+                    .as_ref()
+                    .is_some_and(|view| !view.comparison.workspace.is_directory()),
+            ),
             Command::Choose
             | Command::CaretLeft
             | Command::CaretRight
@@ -251,6 +256,7 @@ impl App {
             (
                 Command::AllFiles
                 | Command::FileTree
+                | Command::AllWorktrees
                 | Command::CaretLeft
                 | Command::CaretRight
                 | Command::ReviewToggleFold

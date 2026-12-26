@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend};
@@ -2118,6 +2123,95 @@ fn sending_continues_after_an_agent_was_connected_for_it() {
     // The form asks what it would send exactly once.
     assert!(app.handoff_contents().is_some());
     assert!(app.handoff_contents().is_none());
+}
+
+#[test]
+fn the_file_list_shows_the_files_of_every_worktree() {
+    use super::{file_list::FileRow, repository::RepositoryRequest};
+
+    fn labels(app: &App) -> Vec<String> {
+        let label = |row: &FileRow| format!("{}{}", "  ".repeat(row.depth), row.label);
+        app.file_rows().iter().map(label).collect()
+    }
+    let area = tempfile::tempdir().unwrap();
+    let other = area.path().canonicalize().unwrap().join("other");
+    std::fs::create_dir_all(other.join("src")).unwrap();
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&other)
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    std::fs::write(other.join("same.rs"), "same\n").unwrap();
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "fixture"]);
+    std::fs::write(other.join("src/new.rs"), "new\n").unwrap();
+
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.repository.as_mut().unwrap().worktrees[1]
+        .root
+        .clone_from(&other);
+    named(&mut app, "all_worktrees");
+    let rows = labels(&app);
+    assert_eq!(rows[0], "demo · 20");
+    assert_eq!(rows[1], "  code-00.rs");
+    // Another worktree starts closed, and the unavailable one is left out.
+    assert_eq!(rows.last().unwrap(), "other");
+    assert!(app.file_list_job(Instant::now().into()).is_none());
+
+    press(&mut app, 'G');
+    press(&mut app, 'l');
+    assert_eq!(labels(&app).last().unwrap(), "  Reading…");
+    let read = |app: &mut App| {
+        let job = app.file_list_job(Instant::now().into()).unwrap();
+        let ticket = crate::domain::Ticket {
+            workspace: app.repository_version,
+            request: 1,
+        };
+        app.auxiliary.files.ticket = Some(ticket);
+        assert!(app.file_list_read(ticket, job.run(&CancellationToken::new())));
+    };
+    read(&mut app);
+    let tail = |app: &App| {
+        let rows = labels(app);
+        rows[21..].to_vec()
+    };
+    assert_eq!(tail(&app), ["other · 1", "  src/", "    new.rs"]);
+    named(&mut app, "all_files");
+    assert_eq!(tail(&app)[1..], ["  Reading…"]);
+    read(&mut app);
+    assert_eq!(tail(&app)[1..], ["  src/", "  same.rs"]);
+
+    // A file there opens with its worktree, and the choices stay.
+    press(&mut app, 'G');
+    let update = input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(
+        matches!(update, Update::Repository(RepositoryRequest::Worktree(2))),
+        "{update:?}"
+    );
+    let files = std::mem::take(&mut app.auxiliary.files);
+    let files = files.moved(std::path::Path::new("/demo"), &other);
+    assert!(files.all && files.worktrees);
+    app.auxiliary.files = files;
+    app.repository.as_mut().unwrap().comparison = {
+        let mut comparison = (*app.repository.as_ref().unwrap().comparison).clone();
+        comparison.workspace.root.clone_from(&other);
+        comparison.into()
+    };
+    let request = app.file_list_arrived();
+    assert!(
+        matches!(&request, Some(explore::Request::Open(request)) if request.path == Path::new("same.rs")),
+        "{request:?}"
+    );
+    // The worktree that was left stays open.
+    assert_eq!(labels(&app)[1], "  Reading…");
 }
 
 #[test]

@@ -56,6 +56,7 @@ Space /                  search_text
 Space ?                  help
 Space E                  all_files
 Space T                  file_tree
+Space V                  all_worktrees
 Space b                  side_by_side
 Space d                  compare_against
 Space e                  toggle_sidebar
