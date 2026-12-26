@@ -2,7 +2,7 @@
 id: SPC-0027
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-26
 states: [REQ-0015]
 ---
 
@@ -38,10 +38,20 @@ outline and a source-line-preserving display for specifications.
 
 Workers parse small source documents with Tree-sitter. They cache
 queries and reuse a bounded number of parse results by grammar and
-content identity. Refresh reparses changed source within size and time
-budgets. A review analyses its files on up to eight threads and for at most 1.5
-seconds. A file that did not fit into the time is shown as plain text, and the
-next refresh tries it again. The renderer uses byte ranges on raw source and escapes control
+content identity.
+
+A review keeps colors only for files near the screen. A file appears as plain
+text first. A worker then colors the files on the screen, those one screen below
+and those one screen above, in this order. When the colored source exceeds 1 MiB,
+the files farthest from the cursor lose their colors, but never those near the
+screen. A file that had colors before a refresh gets them again before it is
+shown. A new comment and the list of symbols read the syntax that they need.
+
+[Risk evidence](SPC-0030-risk-evidence.md) needs the trees of Rust files. A
+refresh parses new and changed ones on up to eight threads and for at most 1.5
+seconds, and drops the trees afterwards. The next refresh tries the others again.
+
+The renderer uses byte ranges on raw source and escapes control
 characters for the terminal. It keeps both sides available in Review.
 
 ## Behaviour

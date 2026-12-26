@@ -266,7 +266,7 @@ pub(super) fn draw(
                             app,
                             text.trim_end_matches(['\r', '\n']),
                             start,
-                            syntax,
+                            syntax.as_deref(),
                             style,
                             preview_inner.width,
                         ));

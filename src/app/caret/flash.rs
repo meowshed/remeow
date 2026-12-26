@@ -149,7 +149,7 @@ impl App {
                 .explore
                 .document
                 .as_ref()
-                .map(|doc| (doc.syntax.as_deref(), doc.line_start(line))),
+                .map(|doc| (doc.syntax.clone(), doc.line_start(line))),
             SourceRow::Context(line) => self
                 .auxiliary
                 .context

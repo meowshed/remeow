@@ -114,7 +114,7 @@ impl ContextSource {
         }
     }
 
-    pub fn syntax_site(&self, index: usize) -> (Option<&crate::syntax::Syntax>, usize) {
+    pub fn syntax_site(&self, index: usize) -> (Option<Arc<crate::syntax::Syntax>>, usize) {
         match self {
             Self::Review { file, side } => {
                 let offset = u32::try_from(index)
@@ -123,7 +123,7 @@ impl ContextSource {
                     .map_or(0, |range| range.start);
                 (file.syntax(*side), offset)
             }
-            Self::Explore(document) => (document.syntax.as_deref(), document.line_start(index)),
+            Self::Explore(document) => (document.syntax.clone(), document.line_start(index)),
         }
     }
 }

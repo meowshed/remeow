@@ -760,6 +760,23 @@ impl ReviewView {
         }
     }
 
+    /// The files on the screen and one screen around it. Those on the screen come
+    /// first, then the ones below.
+    pub(crate) fn near(&self, height: usize) -> Vec<usize> {
+        let (top, _) = self.window(height);
+        let end = self.projection.len.min(top.saturating_add(height));
+        let below = self.projection.len.min(end.saturating_add(height));
+        let mut files = Vec::new();
+        for rows in [top..end, end..below, top.saturating_sub(height)..top] {
+            for file in self.projection.files_in(rows) {
+                if !files.contains(&file) {
+                    files.push(file);
+                }
+            }
+        }
+        files
+    }
+
     pub(crate) fn rows(&self, height: usize) -> impl Iterator<Item = (Cursor, bool)> + '_ {
         let (top, selected) = self.window(height);
         let end = self.projection.len.min(top.saturating_add(height));
@@ -1177,6 +1194,7 @@ impl ReviewView {
             let start = file.source_offsets(side, &(line..line + 1))?.start + byte;
             if let Some(scope) = file
                 .syntax(side)
+                .as_ref()
                 .and_then(|syntax| syntax.scope(start, true))
                 && let Some(bytes) = crate::syntax::trimmed(
                     file.source_text(side)?,
@@ -1706,6 +1724,17 @@ impl Projection {
         };
         self.len = row.end();
         projected.gaps.push(row);
+    }
+
+    fn files_in(&self, rows: std::ops::Range<usize>) -> impl Iterator<Item = usize> + '_ {
+        let first = self
+            .files
+            .partition_point(|file| file.start <= rows.start)
+            .saturating_sub(1);
+        self.files[first.min(self.files.len())..]
+            .iter()
+            .take_while(move |file| file.start < rows.end)
+            .map(|file| file.index)
     }
 
     fn at(&self, row: usize, side: Side) -> Cursor {
