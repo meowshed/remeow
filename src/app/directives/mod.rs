@@ -531,7 +531,12 @@ impl App {
         });
         self.composer_notice = None;
         self.modal = Some(match (unsent.next(), unsent.next()) {
-            (Some(entry), None) => Modal::DirectiveDraft(Box::new(Draft::edit(entry))),
+            (Some(entry), None) => {
+                self.composer_notice = Some(
+                    "You are changing your comment here. :thread_new writes another one.".into(),
+                );
+                Modal::DirectiveDraft(Box::new(Draft::edit(entry)))
+            }
             (Some(_), Some(_)) => Modal::Directives {
                 selected: 0,
                 matching: Some(Box::new(capture)),

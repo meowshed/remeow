@@ -270,11 +270,7 @@ impl Sources {
     pub fn new(options: Options, directory: &Path) -> Result<Self> {
         let explicit = options.user_config.is_some();
         let config_dir = user_directory();
-        let user = options.user_config.or_else(|| {
-            config_dir
-                .as_ref()
-                .map(|directory| directory.join("config.star"))
-        });
+        let user = options.user_config.or_else(user_file);
         let explicit_directory = options
             .directory
             .as_deref()
@@ -564,6 +560,11 @@ pub fn workspace_root(directory: &Path) -> Result<PathBuf> {
         }
         Err(error) => Err(error).context("discover the configuration workspace"),
     }
+}
+
+/// Where the settings of the user are, or would be.
+pub(crate) fn user_file() -> Option<PathBuf> {
+    user_directory().map(|directory| directory.join("config.star"))
 }
 
 fn user_directory() -> Option<PathBuf> {

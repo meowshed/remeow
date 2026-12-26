@@ -241,7 +241,7 @@ impl App {
             }
             None | Some(Modal::Prompt(_)) => match command {
                 Command::Compare | Command::CompareAgainst | Command::UseCheckpoint => {
-                    Some(self.repository.is_some() && self.explore.mode == MajorMode::Review)
+                    Some(self.repository.is_some())
                 }
                 Command::CreateCheckpoint => {
                     Some(self.repository.is_some() && self.checkpoint_ticket.is_none())
@@ -254,6 +254,7 @@ impl App {
 
     pub(super) fn checkpoint_action(&mut self, action: &Invocation) -> Option<Update> {
         let view = self.repository.as_ref()?;
+        let whole = self.explore.mode == MajorMode::Explore;
         let update = match action.command {
             Command::Compare => {
                 if self.historical() {
@@ -350,6 +351,10 @@ impl App {
             }
             _ => return None,
         };
+        // A comparison is shown in the review.
+        if whole && matches!(update, Update::Repository(_)) {
+            self.explore.mode = MajorMode::Review;
+        }
         Some(update)
     }
 

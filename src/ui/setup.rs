@@ -201,7 +201,18 @@ pub(super) fn draw_agents(
     if rows.is_empty() {
         window.row("There are no agents in the settings.");
         window.space();
-        window.prose("A running agent can still be connected with a target file.");
+        if let Some(path) = crate::config::user_file() {
+            window.prose("1. Add an agent to your settings:");
+            window.row(&format!("   {}", display_path(&path)));
+        } else {
+            window.prose("1. Add an agent to your settings.");
+        }
+        window.prose("Copy one of examples/adapters/*-config.star with the .star file it loads. There is one for Claude Code, Codex, OpenCode, Copilot, Pi and Antigravity.");
+        window.prose("2. Run :reload_config. Then :agent_setup lists the agent.");
+        let send = app.key_hint(Command::Send);
+        window.prose(&format!("3. Start or connect it with {send}."));
+        window.space();
+        window.prose("GETTING_STARTED.md goes through it step by step.");
     }
     let room = window.room(0);
     let more = rows.len() > room;
