@@ -128,3 +128,85 @@ impl Store {
             .transpose()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{
+        DEFAULT_SESSION, ReviewMark, ReviewState,
+        tests::{plain, refused},
+    };
+
+    fn outcome(baseline: &Baseline, version: i64) -> RoundOutcome {
+        RoundOutcome {
+            baseline: baseline.clone(),
+            revision: None,
+            checkpoint: None,
+            comparison_digest: blake3::hash(b"files").to_hex().to_string(),
+            session_version: version,
+            iteration: None,
+            verdict: Verdict::Reviewed,
+            summary: String::new(),
+            files: 1,
+            reviewed_files: 1,
+            hunks: 1,
+            reviewed_hunks: 1,
+            unavailable_files: 0,
+            open_directives: 0,
+            accepted: vec!["one".into()],
+        }
+    }
+
+    #[test]
+    fn a_review_is_approved_only_when_nothing_is_open_and_once() {
+        let (_area, _, mut store, base) = plain();
+        let (session, ()) = store
+            .edit_default(&base, |session| {
+                session.state.marks.push(ReviewMark {
+                    hunk_id: "one".into(),
+                    state: ReviewState::Accepted,
+                });
+                Ok(())
+            })
+            .unwrap();
+        let good = outcome(&base, session.version);
+        type Change = fn(&mut RoundOutcome);
+        let changes: [(&str, Change); 9] = [
+            ("pending work", |round| round.reviewed_files = 0),
+            ("pending work", |round| round.reviewed_hunks = 0),
+            ("pending work", |round| round.unavailable_files = 1),
+            ("pending work", |round| round.open_directives = 1),
+            ("size limit", |round| round.summary = "x".repeat(16_385)),
+            ("comparison digest", |round| {
+                round.comparison_digest = "none".into();
+            }),
+            ("decisions changed", |round| round.session_version -= 1),
+            ("marks changed", |round| round.accepted.push("two".into())),
+            ("new handoff", |round| round.iteration = Some(1)),
+        ];
+        for (reason, change) in changes {
+            let mut round = good.clone();
+            change(&mut round);
+            refused(store.record_round(DEFAULT_SESSION, &round), reason);
+        }
+        assert!(store.latest_round(DEFAULT_SESSION).unwrap().is_none());
+
+        // With an open comment only a request for changes can be saved.
+        let mut round = good.clone();
+        round.verdict = Verdict::RequestChanges;
+        round.open_directives = 1;
+        refused(
+            store.record_round(DEFAULT_SESSION, &round),
+            "directives changed",
+        );
+
+        let id = store.record_round(DEFAULT_SESSION, &good).unwrap();
+        // The same answer again, also after the state went on.
+        store.edit_default(&base, |_| Ok(())).unwrap();
+        assert_eq!(store.record_round(DEFAULT_SESSION, &good).unwrap(), id);
+        assert_eq!(
+            store.latest_round(DEFAULT_SESSION).unwrap(),
+            Some((id, good))
+        );
+    }
+}
