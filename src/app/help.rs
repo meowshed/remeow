@@ -185,7 +185,9 @@ impl App {
         if self.command_available(command) {
             return None;
         }
-        Some(if self.repository.is_none() {
+        Some(if self.first_read {
+            "The files are still being read"
+        } else if self.repository.is_none() {
             "Open a workspace first"
         } else if command == Command::Undo {
             "Nothing to undo"

@@ -338,6 +338,10 @@ impl Syntax {
         found
     }
 
+    pub(crate) fn is_markdown(path: &Path) -> bool {
+        Grammar::for_path(path) == Some(Grammar::Markdown)
+    }
+
     pub(crate) fn supports(path: &Path) -> bool {
         Grammar::for_path(path).is_some()
     }

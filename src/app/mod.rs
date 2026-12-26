@@ -287,6 +287,12 @@ pub struct App {
     /// What the message about a kept draft opens.
     pub(crate) continue_draft: Option<crate::config::invocation::Invocation>,
     pub(crate) repository_notice: Option<String>,
+    /// The first review is on its way.
+    pub(crate) first_read: bool,
+    /// The list that is shown until the first review is there.
+    pub(crate) found: Option<repository::Found>,
+    /// Where a scan sends this list.
+    pub(crate) found_sender: Option<tokio::sync::mpsc::UnboundedSender<repository::Found>>,
     /// The last read of the workspace failed and the notice says why.
     pub(crate) repository_failed: bool,
     pub(crate) navigation: worktree_navigation::History,
@@ -389,6 +395,9 @@ impl App {
             continue_draft: None,
             repository_notice: None,
             repository_failed: false,
+            first_read: false,
+            found: None,
+            found_sender: None,
             navigation: worktree_navigation::History::default(),
             sessions: workspace_sessions::State::default(),
             dashboard: dashboard::Dashboard::default(),
@@ -481,6 +490,11 @@ impl App {
         }
         let mut scan = RepositoryScan::new(&self.workspace, self.repository.as_ref(), request)?;
         scan.choose_backend(self.backend_choice.clone());
+        if self.repository.is_none()
+            && let Some(sender) = &self.found_sender
+        {
+            scan.report(sender.clone());
+        }
         if let Some(retained) = self.sessions.retained() {
             scan.restore(retained);
         } else if self
@@ -512,6 +526,7 @@ impl App {
         }
         self.invalidate_rendered_context();
         self.repository_failed = false;
+        self.first_read = self.repository.is_none();
         self.repository_notice = Some(if self.repository.is_some() {
             "Refreshing workspace…".into()
         } else {
@@ -521,11 +536,17 @@ impl App {
     }
 
     pub(crate) fn scanned(&mut self, result: io::Result<Option<RepositoryView>>) {
+        let outdated = matches!(&result, Ok(Some(view))
+            if view.review.generation != self.repository_version);
+        if !outdated {
+            self.first_read = false;
+            self.found = None;
+        }
         self.handoff_outdated();
         self.invalidate_rendered_context();
         match result {
             Ok(Some(mut view)) => {
-                if view.review.generation != self.repository_version {
+                if outdated {
                     return;
                 }
                 let resumed = self.install_workspace_session(&view.comparison.workspace);

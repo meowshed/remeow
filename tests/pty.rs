@@ -213,6 +213,10 @@ impl Pty {
 
     #[track_caller]
     fn expect_workspace_ready(&mut self, text: &str) -> io::Result<()> {
+        self.expect_screen_for(text, true, WORKSPACE_READY_WAIT)?;
+        // The list of changed files comes before the review and has their names.
+        self.expect_screen_for("Reading ", false, WORKSPACE_READY_WAIT)?;
+        self.expect_screen_for("Checking…", false, WORKSPACE_READY_WAIT)?;
         self.expect_screen_for(text, true, WORKSPACE_READY_WAIT)
     }
 
@@ -688,7 +692,7 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
     let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
     command.current_dir(&root);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_workspace_ready(&head[..12])?;
     terminal.expect(b"review sample line", 0)?;
     let after = terminal.output.len();
     terminal.send(b"z")?;
@@ -1069,8 +1073,8 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state_home);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    let revision = &base.revision.as_ref().unwrap().id.as_bytes()[..12];
-    terminal.expect(revision, 0)?;
+    let revision = &base.revision.as_ref().unwrap().id[..12];
+    terminal.expect_workspace_ready(revision)?;
     terminal.send(b" /WORKFLOW_FIXTURE")?;
     terminal.expect(b"Current", 0)?;
     terminal.send(b"\tp")?;
@@ -1146,7 +1150,7 @@ fn send_preview_queues_current_source_and_keeps_context_after_restart() -> io::R
     restarted.expect_visible("Whole files")?;
     restarted.expect_visible("WORKFLOW_FIXTURE")?;
     restarted.send(b" x")?;
-    restarted.expect_visible(std::str::from_utf8(revision).map_err(io::Error::other)?)?;
+    restarted.expect_visible(revision)?;
     restarted.send(b":sent_reviews\r")?;
     restarted.expect_visible("Being read")?;
     restarted.send(b"\x03\x03")?;
@@ -1375,7 +1379,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
         .current_dir(&root)
         .env("XDG_STATE_HOME", &state_home);
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_workspace_ready(&head[..12])?;
     terminal.send(b":checkpoint \"Design draft\"\r")?;
     let deadline = Instant::now() + WAIT;
     while store
@@ -1414,7 +1418,7 @@ fn review_tab_uses_a_named_checkpoint_after_an_agent_commit() -> io::Result<()> 
     fixture_git(&root, &["commit", "-m", "agent update"])?;
     let committed = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let mut restarted = Pty::spawn(&mut command, false)?;
-    restarted.expect(&committed.as_bytes()[..12], 0)?;
+    restarted.expect_workspace_ready(&committed[..12])?;
     restarted.send(b":compare\r")?;
     restarted.expect(b"NEW_AGENT_REVISION", 0)?;
     restarted.send(b"]c:reject\r")?;
@@ -1479,7 +1483,7 @@ fn foreground_editor_records_observed_changes_with_a_concurrent_writer() -> io::
         .arg(&config);
 
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    terminal.expect_workspace_ready(&head[..12])?;
     terminal.send(b":open design.md\r")?;
     terminal.expect_visible("EDITOR_WINDOW_START")?;
     terminal.send(b":open_editor\r")?;
@@ -1663,7 +1667,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
         .env("REMEOW_TEST_EDITOR_ARGS", &editor_args);
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.resize(68, 25)?;
-    terminal.expect(b"changed", 0)?;
+    terminal.expect_workspace_ready("changed")?;
     terminal.send(b" x fnotes\r")?;
     terminal.expect_visible("PIN_SOURCE_FIRST")?;
 
@@ -1708,7 +1712,7 @@ fn explore_restores_navigation_and_persists_pins_across_terminal_runs() -> io::R
     );
 
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"changed", 0)?;
+    terminal.expect_workspace_ready("changed")?;
     terminal.send(b":pinned\r")?;
     terminal.expect(b"draft.txt:1-2", 0)?;
     terminal.send(b"\r")?;
@@ -3425,10 +3429,10 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     fs::write(&spec, format!("{changed}UNRELATED_NOTE\n"))?;
     fixture_git(&root, &["add", "--all"])?;
     fixture_git(&root, &["commit", "-m", "agent changes"])?;
-    let head = fixture_git(&root, &["rev-parse", "HEAD"])?;
     let index = fs::read(root.join(".git/index"))?;
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(&head.as_bytes()[..12], 0)?;
+    // The file that was open before returns by itself.
+    terminal.expect_workspace_ready("INCORRECT_REQUIREMENT")?;
     terminal.send(b":protections\r")?;
     terminal.expect_visible("› Changed       ")?;
     let before = terminal.output.len();
@@ -4115,7 +4119,7 @@ fn configured_language_server_launches_from_preview_and_feeds_the_source_pickers
         .arg(&config)
         .arg("--trust-workspace-config");
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"changed", 0)?;
+    terminal.expect_workspace_ready("changed")?;
     terminal.send(b":open source.c\r")?;
     terminal.expect(b"second", 0)?;
     terminal.send(b":lsp_start\r")?;
@@ -6009,7 +6013,8 @@ fn multiline_directive_keeps_restarts_and_imports_external_editor_text() -> io::
     terminal.restored()?;
 
     let mut restarted = Pty::spawn(&mut command, false)?;
-    restarted.expect_workspace_ready("No changed files")?;
+    // The file that was open before returns by itself, sooner or later.
+    restarted.expect_workspace_ready("COMPOSER_SOURCE")?;
     restarted.send(b":open source.md\r")?;
     restarted.expect_visible("COMPOSER_SOURCE")?;
     restarted.send(b"c")?;
