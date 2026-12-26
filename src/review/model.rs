@@ -5,8 +5,8 @@ use std::{
     collections::HashMap,
     io,
     ops::Range,
-    path::PathBuf,
-    sync::Arc,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -24,6 +24,8 @@ use crate::{
 const CONTEXT: u32 = 3;
 const MAX_INPUT_LINES: usize = 70_000;
 const REVIEW_LINE_BUDGET: usize = 300_000;
+/// The time for the syntax of all files. Usually a small part of it is enough.
+const SYNTAX_LIMIT: Duration = Duration::from_millis(1500);
 
 type Digest = blake3::Hash;
 
@@ -51,6 +53,8 @@ pub(crate) struct File {
     base: Option<Text>,
     current: Option<Text>,
     budget_limited: bool,
+    /// There was no time for the syntax. The next refresh tries again.
+    syntax_missed: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -252,7 +256,7 @@ impl Review {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let mut remaining = REVIEW_LINE_BUDGET;
-        let mut syntax_remaining = crate::syntax::MAX_BYTES * 4;
+        let mut syntax_remaining = crate::syntax::MAX_BYTES * 16;
         let mut changes: Vec<_> = comparison.changes.iter().collect();
         let (old_changes, old_files) =
             previous.map_or_else(Default::default, |(comparison, review)| {
@@ -278,7 +282,6 @@ impl Review {
             }),
             cancel,
         );
-        let syntax_deadline = Instant::now() + Duration::from_millis(220);
         let mut files = Vec::with_capacity(changes.len());
         for change in changes {
             if cancel.is_cancelled() {
@@ -288,27 +291,23 @@ impl Review {
                 .get(&change.path)
                 .filter(|file| {
                     !file.budget_limited
+                        && !file.syntax_missed
                         && file.input_lines() <= remaining
                         && file.syntax_bytes() <= syntax_remaining
                 })
                 .filter(|_| old_changes.get(&change.path) == Some(&change));
-            let file = reusable.map_or_else(
-                || {
-                    let mut file = File::build(change, remaining);
-                    if Instant::now() < syntax_deadline {
-                        file.parse_syntax(&mut syntax_remaining, cancel);
-                    }
-                    file.risk = super::risk::FileRisk::analyse(&file, cancel);
-                    Arc::new(file)
-                },
-                |file| Arc::clone(file),
-            );
-            if reusable.is_some() {
+            let file = if let Some(file) = reusable {
                 syntax_remaining -= file.syntax_bytes();
-            }
-            remaining -= file.input_lines();
+                Planned::Kept(Arc::clone(file))
+            } else {
+                let file = File::build(change, remaining);
+                let sides = file.plan_syntax(&mut syntax_remaining);
+                Planned::New(Box::new(file), sides)
+            };
+            remaining -= file.file().input_lines();
             files.push(file);
         }
+        let files = analyse_files(files, cancel);
         let revision = comparison
             .base
             .revision
@@ -340,6 +339,64 @@ impl Review {
     }
 }
 
+/// A file of the next review, before its syntax and risks are known.
+enum Planned {
+    Kept(Arc<File>),
+    New(Box<File>, [bool; 2]),
+}
+
+impl Planned {
+    fn file(&self) -> &File {
+        match self {
+            Self::Kept(file) => file,
+            Self::New(file, _) => file,
+        }
+    }
+}
+
+/// Analyse the new files on some of the processors. What does not fit into the
+/// time stays plain text until the next refresh.
+fn analyse_files(mut files: Vec<Planned>, cancel: &CancellationToken) -> Vec<Arc<File>> {
+    let deadline = Instant::now() + SYNTAX_LIMIT;
+    let mut waiting: Vec<_> = files
+        .iter_mut()
+        .filter_map(|file| match file {
+            Planned::New(file, sides) => Some((file, *sides)),
+            Planned::Kept(_) => None,
+        })
+        .collect();
+    let threads = std::thread::available_parallelism()
+        .map_or(1, |count| count.get() / 2)
+        .clamp(1, 8)
+        .min(waiting.len());
+    if threads <= 1 {
+        for (file, sides) in waiting {
+            file.analyse(sides, deadline, cancel);
+        }
+    } else {
+        // Large files first, so that no thread ends with one alone.
+        waiting.sort_by_key(|(file, _)| file.input_lines());
+        let queue = Mutex::new(waiting);
+        let next = || queue.lock().ok()?.pop();
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    while let Some((file, sides)) = next() {
+                        file.analyse(sides, deadline, cancel);
+                    }
+                });
+            }
+        });
+    }
+    files
+        .into_iter()
+        .map(|file| match file {
+            Planned::Kept(file) => file,
+            Planned::New(file, _) => Arc::new(*file),
+        })
+        .collect()
+}
+
 impl File {
     pub(super) fn side_absent(&self, side: Side) -> bool {
         matches!(
@@ -361,24 +418,49 @@ impl File {
             .sum()
     }
 
-    fn parse_syntax(&mut self, remaining: &mut usize, cancel: &CancellationToken) {
-        for (text, path) in [
-            (
-                &mut self.base,
-                self.renamed_from.as_deref().unwrap_or(&self.path),
-            ),
-            (&mut self.current, self.path.as_path()),
-        ] {
-            if let Some(text) = text
-                && text.bytes.len() <= *remaining
-                && text.bytes.len() <= crate::syntax::MAX_BYTES
-                && Syntax::supports(path)
-                && let Ok(source) = std::str::from_utf8(&text.bytes)
-            {
-                *remaining -= text.bytes.len();
-                text.syntax = Syntax::analyse(path, source, cancel);
+    /// Which sides fit into the rest of the byte budget of the review.
+    fn plan_syntax(&self, remaining: &mut usize) -> [bool; 2] {
+        [Side::Base, Side::Current].map(|side| {
+            let Some(text) = self.source(side) else {
+                return false;
+            };
+            let bytes = text.bytes.len();
+            let fits = bytes <= *remaining
+                && bytes <= crate::syntax::MAX_BYTES
+                && Syntax::supports(self.side_path(side));
+            if fits {
+                *remaining -= bytes;
+            }
+            fits
+        })
+    }
+
+    fn side_path(&self, side: Side) -> &Path {
+        match side {
+            Side::Base => self.renamed_from.as_deref().unwrap_or(&self.path),
+            Side::Current => &self.path,
+        }
+    }
+
+    fn analyse(&mut self, sides: [bool; 2], deadline: Instant, cancel: &CancellationToken) {
+        for (side, wanted) in [Side::Base, Side::Current].into_iter().zip(sides) {
+            let syntax = self
+                .source(side)
+                .filter(|_| wanted)
+                .and_then(|text| std::str::from_utf8(&text.bytes).ok())
+                .and_then(|source| {
+                    Syntax::analyse_until(self.side_path(side), source, deadline, cancel)
+                });
+            self.syntax_missed |= wanted && syntax.is_none() && Instant::now() >= deadline;
+            let text = match side {
+                Side::Base => &mut self.base,
+                Side::Current => &mut self.current,
+            };
+            if let Some(text) = text {
+                text.syntax = syntax;
             }
         }
+        self.risk = super::risk::FileRisk::analyse(self, cancel);
     }
 
     pub(super) fn build(change: &Change, remaining: usize) -> Self {
@@ -398,6 +480,7 @@ impl File {
             base: None,
             current: None,
             budget_limited: false,
+            syntax_missed: false,
         };
         match (
             text_bytes(change.base.as_ref()),
@@ -717,4 +800,38 @@ fn summary_identity(change: &Change) -> Digest {
         hash.update(&[0]);
     }
     hash.finalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_without_time_for_its_syntax_is_analysed_again() {
+        let version = |text: &str| FileVersion {
+            mode: Some(FileMode::Regular),
+            content: Content::Text(Arc::from(text.as_bytes())),
+        };
+        let change = Change {
+            path: "a.rs".into(),
+            renamed_from: None,
+            kind: ChangeKind::Modified,
+            base: Some(version("fn late() {}\n")),
+            index: None,
+            working: Some(version("fn later() {}\n")),
+            provenance: Provenance::default(),
+        };
+        let cancel = CancellationToken::new();
+        let mut file = File::build(&change, 100);
+        let mut budget = crate::syntax::MAX_BYTES;
+        let sides = file.plan_syntax(&mut budget);
+        assert_eq!(sides, [true, true]);
+        file.analyse(sides, Instant::now(), &cancel);
+        assert!(file.syntax_missed && file.syntax(Side::Current).is_none());
+        let files = analyse_files(
+            vec![Planned::New(Box::new(File::build(&change, 100)), sides)],
+            &cancel,
+        );
+        assert!(!files[0].syntax_missed && files[0].syntax(Side::Current).is_some());
+    }
 }
