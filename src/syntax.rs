@@ -20,12 +20,31 @@ use tree_sitter::{
 pub(crate) const MAX_BYTES: usize = 192 * 1024;
 const MAX_CAPTURE_COUNT: usize = 24_000;
 const CACHE_SIZE: usize = 16;
-const ANALYSIS_LIMIT: Duration = Duration::from_millis(80);
+/// A busy computer needs many times the usual few milliseconds. Analysis runs
+/// outside the interface and can be cancelled, so it does not have to be short.
+const ANALYSIS_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Grammar {
     Rust,
     Markdown,
+    Bash,
+    C,
+    Cpp,
+    Css,
+    Fish,
+    Go,
+    Html,
+    Java,
+    JavaScript,
+    Json,
+    Kotlin,
+    Lua,
+    Python,
+    Toml,
+    TypeScript,
+    Tsx,
+    Yaml,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -86,47 +105,182 @@ thread_local! {
 }
 
 impl Grammar {
+    const ALL: [Self; 19] = [
+        Self::Rust,
+        Self::Markdown,
+        Self::Bash,
+        Self::C,
+        Self::Cpp,
+        Self::Css,
+        Self::Fish,
+        Self::Go,
+        Self::Html,
+        Self::Java,
+        Self::JavaScript,
+        Self::Json,
+        Self::Kotlin,
+        Self::Lua,
+        Self::Python,
+        Self::Toml,
+        Self::TypeScript,
+        Self::Tsx,
+        Self::Yaml,
+    ];
+
     fn for_path(path: &Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
+        match name {
+            ".bashrc" | ".bash_profile" | ".profile" | ".zshrc" | ".zshenv" | "PKGBUILD" => {
+                return Some(Self::Bash);
+            }
+            "Cargo.lock" | "uv.lock" | "poetry.lock" => return Some(Self::Toml),
+            "BUILD" | "WORKSPACE" => return Some(Self::Python),
+            _ => {}
+        }
         let path = if path.extension()?.eq_ignore_ascii_case("in") {
             Path::new(path.file_stem()?)
         } else {
             path
         };
-        let extension = path.extension()?.to_str()?;
-        if extension.eq_ignore_ascii_case("rs") {
-            Some(Self::Rust)
-        } else if extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown")
-        {
-            Some(Self::Markdown)
-        } else {
-            None
-        }
+        Some(
+            match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+                "rs" => Self::Rust,
+                "md" | "markdown" => Self::Markdown,
+                "sh" | "bash" | "zsh" | "ksh" => Self::Bash,
+                "c" => Self::C,
+                // A header can belong to either language. C++ reads both.
+                "h" | "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx" => Self::Cpp,
+                "css" => Self::Css,
+                "fish" => Self::Fish,
+                "go" => Self::Go,
+                "html" | "htm" => Self::Html,
+                "java" => Self::Java,
+                "js" | "jsx" | "mjs" | "cjs" => Self::JavaScript,
+                "json" | "jsonc" | "json5" | "webmanifest" => Self::Json,
+                "kt" | "kts" => Self::Kotlin,
+                "lua" => Self::Lua,
+                // Starlark has the syntax of Python.
+                "py" | "pyi" | "star" | "bzl" | "bazel" => Self::Python,
+                "toml" => Self::Toml,
+                "ts" | "mts" | "cts" => Self::TypeScript,
+                "tsx" => Self::Tsx,
+                "yml" | "yaml" => Self::Yaml,
+                _ => return None,
+            },
+        )
+    }
+
+    fn source(self) -> (Language, String) {
+        use tree_sitter_javascript as js;
+        let (language, queries): (Language, &[&str]) = match self {
+            Self::Rust => (
+                tree_sitter_rust::LANGUAGE.into(),
+                &[tree_sitter_rust::HIGHLIGHTS_QUERY],
+            ),
+            Self::Markdown => (
+                tree_sitter_md::LANGUAGE.into(),
+                &[tree_sitter_md::HIGHLIGHT_QUERY_BLOCK],
+            ),
+            Self::Bash => (
+                tree_sitter_bash::LANGUAGE.into(),
+                &[tree_sitter_bash::HIGHLIGHT_QUERY],
+            ),
+            Self::C => (
+                tree_sitter_c::LANGUAGE.into(),
+                &[tree_sitter_c::HIGHLIGHT_QUERY],
+            ),
+            Self::Cpp => (
+                tree_sitter_cpp::LANGUAGE.into(),
+                &[
+                    tree_sitter_c::HIGHLIGHT_QUERY,
+                    tree_sitter_cpp::HIGHLIGHT_QUERY,
+                ],
+            ),
+            Self::Css => (
+                tree_sitter_css::LANGUAGE.into(),
+                &[tree_sitter_css::HIGHLIGHTS_QUERY],
+            ),
+            Self::Fish => (
+                tree_sitter_fish::language(),
+                &[tree_sitter_fish::HIGHLIGHTS_QUERY],
+            ),
+            Self::Go => (
+                tree_sitter_go::LANGUAGE.into(),
+                &[tree_sitter_go::HIGHLIGHTS_QUERY],
+            ),
+            Self::Html => (
+                tree_sitter_html::LANGUAGE.into(),
+                &[tree_sitter_html::HIGHLIGHTS_QUERY],
+            ),
+            Self::Java => (
+                tree_sitter_java::LANGUAGE.into(),
+                &[tree_sitter_java::HIGHLIGHTS_QUERY],
+            ),
+            Self::JavaScript => (
+                js::LANGUAGE.into(),
+                &[js::HIGHLIGHT_QUERY, js::JSX_HIGHLIGHT_QUERY],
+            ),
+            Self::Json => (
+                tree_sitter_json::LANGUAGE.into(),
+                &[tree_sitter_json::HIGHLIGHTS_QUERY],
+            ),
+            Self::Kotlin => (
+                tree_sitter_kotlin_ng::LANGUAGE.into(),
+                &[include_str!("syntax_queries/kotlin.scm")],
+            ),
+            Self::Lua => (
+                tree_sitter_lua::LANGUAGE.into(),
+                &[tree_sitter_lua::HIGHLIGHTS_QUERY],
+            ),
+            Self::Python => (
+                tree_sitter_python::LANGUAGE.into(),
+                &[tree_sitter_python::HIGHLIGHTS_QUERY],
+            ),
+            Self::Toml => (
+                tree_sitter_toml_ng::LANGUAGE.into(),
+                // The last pattern makes a key of a pair no type, unlike a table name.
+                &[
+                    tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
+                    "(pair [(bare_key) @property (dotted_key (bare_key) @property)])",
+                ],
+            ),
+            // These queries only add to the ones for JavaScript.
+            Self::TypeScript => (
+                tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+                &[
+                    js::HIGHLIGHT_QUERY,
+                    tree_sitter_typescript::HIGHLIGHTS_QUERY,
+                ],
+            ),
+            Self::Tsx => (
+                tree_sitter_typescript::LANGUAGE_TSX.into(),
+                &[
+                    js::HIGHLIGHT_QUERY,
+                    js::JSX_HIGHLIGHT_QUERY,
+                    tree_sitter_typescript::HIGHLIGHTS_QUERY,
+                ],
+            ),
+            Self::Yaml => (
+                tree_sitter_yaml::LANGUAGE.into(),
+                &[tree_sitter_yaml::HIGHLIGHTS_QUERY],
+            ),
+        };
+        (language, queries.join("\n"))
     }
 
     fn queries(self) -> Option<&'static Queries> {
-        static RUST: OnceLock<Option<Queries>> = OnceLock::new();
-        static MARKDOWN: OnceLock<Option<Queries>> = OnceLock::new();
-        let (slot, language, query) = match self {
-            Self::Rust => (
-                &RUST,
-                tree_sitter_rust::LANGUAGE,
-                tree_sitter_rust::HIGHLIGHTS_QUERY,
-            ),
-            Self::Markdown => (
-                &MARKDOWN,
-                tree_sitter_md::LANGUAGE,
-                tree_sitter_md::HIGHLIGHT_QUERY_BLOCK,
-            ),
-        };
-        slot.get_or_init(|| {
-            let language = Language::new(language);
-            let highlights = Query::new(&language, query).ok()?;
-            Some(Queries {
-                language,
-                highlights,
+        static QUERIES: [OnceLock<Option<Queries>>; Grammar::ALL.len()] =
+            [const { OnceLock::new() }; Grammar::ALL.len()];
+        QUERIES[self as usize]
+            .get_or_init(|| {
+                let (language, query) = self.source();
+                let highlights = Query::new(&language, &query).ok()?;
+                Some(Queries {
+                    language,
+                    highlights,
+                })
             })
-        })
-        .as_ref()
+            .as_ref()
     }
 }
 
@@ -135,7 +289,7 @@ impl Syntax {
         paths: impl Iterator<Item = &'a Path> + Clone,
         cancel: &CancellationToken,
     ) {
-        for grammar in [Grammar::Rust, Grammar::Markdown] {
+        for grammar in Grammar::ALL {
             if cancel.is_cancelled() {
                 return;
             }
@@ -155,6 +309,15 @@ impl Syntax {
     pub(crate) fn analyse(
         path: &Path,
         text: &str,
+        cancel: &CancellationToken,
+    ) -> Option<Arc<Self>> {
+        Self::analyse_until(path, text, Instant::now() + ANALYSIS_LIMIT, cancel)
+    }
+
+    pub(crate) fn analyse_until(
+        path: &Path,
+        text: &str,
+        deadline: Instant,
         cancel: &CancellationToken,
     ) -> Option<Arc<Self>> {
         if text.len() > MAX_BYTES || cancel.is_cancelled() {
@@ -179,7 +342,6 @@ impl Syntax {
             highlights,
         } = grammar.queries()?;
         let source = text.as_bytes();
-        let deadline = Instant::now() + ANALYSIS_LIMIT;
         let interrupted = || cancel.is_cancelled() || Instant::now() >= deadline;
         let tree = PARSER.with(|parser| {
             let mut parser = parser.borrow_mut();
@@ -244,7 +406,7 @@ impl Syntax {
             .flatten();
         let scopes = match grammar {
             Grammar::Rust => scopes(&tree, text, interrupted)?,
-            Grammar::Markdown => markdown
+            _ => markdown
                 .as_ref()
                 .map(|meta| {
                     meta.headings
@@ -342,14 +504,19 @@ pub(crate) fn trimmed(text: &str, bytes: Range<usize>) -> Option<Range<usize>> {
 }
 
 fn role(capture: &str) -> Option<Role> {
+    // JSON and YAML keys are strings by their grammar.
+    if capture == "string.special.key" {
+        return Some(Role::Property);
+    }
     match capture.split('.').next()? {
-        "keyword" | "attribute" => Some(Role::Keyword),
+        "keyword" | "attribute" | "conditional" | "repeat" | "preproc" | "tag" | "import"
+        | "media" | "charset" | "supports" | "keyframes" => Some(Role::Keyword),
         "string" | "character" | "escape" => Some(Role::String),
         "comment" => Some(Role::Comment),
-        "constant" | "number" | "boolean" => Some(Role::Constant),
+        "constant" | "number" | "boolean" | "label" => Some(Role::Constant),
         "type" | "constructor" => Some(Role::Type),
         "function" if capture.ends_with("macro") => Some(Role::Macro),
-        "function" => Some(Role::Function),
+        "function" | "method" => Some(Role::Function),
         "variable" if capture.ends_with("parameter") => Some(Role::Parameter),
         "variable" => Some(Role::Variable),
         "parameter" => Some(Role::Parameter),
@@ -371,12 +538,12 @@ fn flatten(highlights: Vec<Highlight>) -> Vec<Highlight> {
         edges.push((highlight.bytes.end, false, index));
     }
     edges.sort_unstable();
-    let mut active: BTreeSet<(usize, Reverse<usize>)> = BTreeSet::new();
+    let mut active: BTreeSet<(usize, u8, Reverse<usize>)> = BTreeSet::new();
     let mut result: Vec<Highlight> = Vec::new();
     let mut start = 0;
     for (end, open, index) in edges {
         if start < end
-            && let Some(&(_, Reverse(winner))) = active.first()
+            && let Some(&(_, _, Reverse(winner))) = active.first()
         {
             let role = highlights[winner].role;
             if let Some(previous) = result.last_mut()
@@ -391,7 +558,18 @@ fn flatten(highlights: Vec<Highlight>) -> Vec<Highlight> {
                 });
             }
         }
-        let priority = (highlights[index].bytes.len(), Reverse(index));
+        // Grammars disagree on whether the first or the last pattern wins. A
+        // name is a variable, and a key is a string, only when nothing else fits.
+        let entry = &highlights[index];
+        let priority = (
+            entry.bytes.len(),
+            match entry.role {
+                Role::Variable => 2,
+                Role::String => 1,
+                _ => 0,
+            },
+            Reverse(index),
+        );
         if open {
             active.insert(priority);
         } else {
@@ -527,6 +705,166 @@ mod tests {
         assert!(Syntax::analyse(Path::new("readme.txt"), text, &cancel).is_none());
         cancel.cancel();
         assert!(Syntax::analyse(Path::new("reopened.rs"), text, &cancel).is_none());
+    }
+
+    #[test]
+    fn every_grammar_highlights_its_language() {
+        let cancel = CancellationToken::new();
+        for grammar in Grammar::ALL {
+            let (language, query) = grammar.source();
+            if let Err(error) = Query::new(&language, &query) {
+                panic!("{grammar:?}: {error}");
+            }
+        }
+        use Role::{Comment, Constant, Function, Keyword, Property, String, Type};
+        let mut wrong = Vec::new();
+        for (path, text, expected) in [
+            (
+                "a.sh",
+                "# note\nif true; then echo \"hi\"; fi\n",
+                &[("# note", Comment), ("if", Keyword), ("\"hi\"", String)][..],
+            ),
+            (
+                "a.c",
+                "int main(void) { return 42; }\n",
+                &[
+                    ("int", Type),
+                    ("main", Function),
+                    ("return", Keyword),
+                    ("42", Constant),
+                ],
+            ),
+            (
+                "a.h",
+                "class Cat { public: void meow(); }; // note\n",
+                &[("class", Keyword), ("Cat", Type), ("// note", Comment)],
+            ),
+            (
+                "a.css",
+                "/* note */ .cat { color: red; }\n",
+                &[("/* note */", Comment), ("color", Property)],
+            ),
+            (
+                "a.fish",
+                "function meow\n  echo 'hi' # note\nend\n",
+                &[("function", Keyword), ("meow", Function), ("'hi'", String)],
+            ),
+            (
+                "a.go",
+                "func run() string { return \"hi\" }\n",
+                &[
+                    ("func", Keyword),
+                    ("run", Function),
+                    ("string", Type),
+                    ("\"hi\"", String),
+                ],
+            ),
+            (
+                "a.html",
+                "<!-- note --><p class=\"cat\">hi</p>\n",
+                &[("<!-- note -->", Comment), ("p", Keyword), ("cat", String)],
+            ),
+            (
+                "a.java",
+                "class Cat { int age() { return 3; } }\n",
+                &[
+                    ("class", Keyword),
+                    ("Cat", Type),
+                    ("age", Function),
+                    ("3", Constant),
+                ],
+            ),
+            (
+                "a.jsx",
+                "function run() { return <Cat name=\"a\" />; } // note\n",
+                &[
+                    ("function", Keyword),
+                    ("run", Function),
+                    ("// note", Comment),
+                ],
+            ),
+            (
+                "a.json",
+                "{\"name\": \"cat\", \"age\": 3}\n",
+                &[("\"name\"", Property), ("\"cat\"", String), ("3", Constant)],
+            ),
+            (
+                "a.kt",
+                "data class Cat(val name: String) {\n  fun meow() = println(\"hi\") // note\n}\n",
+                &[
+                    ("data", Keyword),
+                    ("Cat", Type),
+                    ("name", Property),
+                    ("String", Type),
+                    ("meow", Function),
+                    ("println", Function),
+                    ("\"hi\"", String),
+                    ("// note", Comment),
+                ],
+            ),
+            (
+                "a.lua",
+                "local function run() return 'hi' end -- note\n",
+                &[
+                    ("local", Keyword),
+                    ("run", Function),
+                    ("'hi'", String),
+                    ("-- note", Comment),
+                ],
+            ),
+            (
+                "rules.star",
+                "def run():\n    return \"hi\" # note\n",
+                &[
+                    ("def", Keyword),
+                    ("run", Function),
+                    ("\"hi\"", String),
+                    ("# note", Comment),
+                ],
+            ),
+            (
+                "Cargo.lock",
+                "# note\nname = \"cat\"\nage = 3\n",
+                &[
+                    ("# note", Comment),
+                    ("name", Property),
+                    ("\"cat\"", String),
+                    ("3", Constant),
+                ],
+            ),
+            (
+                "a.ts",
+                "interface Cat { age: number }\nfunction run(): Cat { return x; }\n",
+                &[
+                    ("interface", Keyword),
+                    ("Cat", Type),
+                    ("run", Function),
+                    ("return", Keyword),
+                ],
+            ),
+            (
+                "a.tsx",
+                "const run = (): Cat => <p>hi</p>; // note\n",
+                &[("const", Keyword), ("Cat", Type), ("// note", Comment)],
+            ),
+            (
+                "a.yml",
+                "# note\nname: cat\nage: 3\n",
+                &[("# note", Comment), ("name", Property), ("3", Constant)],
+            ),
+        ] {
+            let syntax = Syntax::analyse(Path::new(path), text, &cancel).unwrap();
+            assert!(syntax.parsed_without_errors(), "{path}");
+            for (word, role) in expected {
+                let start = text.find(word).unwrap();
+                let found = syntax.highlights(start..start + word.len()).first();
+                let found = found.map(|highlight| highlight.role);
+                if found != Some(*role) {
+                    wrong.push(format!("{path}: {word} is {found:?}, not {role:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

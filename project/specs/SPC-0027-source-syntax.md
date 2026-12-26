@@ -10,12 +10,26 @@ states: [REQ-0015]
 
 ## Scope
 
-Explore, Context and Review highlight Rust source and Markdown block
-structure. Review uses the source revision on each side of the diff.
-The header shows the enclosing definition or section when one is known.
-Rust `.rs` and Markdown `.md` and `.markdown` also accept the template
-suffix `.in`. [Rust grammar](https://docs.rs/tree-sitter-rust/)
-[Markdown grammar](https://docs.rs/tree-sitter-md/)
+Explore, Context and Review highlight source with Tree-sitter grammars. Review
+uses the source revision on each side of the diff. The grammar follows from the
+file name:
+
+| Language               | Files                                                                  |
+| ---------------------- | ---------------------------------------------------------------------- |
+| Rust, Markdown         | `.rs`, `.md`, `.markdown`                                              |
+| Shell, fish            | `.sh`, `.bash`, `.zsh`, `.ksh`, shell profiles, `.fish`                |
+| C, C++                 | `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`               |
+| Go, Java, Kotlin       | `.go`, `.java`, `.kt`, `.kts`                                          |
+| JavaScript, TypeScript | `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.tsx`           |
+| Python, Starlark       | `.py`, `.pyi`, `.star`, `.bzl`, `.bazel`, `BUILD`, `WORKSPACE`         |
+| Lua                    | `.lua`                                                                 |
+| HTML, CSS              | `.html`, `.htm`, `.css`                                                |
+| JSON, TOML, YAML       | `.json`, `.jsonc`, `.json5`, `.toml`, TOML lock files, `.yml`, `.yaml` |
+
+Every extension also accepts the template suffix `.in`. The enclosing definition
+or section in the header, folds and text objects need Rust or Markdown. The
+queries come from the grammar crates. Kotlin has its own query in
+`src/syntax_queries`, because its crate has none.
 
 The [Markdown review workflow](SPC-0031-markdown-review.md) adds an
 outline and a source-line-preserving display for specifications.
@@ -25,7 +39,9 @@ outline and a source-line-preserving display for specifications.
 Workers parse small source documents with Tree-sitter. They cache
 queries and reuse a bounded number of parse results by grammar and
 content identity. Refresh reparses changed source within size and time
-budgets. The renderer uses byte ranges on raw source and escapes control
+budgets. A review analyses its files on up to eight threads and for at most 1.5
+seconds. A file that did not fit into the time is shown as plain text, and the
+next refresh tries it again. The renderer uses byte ranges on raw source and escapes control
 characters for the terminal. It keeps both sides available in Review.
 
 ## Behaviour

@@ -1268,6 +1268,32 @@ mod tests {
     }
 
     #[test]
+    fn a_large_review_has_syntax_in_every_file() {
+        let body = |name: &str| format!("fn {name}() {{ let value = \"text\"; }}\n").repeat(60);
+        let files = 40;
+        let mut app = App::new("/demo", 100, 14);
+        load(
+            &mut app,
+            (0..files)
+                .map(|index| {
+                    change(
+                        &format!("f{index:02}.rs"),
+                        &body(&format!("old_{index}")),
+                        &body(&format!("new_{index}")),
+                    )
+                })
+                .collect(),
+        );
+        let review = &app.repository.as_ref().unwrap().review;
+        assert_eq!(review.files.len(), files);
+        for (index, file) in review.files.iter().enumerate() {
+            // The order of the files does not depend on the threads.
+            assert_eq!(file.path, PathBuf::from(format!("f{index:02}.rs")));
+            assert!(file.syntax(Side::Base).is_some() && file.syntax(Side::Current).is_some());
+        }
+    }
+
+    #[test]
     fn changed_rows_have_a_background_and_keep_their_syntax_colors() {
         use crate::config::{ThemePreset, ThemeRole};
         let mut app = App::new("/demo", 100, 14);
