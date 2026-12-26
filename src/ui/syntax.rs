@@ -96,6 +96,8 @@ pub(super) struct SourceViewport<'a> {
     pub key: crate::app::caret::LineKey,
     pub identity: Option<blake3::Hash>,
     pub intraline: &'a [std::ops::Range<usize>],
+    /// The look of the changed words.
+    pub changed: Style,
 }
 
 /// Render a horizontally scrolled source line. The selected source cell
@@ -116,6 +118,7 @@ pub(super) fn caret_spans(
         key,
         identity,
         intraline,
+        changed,
     } = viewport;
     use crate::app::caret::{cell_column, cell_width, line_text};
     use unicode_segmentation::UnicodeSegmentation;
@@ -294,7 +297,7 @@ pub(super) fn caret_spans(
             .iter()
             .any(|range| range.start < byte + cluster.len() && byte < range.end)
         {
-            cell_style = cell_style.add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
+            cell_style = cell_style.patch(changed);
         }
         if paint.backdrop {
             if app.settings.theme.preset == crate::config::ThemePreset::Adaptive
@@ -618,6 +621,7 @@ mod tests {
                     SourceViewport {
                         identity: None,
                         intraline: &[],
+                        changed: Style::new(),
                         width,
                         left,
                         start_byte,

@@ -11,7 +11,10 @@ use ratatui::style::{Color, Modifier, Style};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::schema::{BorderStyle, ColorDepth, ColorMode, ThemePreset};
+use super::{
+    Background,
+    schema::{BorderStyle, ColorDepth, ColorMode, ThemePreset},
+};
 
 /// Text on a mixed background keeps at least this contrast.
 pub(crate) const TEXT_CONTRAST: f64 = 4.5;
@@ -650,6 +653,8 @@ pub struct Theme {
     pub pair: Option<ThemePair>,
     /// Leave the background to the terminal.
     pub transparent: bool,
+    /// What the terminal said about its background, for its own colors.
+    terminal: Background,
     pub preset: ThemePreset,
     pub nerd_fonts: bool,
     pub border_style: BorderStyle,
@@ -666,6 +671,7 @@ impl Default for Theme {
             scheme: None,
             pair: None,
             transparent: false,
+            terminal: Background::NotAsked,
             preset: ThemePreset::Adaptive,
             nerd_fonts: false,
             border_style: BorderStyle::default(),
@@ -719,6 +725,41 @@ impl Theme {
             .into()
     }
 
+    pub(super) fn set_terminal(&mut self, background: Background) {
+        self.terminal = background;
+        // The same choices were resolved before without an error.
+        let _ = self.resolve();
+    }
+
+    /// Terminal colors have no known value to mix. A quiet tint fits every dark
+    /// or light background, so changed lines keep the colors of their syntax.
+    fn tint_changes(&mut self) {
+        if self.preset != ThemePreset::Adaptive {
+            return;
+        }
+        let tints = match self.terminal {
+            Background::Dark => [0x12301F, 0x3D1B20, 0x1E5634, 0x6A2932],
+            Background::Light => [0xDDF4E4, 0xFBE2E4, 0xB0E5C0, 0xF4BCC2],
+            Background::NotAsked | Background::Unknown => return,
+        };
+        let roles = [
+            ThemeRole::DiffAddedLine,
+            ThemeRole::DiffRemovedLine,
+            ThemeRole::DiffAddedWord,
+            ThemeRole::DiffRemovedWord,
+        ];
+        for (role, tint) in roles.into_iter().zip(tints) {
+            let look = &mut self.looks[role as usize];
+            if !self.choices.contains_key(&role)
+                && look
+                    .background
+                    .is_none_or(|color| color.color == Color::Reset)
+            {
+                look.background = Some(ThemeColor::new(Color::from_u32(tint), None));
+            }
+        }
+    }
+
     /// Follow links and calculate mixes from the merged choices.
     pub(super) fn resolve(&mut self) -> Result<()> {
         let mut resolver = Resolver {
@@ -747,6 +788,7 @@ impl Theme {
                 }
             }
         }
+        self.tint_changes();
         Ok(())
     }
 
@@ -870,6 +912,33 @@ mod tests {
                 .add_modifier
                 .contains(Modifier::UNDERLINED)
         );
+    }
+
+    #[test]
+    fn terminal_colors_get_change_tints_for_a_known_background() {
+        let mut theme = Theme::default();
+        let line = |theme: &Theme| theme.color(ThemeRole::DiffAddedLine).color;
+        assert_eq!(line(&theme), Color::Reset);
+        for (background, text) in [
+            (Background::Dark, Color::Rgb(220, 220, 220)),
+            (Background::Light, Color::Rgb(30, 30, 30)),
+        ] {
+            theme.set_terminal(background);
+            for role in [
+                ThemeRole::DiffAddedLine,
+                ThemeRole::DiffRemovedLine,
+                ThemeRole::DiffAddedWord,
+                ThemeRole::DiffRemovedWord,
+            ] {
+                let color = theme.color(role);
+                assert!(contrast(text, color.color).unwrap() >= TEXT_CONTRAST);
+                assert_eq!(color.resolve(false), Color::Reset);
+            }
+        }
+        theme.apply_preset(ThemePreset::Dark);
+        assert_ne!(line(&theme), Color::from_u32(0xDDF4E4));
+        theme.apply_preset(ThemePreset::Adaptive);
+        assert_eq!(line(&theme), Color::from_u32(0xDDF4E4));
     }
 
     #[test]
