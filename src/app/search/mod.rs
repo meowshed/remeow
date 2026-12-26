@@ -145,6 +145,7 @@ impl PreviewRequest {
                 } else {
                     None
                 };
+                file.read_syntax(side, cancel);
                 Ok(Preview {
                     source: ContextSource::Review { file, side },
                     line,

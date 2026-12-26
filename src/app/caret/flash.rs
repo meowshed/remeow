@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use tokio_util::sync::CancellationToken;
 
 impl App {
     pub(super) fn begin_flash(&mut self, scope: Command) {
@@ -149,7 +150,7 @@ impl App {
                 .explore
                 .document
                 .as_ref()
-                .map(|doc| (doc.syntax.as_deref(), doc.line_start(line))),
+                .map(|doc| (doc.syntax.clone(), doc.line_start(line))),
             SourceRow::Context(line) => self
                 .auxiliary
                 .context
@@ -159,7 +160,7 @@ impl App {
                 let file = view.review.files.get(cursor.file)?;
                 let line = u32::try_from(origin.key.line).ok()?;
                 Some((
-                    file.syntax(origin.key.side),
+                    file.read_syntax(origin.key.side, &CancellationToken::new()),
                     file.source_offsets(origin.key.side, &(line..line + 1))?
                         .start,
                 ))

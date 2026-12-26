@@ -6,6 +6,8 @@ use std::{
     sync::Arc,
 };
 
+use tokio_util::sync::CancellationToken;
+
 use super::{
     App, HitMap, Modal, Pane, Update,
     auxiliary::ContextSource,
@@ -84,10 +86,10 @@ impl<'a> Source<'a> {
         }
     }
 
-    fn metadata(self) -> Option<&'a Metadata> {
+    fn metadata(self) -> Option<Arc<Metadata>> {
         match self {
-            Self::Document(doc, _) => doc.syntax.as_deref()?.markdown.as_ref(),
-            Self::Diff(file, side, _) => file.syntax(side)?.markdown.as_ref(),
+            Self::Document(doc, _) => doc.syntax.as_ref()?.markdown.clone(),
+            Self::Diff(file, side, _) => file.syntax(side)?.markdown.clone(),
         }
     }
 
@@ -363,8 +365,7 @@ impl App {
                 }
                 Fragment::Name(fragment) => source
                     .metadata()
-                    .and_then(|metadata| metadata.fragment(&fragment))
-                    .map(|heading| heading.line),
+                    .and_then(|metadata| Some(metadata.fragment(&fragment)?.line)),
             };
             let Some(line) = line else {
                 return self
@@ -410,8 +411,9 @@ impl App {
         let Some(source @ Source::Diff(file, side, _)) = self.markdown_source() else {
             return self.markdown_notice("Open a Markdown diff to accept section changes");
         };
-        let Some(heading) = source
-            .metadata()
+        let metadata = source.metadata();
+        let Some(heading) = metadata
+            .as_ref()
             .and_then(|metadata| metadata.at(source.byte()))
         else {
             return self.markdown_notice("Choose a changed heading or a line inside a section");
@@ -422,7 +424,7 @@ impl App {
         } else {
             Side::Base
         };
-        let unique = source.metadata().is_some_and(|metadata| {
+        let unique = metadata.as_ref().is_some_and(|metadata| {
             metadata
                 .headings
                 .iter()
@@ -430,8 +432,10 @@ impl App {
                 .count()
                 == 1
         });
-        let alternate = file
-            .syntax(other)
+        // Without the other side changes of this section would look foreign.
+        let opposite = file.read_syntax(other, &CancellationToken::new());
+        let alternate = opposite
+            .as_ref()
             .filter(|_| unique)
             .and_then(|syntax| syntax.markdown.as_ref())
             .and_then(|metadata| {

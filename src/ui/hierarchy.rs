@@ -362,7 +362,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
                             app,
                             text.trim_end_matches(['\r', '\n']),
                             offset,
-                            syntax,
+                            syntax.as_deref(),
                             style,
                             preview_area.width.saturating_sub(6),
                         ));

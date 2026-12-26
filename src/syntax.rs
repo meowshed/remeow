@@ -84,7 +84,7 @@ pub(crate) struct Syntax {
     tree: Tree,
     highlights: Vec<Highlight>,
     scopes: Vec<Scope>,
-    pub(crate) markdown: Option<crate::markdown::Metadata>,
+    pub(crate) markdown: Option<Arc<crate::markdown::Metadata>>,
 }
 
 struct Queries {
@@ -285,21 +285,23 @@ impl Grammar {
 }
 
 impl Syntax {
-    pub(crate) fn prepare<'a>(
-        paths: impl Iterator<Item = &'a Path> + Clone,
+    /// Only the tree, for work that needs no colors.
+    pub(crate) fn tree_until(
+        path: &Path,
+        text: &str,
+        deadline: Instant,
         cancel: &CancellationToken,
-    ) {
-        for grammar in Grammar::ALL {
-            if cancel.is_cancelled() {
-                return;
-            }
-            if paths
-                .clone()
-                .any(|path| Grammar::for_path(path) == Some(grammar))
-            {
-                grammar.queries();
-            }
+    ) -> Option<Tree> {
+        if text.len() > MAX_BYTES {
+            return None;
         }
+        let queries = Grammar::for_path(path)?.queries()?;
+        let interrupted = || cancel.is_cancelled() || Instant::now() >= deadline;
+        parse(&queries.language, text.as_bytes(), &interrupted)
+    }
+
+    pub(crate) fn tree(&self) -> &Tree {
+        &self.tree
     }
 
     /// The lines and bytes where a file gives something this name. It goes by the
@@ -420,7 +422,8 @@ impl Syntax {
         let highlights = flatten(captures);
         let markdown = (grammar == Grammar::Markdown)
             .then(|| crate::markdown::Metadata::build(tree.root_node(), text, interrupted))
-            .flatten();
+            .flatten()
+            .map(Arc::new);
         let scopes = match grammar {
             Grammar::Rust => scopes(&tree, text, interrupted)?,
             _ => markdown

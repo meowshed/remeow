@@ -800,7 +800,10 @@ impl Query {
         let Some(source) = self.sources.first() else {
             return Ok(());
         };
-        let (syntax, _) = source.syntax_site(0);
+        let syntax = match source {
+            ContextSource::Explore(document) => document.syntax.clone(),
+            ContextSource::Review { file, side } => file.read_syntax(*side, cancel),
+        };
         let Some(syntax) = syntax else {
             return Err(io::Error::other(
                 "No syntax symbol provider for this filetype",
