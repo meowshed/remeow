@@ -2,7 +2,7 @@
 id: SPC-0059
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states: [REQ-0053, REQ-0079]
 ---
 
@@ -35,7 +35,9 @@ Run `mise run build` followed by `mise run docs-reference` after changing a
 public command or default binding. `mise run docs-check` checks the generated
 files against the built binary, validates local manual links and supplied
 configuration examples, and renders the man pages when a native man viewer
-is available. Required CI runs this check after the binary build.
+is available. With `mandoc` it also lints them. A stale file or a man page of a
+command that no longer exists fails the check. Required CI runs this check after
+the binary build.
 
 Candidate archives contain the Markdown manual and man pages; Unix archives
 include the `share/man/man1` installation layout. Windows archives include

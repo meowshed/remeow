@@ -2,7 +2,7 @@
 id: SPC-0050
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states: [REQ-0020, REQ-0053, REQ-0078]
 ---
 
@@ -42,7 +42,8 @@ The probe renders 50,000 diff lines and indexes 10,100 paths. Set
 `REMEOW_RELEASE_PROBE_SMALL=1` for the 100-line, 104-path corpus and
 `REMEOW_RELEASE_PROBE_LOADED=1` for a second named reader, an active shared
 daemon, a held fixture LSP request, repeated filesystem writes and superseded
-grep queries. Keep the
+grep queries. `REMEOW_RELEASE_PROBE_BINARY` measures an existing executable, such
+as an unpacked candidate, in place of the test build. Keep the
 hardware, corpus sizes, revision and complete timing results with the
 release report. The initial evaluation targets cursor p95 under 50 ms
 and cached picker p95 under 200 ms on the documented machine.

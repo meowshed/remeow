@@ -2,7 +2,7 @@
 id: SPC-0013
 artifact: spec
 status: live
-revised: 2026-12-21
+revised: 2026-12-26
 states: [REQ-0026]
 ---
 
@@ -56,3 +56,7 @@ the confirmed anchor and retains the original. A writer that exits before
 commit leaves the visible history unchanged. Migration creates a thread
 and local draft for each earlier stored directive and retains the source
 evidence available in the prior record.
+
+A message has a 16 KiB limit. A review session has up to 1,024 threads. The
+threads of directives are created above that limit too, because directives have
+[their own](SPC-0011-review-directives.md).

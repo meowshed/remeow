@@ -2,7 +2,7 @@
 id: SPC-0022
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0035]
 ---
 
@@ -23,21 +23,22 @@ Git review. A filesystem directory and a Git worktree have distinct
 identities even when their paths coincide. The external Starlark
 project overlay for a directory is keyed by its canonical path.
 
-The filesystem scanner uses the bounded checkpoint traversal and
-scope rules. It records symlinks as links and keeps their targets
-outside the scan. Control paths and nested Git metadata are excluded.
-The file picker lists regular files without following symlinks.
+The filesystem scanner uses the bounded checkpoint traversal and scope rules. It
+records symlinks as links and keeps their targets outside the scan. Control paths
+and nested Git metadata are excluded. The file picker lists regular files without
+following symlinks. It leaves out hidden files and files that `.gitignore` or
+`.ignore` excludes, and it reads at most 64 levels and 100,000 entries.
 
 ## Behaviour
 
-Create a checkpoint with `:checkpoint [NAME]`. Read
-source in Explore or use Review to compare disk with the selected
-checkpoint. While editing, the filesystem indicator and manual refresh
-work independently of Git. The checkpoint picker shows retained
-snapshots and the last handoff. Tab moves to another available endpoint
-or opens the picker. On reopening a directory, the most recent retained
-checkpoint is selected. Its history and pinned sections are available
-for the same directory.
+Create a checkpoint with `:checkpoint [NAME]`. Read source in Explore or use
+Review to compare disk with the selected checkpoint. While editing, the filesystem
+indicator and manual refresh work independently of Git. The checkpoint picker
+shows retained snapshots and the last handoff. A new checkpoint is selected at
+once. `:compare` moves to another available endpoint or opens the picker, and
+`:compare_against` always opens it. On reopening a directory, the most recent
+retained checkpoint is selected. Its history and pinned sections are available for
+the same directory.
 
 The same editor, thread, agent binding and durable handoff services
 operate in an explicitly opened directory. Pass `--directory PATH` to

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: integrations
-revised: 2026-12-25
+revised: 2026-12-26
 ---
 
 # Integrations requirements
@@ -13,7 +13,7 @@ revised: 2026-12-25
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Product brief and owner follow-up
-- tests: [tests/config.rs, tests/pty.rs]
+- tests: [tests/config.rs, tests/pty.rs, src/config/mod.rs]
 
 Remeow MUST load themes, keymaps, pointer settings, language-server definitions and integration configuration from a validated Starlark configuration.
 
@@ -159,7 +159,7 @@ Verification and scope are specified in [#40](https://github.com/meowshed/remeow
 - revised: 2026-12-22
 - verification: behavioural
 - imposed: Product brief and owner follow-up
-- tests: [tests/adapters.rs]
+- tests: [tests/adapters.rs, tests/config.rs, tests/pty.rs]
 
 ReMeow MUST expose configured agent and model capabilities, route approved
 discovery and launch through typed Starlark plans, and verify any returned
@@ -316,7 +316,7 @@ Verification and scope are specified in [#50](https://github.com/meowshed/remeow
 - revised: 2026-12-22
 - verification: behavioural
 - imposed: [#58](https://github.com/meowshed/remeow/issues/58)
-- tests: [tests/setup.rs, tests/codex.rs, tests/opencode.rs]
+- tests: [tests/setup.rs]
 
 ReMeow MUST let the operator preview, install, diagnose, and uninstall the
 managed parts of a supported local agent integration in an explicit user or
@@ -378,7 +378,7 @@ Verification and scope are specified in [#89](https://github.com/meowshed/remeow
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: [#272](https://github.com/meowshed/remeow/issues/272)
-- tests: [tests/claude.rs, tests/pty.rs]
+- tests: [tests/claude.rs]
 
 ReMeow MUST discover exact local interactive Claude Code sessions in the
 selected worktree and launch ordinary interactive sessions with the selected

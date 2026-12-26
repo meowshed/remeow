@@ -2,7 +2,7 @@
 id: SPC-0035
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0040, REQ-0092]
 ---
 
@@ -19,12 +19,12 @@ verified with 0.174.0.
 
 ## Boundary
 
-The helper uses a short-lived local Codex App Server over stdio to
-read thread metadata and save a named thread. It then invokes the
-configured terminal launcher with the native `codex resume` entrypoint
-for that UUID. Launch leaves the first model turn for the reviewer.
-Codex lists threads with history in discovery. The launch receipt shows
-the exact UUID of a newly named empty thread.
+The helper uses a short-lived local Codex App Server over stdio to read thread
+metadata and save a named thread. It then invokes the configured terminal
+launcher with the native `codex resume` entrypoint for that UUID. Launch leaves
+the first model turn for the reviewer. Codex lists threads with history in
+discovery, at most 20. The launch receipt shows the exact UUID of a newly named
+empty thread.
 
 A target records the canonical Codex home, exact thread UUID, and
 worktree. The helper verifies an active, local root thread and its
@@ -50,23 +50,24 @@ To reopen a bound thread from the current terminal, use:
 remeow-codex --workspace "$PWD" open "$THREAD_ID"
 ```
 
-Merge the entries from [codex-hooks.json](../../examples/agents/codex-hooks.json)
-into the appropriate Codex hooks configuration and review them in
-Codex with `/hooks`. The helper scopes its hooks to the thread and
-worktree opened by the preset or the `open` entrypoint. Type
-`remeow review` in the interactive session to request pickup
-instructions. Codex uses the normal shell permissions to access the
-ReMeow state directory.
+Merge the entries from
+[codex-hooks.json](../../examples/agents/codex-hooks.json) into the appropriate
+Codex hooks configuration and review them in Codex with `/hooks`.
+[`remeow agents install codex`](SPC-0046-agent-setup.md) can write a separate
+hooks file instead. The helper scopes its hooks to the thread and worktree
+opened by the preset or the `open` entrypoint. Type `remeow review` in the
+interactive session to request pickup instructions. Codex uses the normal shell
+permissions to access the ReMeow state directory.
 
-Session and turn hooks publish short-lived activity observations.
-A permission request reports `needs_attention` while Codex presents the
-normal approval prompt. The reviewer decides on the request in Codex.
-A queued item, activity report, and acknowledgement are separate events.
-`:open_agent_terminal` focuses a verified live Rex tab opened through the preset.
-The [native Rex registry](SPC-0063-native-rex-focus.md) persists independently
-of the Codex thread identity. The focus helper rechecks the thread and original
-terminal process. Codex hooks invalidate a previous terminal observation when
-the native session changes or ends.
+Session and turn hooks publish activity observations that expire after 30
+seconds. A permission request reports `needs_attention` while Codex presents the
+normal approval prompt. The reviewer decides on the request in Codex. A queued
+item, activity report, and acknowledgement are separate events.
+`:open_agent_terminal` focuses a verified live Rex tab opened through the
+preset. The [native Rex registry](SPC-0063-native-rex-focus.md) persists
+independently of the Codex thread identity. The focus helper rechecks the thread
+and original terminal process. Codex hooks invalidate a previous terminal
+observation when the native session changes or ends.
 [Codex hooks](https://learn.chatgpt.com/docs/hooks)
 
 The receiver can also be called directly from the interactive terminal.

@@ -42,7 +42,7 @@ clients on the same state directory; reopen or refresh to reconnect.
 
 Use `?` for available action keys. `--no-mouse` leaves terminal selection
 under terminal control. Choose ASCII glyphs, a high-contrast palette, or
-`NO_COLOR=1 remeow` to work without color. `Alt-i` is the forward jump alias
+`NO_COLOR=1 remeow` to work without color. `g B` is the forward jump
 where Ctrl-i cannot be distinguished from Tab. Maximize a focused pane if
 your terminal is narrow. If a visual artifact cannot render, open it using
 its external-viewer action. For text-only review evidence use:

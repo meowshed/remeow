@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: version-control
-revised: 2026-12-22
+revised: 2026-12-26
 ---
 
 # Version control requirements
@@ -97,7 +97,7 @@ Verification and scope are specified in [#51](https://github.com/meowshed/remeow
 - revised: 2026-12-22
 - verification: behavioural
 - imposed: Owner follow-up
-- tests: [src/app/tests.rs, tests/pty.rs, tests/store.rs]
+- tests: [src/app/tests.rs, tests/pty.rs]
 
 ReMeow MUST save and resume aggregate workspace sessions with independent
 worktree membership, group layout and review context. It MUST preserve

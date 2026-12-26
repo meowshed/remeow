@@ -2,7 +2,7 @@
 id: SPC-0063
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0092]
 ---
 
@@ -26,14 +26,16 @@ Rex server instance, original child PID and process start time. The shared
 `remeow_terminal.py` helper writes an atomic private observation under
 `$XDG_STATE_HOME/remeow/terminals` (default `~/.local/state/remeow/terminals`).
 The observation includes the native provider, workspace, instance and target
-fields. AGY links the terminal to the native root conversation reported by
-its hook. A new native registration replaces the observation for the same
-block. The Claude and Codex session hooks invalidate an observation when their
-known session ends or is replaced. AGY reports the observed root conversation
-on startup. The live process check also rejects an exited agent. Terminal focus revalidates the native identity, server
-instance and original child process, then focuses the full block using its
-current session and window from Rex. This allows moving a live block between
-windows or sessions without changing the saved agent binding.
+fields. AGY links the terminal to the native root conversation reported by its
+hook. A new native registration replaces the observation for the same block. The
+Claude and Codex session hooks invalidate an observation when their known
+session ends or is replaced. AGY reports the observed root conversation on
+startup, and its hook invalidates the observation when another conversation or
+workspace starts. The live process check also rejects an exited agent. Terminal
+focus revalidates the native identity, server instance and original child
+process, then focuses the full block using its current session and window from
+Rex. This allows moving a live block between windows or sessions without
+changing the saved agent binding.
 
 `:open_agent_terminal` in the workbench or conversation invokes the configured focus
 profile. Focus performs only the Rex block focus action; it has no terminal

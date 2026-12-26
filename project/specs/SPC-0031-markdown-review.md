@@ -33,6 +33,9 @@ boxes, quotes, tables and code fences get a theme color and are never replaced.
 | Preview acceptance of changes in the current Review section | `:accept_section`                        |
 | Follow a reference on the current line                      | `gd` for the main pane, `gD` for Context |
 
+`[m`, `]m`, `za`, `gd` and `gD` belong to the Vim set. The classic set follows a
+reference with F12 and has `:heading_previous` and `:heading_next`.
+
 Use `c` to annotate a source line or selection, and `:open_editor` to open the
 source in the external editor. Open a spec beside a code diff with
 `:context_file PATH`. Use `S` to preview and publish the task or review,
@@ -45,22 +48,25 @@ unambiguous matching heading hierarchy. The preview counts boundary
 crossings and skips hunks with open fixes. Acceptance uses the same
 review marks and invalidation as ordinary hunk acceptance.
 
-An inline link can reference a relative source path, a worktree-root
-path, a heading fragment, a line such as `#L7`, a range such as `#L7-L9`
-or a unique parsed Rust symbol such as `src/lib.rs#symbol=run`.
-An inline code span such as `src/lib.rs:7` also supplies a line reference.
-The main pane selects the range and records the jump. Context shows its
-starting line, preserving the main pane. When several links occupy a line, `gd` and `gD` follow the parsed source
-range under the caret. An ambiguous overlapping range opens a picker. A
-caret outside every link displays a navigation hint. Heading fragments support
-lowercase names such as `#error-handling` and duplicate suffixes such as
-`#error-handling-1`, a subset of
-[GitHub section links](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links).
+An inline link can reference a relative source path, a worktree-root path, a
+heading fragment, a line such as `#L7`, a range such as `#L7-L9` or a unique
+parsed Rust symbol such as `src/lib.rs#symbol=run`. An inline code span such as
+`src/lib.rs:7` also supplies a line reference. A link has either a line after a
+colon or a fragment, not both. The main pane selects the range and records the
+jump. Context shows its starting line, preserving the main pane. When several
+links occupy a line, `gd` and `gD` follow the parsed source range under the
+caret. An ambiguous overlapping range opens a picker. A caret outside every link
+displays a navigation hint. Heading fragments support lowercase names such as
+`#error-handling` and duplicate suffixes such as `#error-handling-1`, a subset
+of [GitHub section
+links](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#section-links).
 
 ## Failure paths
 
 Unsupported syntax stays readable as raw text. Links resolve only to
-tracked or nonignored local source. Historical links can jump within
+tracked or nonignored local source. A web address is refused with a message.
+Remeow reads links in up to 1024 inline regions and keeps up to 512 per file.
+Historical links can jump within
 the exact historical document. Open the current document for
 cross-file links. Ambiguous symbols and stale live sources report why
 navigation failed.
