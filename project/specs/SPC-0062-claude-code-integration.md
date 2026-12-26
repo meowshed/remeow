@@ -60,8 +60,9 @@ by the resume helper. A verified Rex launch or resume can be focused through
 ## Failure paths
 
 A session opened without the ReMeow helper has no background hook. Its wake
-reports that the session must be reopened from ReMeow, and the delivery stays
-queued.
+reports that the session must be reopened and prints the exact `remeow-claude`
+command for it, and the delivery stays queued. `wake UUID check` asks this without
+a delivery. The send form does so when it opens.
 
 Native onboarding, workspace trust or login may delay the first observed
 session. The launch returns a recovery diagnostic with its UUID, and the

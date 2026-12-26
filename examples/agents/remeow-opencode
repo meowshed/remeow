@@ -22,6 +22,7 @@ SESSION = re.compile(r"ses_[A-Za-z0-9]{1,100}")
 VERSION = re.compile(r"2\.5\.[0-9]+")
 MODEL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+(?:#[A-Za-z0-9_.-]+)?")
 DELIVERY = re.compile(r"(?:handoff-[a-f0-9]{64}|chat-[1-9][0-9]{0,18})")
+CHECK = "check"  # Asks whether the session can be told and tells it nothing.
 
 
 def require(condition, message):
@@ -242,13 +243,15 @@ class OpenCode:
         return binding
 
     def wake(self, observation, delivery):
-        require(DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
+        require(delivery == CHECK or DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
         self.binding(observation)
         identity = observation["instance"]
         require(self.activity(identity) == "idle", "OpenCode is working or needs attention")
         commands = self.call("command.list", "location[directory]=" + str(self.workspace))["data"]
         require(any(row.get("name") == "remeow" for row in commands),
                 "OpenCode did not register the ReMeow pickup command")
+        if delivery == CHECK:
+            return
         observation_file = self.observation_path(identity)
         marker = observation_file.with_suffix(f".{delivery}.wake")
         try:

@@ -297,6 +297,20 @@ fn claude_background_hook_wakes_the_exact_live_session() {
     let delivery = receipt["receipt"]["packet_id"].as_str().unwrap();
     // Without a live process there is nobody to notify.
     fixture.native(&fixture.root, &["wake", id, delivery], None, false);
+    let check = || {
+        fixture
+            .command(&fixture.helper, &fixture.root, &["wake", id, "check"])
+            .output()
+            .unwrap()
+    };
+    let absent = check();
+    let reason = String::from_utf8_lossy(&absent.stderr).into_owned();
+    assert!(!absent.status.success());
+    assert!(
+        reason.contains("Close it and run: remeow-claude --workspace"),
+        "{reason}"
+    );
+    assert!(reason.contains(&format!("open {id}")), "{reason}");
 
     let transcript = fixture
         .home
@@ -342,6 +356,7 @@ fn claude_background_hook_wakes_the_exact_live_session() {
         {
             assert!(std::time::Instant::now() < deadline, "waiter did not start");
         }
+        assert!(check().status.success());
         let woken = waiting.wait_with_output().unwrap();
         assert_eq!(woken.status.code(), Some(2));
         let message = String::from_utf8(woken.stderr).unwrap();

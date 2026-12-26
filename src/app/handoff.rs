@@ -42,6 +42,9 @@ pub struct DraftForm {
     pub(crate) problem: Option<String>,
     /// The repository or the choices may have changed since the last look.
     outdated: bool,
+    /// Why the agent will not notice the review.
+    pub(crate) silent: Option<String>,
+    asked: bool,
 }
 
 impl DraftForm {
@@ -107,6 +110,8 @@ impl From<Draft> for DraftForm {
             earlier: None,
             problem: None,
             outdated: true,
+            silent: None,
+            asked: false,
         }
     }
 }
@@ -205,7 +210,8 @@ pub(crate) enum Response {
     Contents(Box<Preview>),
     Changed(Box<DraftForm>, Box<Preview>),
     Preview(Box<DraftForm>, Box<Preview>),
-    Published(QueueReceipt, Option<Result<(), String>>),
+    /// The sent reviews come along when the agent was not told.
+    Published(QueueReceipt, Option<Result<(), String>>, Vec<SentReview>),
     Queue(Vec<SentReview>, Option<String>),
 }
 
@@ -276,7 +282,7 @@ impl Request {
                 .await??;
                 let notification = if receipt.binding_id == binding.id && !receipt.acknowledged {
                     notify_queued(
-                        workspace,
+                        workspace.clone(),
                         &binding,
                         receipt.packet_id.clone(),
                         false,
@@ -287,7 +293,17 @@ impl Request {
                 } else {
                     None
                 };
-                Ok(Response::Published(receipt, notification))
+                let sent = if matches!(notification, Some(Err(_))) {
+                    tokio::task::spawn_blocking(move || {
+                        Store::open(&workspace)?.sent_reviews(DEFAULT_SESSION)
+                    })
+                    .await?
+                    // The review is sent in any case.
+                    .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok(Response::Published(receipt, notification, sent))
             }
             Self::Queue(workspace) => {
                 tokio::task::spawn_blocking(move || {
@@ -658,6 +674,25 @@ impl App {
         })
     }
 
+    /// An open form asks once whether the agent listens. Sending does not wait.
+    pub(crate) fn agent_check(&mut self) -> Option<(Workspace, AgentBinding)> {
+        let agent = self.current_agent()?.clone();
+        let workspace = &self.repository.as_ref()?.comparison.workspace;
+        let Some(Modal::Handoff(Dialog::Draft(draft))) = &mut self.modal else {
+            return None;
+        };
+        (!std::mem::replace(&mut draft.asked, true)).then(|| (workspace.clone(), agent))
+    }
+
+    pub(crate) fn agent_checked(&mut self, agent: i64, result: Option<Result<(), String>>) {
+        if self.current_agent().is_none_or(|bound| bound.id != agent) {
+            return;
+        }
+        if let Some(Modal::Handoff(Dialog::Draft(draft))) = &mut self.modal {
+            draft.silent = result.and_then(Result::err);
+        }
+    }
+
     pub(super) fn handoff_outdated(&mut self) {
         if let Some(Modal::Handoff(Dialog::Draft(draft))) = &mut self.modal {
             draft.outdated = true;
@@ -727,7 +762,20 @@ impl App {
                     open: retried.is_some(),
                 }));
             }
-            Ok(Response::Published(receipt, notification)) => {
+            Ok(Response::Published(receipt, notification, sent)) => {
+                // The refresh that follows takes a moment.
+                if let Some(view) = self.repository.as_mut()
+                    && view.previous_handoff != Some(receipt.snapshot_id)
+                {
+                    view.previous_handoff = Some(receipt.snapshot_id);
+                    view.checkpoints.insert(
+                        0,
+                        super::repository::CheckpointChoice {
+                            id: receipt.snapshot_id,
+                            label: "Handoff".into(),
+                        },
+                    );
+                }
                 if draft
                     .as_ref()
                     .is_some_and(|draft| draft.intent == Intent::Task)
@@ -739,7 +787,17 @@ impl App {
                     self.pending_task = None;
                 }
                 if waiting {
-                    self.modal = None;
+                    // A review that did not arrive needs a decision now.
+                    let at = sent
+                        .iter()
+                        .position(|review| review.receipt.packet_id == receipt.packet_id);
+                    self.modal = at.map(|selected| {
+                        Modal::Handoff(Dialog::Queue {
+                            entries: sent,
+                            selected,
+                            open: true,
+                        })
+                    });
                 }
                 let name = self.current_agent().map_or_else(
                     || "the agent".into(),

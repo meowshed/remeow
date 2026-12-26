@@ -67,6 +67,8 @@ enum ReadResult {
     Dashboard(Box<app::dashboard::ResultView>),
     LiveStatus(Box<app::live_status::ResultView>),
     WorktreeFiles(app::file_list::Reading),
+    /// The binding that was asked, and whether it listens.
+    AgentCheck(i64, Option<Result<(), String>>),
     Checks(Vec<checks::CheckRun>),
     OpenLink(io::Result<()>),
     References(Vec<packet::Reference>),
@@ -208,6 +210,15 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let result = loop {
         if let Some(request) = app.handoff_contents() {
             request_handoff(&mut app, &mut runtime, request);
+        }
+        if let Some((workspace, agent)) = app.agent_check() {
+            let settings = app.settings.clone();
+            runtime
+                .workers
+                .read(ReadKind::AgentCheck, move |cancel| async move {
+                    let answer = adapter::check_agent(workspace, &agent, settings, cancel).await;
+                    Ok(ReadResult::AgentCheck(agent.id, answer))
+                });
         }
         let event = tokio::select! {
             biased;
@@ -644,6 +655,13 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         _ => Err(io::Error::other("unexpected live status completion")),
                     });
                     if app.live_status_finished(completion.ticket, result) {
+                        runtime.invalidate();
+                    }
+                    continue;
+                }
+                if completion.lane == Lane::Read(ReadKind::AgentCheck) {
+                    if let Ok(ReadResult::AgentCheck(agent, answer)) = completion.result {
+                        app.agent_checked(agent, answer);
                         runtime.invalidate();
                     }
                     continue;
