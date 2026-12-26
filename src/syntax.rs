@@ -311,6 +311,9 @@ impl Syntax {
         text: &str,
         cancel: &CancellationToken,
     ) -> Option<Arc<Self>> {
+        // The first file of a language also compiles its queries. That happens
+        // once and does not count as time for this file.
+        Grammar::for_path(path)?.queries()?;
         Self::analyse_until(path, text, Instant::now() + ANALYSIS_LIMIT, cancel)
     }
 
