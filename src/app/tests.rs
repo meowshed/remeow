@@ -2410,6 +2410,199 @@ fn a_jump_by_label_goes_to_text_on_the_screen() {
 }
 
 #[test]
+fn vim_motions_and_selections_work_in_whole_files() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    let text = "  let value = call(alpha, beta);\ngamma delta gamma\nlast\n";
+    let document = explore::Document::from_bytes(
+        "code-01.rs".into(),
+        text.as_bytes(),
+        None,
+        &CancellationToken::new(),
+    );
+    app.explore.document = Some(Box::new(document.unwrap()));
+    app.explore.mode = explore::MajorMode::Explore;
+    let type_keys = |app: &mut App, keys: &str| {
+        app.explore.set_line(0, 30);
+        let mut update = press(app, '0');
+        for ch in keys.chars() {
+            update = press(app, ch);
+        }
+        update
+    };
+    for (keys, line, byte) in [
+        ("^", 0, 2),
+        ("$", 0, 31),
+        ("3l", 0, 3),
+        ("20|", 0, 19),
+        ("w", 0, 2),
+        ("ww", 0, 6),
+        ("2W", 0, 6),
+        ("e", 0, 4),
+        ("$b", 0, 30),
+        ("$2b", 0, 26),
+        ("$ge", 0, 29),
+        ("fa", 0, 7),
+        ("tv", 0, 5),
+        ("$Fc", 0, 14),
+        ("f(%", 0, 30),
+        ("f(%%", 0, 18),
+        ("j*", 1, 12),
+        ("j*#", 1, 0),
+        ("2G", 1, 0),
+        ("G", 2, 0),
+        ("Ggg", 0, 0),
+    ] {
+        type_keys(&mut app, keys);
+        input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+        let place = (app.explore.line, app.caret_byte(Pane::Main));
+        assert_eq!(place, (line, byte), "{keys}");
+    }
+    for (keys, copied) in [
+        ("wwviwy", "value"),
+        ("vey", "  let"),
+        // The other end moves.
+        ("wwveohhy", "t value"),
+        ("jyy", "gamma delta gamma\n"),
+        ("jVjy", "gamma delta gamma\nlast\n"),
+    ] {
+        assert_eq!(
+            type_keys(&mut app, keys),
+            Update::Yank(copied.into()),
+            "{keys}"
+        );
+    }
+}
+
+#[test]
+fn a_reference_opens_the_file_the_version_or_the_link() {
+    use crate::packet::{CheckedInput, Reference, ReferenceKind, RepoPath};
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    let reference = |label: &str, path: bool| Reference {
+        kind: ReferenceKind::Specification,
+        id: label.into(),
+        label: label.into(),
+        version: None,
+        path: path.then(|| RepoPath::from_relative(Path::new("docs/spec.md")).unwrap()),
+        url: (!path).then(|| "https://example.com/spec".into()),
+        checked_input: None,
+        outcome: None,
+        note: None,
+    };
+    assert_eq!(named(&mut app, "references"), Update::References);
+    let mut checked = reference("CHECKED", true);
+    checked.checked_input = Some(CheckedInput::Checkpoint { id: 4 });
+    app.references.entries = vec![reference("FILE", true), checked, reference("LINK", false)];
+    let screen = render(&mut app);
+    for label in ["FILE", "CHECKED", "LINK"] {
+        assert!(screen.contains(label), "{screen}");
+    }
+    let choose = |app: &mut App, row: usize| {
+        app.modal = Some(Modal::References);
+        app.references.selected = 0;
+        for _ in 0..row {
+            press(app, 'j');
+        }
+        input(app, KeyCode::Enter, KeyModifiers::NONE, Instant::now())
+    };
+    assert!(matches!(
+        choose(&mut app, 0),
+        Update::Explore(explore::Request::Open(source)) if source.path == Path::new("docs/spec.md")
+    ));
+    assert!(app.modal.is_none());
+    assert!(matches!(
+        choose(&mut app, 1),
+        Update::Explore(explore::Request::OpenSnapshot(_, 4))
+    ));
+    // The last row stays the last one.
+    assert_eq!(
+        choose(&mut app, 9),
+        Update::OpenLink("https://example.com/spec".into())
+    );
+}
+
+#[test]
+fn the_list_of_comments_edits_finishes_and_moves_one() {
+    use super::directives::{Entry, Request};
+    use crate::{
+        packet::{Directive, DirectiveKind},
+        store::{DirectiveStatus, StoredDirective},
+    };
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    text_line(&mut app);
+    press(&mut app, 'c');
+    let Some(Modal::DirectiveDraft(draft)) = app.modal.take() else {
+        panic!("no window for a comment")
+    };
+    let location = draft.reference().unwrap().clone();
+    let entry = |id: &str, text: &str| Entry {
+        saved: StoredDirective {
+            directive: Directive {
+                id: id.into(),
+                kind: DirectiveKind::Fix,
+                location: location.clone(),
+                instruction: text.into(),
+            },
+            status: DirectiveStatus::Open,
+            evidence: None,
+            original_location: None,
+            delivery_version: 3,
+        },
+        attached: Some(location.clone()),
+        rewritten: false,
+    };
+    app.directives.entries = vec![entry("d-1", "FIRST_NOTE"), entry("d-2", "SECOND_NOTE")];
+    // Two comments of one line give a list.
+    let open = |app: &mut App| {
+        app.modal = None;
+        press(app, 'c');
+        assert!(matches!(app.modal, Some(Modal::Directives { .. })));
+    };
+    open(&mut app);
+    let screen = render(&mut app);
+    assert!(screen.contains("FIRST_NOTE") && screen.contains("SECOND_NOTE"));
+    press(&mut app, 'j');
+    press(&mut app, 'j');
+    assert_eq!(
+        press(&mut app, 'd'),
+        Update::Directive(Request::Resolution {
+            id: "d-2".into(),
+            version: 3,
+            status: DirectiveStatus::Resolved,
+        })
+    );
+    open(&mut app);
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(render(&mut app).contains("FIRST_NOTE"));
+    let update = input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert!(matches!(update, Update::Directive(Request::Save(draft)) if draft.id() == Some("d-1")));
+
+    // `n` starts another one for the same line.
+    open(&mut app);
+    press(&mut app, 'n');
+    assert!(matches!(&app.modal, Some(Modal::DirectiveDraft(draft)) if draft.id().is_none()));
+
+    // A comment moves to the line that is chosen next.
+    open(&mut app);
+    input(
+        &mut app,
+        KeyCode::Char('t'),
+        KeyModifiers::ALT,
+        Instant::now(),
+    );
+    assert!(app.modal.is_none());
+    let update = press(&mut app, 'c');
+    assert!(
+        matches!(&update, Update::Directive(Request::Reattach { id, version: 3, .. }) if id == "d-1"),
+        "{update:?}"
+    );
+}
+
+#[test]
 fn the_line_menu_opens_an_editor_without_an_adapter() {
     let mut app = review_app();
     app.handle(Event::Resize(120, 40));
