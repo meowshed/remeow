@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio_util::sync::CancellationToken;
 
-use super::{App, Modal, Prompt, RepositoryRequest, Update, explore::MajorMode};
+use super::{App, Modal, Prompt, RepositoryRequest, Update};
 use crate::{
     config::{Command, Storage, invocation::Invocation},
     store::{DEFAULT_SESSION, RoundOutcome, Store, Verdict},
@@ -132,7 +132,6 @@ impl App {
         match command {
             Command::ReviewRound => Some(
                 self.repository.is_some()
-                    && self.explore.mode == MajorMode::Review
                     && !self.historical()
                     && self.round_ticket.is_none()
                     && matches!(self.modal, None | Some(Modal::Prompt(_))),

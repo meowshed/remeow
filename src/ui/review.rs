@@ -1737,6 +1737,68 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_can_go_from_removed_to_added_lines() {
+        for paired in [false, true] {
+            let mut app = App::new("/demo", 140, 14);
+            app.use_keys(crate::config::KeySet::Vim);
+            load(&mut app, sample());
+            if paired {
+                named(&mut app, "side_by_side");
+                named(&mut app, "review_base_column");
+            }
+            keys(&mut app, "]cjj");
+            assert_eq!(selected(&app), Some("old λ\n"));
+            keys(&mut app, "Vjj");
+            let view = app.repository.as_ref().unwrap();
+            if !paired {
+                assert_eq!(selected(&app), Some("новая 東京\n"));
+                // The comment belongs to the line that is still there.
+                let (_, side, range) = app.review.source_range(&view.review).unwrap();
+                assert_eq!((side, range.start, range.end), (Side::Current, 2, 2));
+                let file = &view.review.files[app.review.cursor().file];
+                let marked = |line: usize| {
+                    let hunk = app.review.cursor().row.hunk().unwrap();
+                    let row = Row::Line(hunk, line);
+                    let cursor = Cursor {
+                        row,
+                        ..app.review.cursor()
+                    };
+                    app.review.in_selection(cursor, file)
+                };
+                assert_eq!(
+                    [0, 1, 2, 3, 4].map(marked),
+                    [false, true, true, true, false]
+                );
+                let update = app.handle(Event::Key(KeyEvent::new(
+                    KeyCode::Char('y'),
+                    KeyModifiers::NONE,
+                )));
+                let text = "old λ\nremove me\nновая 東京\n";
+                assert!(matches!(update, crate::app::Update::Yank(copied) if copied == text));
+                assert_eq!(app.mode, crate::app::Mode::Normal);
+            } else {
+                // The removed lines, and the line below them.
+                let (_, side, range) = app.review.source_range(&view.review).unwrap();
+                assert_eq!((side, range.start, range.end), (Side::Base, 2, 4));
+            }
+        }
+    }
+
+    #[test]
+    fn finishing_and_comparing_work_in_a_whole_file() {
+        let mut app = App::new("/demo", 100, 14);
+        load(&mut app, sample());
+        app.explore.mode = crate::app::explore::MajorMode::Explore;
+        for command in [
+            crate::config::Command::ReviewRound,
+            crate::config::Command::CompareAgainst,
+            crate::config::Command::Compare,
+        ] {
+            assert!(app.command_available(command), "{command:?}");
+        }
+    }
+
+    #[test]
     fn stable_refresh_keeps_screen_row_and_contextual_relocation() {
         let mut app = App::new("/demo", 96, 12);
         app.use_keys(crate::config::KeySet::Vim);

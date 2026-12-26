@@ -458,23 +458,46 @@ impl ReviewView {
         let file = &review.files[start.file];
         let first = file.row_line(start.row)?;
         let last = file.row_line(end.row)?;
-        if self.paired {
-            return match self.column {
-                Side::Base => (first.base.is_some() && last.base.is_some()).then_some(Side::Base),
-                Side::Current => {
-                    (first.current.is_some() && last.current.is_some()).then_some(Side::Current)
-                }
-            };
-        }
-        if self.column == Side::Base && first.base.is_some() && last.base.is_some() {
-            Some(Side::Base)
-        } else if first.current.is_some() && last.current.is_some() {
-            Some(Side::Current)
-        } else if first.base.is_some() && last.base.is_some() {
-            Some(Side::Base)
+        let base = first.base.is_some() && last.base.is_some();
+        let current = first.current.is_some() && last.current.is_some();
+        // From a removed to an added line both sides are in it. The comment goes
+        // to the lines that are still there.
+        Some(if base && (self.column == Side::Base || !current) {
+            Side::Base
         } else {
-            None
-        }
+            Side::Current
+        })
+    }
+
+    /// The lines of the selected rows, from top to bottom.
+    fn selected_lines<'a>(
+        &'a self,
+        file: &'a File,
+        selected: &SourceSelection,
+    ) -> impl DoubleEndedIterator<Item = ReviewLine> + 'a {
+        let side = selected.side;
+        (selected.start - 1..selected.end)
+            .filter_map(move |row| file.row_line(self.projection.at(row, side).row))
+    }
+
+    /// The text of the selected rows of both sides.
+    pub(crate) fn selected_text(&self, review: &Review) -> Option<String> {
+        let file = review.files.get(self.cursor.file)?;
+        let lines = self.selected_lines(file, self.selection.as_ref()?);
+        Some(lines.map(|line| file.text(line)).collect())
+    }
+
+    /// Whether the selection goes from one side of a change to the other.
+    fn selects_both_sides(&self, file: &File) -> bool {
+        self.selection.as_ref().is_some_and(|selected| {
+            [selected.start, selected.end].into_iter().any(|row| {
+                file.row_line(self.projection.at(row - 1, selected.side).row)
+                    .is_some_and(|line| match selected.side {
+                        Side::Base => line.base.is_none(),
+                        Side::Current => line.current.is_none(),
+                    })
+            })
+        })
     }
 
     pub(crate) fn select_row(&mut self, row: usize) {
@@ -517,7 +540,7 @@ impl ReviewView {
             Side::Base => line.base.is_some(),
             Side::Current => line.current.is_some(),
         };
-        matches_side
+        (matches_side || self.selects_both_sides(file))
             && self
                 .row_number(cursor)
                 .is_some_and(|row| (selection.start..=selection.end).contains(&row))
@@ -1110,13 +1133,15 @@ impl ReviewView {
         let file = review.files.get(self.cursor.file)?;
         let projected_line = |cursor: Cursor| file.row_line(cursor.row);
         let (side, range) = if let Some(selected) = &self.selection {
-            let first = projected_line(self.projection.at(selected.start - 1, selected.side))?;
-            let last = projected_line(self.projection.at(selected.end - 1, selected.side))?;
-            let line = |entry: ReviewLine| match selected.side {
-                Side::Base => entry.base,
-                Side::Current => entry.current,
-            };
-            (selected.side, line(first)?..line(last)? + 1)
+            let mut lines = self
+                .selected_lines(file, selected)
+                .filter_map(|entry| match selected.side {
+                    Side::Base => entry.base,
+                    Side::Current => entry.current,
+                });
+            let first = lines.next()?;
+            let last = lines.next_back().unwrap_or(first);
+            (selected.side, first..last + 1)
         } else if let Some(line) = projected_line(self.cursor) {
             let side = self.line_side(line);
             let line = match side {

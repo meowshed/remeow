@@ -2,7 +2,7 @@
 id: SPC-0011
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0008, REQ-0070]
 ---
 
@@ -47,7 +47,8 @@ source defers that retirement.
   moves to the type: Fix, Question, Design or Rule. Left, Right, Space or a click
   chooses it. Enter saves the directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
   multiline editing and external editor import. On a line with a
-  draft or an unsent directive `c` opens that one. With several, choose from a
+  draft or an unsent directive `c` opens that one, says so and names
+  `:thread_new`, which writes another one. With several, choose from a
   list. A selection or a whole hunk continues only the draft or directive of
   exactly the same lines, so select the line to add a separate one.
 

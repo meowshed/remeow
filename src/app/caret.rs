@@ -1030,7 +1030,7 @@ impl App {
     }
 
     pub(super) fn mouse_select(&mut self, anchor: Address, end: &Address) -> bool {
-        if !same_source(&anchor.key, &end.key) {
+        if !same_source(&anchor.key, &end.key) && !selection::both_sides(&anchor, end) {
             return false;
         }
         self.carets.selection = Some(Selection {
