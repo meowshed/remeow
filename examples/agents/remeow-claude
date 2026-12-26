@@ -244,7 +244,8 @@ class Claude:
     def wake(self, identity, delivery):
         observation = self.observe(identity)
         with self.binding(observation):
-            remeow_wake.signal(observation, delivery)
+            remeow_wake.signal(observation, delivery,
+                               ["remeow-claude", "--workspace", self.workspace, "open", identity])
 
     def event(self, identity, event):
         hook = event.get("hook_event_name")

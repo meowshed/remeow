@@ -12,12 +12,14 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 
 from remeow_terminal import private_directory, process_start, read_record, require, write_record
 
 DELIVERY = re.compile(r"handoff-[0-9a-f]{64}|chat-[1-9][0-9]{0,18}")
+CHECK = "check"  # Asks whether the session listens and leaves no signal.
 POLL = .5
 
 
@@ -75,11 +77,13 @@ def take(observation):
     return found
 
 
-def signal(observation, delivery, consumed_within=None):
+def signal(observation, delivery, reopen, consumed_within=None):
     """Request pickup. With consumed_within, require evidence that a waiter took it."""
-    require(DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
-    require(listening(observation), "this session was not opened through ReMeow or has exited; "
-            "reopen it from ReMeow to receive notifications")
+    require(delivery == CHECK or DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
+    require(listening(observation), "this session was not opened through ReMeow or has exited. "
+            "Close it and run: " + shlex.join(map(str, reopen)))
+    if delivery == CHECK:
+        return
     path = spool(observation) / delivery
     path.touch(mode=0o600)
     if consumed_within is None:

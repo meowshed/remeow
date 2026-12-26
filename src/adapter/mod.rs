@@ -36,6 +36,9 @@ use effects::{Effect, PublishFile};
 use profile::Profile;
 
 pub const API_VERSION: i32 = 1;
+/// Takes the place of a delivery when a wake profile only has to say whether the
+/// agent listens.
+const CHECK: &str = "check";
 const MAX_TARGET_BYTES: usize = 64 * 1024;
 const MAX_TARGETS: usize = 64;
 const MAX_STEPS: usize = 8;
@@ -77,7 +80,8 @@ impl HostRequest {
                 store.verify_active_agent(DEFAULT_SESSION, self.binding, &active.observation)?
             };
             let (purpose, action, name, arguments) = if let Some(delivery) = self.delivery {
-                let chat = store.verify_pending_wake(DEFAULT_SESSION, bound.id, &delivery)?;
+                let chat = delivery != CHECK
+                    && store.verify_pending_wake(DEFAULT_SESSION, bound.id, &delivery)?;
                 (
                     Purpose::Wake,
                     "wake",
@@ -162,6 +166,33 @@ pub(crate) fn wake_profile(settings: &Settings, adapter: &str, chat: bool) -> Op
     })
 }
 
+fn observation_file(workspace: &Workspace, binding: &AgentBinding) -> Option<PathBuf> {
+    let path = binding.observation.target.fields.get("observation_file")?;
+    Some(workspace.root.join(path))
+}
+
+/// Ask the helper of the agent whether a review would reach the session. It gets
+/// the word `check` in place of a delivery and tells the agent nothing. The error
+/// says why not. None when nobody can answer this.
+pub(crate) async fn check_agent(
+    workspace: Workspace,
+    binding: &AgentBinding,
+    settings: Settings,
+    cancel: CancellationToken,
+) -> Option<Result<(), String>> {
+    if !notifies(&settings, &binding.observation, false) {
+        return None;
+    }
+    let request = HostRequest {
+        observation: observation_file(&workspace, binding),
+        workspace,
+        binding: binding.id,
+        delivery: Some(CHECK.into()),
+    };
+    let result = request.run(settings, cancel).await;
+    Some(result.map_err(|error| format!("{error:#}")))
+}
+
 /// None when nothing is configured to tell the agent. An error says why it was
 /// not told. The delivery is saved in every case.
 pub(crate) async fn notify_queued(
@@ -198,12 +229,7 @@ pub(crate) async fn notify_queued(
         Ok(Err(error)) => return Some(Err(format!("{error:#}"))),
         Err(error) => return Some(Err(error.to_string())),
     };
-    let observation = binding
-        .observation
-        .target
-        .fields
-        .get("observation_file")
-        .map(|path| workspace.root.join(path));
+    let observation = observation_file(&workspace, binding);
     let result = if observation.is_some() || provider_wake(&settings, &binding.observation.adapter)
     {
         HostRequest {

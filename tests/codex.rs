@@ -405,6 +405,8 @@ fn codex_wake_queues_an_exact_pickup_in_the_bound_thread() {
     };
 
     assert!(!wake(id, "not-a-delivery").status.success());
+    checked(wake(id, "check"));
+    assert!(!log.exists());
     let other = fixture.lifecycle(&fixture.other, &["launch", "codex"]);
     assert!(
         !wake(other[0]["instance"].as_str().unwrap(), &packet)

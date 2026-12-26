@@ -230,6 +230,14 @@ else:
         serde_json::from_slice::<Value>(&child.wait_with_output().unwrap().stdout).unwrap()
     };
     assert_eq!(stop(Some(std::process::id())), json!({}));
+    // The check needs nobody to take a signal, because it leaves none.
+    execute(
+        &root,
+        &helper,
+        &["--workspace", workspace, "wake", id, "check"],
+        None,
+        true,
+    );
     // An unattended wake is reported as such, and the next Stop hook still picks it up.
     execute(
         &root,

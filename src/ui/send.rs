@@ -117,6 +117,11 @@ pub(super) fn draw(
             None,
         ));
     }
+    if let Some(reason) = &form.silent {
+        let text = format!("The agent will not notice this. {reason}");
+        let lines = popup::prose(&text, width).into_iter().take(6);
+        tail.extend(lines.map(|line| (line.style(warning), None)));
+    }
     for notice in [&form.problem, &app.composer_notice].into_iter().flatten() {
         tail.extend(
             popup::prose(notice, width)
