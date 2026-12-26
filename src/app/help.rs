@@ -198,8 +198,41 @@ impl App {
         {
             "This line has not changed"
         } else {
-            "Unavailable in the current mode, pane or comparison"
+            self.place_reason(command)
         })
+    }
+
+    /// Where a command would work. The names say which ones belong to the review.
+    fn place_reason(&self, command: Command) -> &'static str {
+        let name = command.name();
+        let review = name.starts_with("review_")
+            || name.starts_with("accept")
+            || matches!(command, Command::AskRevert | Command::ShowAccepted);
+        let empty = self
+            .repository
+            .as_ref()
+            .is_some_and(|view| view.review.files.is_empty());
+        if self.historical() {
+            "Not for a comparison of two commits"
+        } else if self
+            .repository
+            .as_ref()
+            .is_some_and(|view| view.comparison.workspace.is_directory())
+            && matches!(
+                command,
+                Command::Base | Command::Worktree | Command::Worktrees
+            )
+        {
+            "This folder is not in Git"
+        } else if review && empty {
+            "There are no changes"
+        } else if review && self.explore.mode == super::explore::MajorMode::Explore {
+            "Only in the review"
+        } else if review && self.focus != super::Pane::Main {
+            "Only in the main pane"
+        } else {
+            "Not possible here"
+        }
     }
 
     pub(crate) fn key_hint(&self, command: Command) -> String {

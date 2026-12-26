@@ -159,6 +159,8 @@ pub(crate) struct State {
     pub marks: Vec<ReviewMark>,
     pub entries: Vec<Entry>,
     pub notice: Option<String>,
+    /// The open Fix that the notice is about.
+    pub blocking: Option<String>,
     /// Comments that were not saved yet, when the store was read for them.
     pub drafts: Option<Vec<Kept>>,
 }
@@ -267,6 +269,7 @@ impl State {
             },
             entries,
             notice: None,
+            blocking: None,
             drafts: None,
         }
     }

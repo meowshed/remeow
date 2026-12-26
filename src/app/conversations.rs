@@ -475,6 +475,36 @@ impl App {
         self.thread_marker_on(path, self.review_packet_side(side), line, identity)
     }
 
+    /// The beginning of the comment that ends at this line, for the free space
+    /// after the code.
+    pub(crate) fn thread_note(
+        &self,
+        path: &std::path::Path,
+        side: crate::packet::Side,
+        line: usize,
+        identity: Option<blake3::Hash>,
+    ) -> Option<String> {
+        let mut here = self
+            .threads_at(path, side, line, identity)
+            .filter(|thread| {
+                let range = thread.attached.as_ref().and_then(|place| place.range);
+                range.is_some_and(|range| range.end as usize == line + 1)
+                    && thread.preview.thread.state == crate::store::ThreadState::Open
+            });
+        let preview = &here.next()?.preview;
+        let last = preview.last.as_ref().map(|(_, text)| text);
+        let text = last.or(preview.first.as_ref())?.lines().next()?.trim();
+        let more = here.count();
+        (!text.is_empty()).then(|| {
+            let text = crate::vcs::display_text(text);
+            if more == 0 {
+                text
+            } else {
+                format!("{text} (+{more})")
+            }
+        })
+    }
+
     pub(crate) fn thread_marker_on(
         &self,
         path: &std::path::Path,

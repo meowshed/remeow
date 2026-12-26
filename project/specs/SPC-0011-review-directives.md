@@ -45,7 +45,8 @@ source defers that retirement.
   composer says so. Protected regions need text and are never shortened.
   The editor opens beside the line, shows the code and names the place. Tab
   moves to the type: Fix, Question, Design or Rule. Left, Right, Space or a click
-  chooses it. Enter saves the directive. Use the [shared composer](SPC-0056-multiline-composer.md) for
+  chooses it, and any other letter goes on with the text. Enter saves the
+  directive and ends the selection. Use the [shared composer](SPC-0056-multiline-composer.md) for
   multiline editing and external editor import. On a line with a
   draft or an unsent directive `c` opens that one, says so and names
   `:thread_new`, which writes another one. With several, choose from a
@@ -71,7 +72,12 @@ source defers that retirement.
   context. A directive on a whole file follows its path and a detected rename.
   An open Fix labels its file or hunk
   and blocks acceptance of that affected region. A Fix on a whole file blocks
-  accepting the file, but not its single hunks.
+  accepting the file, but not its single hunks. The message about a blocked
+  change has an **Open** button that leads to the Fix.
+- The last line of an open comment shows the beginning of its newest message
+  after the code, in the muted color. It takes only free space, and is left out
+  when fewer than 12 cells are left. Several comments show the first one and how
+  many more there are.
 - Press `a` to accept the hunk at the cursor, every hunk that a selection
   touches, or all hunks of a file on its header. `A` accepts the file from
   anywhere in it. Neither asks first. Hunks with an open Fix are skipped, and the

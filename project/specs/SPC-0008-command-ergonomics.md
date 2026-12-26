@@ -2,7 +2,7 @@
 id: SPC-0008
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0021, REQ-0065]
 ---
 
@@ -132,7 +132,9 @@ The active dialog reports its own results.
 
 ## Failure paths
 
-An unavailable or malformed command keeps the prompt open with a diagnostic.
+A malformed command keeps the prompt open with a diagnostic. A command that
+does not apply here closes it, and the message line gives the reason, such as
+"Only in the review" or "There are no changes".
 A workspace, comparison, layout or keymap change clears the active prefix
 as applicable. A refresh of the current comparison preserves the prefix and
 the continuation checks availability against the updated view. A stale hit

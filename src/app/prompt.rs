@@ -96,9 +96,17 @@ impl App {
                         }
                         prompt.return_to = self.modal.take().map(Box::new);
                         self.modal = Some(Modal::Prompt(prompt));
-                    } else if self.action_available(action) {
+                    } else {
+                        // A command that is right but does not apply here is done.
                         self.modal = None;
-                        return self.invoke(parsed.expect("parsed command"));
+                        if self.action_available(action) {
+                            return self.invoke(parsed.expect("parsed command"));
+                        }
+                        let reason = self
+                            .action_reason(action.command)
+                            .unwrap_or("Not possible here");
+                        self.key_notice = Some(format!(":{}: {reason}.", action.command.name()));
+                        return Update::Redraw;
                     }
                 }
                 if let Some(Modal::Prompt(prompt)) = &mut self.modal {

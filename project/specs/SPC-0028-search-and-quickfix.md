@@ -2,7 +2,7 @@
 id: SPC-0028
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0016, REQ-0071, REQ-0077, REQ-0082, REQ-0083, REQ-0088, REQ-0090]
 ---
 
@@ -85,8 +85,12 @@ matches and a count capped at 10,000 without moving the caret. Enter confirms
 and jumps; Escape restores the previous search. `n` and `N` repeat with
 wraparound, `*` and `#` search the whole word under the caret, and
 `:nohlsearch` clears highlighting while retaining the last query. Character
-find motions have their own history. To search changed lines behind folds in
-Review, use the Diff only scope.
+find motions have their own history.
+
+In Review the search also finds lines in folded files, folded changes and hidden
+unchanged blocks, in the order of the files, and opens the place that it jumps
+to. Accepted changes that are hidden stay out of it, and so do lines outside an
+active risk filter.
 
 ### Additional source scopes
 

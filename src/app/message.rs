@@ -5,7 +5,10 @@
 
 use super::{App, Mode, Pane, Update, activity::Source, explore::MajorMode, watch};
 use crate::{
-    config::{self, Command, invocation::Invocation},
+    config::{
+        self, Command,
+        invocation::{Argument, Invocation},
+    },
     store::DirectiveStatus,
     vcs::{display_path, display_text},
 };
@@ -99,6 +102,18 @@ impl App {
                     && text.starts_with(super::handoff::NOT_DELIVERED)
                 {
                     message.button("Check", Command::Handoffs)
+                } else if source == Source::Directive
+                    && text == super::directives::BLOCKED
+                    && let Some(id) = &self.directives.blocking
+                {
+                    let action = Invocation {
+                        command: Command::DirectiveThread,
+                        argument: Argument::Text(id.clone()),
+                    };
+                    Message {
+                        button: Some(("Open", action)),
+                        ..message
+                    }
                 } else if source == Source::Directive
                     && let Some(action) = &self.continue_draft
                 {

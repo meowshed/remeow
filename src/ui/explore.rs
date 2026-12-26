@@ -268,6 +268,16 @@ pub(super) fn lines(
         {
             spans.push(Span::styled(format!(" · {count} lines folded"), style));
         }
+        if visual.segment + 1 == starts.len()
+            && let Some(note) = app.thread_note(
+                &document.path,
+                crate::packet::Side::Current,
+                index,
+                Some(document.identity()),
+            )
+        {
+            super::review::append_note(app, &mut spans, &note, width, look.row);
+        }
         let mut line = Line::from(spans);
         let free = usize::from(width).saturating_sub(line.width());
         if look.row != Style::new() && free > 0 {

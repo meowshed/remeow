@@ -122,11 +122,15 @@ impl App {
         if ticket.workspace.session != self.repository_version.session {
             return false;
         }
+        let saved = draft.is_some();
         match outcome {
             Ok(Response::State(state)) if ticket.workspace == self.repository_version => {
                 if let Some(view) = &self.repository {
                     let review = Arc::clone(&view.review);
                     self.install_directives(state, &review);
+                }
+                if saved && self.exact_visual() {
+                    self.clear_exact_selection();
                 }
                 if std::mem::take(&mut self.finish_after_accept) && self.modal.is_none() {
                     self.open_round();
@@ -329,6 +333,13 @@ impl App {
         if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
             draft.choosing = !draft.choosing;
             return Some(Update::Redraw);
+        }
+        // Whoever types wants to write.
+        if draft.choosing
+            && (plain || key.modifiers == KeyModifiers::SHIFT)
+            && matches!(key.code, KeyCode::Char(ch) if ch != ' ')
+        {
+            draft.choosing = false;
         }
         if draft.choosing && plain {
             match key.code {
@@ -868,7 +879,17 @@ impl App {
         }
         let (ids, blocked) = self.acceptable(index, |id| targets.contains(id));
         if ids.is_empty() {
-            self.directives.notice = Some("An open Fix comment blocks this change.".into());
+            let hunk = view
+                .review
+                .mark_ids(index)
+                .position(|id| targets.contains(&id));
+            let row = hunk
+                .filter(|_| !view.review.files[index].hunks.is_empty())
+                .map_or(Row::File, Row::Hunk);
+            let cursor = Cursor { file: index, row };
+            self.directives.blocking = blocking(&self.directives.entries, &view.review, cursor)
+                .map(|entry| entry.saved.directive.id.clone());
+            self.directives.notice = Some(BLOCKED.into());
             return Some(Update::Redraw);
         }
         let selecting = self.mode == super::Mode::Visual;
@@ -1064,11 +1085,16 @@ impl App {
     }
 }
 
+/// The message leads to the comment.
+pub(crate) const BLOCKED: &str = "An open Fix comment blocks this change.";
+
 pub(crate) fn blocks_acceptance(entries: &[Entry], review: &Review, cursor: Cursor) -> bool {
-    let Some(file) = review.files.get(cursor.file) else {
-        return false;
-    };
-    entries.iter().any(|entry| {
+    blocking(entries, review, cursor).is_some()
+}
+
+fn blocking<'a>(entries: &'a [Entry], review: &Review, cursor: Cursor) -> Option<&'a Entry> {
+    let file = review.files.get(cursor.file)?;
+    entries.iter().find(|entry| {
         entry.actionable()
             && entry.location().side != Side::Revision
             && entry.saved.directive.kind == DirectiveKind::Fix
