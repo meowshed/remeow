@@ -190,7 +190,7 @@ directory = Path(sys.argv[1])
 inventory = json.loads((directory / "index.json").read_text(encoding="utf-8"))
 assert inventory["target"] == sys.argv[2]
 packages = {package["name"]: package for package in inventory["packages"]}
-assert {"libsqlite3-sys", "tree-sitter", "tree-sitter-md", "tree-sitter-rust"} <= packages.keys()
+assert {"libsqlite3-sys", "tree-sitter", "tree-sitter-kotlin-ng", "tree-sitter-md", "tree-sitter-rust"} <= packages.keys()
 assert any(path.endswith("/SQLITE-SOURCE-NOTICE.txt")
            for path in packages["libsqlite3-sys"]["notice_files"])
 for package in inventory["packages"]:
