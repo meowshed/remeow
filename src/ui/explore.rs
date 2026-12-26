@@ -181,7 +181,10 @@ pub(super) fn lines(
         let change = changes
             .iter()
             .find_map(|change| change.at(index, document.len()));
-        let look = Look::new(app, change);
+        let mut look = Look::new(app, change);
+        if index == source.line {
+            look.row = super::syntax::cursor_line(app, look.row);
+        }
         let sign = if visual.segment == 0 { look.sign } else { ' ' };
         let row = format!("{marker}{number:>number_width$}{sign}{separator} ");
         let text = document
@@ -255,7 +258,7 @@ pub(super) fn lines(
         }
         let mut line = Line::from(spans);
         let free = usize::from(width).saturating_sub(line.width());
-        if style.bg.is_some() && free > 0 {
+        if look.row != Style::new() && free > 0 {
             line.push_span(Span::styled(" ".repeat(free), look.row));
         }
         lines.push(line);

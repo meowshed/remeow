@@ -609,6 +609,7 @@ impl Default for Builder {
         for field in [
             "reading.wrap",
             "reading.intraline",
+            "reading.cursor_line",
             "reading.semantic_tokens",
             "reading.relative_numbers",
             "reading.position",
@@ -842,6 +843,10 @@ impl Builder {
             if let Some(value) = reading.intraline {
                 self.settings.reading.intraline = value;
                 self.origin("reading.intraline", &origin);
+            }
+            if let Some(value) = reading.cursor_line {
+                self.settings.reading.cursor_line = value;
+                self.origin("reading.cursor_line", &origin);
             }
             if let Some(value) = reading.wrap {
                 self.settings.reading.wrap = value;
