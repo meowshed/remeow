@@ -161,7 +161,9 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     let mut terminal = TerminalSession::enter()?;
     let mut late_answer = LateAnswer::default();
     let mut loaded = loaded;
-    if sources.needs_background(&loaded.effective) {
+    let truecolor = std::env::var("COLORTERM")
+        .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
+    if sources.needs_background(&loaded.effective, truecolor) {
         ask_background(&mut terminal, &mut sources, &mut late_answer);
         let (sources, root) = (sources.clone(), config_root.clone());
         loaded = tokio::task::spawn_blocking(move || {
@@ -178,8 +180,6 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
     app.navigation = navigation;
     app.backend_choice = backend_choice;
     app.sessions.seed(&app.navigation);
-    let truecolor = std::env::var("COLORTERM")
-        .is_ok_and(|value| matches!(value.as_str(), "truecolor" | "24bit"));
     let indexed = std::env::var("TERM").is_ok_and(|value| value.contains("256color"));
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
     let dumb = std::env::var_os("TERM").is_some_and(|value| value == "dumb");
@@ -743,7 +743,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         reconcile_after_scan = None;
                     }
                     (Lane::Read(ReadKind::Config), Ok(ReadResult::Config(loaded)))
-                        if sources.needs_background(&loaded.effective) =>
+                        if sources.needs_background(&loaded.effective, truecolor) =>
                     {
                         drop(input);
                         ask_background(&mut terminal, &mut sources, &mut late_answer);

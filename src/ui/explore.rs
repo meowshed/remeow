@@ -198,6 +198,7 @@ pub(super) fn lines(
             super::syntax::SourceViewport {
                 identity: Some(document.identity()),
                 intraline: &[],
+                changed: Style::new(),
                 width: code_width,
                 left,
                 start_byte: segment.map(|segment| segment.byte),
