@@ -79,7 +79,11 @@ impl App {
         if let Some(available) = self.history_available(command) {
             return available;
         }
-        if super::caret::is_motion(command) {
+        // In the file list these keys open and close folders.
+        let folders = self.modal.is_none()
+            && self.focus == Pane::Sidebar
+            && matches!(command, Command::CaretLeft | Command::CaretRight);
+        if !folders && super::caret::is_motion(command) {
             return self.caret_context()
                 && match command {
                     Command::VisualSwap | Command::VisualYank => self.exact_visual(),

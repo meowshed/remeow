@@ -94,6 +94,7 @@ impl Command {
             | Self::WorktreeField
             | Self::TrackerField
             | Self::SidebarFile
+            | Self::FileListRow
             | Self::DashboardRow
             | Self::CheckRow
             | Self::ShowReference
@@ -164,6 +165,7 @@ impl Command {
                     Self::ReviewRow
                         | Self::ChooseAgent
                         | Self::SidebarFile
+                        | Self::FileListRow
                         | Self::DrawerItem
                         | Self::PickerRow
                         | Self::PickerMarkRow

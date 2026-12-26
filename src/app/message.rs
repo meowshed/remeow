@@ -384,6 +384,16 @@ impl App {
                 ],
                 Pane::Sidebar | Pane::Drawer => &[(Command::Choose, "Open")],
             });
+            if self.focus == Pane::Sidebar {
+                let list = &self.auxiliary.files;
+                let files = if list.all {
+                    "Changed files"
+                } else {
+                    "All files"
+                };
+                let shape = if list.flat { "Tree" } else { "List" };
+                buttons.extend([(Command::AllFiles, files), (Command::FileTree, shape)]);
+            }
         }
         buttons
             .into_iter()

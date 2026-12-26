@@ -15,7 +15,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     review::{Cursor, Row},
-    vcs::display_text,
+    vcs::{ChangeKind, display_text},
 };
 
 pub(super) fn lines(app: &App, pane: Pane, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
@@ -33,52 +33,61 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
     };
     let height = usize::from(area.height);
     let visible = height.saturating_sub(1);
+    let rows = app.file_rows();
     let selected = app.sidebar_row();
     let first = list_top(
         app.auxiliary.sidebar_scroll,
         selected.unwrap_or(0),
-        view.review.files.len(),
+        rows.len(),
         visible,
     );
+    let icons = super::icons::Icons::new(app);
+    let color = |role: ThemeRole| app.settings.theme.color(role).resolve(app.truecolor);
     let mut lines = Vec::new();
-    for (index, file) in view
-        .review
-        .files
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(visible)
-    {
-        let cursor = Cursor {
-            file: index,
-            row: Row::File,
-        };
-        let status = if app.needs_fix(cursor) {
-            '!'
-        } else if app.review.accepted(cursor) {
-            '✓'
-        } else if file.provenance.untracked {
-            '+'
-        } else {
-            ' '
-        };
-        let tag = app
-            .risk_labels(file, Row::File)
-            .first()
-            .map_or_else(String::new, |tag| format!(" [{tag}]"));
-        let icons = super::icons::Icons::new(app);
+    for (index, row) in rows.iter().enumerate().skip(first).take(visible) {
         let current = selected == Some(index);
         let pointer = match (current, app.settings.theme.ascii_glyphs) {
             (false, _) => ' ',
             (true, false) => '›',
             (true, true) => '>',
         };
-        let text = format!(
-            "{pointer}{} {}{tag}",
-            icons.review(status),
-            icons.path(&file.path)
-        );
+        let indent = "  ".repeat(row.depth);
         let mut style = selected_style(app, Pane::Sidebar, current);
+        let mut status = ' ';
+        let mut tag = String::new();
+        if let Some(number) = row.file {
+            let file = &view.review.files[number];
+            let cursor = Cursor {
+                file: number,
+                row: Row::File,
+            };
+            let (mark, role) = match file.kind {
+                ChangeKind::Deleted => ('-', ThemeRole::DiffRemoved),
+                ChangeKind::Added => ('+', ThemeRole::DiffAdded),
+                _ => ('~', ThemeRole::DiffChanged),
+            };
+            status = if app.needs_fix(cursor) {
+                '!'
+            } else if app.review.accepted(cursor) {
+                '✓'
+            } else {
+                mark
+            };
+            style = style.fg(color(role));
+            tag = app
+                .risk_labels(file, Row::File)
+                .first()
+                .map_or_else(String::new, |tag| format!(" [{tag}]"));
+        } else if row.changed > 0 && app.auxiliary.files.all {
+            style = style.fg(color(ThemeRole::DiffChanged));
+        }
+        let status = icons.review(status);
+        let name = match row.open {
+            Some(open) => format!("{} {}", icons.fold(!open), row.label),
+            // A file has its name below the name of its folder.
+            None if app.auxiliary.files.flat => format!("{}{}", icons.file(&row.path), row.label),
+            None => format!("  {}{}", icons.file(&row.path), row.label),
+        };
         if current {
             style = style.add_modifier(Modifier::BOLD);
         }
@@ -86,10 +95,10 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             hits,
             area,
             lines.len(),
-            Command::SidebarFile,
+            Command::FileListRow,
             Argument::Number(index + 1),
         );
-        lines.push(Line::raw(text).style(style));
+        lines.push(Line::raw(format!("{pointer}{status} {indent}{name}{tag}")).style(style));
     }
     if visible != 0 && lines.is_empty() {
         lines.push(Line::raw("No changed files"));
