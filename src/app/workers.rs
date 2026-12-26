@@ -39,10 +39,11 @@ pub enum ReadKind {
     Checks,
     References,
     Artifact,
+    WorktreeFiles,
 }
 
 impl ReadKind {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Refresh,
         Self::Search,
         Self::Config,
@@ -56,6 +57,7 @@ impl ReadKind {
         Self::Checks,
         Self::References,
         Self::Artifact,
+        Self::WorktreeFiles,
     ];
 
     fn index(self) -> usize {
@@ -73,6 +75,7 @@ impl ReadKind {
             Self::Checks => 10,
             Self::References => 11,
             Self::Artifact => 12,
+            Self::WorktreeFiles => 13,
         }
     }
 }

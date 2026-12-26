@@ -66,6 +66,7 @@ enum ReadResult {
     WorkspaceSession(Box<app::workspace_sessions::ResultView>),
     Dashboard(Box<app::dashboard::ResultView>),
     LiveStatus(Box<app::live_status::ResultView>),
+    WorktreeFiles(app::file_list::Reading),
     Checks(Vec<checks::CheckRun>),
     OpenLink(io::Result<()>),
     References(Vec<packet::Reference>),
@@ -584,6 +585,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     request_conversation(&mut app, &mut runtime);
                 }
                 request_live_status(&mut app, &mut runtime);
+                request_worktree_files(&mut app, &mut runtime);
                 request_checks(&mut app, &mut runtime, false);
                 if app.live_status.dashboard_dirty
                     && app.dashboard.ticket.is_none()
@@ -642,6 +644,16 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         _ => Err(io::Error::other("unexpected live status completion")),
                     });
                     if app.live_status_finished(completion.ticket, result) {
+                        runtime.invalidate();
+                    }
+                    continue;
+                }
+                if completion.lane == Lane::Read(ReadKind::WorktreeFiles) {
+                    let result = completion.result.and_then(|result| match result {
+                        ReadResult::WorktreeFiles(reading) => Ok(reading),
+                        _ => Err(io::Error::other("unexpected worktree files completion")),
+                    });
+                    if app.file_list_read(completion.ticket, result) {
                         runtime.invalidate();
                     }
                     continue;
@@ -727,8 +739,10 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                         if let Some(request) = app.expire_review_marks() {
                             request_directive(&mut app, &mut runtime, request);
                         }
-                        if let Some(request) =
-                            app.worktree_source().or_else(|| app.refresh_source())
+                        let chosen = app.file_list_arrived();
+                        if let Some(request) = chosen
+                            .or_else(|| app.worktree_source())
+                            .or_else(|| app.refresh_source())
                         {
                             request_explore(&mut app, &mut runtime, request);
                         }
@@ -739,6 +753,7 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     (Lane::Read(ReadKind::Refresh), Err(error)) => {
                         app.scanned(Err(error));
+                        app.auxiliary.files.forget_target();
                         app.dashboard_arrived(false);
                         reconcile_after_scan = None;
                     }
@@ -1545,6 +1560,17 @@ fn request_live_status(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     }
 }
 
+fn request_worktree_files(app: &mut App, runtime: &mut Runtime<ReadResult>) {
+    if let Some(job) = app.file_list_job(std::time::Instant::now()) {
+        let ticket = runtime
+            .workers
+            .read_blocking(ReadKind::WorktreeFiles, move |cancel| {
+                job.run(&cancel).map(ReadResult::WorktreeFiles)
+            });
+        app.auxiliary.files.ticket = Some(ticket);
+    }
+}
+
 fn request_dashboard(app: &mut App, runtime: &mut Runtime<ReadResult>) {
     if let Some(job) = app.dashboard_job() {
         let ticket = runtime
@@ -1599,6 +1625,7 @@ fn request_repository(
             runtime.workers.set_workspace(workspace);
             app.chat.poll = None;
             app.live_status.ticket = None;
+            app.auxiliary.files.ticket = None;
             app.checks.ticket = None;
             app.references.ticket = None;
             app.artifacts.ticket = None;

@@ -83,6 +83,12 @@ the external editor destination.
   or all files of the workspace, and Leader `E` or a click on its title changes
   that. Leader `T` changes between a tree and a list of full paths. The list of
   changed files has the order of the review.
+- Leader `V` changes between this worktree and all worktrees of the repository.
+  Each one is a row with its name, branch and number of changed files. This
+  worktree starts open and the others start closed. The changes of another
+  worktree are those since its last commit. They are read when it is opened and
+  about every ten seconds while it is on the screen. Opening a file of another
+  worktree makes that worktree the current one and keeps the list as it is.
 - In a tree folders come first, and folders with nothing but one folder share a
   row. The tree of changed files starts open. The tree of all files starts
   closed, except for the way to the current file. `l`, Right, Enter or a click

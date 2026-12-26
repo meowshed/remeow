@@ -32,6 +32,7 @@ pub enum Command {
     FileListRow,
     AllFiles,
     FileTree,
+    AllWorktrees,
     DrawerItem,
     Zoom,
     Compare,
@@ -373,6 +374,11 @@ impl Command {
             Self::FileTree,
             "file_tree",
             "Show the file list as a tree or not",
+        ),
+        (
+            Self::AllWorktrees,
+            "all_worktrees",
+            "List the files of all worktrees or only of this one",
         ),
         (
             Self::SidebarFile,
@@ -1549,6 +1555,7 @@ pub(crate) const MENU: &[MenuEntry] = &[
     entry("Look at", "e", Command::ToggleSidebar, "File list"),
     entry("Look at", "E", Command::AllFiles, "All files"),
     entry("Look at", "T", Command::FileTree, "Files as a tree"),
+    entry("Look at", "V", Command::AllWorktrees, "All worktrees"),
     entry("Look at", "p", Command::Basket, "Pinned…"),
     entry("Look at", "i", Command::RiskSummary, "Findings…"),
     entry("Look at", "h", Command::Handoffs, "Sent reviews…"),

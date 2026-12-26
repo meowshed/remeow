@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Hit, HitMap, Pane, auxiliary::list_top},
+    app::{App, Hit, HitMap, Pane, auxiliary::list_top, file_list::Mark},
     config::{
         Command,
         invocation::{Argument, Invocation},
@@ -55,17 +55,22 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         let mut style = selected_style(app, Pane::Sidebar, current);
         let mut status = ' ';
         let mut tag = String::new();
-        if let Some(number) = row.file {
+        let mark = |kind| match kind {
+            ChangeKind::Deleted => ('-', ThemeRole::DiffRemoved),
+            ChangeKind::Added => ('+', ThemeRole::DiffAdded),
+            _ => ('~', ThemeRole::DiffChanged),
+        };
+        if let Some(Mark::Other(kind)) = row.mark {
+            let (mark, role) = mark(kind);
+            status = mark;
+            style = style.fg(color(role));
+        } else if let Some(Mark::Review(number)) = row.mark {
             let file = &view.review.files[number];
             let cursor = Cursor {
                 file: number,
                 row: Row::File,
             };
-            let (mark, role) = match file.kind {
-                ChangeKind::Deleted => ('-', ThemeRole::DiffRemoved),
-                ChangeKind::Added => ('+', ThemeRole::DiffAdded),
-                _ => ('~', ThemeRole::DiffChanged),
-            };
+            let (mark, role) = mark(file.kind);
             status = if app.needs_fix(cursor) {
                 '!'
             } else if app.review.accepted(cursor) {
@@ -78,12 +83,16 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 .risk_labels(file, Row::File)
                 .first()
                 .map_or_else(String::new, |tag| format!(" [{tag}]"));
+        } else if row.root {
+            style = style.fg(color(ThemeRole::Accent));
         } else if row.changed > 0 && app.auxiliary.files.all {
             style = style.fg(color(ThemeRole::DiffChanged));
         }
         let status = icons.review(status);
         let name = match row.open {
             Some(open) => format!("{} {}", icons.fold(!open), row.label),
+            // A message in the place of files.
+            None if row.note => format!("  {}", row.label),
             // A file has its name below the name of its folder.
             None if app.auxiliary.files.flat => format!("{}{}", icons.file(&row.path), row.label),
             None => format!("  {}{}", icons.file(&row.path), row.label),
