@@ -169,6 +169,12 @@ mod platform {
                     .all(|(seconds, nanos)| seconds * 1_000_000_000 + nanos < written)
         }
 
+        pub(crate) fn stamp(&self, path: &Path) -> Option<FileStamp> {
+            let (parent, name) = self.parent(path).ok()?;
+            let file = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+            Some(FileStamp(stamp(&file)))
+        }
+
         #[cfg(any(target_os = "macos", all(test, unix)))]
         pub(crate) fn fingerprint(&self, path: &Path) -> io::Result<Option<Stamp>> {
             let (parent, name) = match self.parent(path) {
@@ -391,6 +397,11 @@ mod platform {
             false
         }
 
+        /// Without a cheap way to know a file again it is always read.
+        pub(crate) fn stamp(&self, _path: &Path) -> Option<FileStamp> {
+            None
+        }
+
         pub(crate) fn read(
             &self,
             _path: &Path,
@@ -406,6 +417,19 @@ mod platform {
 #[cfg(any(unix, windows))]
 pub(super) use platform::Stamp;
 pub(in crate::vcs) use platform::WorkingTree;
+
+/// Everything about a file that changes when somebody writes it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) struct FileStamp([i128; 8]);
+
+impl FileStamp {
+    /// The later one of both times, in nanoseconds.
+    pub(super) fn newest(&self) -> i128 {
+        let [.., modified, modified_nanos, changed, changed_nanos] = self.0;
+        (modified * 1_000_000_000 + modified_nanos).max(changed * 1_000_000_000 + changed_nanos)
+    }
+}
 
 pub(super) fn unavailable(reason: Unavailable) -> FileVersion {
     FileVersion {
