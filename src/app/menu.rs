@@ -139,7 +139,12 @@ impl App {
             | Command::FocusDown
             | Command::FocusUp
             | Command::FocusRight
+            | Command::PanesReset
             | Command::MessageAction => Some(idle),
+            Command::PaneWider
+            | Command::PaneNarrower
+            | Command::PaneTaller
+            | Command::PaneShorter => Some(idle && !self.zoom),
             _ => None,
         }
     }

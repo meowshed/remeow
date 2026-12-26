@@ -110,6 +110,11 @@ Ctrl-o                   jump_back
 Ctrl-q                   visual_block
 Ctrl-u                   review_half_up
 Ctrl-v                   visual_block
+Ctrl-w +                 pane_taller
+Ctrl-w -                 pane_shorter
+Ctrl-w <                 pane_narrower
+Ctrl-w =                 panes_reset
+Ctrl-w >                 pane_wider
 Ctrl-w Down              focus_down
 Ctrl-w Left              focus_left
 Ctrl-w Right             focus_right
@@ -223,6 +228,8 @@ Ctrl-z                   undo
 F3                       search_next
 F5                       refresh
 F7                       review_next_change
+F8                       pane_wider
 Shift-F3                 search_previous
 Shift-F7                 review_previous_change
+Shift-F8                 pane_narrower
 ```

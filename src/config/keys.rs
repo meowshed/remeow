@@ -196,6 +196,11 @@ pub enum Command {
     ReviewRow,
     ReviewRange,
     ReviewScroll,
+    PaneWider,
+    PaneNarrower,
+    PaneTaller,
+    PaneShorter,
+    PanesReset,
     ResizeSidebar,
     ResizeContext,
     ResizeDrawer,
@@ -883,6 +888,23 @@ impl Command {
             "Select a source line range",
         ),
         (Self::ReviewScroll, "review_scroll", "Scroll the review"),
+        (
+            Self::PaneWider,
+            "pane_wider",
+            "Make the pane or column wider",
+        ),
+        (
+            Self::PaneNarrower,
+            "pane_narrower",
+            "Make the pane or column narrower",
+        ),
+        (Self::PaneTaller, "pane_taller", "Make the pane taller"),
+        (Self::PaneShorter, "pane_shorter", "Make the pane shorter"),
+        (
+            Self::PanesReset,
+            "panes_reset",
+            "Reset the sizes of all panes",
+        ),
         (Self::ResizeSidebar, "resize_sidebar", "Set sidebar width"),
         (Self::ResizeContext, "resize_context", "Set context width"),
         (Self::ResizeDrawer, "resize_drawer", "Set drawer height"),
@@ -1544,6 +1566,8 @@ const CLASSIC: &[(&str, Command)] = &[
     ("Alt-Down", Command::ReviewNextHunk),
     ("Alt-Up", Command::ReviewPreviousHunk),
     ("Backspace", Command::JumpBack),
+    ("F8", Command::PaneWider),
+    ("Shift-F8", Command::PaneNarrower),
     ("F5", Command::Refresh),
     ("Ctrl-q", Command::Quit),
 ];
@@ -1667,6 +1691,11 @@ const VIM: &[(&str, Command)] = &[
     ("Ctrl-w v", Command::ToggleContext),
     ("Ctrl-w s", Command::ToggleDrawer),
     ("Ctrl-w z", Command::Zoom),
+    ("Ctrl-w >", Command::PaneWider),
+    ("Ctrl-w <", Command::PaneNarrower),
+    ("Ctrl-w +", Command::PaneTaller),
+    ("Ctrl-w -", Command::PaneShorter),
+    ("Ctrl-w =", Command::PanesReset),
 ];
 
 /// Keys that belong to windows not yet redesigned. This list only shrinks.

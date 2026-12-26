@@ -428,7 +428,7 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
         6,
     );
     mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 99, 6);
-    assert_eq!(app.layout().sidebar.width, app.width / 3);
+    assert_eq!(app.layout().sidebar.width, app.width / 2);
     render(&mut app);
     app.handle(Event::Resize(40, 10));
     assert_eq!(
@@ -2199,4 +2199,71 @@ fn whole_files_open_at_the_review_line_and_show_what_changed() {
     let file = &app.repository.as_ref().unwrap().review.files[cursor.file];
     assert_eq!(file.path, PathBuf::from("code-03.rs"));
     assert_eq!(file.row_line(cursor.row).unwrap().current, Some(1));
+}
+
+#[test]
+fn dividers_move_with_the_mouse_and_with_keys() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 24));
+    named(&mut app, "side_by_side");
+    let content = app.layout().content(Pane::Main);
+    let left = app.left_column(content.width);
+    assert_eq!(left, (content.width - 1) / 2);
+    // Down to the source rows, where the columns have a divider.
+    press(&mut app, 'j');
+    press(&mut app, 'j');
+    let divider = |app: &mut App| {
+        let rows = rows_of(app);
+        let row = rows.iter().find(|row| row.contains("shared")).unwrap();
+        let cells = row.chars().collect::<Vec<_>>();
+        cells.iter().position(|cell| *cell == '│').unwrap() as u16
+    };
+    let start = divider(&mut app);
+    assert_eq!(start, content.x + left);
+    let row = rows_of(&mut app)
+        .iter()
+        .position(|row| row.contains("shared"))
+        .unwrap() as u16;
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        start,
+        row,
+    );
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 80, row);
+    assert_eq!(divider(&mut app), 80);
+    // One column always stays readable, and the way back starts at once.
+    mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), 119, row);
+    assert_eq!(app.left_column(content.width), content.width - 17);
+    mouse(&mut app, MouseEventKind::Up(MouseButton::Left), 119, row);
+
+    let keys = |app: &mut App, key: char| {
+        input(
+            app,
+            KeyCode::Char('w'),
+            KeyModifiers::CONTROL,
+            Instant::now(),
+        );
+        press(app, key);
+    };
+    keys(&mut app, '=');
+    assert_eq!(divider(&mut app), start);
+    // The column of the cursor grows, whichever it is.
+    let side = app.review.column();
+    keys(&mut app, '>');
+    let grown = divider(&mut app);
+    assert_eq!(grown > start, side == crate::review::Side::Base);
+    keys(&mut app, '<');
+    assert_eq!(divider(&mut app), start);
+
+    named(&mut app, "side_by_side");
+    named(&mut app, "toggle_sidebar");
+    let width = app.layout().sidebar.width;
+    assert_eq!(app.focus, Pane::Sidebar);
+    keys(&mut app, '>');
+    assert_eq!(app.layout().sidebar.width, width + 4);
+    app.focus = Pane::Main;
+    keys(&mut app, '>');
+    keys(&mut app, '>');
+    assert_eq!(app.layout().sidebar.width, width - 4);
 }

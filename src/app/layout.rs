@@ -3,13 +3,16 @@
 
 use ratatui::{layout::Rect, widgets::Borders};
 
-use super::{App, Pane};
+use super::{App, HitMap, Pane, Update, explore::MajorMode};
+use crate::{config::Command, review::Side};
 
 pub(crate) const MIN_WIDTH: u16 = 20;
 pub(crate) const MIN_HEIGHT: u16 = 8;
 const MIN_SIDE_WIDTH: u16 = 80;
 const MIN_DRAWER_HEIGHT: u16 = 14;
 const MIN_MAIN_WIDTH: u16 = 32;
+const MIN_SIDE: u16 = 12;
+const MIN_COLUMN: u16 = 16;
 
 /// The same geometry drives navigation, rendering and pointer targets.
 #[derive(Debug, Default)]
@@ -116,25 +119,27 @@ impl App {
         let mut sidebar = if self.sidebar && area.width >= MIN_SIDE_WIDTH {
             self.sidebar_size
                 .unwrap_or((area.width / 4).min(26))
-                .clamp(12, area.width / 3)
+                .clamp(MIN_SIDE, area.width / 2)
         } else {
             0
         };
         let mut context = if self.context && area.width >= MIN_SIDE_WIDTH {
             self.context_size
                 .unwrap_or(area.width / 3)
-                .clamp(12, area.width / 3)
+                .clamp(MIN_SIDE, area.width / 2)
         } else {
             0
         };
-        // Keep enough space for a readable main pane. Hide the non-focused side first.
-        if area.width.saturating_sub(sidebar + context) < MIN_MAIN_WIDTH {
-            if self.focus == Pane::Sidebar {
-                context = 0;
-            } else {
-                sidebar = 0;
-            }
-        }
+        // Keep enough space for a readable main pane. The side without the focus
+        // gives up its space first.
+        let room = area.width.saturating_sub(MIN_MAIN_WIDTH);
+        let (kept, other) = if self.focus == Pane::Sidebar {
+            (&mut sidebar, &mut context)
+        } else {
+            (&mut context, &mut sidebar)
+        };
+        *other = (*other).min(room.saturating_sub(*kept).max(MIN_SIDE));
+        *kept = (*kept).min(room.saturating_sub(*other));
         let drawer = if self.drawer && area.height >= MIN_DRAWER_HEIGHT {
             self.drawer_size
                 .unwrap_or((body.height / 3).min(8))
@@ -172,6 +177,99 @@ impl App {
         layout.context = Rect::new(layout.main.right(), body.y, context, top);
         layout.drawer = Rect::new(body.x, body.y + top, body.width, drawer);
         layout
+    }
+}
+
+impl App {
+    /// The width of the base column side by side. One cell divides the columns.
+    pub(crate) fn left_column(&self, width: u16) -> u16 {
+        let both = width.saturating_sub(1);
+        let least = MIN_COLUMN.min(both / 2);
+        self.column_share
+            .map_or(both / 2, |share| {
+                ((u32::from(both) * share + 5000) / 10_000) as u16
+            })
+            .clamp(least, both - least)
+    }
+
+    pub(super) fn set_left_column(&mut self, left: u16, width: u16) -> Update {
+        let both = u32::from(width.saturating_sub(1)).max(1);
+        self.column_share = Some((u32::from(left) * 10_000 + both / 2) / both);
+        // Limits apply now, so that the way back starts at once.
+        let left = u32::from(self.left_column(width));
+        self.column_share = Some((left * 10_000 + both / 2) / both);
+        self.resized()
+    }
+
+    fn resized(&mut self) -> Update {
+        self.hits = HitMap::default();
+        self.fit_review();
+        self.fit_explore();
+        Update::Redraw
+    }
+
+    /// Change the size of the focused pane, as in Vim. Side by side the column
+    /// of the cursor counts as a pane. The main pane grows at the cost of the
+    /// pane beside it.
+    pub(super) fn resize_pane(&mut self, command: Command) -> Update {
+        const WIDTH: i16 = 4;
+        const HEIGHT: i16 = 2;
+        if command == Command::PanesReset {
+            self.sidebar_size = None;
+            self.context_size = None;
+            self.drawer_size = None;
+            self.column_share = None;
+            return self.resized();
+        }
+        let layout = self.layout();
+        let grow = matches!(command, Command::PaneWider | Command::PaneTaller);
+        if matches!(command, Command::PaneTaller | Command::PaneShorter) {
+            if layout.divider(Pane::Drawer).is_none() {
+                self.key_notice = Some("No pane above or below.".into());
+                return Update::Redraw;
+            }
+            let step = if grow == (self.focus == Pane::Drawer) {
+                HEIGHT
+            } else {
+                -HEIGHT
+            };
+            self.drawer_size = Some(layout.drawer.height.saturating_add_signed(step));
+            self.drawer_size = Some(self.layout().drawer.height);
+            return self.resized();
+        }
+        let step = if grow { WIDTH } else { -WIDTH };
+        if self.focus == Pane::Main
+            && self.explore.mode == MajorMode::Review
+            && self.review.paired()
+        {
+            let width = layout.content(Pane::Main).width;
+            let step = if self.review.column() == Side::Base {
+                step
+            } else {
+                -step
+            };
+            let left = self.left_column(width).saturating_add_signed(step);
+            return self.set_left_column(left, width);
+        }
+        let side = match self.focus {
+            Pane::Sidebar | Pane::Context => self.focus,
+            _ if layout.divider(Pane::Sidebar).is_some() => Pane::Sidebar,
+            _ => Pane::Context,
+        };
+        if layout.divider(side).is_none() {
+            self.key_notice = Some("No pane beside this one.".into());
+            return Update::Redraw;
+        }
+        let step = if self.focus == side { step } else { -step };
+        let size = layout.pane(side).width.saturating_add_signed(step);
+        if side == Pane::Sidebar {
+            self.sidebar_size = Some(size);
+            self.sidebar_size = Some(self.layout().sidebar.width);
+        } else {
+            self.context_size = Some(size);
+            self.context_size = Some(self.layout().context.width);
+        }
+        self.resized()
     }
 }
 

@@ -90,6 +90,14 @@ the external editor destination.
   that side of the focused one. In a side by side review the base and current
   columns count as panes. `Ctrl-w w` goes to the next pane and `Ctrl-w z`
   zooms the focused one.
+- The dividers between panes and between the columns of a side by side review
+  can be dragged. `Ctrl-w >` and `Ctrl-w <` make the focused pane or the column
+  of the cursor wider and narrower, `Ctrl-w +` and `Ctrl-w -` change the height,
+  and `Ctrl-w =` resets all sizes. With classic keys F8
+  and Shift-F8 change the width. `:pane_taller` and `:panes_reset` work in both sets. The main pane grows at the cost of
+  the pane beside it. A side pane has 12 cells to half of the screen, the main
+  pane at least 32 and a column at least 16. The columns keep their proportion
+  when the terminal changes its size.
   `q` or Esc returns from a focused auxiliary pane.
 - The sidebar marks the file of the main pane and follows it. When the sidebar
   gets the focus, the selection starts there. Leader `e` goes to the open
