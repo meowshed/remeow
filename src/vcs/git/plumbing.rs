@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
     io::{self, BufRead, BufReader, Read, Write},
@@ -25,6 +25,17 @@ pub(super) struct IndexEntry {
     pub object: Option<ObjectEntry>,
     pub conflicted: bool,
     pub sparse: bool,
+    /// What Git saw of the file when it matched the index.
+    pub stat: Option<IndexStat>,
+}
+
+/// Times are seconds and nanoseconds. Git keeps the lower 32 bits of each number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::vcs) struct IndexStat {
+    pub changed: (u32, u32),
+    pub modified: (u32, u32),
+    pub inode: u32,
+    pub size: u32,
 }
 
 pub(super) type Tree = BTreeMap<PathBuf, ObjectEntry>;
@@ -194,6 +205,141 @@ pub(super) fn tree(bytes: &[u8]) -> io::Result<Tree> {
             ))
         })
         .collect()
+}
+
+/// The sizes of the blobs in the output of `ls-tree --long`.
+pub(super) fn tree_with_sizes(bytes: &[u8]) -> io::Result<(Tree, HashMap<String, u64>)> {
+    let mut tree = Tree::new();
+    let mut sizes = HashMap::new();
+    for record in nul_fields(bytes) {
+        let tab = record
+            .iter()
+            .position(|byte| *byte == b'\t')
+            .ok_or_else(|| invalid("Git entry has no path"))?;
+        let space = record[..tab]
+            .iter()
+            .rposition(|byte| *byte == b' ')
+            .ok_or_else(|| invalid("invalid Git entry metadata"))?;
+        let size = std::str::from_utf8(&record[space + 1..tab])
+            .ok()
+            .and_then(|size| size.parse().ok());
+        // The size is padded with spaces in front.
+        let fields = [record[..space].trim_ascii_end(), &record[tab..]].concat();
+        let ([entry_mode, _, oid], path) = entry_fields(&fields)?;
+        let oid = object_id(oid)?;
+        if let Some(size) = size {
+            sizes.insert(oid.clone(), size);
+        }
+        let mode = mode(entry_mode)?;
+        tree.insert(path, ObjectEntry { mode, oid });
+    }
+    Ok((tree, sizes))
+}
+
+/// Read `ls-files --stage -v -z --debug`. Git does not promise the format of the
+/// file details, so an entry whose details look different has none.
+pub(super) fn index_with_stats(bytes: &[u8]) -> io::Result<Index> {
+    const DETAIL_LINES: usize = 5;
+    let mut plain = Vec::with_capacity(bytes.len() / 2);
+    let mut stats = Vec::new();
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let end = rest
+            .iter()
+            .position(|byte| *byte == 0)
+            .ok_or_else(|| invalid("Git index entry is not terminated"))?;
+        let record = &rest[..=end];
+        plain.extend_from_slice(record);
+        rest = &rest[end + 1..];
+        let mut lines = 0;
+        let mut length = 0;
+        while lines < DETAIL_LINES && rest[length..].starts_with(b"  ") {
+            let Some(line) = rest[length..].iter().position(|byte| *byte == b'\n') else {
+                break;
+            };
+            length += line + 1;
+            lines += 1;
+        }
+        // Git writes a small tag for files that it may not check itself.
+        if record[0] == b'H'
+            && let Some(stat) = index_stat(&rest[..length])
+        {
+            let (_, path) = entry_fields(&record[2..end])?;
+            stats.push((path, stat));
+        }
+        rest = &rest[length..];
+    }
+    let mut index = index(&plain)?;
+    for (path, stat) in stats {
+        if let Some(entry) = index.get_mut(&path) {
+            entry.stat = Some(stat);
+        }
+    }
+    Ok(index)
+}
+
+fn index_stat(details: &[u8]) -> Option<IndexStat> {
+    let mut fields = std::str::from_utf8(details).ok()?.split_ascii_whitespace();
+    let mut value = |name: &str| (fields.next()? == name).then(|| fields.next())?;
+    let time = |text: &str| {
+        let (seconds, nanos) = text.split_once(':')?;
+        Some((seconds.parse().ok()?, nanos.parse().ok()?))
+    };
+    let changed = time(value("ctime:")?)?;
+    let modified = time(value("mtime:")?)?;
+    value("dev:")?;
+    let inode = value("ino:")?.parse().ok()?;
+    value("uid:")?;
+    value("gid:")?;
+    let size = value("size:")?.parse().ok()?;
+    Some(IndexStat {
+        changed,
+        modified,
+        inode,
+        size,
+    })
+}
+
+/// Paths whose working copy may differ from the index although Git calls them
+/// equal, because a filter or another encoding stands between them.
+pub(super) fn converted_paths(root: &Path, paths: &[&PathBuf]) -> io::Result<HashSet<PathBuf>> {
+    if paths.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_os_str().as_encoded_bytes());
+        input.push(0);
+    }
+    let mut child = command(root)
+        .args([
+            "check-attr",
+            "--stdin",
+            "-z",
+            "filter",
+            "working-tree-encoding",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let output = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(&input));
+        let output = child.wait_with_output();
+        writer.join().expect("attribute input")?;
+        output
+    })?;
+    let bytes = checked(output)?;
+    let mut converted = HashSet::new();
+    let mut fields = nul_fields(&bytes);
+    while let Some(path) = fields.next() {
+        let value = fields.nth(1);
+        if value != Some(b"unspecified") {
+            converted.insert(relative_path(path)?);
+        }
+    }
+    Ok(converted)
 }
 
 pub(super) fn index(bytes: &[u8]) -> io::Result<Index> {

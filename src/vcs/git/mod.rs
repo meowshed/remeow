@@ -23,7 +23,7 @@ pub(super) mod worktree;
 mod worktree_windows;
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     ffi::OsString,
     io,
     path::{Path, PathBuf},
@@ -142,32 +142,52 @@ impl VcsBackend for GitBackend {
             verify_revision(workspace, revision)?;
         }
         let root = &workspace.root;
-        let head = self.revision(root, "HEAD")?;
-        let base_tree = read_tree(root, base.revision.as_ref())?;
+        // Before the entries, so that a later write only makes the check stricter.
+        let index_written = index_written(workspace);
+        let list = |args: &[&str]| checked(run(root, args)?);
+        // Git answers these questions independently, so none waits for another.
+        let (head, base_tree, index, untracked, ignored, file_mode) = std::thread::scope(|scope| {
+            let head = scope.spawn(|| self.revision(root, "HEAD"));
+            let tree = scope.spawn(|| read_tree_with_sizes(root, base.revision.as_ref()));
+            let index = scope.spawn(|| {
+                plumbing::index_with_stats(&list(&["ls-files", "-v", "--stage", "--debug", "-z"])?)
+            });
+            let untracked = scope.spawn(|| {
+                plumbing::paths(&list(&[
+                    "ls-files",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                ])?)
+            });
+            let ignored = scope.spawn(|| {
+                plumbing::paths(&list(&[
+                    "ls-files",
+                    "--others",
+                    "--ignored",
+                    "--exclude-standard",
+                    "--directory",
+                    "--no-empty-directory",
+                    "-z",
+                ])?)
+            });
+            let file_mode = run(root, ["config", "--type=bool", "--get", "core.filemode"]);
+            (
+                joined(head),
+                joined(tree),
+                joined(index),
+                joined(untracked),
+                joined(ignored),
+                file_mode,
+            )
+        });
+        let (head, (base_tree, sizes), index) = (head?, base_tree?, index?);
+        let (ignored, file_mode) = (ignored?, file_mode?);
+        let untracked = untracked?.into_iter().collect::<BTreeSet<_>>();
         let other_head = (head != base.revision)
             .then(|| read_tree(root, head.as_ref()))
             .transpose()?;
         let head_tree = other_head.as_ref().unwrap_or(&base_tree);
-        let index = plumbing::index(&checked(run(root, ["ls-files", "-v", "--stage", "-z"])?)?)?;
-        let untracked = plumbing::paths(&checked(run(
-            root,
-            ["ls-files", "--others", "--exclude-standard", "-z"],
-        )?)?)?
-        .into_iter()
-        .collect::<BTreeSet<_>>();
-        let ignored = plumbing::paths(&checked(run(
-            root,
-            [
-                "ls-files",
-                "--others",
-                "--ignored",
-                "--exclude-standard",
-                "--directory",
-                "--no-empty-directory",
-                "-z",
-            ],
-        )?)?)?;
-        let file_mode = run(root, ["config", "--type=bool", "--get", "core.filemode"])?;
         let trust_executable_bit =
             file_mode.status.code() == Some(1) || line(&checked(file_mode)?) == b"true";
         let working = WorkingTree::open(root)?;
@@ -178,11 +198,41 @@ impl VcsBackend for GitBackend {
             .chain(index.keys())
             .chain(untracked.iter())
             .collect::<BTreeSet<_>>();
+        let is_unchanged = |path: &PathBuf| -> Option<bool> {
+            let entry = index.get(path)?;
+            let object = entry.object.as_ref()?;
+            Some(
+                !entry.conflicted
+                    && base_tree.get(path) == Some(object)
+                    && head_tree.get(path) == Some(object)
+                    && working.matches(
+                        path,
+                        object.mode,
+                        entry.stat.as_ref()?,
+                        *sizes.get(&object.oid)?,
+                        index_written?,
+                        trust_executable_bit,
+                    ),
+            )
+        };
+        let unchanged: Vec<_> = paths
+            .iter()
+            .copied()
+            .filter(|path| is_unchanged(path) == Some(true))
+            .collect();
+        let converted = plumbing::converted_paths(root, &unchanged)?;
+        let unchanged: HashSet<_> = unchanged
+            .into_iter()
+            .filter(|path| !converted.contains(*path))
+            .collect();
         let mut changes = Vec::new();
         let mut retained_bytes = 0;
         for path in paths {
             if cancel.is_cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
+            }
+            if unchanged.contains(path) {
+                continue;
             }
             let index_entry = index.get(path);
             let index_object = index_entry.and_then(|entry| entry.object.as_ref());
@@ -446,6 +496,36 @@ fn path_result<const N: usize>(root: &Path, args: [&str; N]) -> io::Result<PathB
     Ok(PathBuf::from(plumbing::os_string(line(&checked(run(
         root, args,
     )?)?))?))
+}
+
+fn joined<T>(task: std::thread::ScopedJoinHandle<'_, io::Result<T>>) -> io::Result<T> {
+    task.join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// When Git last wrote the index. A file changed since then can have the times
+/// that the index has.
+fn index_written(workspace: &Workspace) -> Option<std::time::SystemTime> {
+    workspace
+        .id
+        .identity
+        .join("index")
+        .symlink_metadata()
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+fn read_tree_with_sizes(
+    root: &Path,
+    revision: Option<&Revision>,
+) -> io::Result<(Tree, HashMap<String, u64>)> {
+    let Some(revision) = revision else {
+        return Ok((Tree::new(), HashMap::new()));
+    };
+    plumbing::tree_with_sizes(&checked(run(
+        root,
+        ["ls-tree", "--full-tree", "-r", "-z", "--long", &revision.id],
+    )?)?)
 }
 
 fn read_tree(root: &Path, revision: Option<&Revision>) -> io::Result<Tree> {
