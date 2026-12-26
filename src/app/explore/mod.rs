@@ -17,7 +17,8 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     domain::{Ticket, WorkspaceVersion},
-    review::{Cursor, Motion, Row, Side},
+    review::{Cursor, File, Motion, Row, Side},
+    vcs::ChangeKind,
 };
 
 use crate::packet::LineRange;
@@ -528,6 +529,7 @@ impl App {
             {
                 source
             }
+            Command::ReviewNextHunk | Command::ReviewPreviousHunk if explore => source,
             Command::Unpin => false,
             Command::ReviewUp
             | Command::ReviewDown
@@ -548,8 +550,6 @@ impl App {
             Command::ReviewRow
             | Command::ReviewRange
             | Command::ReviewScroll
-            | Command::ReviewNextHunk
-            | Command::ReviewPreviousHunk
             | Command::ReviewNextUnreviewed
             | Command::ReviewPreviousUnreviewed
             | Command::ReviewFileScope
@@ -616,7 +616,17 @@ impl App {
             }
             Command::SwitchMode => {
                 let target = if self.explore.mode == MajorMode::Explore {
-                    self.review_place()
+                    self.review_of_document()
+                } else if let Some(source) = self.file_in_review() {
+                    match source {
+                        Ok((path, line, byte)) => {
+                            return Some(self.open_source_at(path, line, byte, Navigation::New));
+                        }
+                        Err(reason) => {
+                            self.explore.notice = Some(reason.into());
+                            return Some(Update::Redraw);
+                        }
+                    }
                 } else {
                     match self.source_place() {
                         Place::Source {
@@ -731,6 +741,11 @@ impl App {
                     self.mode = Mode::Visual;
                 }
                 Update::Redraw
+            }
+            Command::ReviewNextHunk | Command::ReviewPreviousHunk
+                if self.explore.mode == MajorMode::Explore =>
+            {
+                self.next_change_in_files(action.command == Command::ReviewNextHunk)
             }
             command if self.explore.mode == MajorMode::Explore => {
                 self.explore
@@ -898,6 +913,122 @@ impl App {
             .and_then(|file| file.row_line(cursor.row))
             .map_or(Side::Current, |line| self.review.line_side(line));
         self.make_review_place(cursor, side, self.caret_byte(Pane::Main))
+    }
+
+    /// The reviewed file that is open, if the review has the same contents.
+    pub(crate) fn changes_in_document(&self) -> Option<(usize, &File)> {
+        let document = self.explore.document.as_ref()?;
+        let files = &self.repository.as_ref()?.review.files;
+        let index = files.iter().position(|file| {
+            file.path == document.path
+                && file.source_identity(Side::Current) == Some(document.identity())
+        })?;
+        Some((index, &files[index]))
+    }
+
+    /// The file under the review cursor with the line and byte to read. `Err`
+    /// says why there is nothing to read.
+    fn file_in_review(&self) -> Option<Result<(PathBuf, usize, usize), &'static str>> {
+        let cursor = self.review.cursor();
+        let file = self.repository.as_ref()?.review.files.get(cursor.file)?;
+        if file.kind == ChangeKind::Deleted {
+            return Some(Err("This file was deleted. Only the review shows it."));
+        }
+        let line = file.current_line(cursor.row);
+        let exact = file.row_line(cursor.row).is_some_and(|row| {
+            row.current.is_some() && self.review.line_side(row) == Side::Current
+        });
+        let byte = if exact {
+            self.caret_byte(Pane::Main)
+        } else {
+            0
+        };
+        Some(Ok((file.path.clone(), line as usize, byte)))
+    }
+
+    /// The place in the review for the line that is read. An unchanged line far
+    /// from every change leads to the nearest one.
+    fn review_of_document(&self) -> Place {
+        let line = self.explore.line as u32;
+        let Some((index, file)) = self.changes_in_document() else {
+            return self.review_place();
+        };
+        let cursor = self.review.cursor();
+        if cursor.file == index && file.current_line(cursor.row) == line {
+            return self.review_place();
+        }
+        let row = match file.row_for_source(Side::Current, line) {
+            Some(row @ Row::Line(..)) => row,
+            _ => {
+                let distance = |hunk: &crate::review::Hunk| {
+                    let range = &hunk.current;
+                    range
+                        .start
+                        .saturating_sub(line)
+                        .max(line.saturating_sub(range.end))
+                };
+                (0..file.hunks.len())
+                    .min_by_key(|&hunk| distance(&file.hunks[hunk]))
+                    .map_or(Row::File, Row::Hunk)
+            }
+        };
+        let byte = match row {
+            Row::Line(..) => self.caret_byte(Pane::Main),
+            _ => 0,
+        };
+        self.make_review_place(Cursor { file: index, row }, Side::Current, byte)
+    }
+
+    /// Go to another change of the open file, then to the next changed file.
+    fn next_change_in_files(&mut self, forward: bool) -> Update {
+        let line = self.explore.line;
+        let count = self.explore.document.as_ref().map_or(0, |doc| doc.len());
+        let Some((index, file)) = self.changes_in_document() else {
+            self.explore.notice = Some("The review has no changes in this file.".into());
+            return Update::Redraw;
+        };
+        let mut lines = file
+            .current_changes()
+            .into_iter()
+            .map(|change| change.anchor(count));
+        let target = if forward {
+            lines.find(|&start| start > line)
+        } else {
+            lines.rfind(|&start| start < line)
+        };
+        if let Some(target) = target {
+            let height = self.explore_height();
+            self.explore.set_line(target, height);
+            return Update::Redraw;
+        }
+        let files = &self.repository.as_ref().expect("a review").review.files;
+        let other = |file: &std::sync::Arc<File>| {
+            let changes = file.current_changes();
+            let change = if forward {
+                changes.first()
+            } else {
+                changes.last()
+            }?;
+            let line = change.anchor(file.source_line_count(Side::Current));
+            (file.kind != ChangeKind::Deleted).then(|| (file.path.clone(), line))
+        };
+        let found = if forward {
+            files[index + 1..].iter().find_map(other)
+        } else {
+            files[..index].iter().rev().find_map(other)
+        };
+        if let Some((path, line)) = found {
+            return self.open_source(path, line, Navigation::New);
+        }
+        self.explore.notice = Some(
+            if forward {
+                "This is the last change."
+            } else {
+                "This is the first change."
+            }
+            .into(),
+        );
+        Update::Redraw
     }
 
     fn source_place(&self) -> Place {

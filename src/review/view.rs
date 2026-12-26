@@ -84,6 +84,32 @@ impl File {
         }
     }
 
+    /// The line of the current file to read for a review row.
+    pub(crate) fn current_line(&self, row: Row) -> u32 {
+        let last = (self.source_line_count(Side::Current) as u32).saturating_sub(1);
+        let first_change = |hunk: &super::Hunk| {
+            self.current_changes()
+                .iter()
+                .find(|change| change.lines.start >= hunk.current.start)
+                .map_or(hunk.current.start, |change| change.lines.start)
+        };
+        let line = match row {
+            Row::Line(hunk, line) => self.hunks.get(hunk).and_then(|hunk| {
+                // A removed line leads to the one that follows it.
+                hunk.lines
+                    .get(line..)?
+                    .iter()
+                    .find_map(|line| line.current)
+                    .or(Some(hunk.current.end))
+            }),
+            Row::Context(..) => self.row_line(row).and_then(|line| line.current),
+            Row::Gap(gap) => self.gap(gap).map(|gap| gap.current.start),
+            Row::Hunk(hunk) => self.hunks.get(hunk).map(first_change),
+            _ => self.hunks.first().map(first_change),
+        };
+        line.unwrap_or_default().min(last)
+    }
+
     pub(crate) fn row_for_source(&self, side: Side, number: u32) -> Option<Row> {
         let line = self.hunks.iter().enumerate().find_map(|(hunk, item)| {
             item.lines.iter().position(|row| match side { Side::Base => row.base, Side::Current => row.current } == Some(number)).map(|line| Row::Line(hunk, line))

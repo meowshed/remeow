@@ -32,7 +32,19 @@ fits the packet excerpt budget. A worktree can hold up to 256 context pins.
 
 ## Behaviour
 
-- Leader `x` switches between Review and Explore. Leader `f` opens the [fuzzy file
+- Leader `x` switches between Review and Explore at the same file and line. A
+  removed line leads to the line after it, and a deleted file stays in Review.
+  On the way back an unchanged line far from every change leads to the nearest
+  change. A file outside the review leads to the last place in Review.
+- Explore shows the current file without removed lines. `~` and a background mark
+  changed lines, `+` and another background mark added lines, and `-` marks the
+  line before which lines were removed. Changed words stand out like in Review.
+  The title counts the changes. `] c` and `[ c` go to the next and previous
+  change, and from the last one to the next changed file. The marks need the
+  contents that the review has, so a comparison of old versions has none.
+- A file from the file list opens in the view that is in use. In Explore it
+  opens at its first change. A deleted file always opens in Review.
+- Leader `f` opens the [fuzzy file
   picker](SPC-0028-search-and-quickfix.md). `:open PATH` takes a repository
   path and completes textual paths. Quote a path with spaces. Use `j/k`,
   `gg/G`, or `Ctrl-d/u` to move through a file. `/` and `g /` open
