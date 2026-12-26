@@ -7517,6 +7517,22 @@ fn threads_list_comments_drafts_and_replies_and_return_to_the_same_row() -> io::
     terminal.send(b" AGAIN\x1b")?;
     terminal.expect_visible("› Draft  a.txt:2      KEPT_COMMENT AGAIN")?;
 
+    // A kept edit of a saved comment is still there after Done and Open again.
+    terminal.send(b"j\r")?;
+    terminal.expect_visible("Comment · a.txt:1")?;
+    terminal.send(b" EDITED\x1b")?;
+    terminal.expect_visible("› Open   a.txt:1")?;
+    terminal.send(b"d")?;
+    terminal.expect_visible("Done 1")?;
+    terminal.send(b"u")?;
+    terminal.expect_visible("Done 0")?;
+    terminal.send(b"\r")?;
+    terminal.expect_visible("SAVED_COMMENT EDITED")?;
+    terminal.send(b"\x1b")?;
+    terminal.expect_visible("› Open   a.txt:1")?;
+    terminal.send(b"k")?;
+    terminal.expect_visible("› Draft  a.txt:2")?;
+
     // Discarding a draft can be undone.
     terminal.send(b"x")?;
     terminal.expect_visible("Draft discarded. u brings it back.")?;

@@ -794,12 +794,6 @@ impl Draft {
         self.capture.as_ref()?.asked_end
     }
 
-    pub(crate) fn recovery_key(&self) -> Option<String> {
-        self.existing
-            .as_ref()
-            .map(|(id, version)| format!("{id}:{version}"))
-    }
-
     pub(crate) fn id(&self) -> Option<&str> {
         self.existing.as_ref().map(|(id, _)| id.as_str())
     }
