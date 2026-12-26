@@ -3,7 +3,7 @@
 
 pub(crate) mod activity;
 pub(crate) mod artifacts;
-mod auxiliary;
+pub(crate) mod auxiliary;
 pub(crate) mod binding;
 pub(crate) mod caret;
 pub(crate) mod checkpoints;

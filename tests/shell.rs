@@ -43,6 +43,7 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
     normal(&mut app, 'e');
     window(&mut app, 'v');
     window(&mut app, 's');
+    window(&mut app, 'k');
     window(&mut app, 'l');
     let wide = render(&app, 100, 24);
     for label in ["Sidebar", "Context", "Drawer", "NORMAL  Context"] {
@@ -63,7 +64,7 @@ fn fixed_panes_zoom_and_keep_focus_through_help_and_compact_resize() {
     assert!(compact.contains("NORMAL  Context"));
     assert!(!compact.contains("Sidebar"));
     assert!(!compact.contains("Drawer"));
-    window(&mut app, 'k');
+    window(&mut app, 'h');
     assert!(render(&app, 40, 10).contains("test-workspace"));
     normal(&mut app, '?');
     app.handle(Event::Paste("command prompt".into()));

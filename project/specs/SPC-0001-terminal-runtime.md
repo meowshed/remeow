@@ -28,7 +28,7 @@ through its typed result interface.
   bottom drawer occupy fixed regions when opened. Narrow terminals collapse the
   side panes and short terminals collapse the drawer. Focus returns to Main
   when the focused region collapses.
-- `?` opens all actions and Leader opens the menu. Leader `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
+- `?` opens all actions and Leader starts the menu keys. Leader `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
   toggle the context pane and drawer. Tab and Shift-Tab walk the open panes. The Vim set also has
   `Ctrl-w h/j/k/l` to focus a region, `Ctrl-w z` to zoom it and `V` for Visual mode. `:` opens the
   command prompt and accepts `help`, `quit`, the repository commands in

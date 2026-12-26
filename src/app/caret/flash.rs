@@ -5,7 +5,15 @@ use super::*;
 
 impl App {
     pub(super) fn begin_flash(&mut self, scope: Command) {
-        let Some(origin) = self.current_address() else {
+        // A jump can also start on a file or change header, which has no source.
+        let start = self.current_address().or_else(|| {
+            matches!(scope, Command::FlashJump | Command::FlashAll)
+                .then(|| self.visible_addresses(true).into_iter().next())
+                .flatten()
+                .map(|(address, _)| address)
+        });
+        let Some(origin) = start else {
+            self.key_notice = Some("No source line here to jump from.".into());
             return;
         };
         self.carets.flash = Some(Flash {
