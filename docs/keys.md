@@ -54,9 +54,11 @@ Shift-Up                 select_up
 Space ,                  themes
 Space /                  search_text
 Space ?                  help
+Space A                  accept_all
 Space E                  all_files
 Space T                  file_tree
 Space V                  all_worktrees
+Space a                  show_accepted
 Space b                  side_by_side
 Space d                  compare_against
 Space e                  toggle_sidebar

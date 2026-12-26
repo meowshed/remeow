@@ -82,7 +82,7 @@ enum ReadResult {
     Editor(adapter::editor::Opened),
     Handoff(Box<HandoffCompletion>),
     Checkpoint(i64),
-    Round(i64),
+    Round(app::rounds::Finished),
     Reject(Box<app::reject::Response>),
     ConversationRead(Box<conversations::Reading>),
     ConversationWrite(conversations::Response),
@@ -970,11 +970,11 @@ pub async fn run_with_config(options: Options) -> io::Result<()> {
                     }
                     (Lane::Effect, result) if app.round_ticket == Some(completion.ticket) => {
                         let outcome = result.and_then(|result| match result {
-                            ReadResult::Round(id) => Ok(id),
+                            ReadResult::Round(finished) => Ok(finished),
                             _ => Err(io::Error::other("unexpected round completion")),
                         });
-                        if app.finish_round(completion.ticket, outcome) {
-                            request_repository(&mut app, &mut runtime, RepositoryRequest::Refresh);
+                        if let Some(request) = app.finish_round(completion.ticket, outcome) {
+                            request_repository(&mut app, &mut runtime, request);
                         }
                     }
                     (Lane::Effect, result) if app.checkpoint_ticket == Some(completion.ticket) => {

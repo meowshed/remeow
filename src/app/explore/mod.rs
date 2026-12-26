@@ -556,11 +556,12 @@ impl App {
             | Command::ReviewToggleFold
             | Command::ReviewFoldAll
             | Command::ReviewUnfoldAll
-            | Command::ReviewAcceptFile
-            | Command::ReviewAcceptHunk
                 if explore =>
             {
                 false
+            }
+            Command::ReviewAcceptFile | Command::ReviewAcceptHunk if explore => {
+                source && self.changes_in_document().is_some()
             }
             _ => return None,
         })

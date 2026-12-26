@@ -155,6 +155,8 @@ pub enum Command {
     ReviewUnfoldAll,
     ReviewAcceptHunk,
     ReviewAcceptFile,
+    AcceptAll,
+    ShowAccepted,
     AskRevert,
     Reject,
     ExportReject,
@@ -795,6 +797,16 @@ impl Command {
             Self::ReviewAcceptFile,
             "review_accept_file",
             "Accept the file",
+        ),
+        (
+            Self::AcceptAll,
+            "accept_all",
+            "Accept all changes after a question",
+        ),
+        (
+            Self::ShowAccepted,
+            "show_accepted",
+            "Show or hide accepted changes",
         ),
         (Self::Quit, "quit", "Quit"),
         (Self::Cancel, "cancel", "Cancel innermost interaction"),
@@ -1525,8 +1537,8 @@ const fn entry(
     }
 }
 
-/// The menu in display order. Accepting and sending are left out so that typing
-/// ahead cannot trigger them.
+/// The menu in display order. Accepting a change and sending are left out so that
+/// typing ahead cannot trigger them. Accepting everything asks first.
 pub(crate) const MENU: &[MenuEntry] = &[
     entry("Go to", "f", Command::FindFiles, "Files…"),
     entry("Go to", "/", Command::SearchText, "Text…"),
@@ -1549,6 +1561,8 @@ pub(crate) const MENU: &[MenuEntry] = &[
     ),
     entry("Review", "d", Command::CompareAgainst, "Compare with…"),
     entry("Review", "l", Command::Visual, "Select lines"),
+    entry("Review", "a", Command::ShowAccepted, "Show accepted"),
+    entry("Review", "A", Command::AcceptAll, "Accept all…"),
     entry("Review", "w", Command::ReviewRound, "Finish review…"),
     entry("Look at", "x", Command::SwitchMode, "Whole files"),
     entry("Look at", "b", Command::ReviewProjection, "Side by side"),

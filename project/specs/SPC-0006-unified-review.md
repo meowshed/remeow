@@ -82,7 +82,7 @@ not create text gaps.
 | Leader `b`          | `:side_by_side`                                           | Toggle between unified and side-by-side                                            |
 | `za`                | `:review_toggle_fold`                                     | Toggle the active file or hunk fold                                                |
 | `zm` / `zR`         | `:review_fold_all` / `:review_unfold_all`                 | Collapse or expand the stream                                                      |
-| `a` / `A`           | `:review_accept_change` / `:review_accept_file`           | Mark and collapse the hunk or file                                                 |
+| `a` / `A`           | `:review_accept_change` / `:review_accept_file`           | Accept and hide the hunk or file                                                   |
 | `x`                 | `:ask_revert`                                             | Write a [directive](SPC-0011-review-directives.md) that asks to revert the hunk    |
 |                     | `:reject`                                                 | Show a [reverse patch](SPC-0023-reverse-patch.md) for the hunk                     |
 | `u`                 | `:undo`                                                   | Take back the last accept, resolution, unpin or discarded draft                    |
@@ -99,7 +99,8 @@ has a navigation target in the stream. Accepted hunks and files have a text
 summary that can be unfolded. [Review decisions](SPC-0011-review-directives.md)
 are persisted per worktree and comparison base.
 Acceptance leaves the disk and index alone. An incomplete entry cannot be
-accepted. A changed or ambiguously matched hunk returns to unreviewed.
+accepted. Accepted changes are hidden until Leader `a` shows them.
+A changed or ambiguously matched hunk returns to unreviewed.
 
 Refresh restores the exact source position when its side and document are
 identifiable. Otherwise it checks the selected text and its neighboring lines

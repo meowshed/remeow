@@ -4,15 +4,25 @@
 use std::sync::Arc;
 
 use anyhow::{Result, ensure};
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use tokio_util::sync::CancellationToken;
 
-use super::{App, Modal, Prompt, Update, explore::MajorMode};
+use super::{App, Modal, Prompt, RepositoryRequest, Update, explore::MajorMode};
 use crate::{
     config::{Command, Storage, invocation::Invocation},
     store::{DEFAULT_SESSION, RoundOutcome, Store, Verdict},
-    vcs::{Baseline, Comparison, Content},
+    vcs::{Baseline, Comparison, Content, checkpoint},
 };
+
+/// The name of the checkpoint that an approved review leaves.
+pub(crate) const FINISHED_REVIEW: &str = "Finished review";
+
+#[derive(Clone, Copy, Debug)]
+pub struct Finished {
+    round: i64,
+    /// The files as they were approved.
+    base: Option<i64>,
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Dialog {
@@ -30,8 +40,12 @@ pub struct Request {
 }
 
 impl Request {
-    pub(crate) fn run(mut self, storage: Storage, cancel: &CancellationToken) -> Result<i64> {
+    pub(crate) fn run(mut self, storage: Storage, cancel: &CancellationToken) -> Result<Finished> {
         let workspace = &self.comparison.workspace;
+        // Taken before the check, so that it has nothing the reviewer did not see.
+        let reviewed = (self.outcome.verdict == Verdict::Reviewed)
+            .then(|| checkpoint::capture(workspace, &storage.scope, storage.capture, cancel))
+            .transpose()?;
         let mut store = Store::open_with_retention(workspace, storage.retention)?;
         let observed = if let Some(id) = self.outcome.checkpoint {
             store
@@ -53,7 +67,14 @@ impl Request {
             store.open_session(DEFAULT_SESSION, &self.session_base)?;
         }
         self.outcome.comparison_digest = comparison_digest(&self.comparison);
-        store.record_round(DEFAULT_SESSION, &self.outcome)
+        let round = store.record_round(DEFAULT_SESSION, &self.outcome)?;
+        let base = reviewed
+            .map(|files| {
+                store.save_checkpoint(DEFAULT_SESSION, &files, FINISHED_REVIEW, storage.capture)
+            })
+            .transpose()?
+            .map(|saved| saved.snapshot.id);
+        Ok(Finished { round, base })
     }
 }
 
@@ -121,19 +142,23 @@ impl App {
         }
     }
 
+    pub(super) fn open_round(&mut self) {
+        self.modal = Some(Modal::Round(Box::new(Dialog {
+            summary: Prompt::default(),
+            verdict: if self.round_fully_reviewed() {
+                Verdict::Reviewed
+            } else {
+                Verdict::RequestChanges
+            },
+            generation: self.repository_version,
+            session_version: self.directives.version.unwrap_or(0),
+        })));
+        self.round_notice = None;
+    }
+
     pub(super) fn round_action(&mut self, action: &Invocation) -> Option<Update> {
         if action.command == Command::ReviewRound {
-            self.modal = Some(Modal::Round(Box::new(Dialog {
-                summary: Prompt::default(),
-                verdict: if self.round_fully_reviewed() {
-                    Verdict::Reviewed
-                } else {
-                    Verdict::RequestChanges
-                },
-                generation: self.repository_version,
-                session_version: self.directives.version.unwrap_or(0),
-            })));
-            self.round_notice = None;
+            self.open_round();
             return Some(Update::Redraw);
         }
         let Some(Modal::Round(dialog)) = &mut self.modal else {
@@ -235,6 +260,9 @@ impl App {
         if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
             return Some(self.invoke(Invocation::plain(Command::RoundVerdict)));
         }
+        if key.code == KeyCode::Char('a') && key.modifiers == KeyModifiers::CONTROL {
+            return Some(self.accept_all_and_finish());
+        }
         if key.code == KeyCode::Enter {
             return Some(self.invoke(Invocation::plain(Command::Choose)));
         }
@@ -244,20 +272,32 @@ impl App {
     pub(crate) fn finish_round(
         &mut self,
         ticket: crate::domain::Ticket,
-        result: std::io::Result<i64>,
-    ) -> bool {
+        result: std::io::Result<Finished>,
+    ) -> Option<RepositoryRequest> {
         self.round_ticket = None;
         if ticket.workspace.session != self.repository_version.session {
-            return false;
+            return None;
         }
-        let success = result.is_ok();
+        let request = result.as_ref().ok().map(|finished| {
+            finished
+                .base
+                .map_or(RepositoryRequest::Refresh, RepositoryRequest::Checkpoint)
+        });
         self.round_notice = Some(match result {
-            Ok(id) => format!("Review {id} is finished."),
+            Ok(Finished {
+                round,
+                base: Some(_),
+            }) => format!("Review {round} is finished. You see what changes from now on."),
+            Ok(Finished { round, .. }) => format!("Review {round} is finished."),
             Err(error) => error.to_string(),
         });
-        if success && matches!(self.modal, Some(Modal::Round(_))) {
+        if request.is_some() {
+            // What was accepted belongs to the finished review.
+            self.undo = super::undo::State::default();
+        }
+        if request.is_some() && matches!(self.modal, Some(Modal::Round(_))) {
             self.modal = None;
         }
-        success
+        request
     }
 }

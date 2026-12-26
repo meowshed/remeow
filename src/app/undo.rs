@@ -53,6 +53,14 @@ impl State {
         self.offered
     }
 
+    /// The change that was accepted last.
+    pub(super) fn accepted(&self) -> Option<&str> {
+        self.steps.iter().rev().find_map(|step| match step {
+            Step::Accept(ids) => ids.first().map(String::as_str),
+            _ => None,
+        })
+    }
+
     pub(super) fn withdraw(&mut self) {
         self.offered = false;
     }

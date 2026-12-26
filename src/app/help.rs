@@ -457,7 +457,13 @@ impl App {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        for (command, label) in [
+        let accepted = self.review.all_accepted();
+        let first = [
+            (Command::ReviewRound, "Finish review"),
+            (Command::ShowAccepted, "Show accepted changes"),
+        ];
+        let first = first.into_iter().filter(|_| accepted);
+        for (command, label) in first.chain([
             (Command::FindFiles, "Find files"),
             (Command::SearchText, "Search text"),
             (Command::SwitchMode, "Whole files or review"),
@@ -467,7 +473,10 @@ impl App {
             (Command::CreateCheckpoint, "New checkpoint"),
             (Command::Dashboard, "Start page"),
             (Command::ReviewRound, "Finish review"),
-        ] {
+        ]) {
+            if accepted && command == Command::ReviewRound && !actions.is_empty() {
+                continue;
+            }
             let action = Invocation::plain(command);
             if self.action_available(&action) {
                 actions.push((action, format!("[{}] {label}", self.key_hint(command))));

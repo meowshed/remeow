@@ -120,6 +120,7 @@ fn read(
 #[derive(Clone, Eq, PartialEq)]
 struct Key {
     review: usize,
+    marks: usize,
     generation: crate::domain::WorkspaceVersion,
     files: usize,
     all: bool,
@@ -355,6 +356,7 @@ impl App {
         let current = self.current_path();
         let key = Key {
             review: Arc::as_ptr(&view.review).addr(),
+            marks: self.review.version(),
             generation: view.review.generation,
             files: view.files.as_ptr().addr(),
             all: list.all,
@@ -375,6 +377,7 @@ impl App {
             .files
             .iter()
             .enumerate()
+            .filter(|(index, _)| list.all || !self.review.hides(*index, None))
             .map(|(index, file)| (file.path.as_path(), Some(Mark::Review(index))))
             .collect();
         let open = |folder: &Path| list.is_open(folder, current.as_deref());

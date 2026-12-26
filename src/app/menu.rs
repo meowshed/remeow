@@ -239,6 +239,7 @@ impl App {
                 "Back to review".into()
             }
             Command::ReviewProjection if self.paired_requested => "One column".into(),
+            Command::ShowAccepted if self.review.shows_accepted() => "Hide accepted".into(),
             Command::AllFiles if self.auxiliary.files.all => "Changed files".into(),
             Command::AllWorktrees if self.auxiliary.files.worktrees => "This worktree".into(),
             Command::FileTree if !self.auxiliary.files.flat => "Files as a list".into(),
@@ -286,7 +287,8 @@ impl App {
             (Command::OpenEditor, "o", "Open in editor"),
         ] {
             let skip = match command {
-                Command::ReviewAcceptHunk | Command::AskRevert | Command::Reject => !review,
+                Command::ReviewAcceptHunk => !review && self.changes_in_document().is_none(),
+                Command::AskRevert | Command::Reject => !review,
                 Command::Visual | Command::CopyLine => selecting,
                 Command::VisualYank => !self.exact_visual(),
                 Command::LanguageDefinition => self.settings.language_servers.is_empty(),
