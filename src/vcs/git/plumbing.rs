@@ -332,8 +332,9 @@ pub(super) fn converted_paths(root: &Path, paths: &[&PathBuf]) -> io::Result<Has
     })?;
     let bytes = checked(output)?;
     let mut converted = HashSet::new();
-    let mut fields = nul_fields(&bytes);
-    while let Some(path) = fields.next() {
+    // `filter=` has an empty value, which is a field as well.
+    let mut fields = bytes.split(|byte| *byte == 0);
+    while let Some(path) = fields.next().filter(|path| !path.is_empty()) {
         let value = fields.nth(1);
         if value != Some(b"unspecified") {
             converted.insert(relative_path(path)?);

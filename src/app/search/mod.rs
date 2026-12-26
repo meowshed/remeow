@@ -842,7 +842,6 @@ impl App {
         {
             picker.preview = Some(result);
             picker.preview_ticket = None;
-            picker.notice = None;
         }
     }
 

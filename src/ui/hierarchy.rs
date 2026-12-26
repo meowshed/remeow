@@ -109,7 +109,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, hits: &mut HitM
         Paragraph::new(header).style(style),
         Rect::new(inner.x, inner.y, inner.width, 2.min(inner.height)),
     );
-    let footer: Vec<Line<'_>> = if inner.width >= 85 {
+    let footer: Vec<Line<'_>> = if app.settings.keymap.keys == crate::config::KeySet::Classic {
+        vec![
+            Line::raw("↑/↓ move · ←/→ fold · Backspace back · / filter · s sort · K/J reroot"),
+            Line::raw(
+                "Enter jump · Ctrl-v context · Space mark · Ctrl-q list · y copy · Esc close",
+            ),
+        ]
+    } else if inner.width >= 85 {
         vec![
             Line::raw(
                 "j/k move · h/l fold · Tab toggle · K/J reroot · BS back · / filter · s sort",

@@ -5130,6 +5130,41 @@ def render(data, context):
 }
 
 #[test]
+fn needs_you_keeps_a_worktree_whose_state_cannot_be_read() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let linked = root.with_file_name("other-topic");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("source"), "ORIGINAL_SOURCE\n")?;
+    fixture_git(&root, &["add", "source"])?;
+    fixture_git(&root, &["commit", "-m", "needs fixture"])?;
+    let target = linked.to_str().unwrap();
+    fixture_git(&root, &["worktree", "add", "-b", "other-topic", target])?;
+    fs::write(root.join("source"), "PRIMARY_WORKTREE_CONTENT\n")?;
+    let workspace = GitBackend.discover(&linked)?.expect("linked workspace");
+    let store = Store::open_in(&state.join("remeow"), &workspace, Retention::default())
+        .map_err(io::Error::other)?;
+    let folder = state
+        .join("remeow")
+        .join(store.packet_workspace().workspace_id);
+    drop(store);
+    fs::write(folder.join("state.sqlite3"), "not a database")?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+    command.current_dir(&root).env("XDG_STATE_HOME", &state);
+    let mut terminal = Pty::spawn(&mut command, false)?;
+    terminal.expect_workspace_ready("PRIMARY_WORKTREE_CONTENT")?;
+    terminal.send(b" n")?;
+    terminal.expect_visible("Not readable")?;
+    terminal.expect_visible("other-topic")?;
+    terminal.send(b"\x03\x03")?;
+    terminal.finish(true)?;
+    terminal.restored()
+}
+
+#[test]
 fn needs_you_finds_a_reply_in_a_worktree_that_was_never_opened() -> io::Result<()> {
     use remeow::store::{GENERAL_THREAD, MessageDraft};
 

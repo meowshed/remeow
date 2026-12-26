@@ -967,6 +967,8 @@ impl App {
             Ok(Response::Forgotten) => {
                 self.launch_notice = Some("Previous launch recovery cleared".into());
             }
+            // The answer to a question that nobody asks any more.
+            Ok(Response::Discovered { .. }) if !matches!(self.modal, Some(Modal::Launch(_))) => {}
             Ok(_) if !matches!(self.modal, None | Some(Modal::Launch(_))) => {
                 self.launch_notice = Some(
                     "The agent was started and is not connected yet. :new_agent goes on.".into(),

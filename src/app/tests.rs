@@ -508,6 +508,7 @@ fn needs_you_puts_the_urgent_worktrees_first_and_opens_them_by_mouse() {
                 },
                 ..WorktreeOverview::default()
             },
+            unreadable: false,
         }
     };
     app.live_status.worktrees = vec![
@@ -2260,6 +2261,44 @@ fn accepted_changes_leave_the_screen_and_everything_can_be_accepted() {
     assert!(screen.contains("Finish review"), "{screen}");
     named(&mut app, "show_accepted");
     assert!(render(&mut app).contains("code-00.rs"));
+}
+
+#[test]
+fn the_line_menu_opens_an_editor_without_an_adapter() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    text_line(&mut app);
+    assert!(app.settings.editor.is_none());
+    assert_eq!(
+        app.action_reason(crate::config::Command::OpenEditor),
+        None,
+        "VISUAL and EDITOR are enough"
+    );
+}
+
+#[test]
+fn select_all_takes_the_file_at_the_cursor_and_not_one_line() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.settings.keymap = crate::config::Keymap::for_set(crate::config::KeySet::Classic);
+    app.focus = Pane::Main;
+    let view = app.repository.as_ref().unwrap();
+    app.review.select_file(&view.review, 1, 30);
+    named(&mut app, "review_next_change");
+    let file = app.review.cursor().file;
+    assert_eq!(file, 1);
+    input(
+        &mut app,
+        KeyCode::Char('a'),
+        KeyModifiers::CONTROL,
+        Instant::now(),
+    );
+    assert_eq!(app.review.cursor().file, file);
+    let Update::Yank(text) = named(&mut app, "visual_yank") else {
+        panic!("nothing is selected: {}", render(&mut app))
+    };
+    assert!(text.lines().count() > 1, "{text}");
 }
 
 #[test]
