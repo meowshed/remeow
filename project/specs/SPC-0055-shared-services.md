@@ -2,7 +2,7 @@
 id: SPC-0055
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0061]
 ---
 
@@ -22,7 +22,8 @@ A TUI starts the service on demand. Run `remeow daemon start` to keep it
 running after the last client leaves. `remeow daemon status` reports its
 process ID, active subscriptions, watched workspaces and language-server
 count. `remeow daemon stop` closes the subscriptions and reaps language
-servers before removing the endpoint. An automatically started service
+servers before removing the endpoint. The command returns when that is done, so
+a new service can start at once. An automatically started service
 exits after a short idle period when no subscriptions remain.
 
 The service uses a private application-state directory, an exclusive file
