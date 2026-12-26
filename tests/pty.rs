@@ -6889,6 +6889,91 @@ fn language_server_first_open_remembers_both_choices_and_rechecks_profiles() -> 
 }
 
 #[test]
+fn language_servers_run_again_until_they_are_stopped_and_can_be_restarted() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let root = area.path().canonicalize()?.join("repo");
+    let state = area.path().join("state");
+    fs::create_dir(&root)?;
+    fixture_git(&root, &["init", "--initial-branch=main"])?;
+    fs::write(root.join("lib.rs"), "fn rust_source() {}\n")?;
+    fixture_git(&root, &["add", "."])?;
+    fixture_git(&root, &["commit", "-m", "source"])?;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lsp_server.py");
+    let config = area.path().join("lsp.star");
+    let log = area.path().join("rust.log");
+    fs::write(
+        &config,
+        format!(
+            r#"settings = config(language_servers = [language_server(id = "rust-server", argv = ["python3", {:?}, {:?}, "utf-16"], filetypes = ["rust"], workspace_opt_in = [{:?}], env_allow = ["REMEOW_TEST_TAB"])])"#,
+            fixture.to_str().unwrap(),
+            log.to_str().unwrap(),
+            root.to_str().unwrap(),
+        ),
+    )?;
+    let open = |tab: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_remeow"));
+        command
+            .current_dir(&root)
+            .env("XDG_STATE_HOME", &state)
+            .env("REMEOW_TEST_TAB", tab)
+            .arg("--config")
+            .arg(&config)
+            .args(["--view", tab]);
+        Pty::spawn(&mut command, false)
+    };
+    let starts = || {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .matches("\"initialize\"")
+            .count()
+    };
+    let quit = |mut terminal: Pty| {
+        terminal.send(b"\x03\x03")?;
+        terminal.finish(true)?;
+        terminal.restored()
+    };
+
+    let mut first = open("one")?;
+    first.expect_workspace_ready("No changed files")?;
+    first.send(b":open lib.rs\r")?;
+    first.expect_visible("Server     rust-server")?;
+    first.send(b"\r")?;
+    first.expect_visible("Language server ready")?;
+    assert_eq!(starts(), 1);
+    quit(first)?;
+
+    // Another terminal has other values. No Rust file is open.
+    let mut second = open("two")?;
+    second.expect_visible("Language server ready · rust-server")?;
+    assert_eq!(starts(), 2);
+    second.send(b":lsp_restart\r")?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while starts() < 3 && Instant::now() < deadline {
+        second.receive(Duration::from_millis(50))?;
+    }
+    assert_eq!(starts(), 3);
+    second.expect_visible("Language server ready · rust-server")?;
+    second.send(b":lsp_stop\r")?;
+    second.expect_visible("Language servers stopped")?;
+    quit(second)?;
+
+    let mut third = open("three")?;
+    third.expect_workspace_ready("No changed files")?;
+    third.send(b":open lib.rs\r")?;
+    third.expect_visible("rust_source")?;
+    for _ in 0..10 {
+        third.receive(Duration::from_millis(50))?;
+    }
+    third.expect_hidden("Start language server")?;
+    assert_eq!(starts(), 3);
+    // The approval holds, so the key starts it without a question.
+    third.send(b" L")?;
+    third.expect_visible("Language server ready · rust-server")?;
+    assert_eq!(starts(), 4);
+    quit(third)
+}
+
+#[test]
 fn semantic_navigation_document_symbols_and_live_occurrences() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");

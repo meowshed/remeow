@@ -36,11 +36,20 @@ workspace root when no marker matches.
 Enter approves the launch and `n` refuses it for this worktree. Escape means "not now": nothing is stored,
 and the question comes back in the next run. An approval and a refusal are committed
 to the private per-worktree database, scoped to the exact profile, root,
-configuration, executable fingerprint and declared environment. Only a
+configuration, executable fingerprint and names of the declared environment. Its
+values come from the reviewer's terminal and are not part of the approval. Only a
 digest of launch evidence and the decision are persisted. An unchanged
 approval reconnects automatically; an unchanged refusal remains silent.
 Changes to the launch evidence require a fresh decision. Manual
-`:lsp_start` overrides an earlier choice. Closing, explicit stop and a
+`:lsp_start` overrides an earlier choice and asks nothing when an unchanged
+approval exists.
+
+The approved servers of the last run start again when the workspace opens, before
+one of their files is open. `:lsp_stop` is remembered: a stopped server stays off,
+also in the next run, until `:lsp_start` or `:lsp_restart`. `:lsp_restart` gives the
+server of the current file a new process, or all servers when no such file is open.
+Every reviewer that shares the server loses its connection. Without a running
+server it does the same as `:lsp_start`. Closing, explicit stop and a
 failed launch do not trigger immediate automatic retries. Historical bytes
 and workspaces without an exact opt-in do not trigger offers.
 
@@ -58,17 +67,21 @@ requests to edit the workspace or execute a command.
 
 ## Behaviour
 
-| Action      | Result                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------- |
-| `gd` / `gD` | Open the definition in the main view or Context Split. Multiple locations open in Quickfix. |
-| `gr` / `gi` | Open references or implementations in Quickfix.                                             |
-| `K`         | Show the server's hover text.                                                               |
-| Leader `s`  | Find workspace symbols using the active file's server.                                      |
-| `]d` / `[d` | Jump to the next or previous diagnostic in the active source, with wraparound.              |
-| `:lsp_stop` | Stop the active connections and clear their diagnostics.                                    |
+| Action         | Result                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------- |
+| `gd` / `gD`    | Open the definition in the main view or Context Split. Multiple locations open in Quickfix. |
+| `gr` / `gi`    | Open references or implementations in Quickfix.                                             |
+| `K`            | Show the server's hover text.                                                               |
+| Leader `s`     | Find workspace symbols using the active file's server.                                      |
+| `]d` / `[d`    | Jump to the next or previous diagnostic in the active source, with wraparound.              |
+| `gy` / `gO`    | Open the type of the symbol, or list the symbols of the file.                               |
+| `:lsp_stop`    | Stop the active connections, clear their diagnostics and keep the servers off.              |
+| `:lsp_restart` | Start the server, or replace its process.                                                   |
 
 The menu has a **Code** section with Leader `D`, `R`, `I` and `K` for the
-definition, references, implementations and hover text. The classic key set has
+definition, references, implementations and hover text, `Y` for the type, `O` for
+the symbols of the file, `C` for callers, `L` to start or restart the server and `X`
+to stop the servers. The classic key set has
 F12, Shift-F12, Ctrl-F12 and Alt-F12 for them. The key bar offers **Definition**
 when a server is ready for the file, and the line menu has the definition and the
 references.

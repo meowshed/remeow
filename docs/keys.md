@@ -55,13 +55,18 @@ Space ,                  themes
 Space /                  search_text
 Space ?                  help
 Space A                  accept_all
+Space C                  hierarchy_callers
 Space D                  lsp_definition
 Space E                  all_files
 Space I                  lsp_implementations
 Space K                  lsp_hover
+Space L                  lsp_restart
+Space O                  find_document_symbols
 Space R                  lsp_references
 Space T                  file_tree
 Space V                  all_worktrees
+Space X                  lsp_stop
+Space Y                  lsp_type_definition
 Space a                  show_accepted
 Space b                  side_by_side
 Space d                  compare_against
@@ -181,6 +186,7 @@ g /                      source_search_backward
 g B                      jump_forward
 g D                      lsp_context
 g E                      caret_big_word_end_previous
+g O                      find_document_symbols
 g b                      jump_back
 g c                      source_threads
 g d                      lsp_definition
@@ -190,6 +196,7 @@ g h                      review_base_column
 g i                      lsp_implementations
 g l                      review_current_column
 g r                      lsp_references
+g y                      lsp_type_definition
 h                        caret_left
 i f                      inner_function
 i h                      inner_change
