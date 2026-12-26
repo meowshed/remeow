@@ -11,6 +11,9 @@ mod historical;
 pub(crate) use historical::CommitChoice;
 pub use historical::HistoricalSelection;
 mod metadata;
+mod reading;
+use reading::Reading;
+pub(crate) use reading::Seen;
 pub(super) mod plumbing;
 mod stage;
 pub(crate) use stage::{
@@ -34,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     BackendId, Baseline, Capabilities, Change, ChangeKind, Comparison, Content, FileVersion,
-    Provenance, Revision, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
+    Revision, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
 };
 #[cfg(any(unix, windows))]
 pub(crate) use checkpoint::{observe, observe_file};
@@ -134,6 +137,22 @@ impl VcsBackend for GitBackend {
         base: &Baseline,
         cancel: &CancellationToken,
     ) -> io::Result<Comparison> {
+        self.compare_after(workspace, base, None, cancel)
+            .map(|(comparison, _)| comparison)
+    }
+}
+
+impl GitBackend {
+    /// Compare, and take what cannot have changed since an earlier comparison from
+    /// there instead of reading it again.
+    pub(crate) fn compare_after(
+        &self,
+        workspace: &Workspace,
+        base: &Baseline,
+        seen: Option<&Seen>,
+        cancel: &CancellationToken,
+    ) -> io::Result<(Comparison, Seen)> {
+        let started = std::time::SystemTime::now();
         self.verify_workspace(workspace)?;
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -191,7 +210,6 @@ impl VcsBackend for GitBackend {
         let trust_executable_bit =
             file_mode.status.code() == Some(1) || line(&checked(file_mode)?) == b"true";
         let working = WorkingTree::open(root)?;
-        let mut objects = Objects::open(root)?;
         let paths = base_tree
             .keys()
             .chain(head_tree.keys())
@@ -225,104 +243,36 @@ impl VcsBackend for GitBackend {
             .into_iter()
             .filter(|path| !converted.contains(*path))
             .collect();
-        let mut changes = Vec::new();
-        let mut retained_bytes = 0;
-        for path in paths {
-            if cancel.is_cancelled() {
-                return Err(io::ErrorKind::Interrupted.into());
-            }
-            if unchanged.contains(path) {
-                continue;
-            }
-            let index_entry = index.get(path);
-            let index_object = index_entry.and_then(|entry| entry.object.as_ref());
-            let base_entry = base_tree.get(path);
-            let head_entry = head_tree.get(path);
-            let conflicted = index_entry.is_some_and(|entry| entry.conflicted);
-            let live = if index_entry.is_some()
-                || base_entry.is_some()
-                || head_entry.is_some()
-                || untracked.contains(path)
-            {
-                working.read(
-                    path,
-                    index_object.or(base_entry).map(|entry| entry.mode),
-                    index_entry.is_some_and(|entry| entry.sparse),
-                    trust_executable_bit,
-                )
-            } else {
-                None
-            };
-            let previous = read_version(&mut objects, base_entry)?;
-            let staged = if index_object == base_entry {
-                previous.clone()
-            } else {
-                read_version(&mut objects, index_object)?
-            };
-            let base_diff = differs(previous.as_ref(), live.as_ref());
-            let unstaged = differs(staged.as_ref(), live.as_ref());
-            let untracked = untracked.contains(path);
-            let provenance = Provenance {
-                staged: !conflicted && head_entry != index_object,
-                unstaged: !conflicted && !untracked && unstaged == Some(true),
-                untracked,
-                incomplete: base_diff.is_none()
-                    || unstaged.is_none()
-                    || [&previous, &staged, &live]
-                        .into_iter()
-                        .flatten()
-                        .any(|side| {
-                            matches!(
-                                side.content,
-                                Content::Oversized { .. } | Content::Unavailable(_)
-                            )
-                        }),
-            };
-            let kind = if conflicted {
-                ChangeKind::Conflict
-            } else {
-                match (base_diff, previous.is_some(), live.is_some()) {
-                    (None, _, _) => ChangeKind::Unavailable,
-                    (Some(true), false, _) => ChangeKind::Added,
-                    (Some(true), true, false) => ChangeKind::Deleted,
-                    (Some(true), true, true) => ChangeKind::Modified,
-                    (Some(false), _, _) if provenance.staged || provenance.unstaged => {
-                        ChangeKind::IndexOnly
-                    }
-                    (Some(false), _, _) => continue,
-                }
-            };
-            let retained = [previous.as_ref(), staged.as_ref(), live.as_ref()]
-                .into_iter()
-                .flatten()
-                .map(version_bytes)
-                .sum::<usize>();
-            retained_bytes += retained;
-            if retained_bytes > MAX_COMPARISON_BYTES {
-                return Err(io::Error::new(
-                    io::ErrorKind::FileTooLarge,
-                    "Git comparison exceeds its content budget",
-                ));
-            }
-            changes.push(Change {
-                path: path.clone(),
-                renamed_from: None,
-                kind,
-                base: previous,
-                index: staged,
-                working: live,
-                provenance,
-            });
-        }
+        let paths: Vec<_> = paths
+            .into_iter()
+            .filter(|path| !unchanged.contains(path))
+            .collect();
+        let reading = Reading {
+            root,
+            base: &base_tree,
+            head: head_tree,
+            index: &index,
+            untracked: &untracked,
+            working: &working,
+            trust_executable_bit,
+            seen: seen.filter(|seen| seen.trust_executable_bit == trust_executable_bit),
+            started,
+        };
+        let (mut changes, files) = reading.run(&paths, cancel)?;
         exact_renames(&mut changes);
-        Ok(Comparison {
+        let seen = Seen {
+            files,
+            trust_executable_bit,
+        };
+        let comparison = Comparison {
             workspace: workspace.clone(),
             base: base.clone(),
             head,
             target: None,
             changes,
             ignored,
-        })
+        };
+        Ok((comparison, seen))
     }
 }
 

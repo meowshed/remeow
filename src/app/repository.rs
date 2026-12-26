@@ -19,7 +19,7 @@ use crate::{
         BackendChoice, Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
         checkpoint::Coverage,
         directory::DirectoryBackend,
-        git::{CommitChoice, GitBackend, HistoricalSelection},
+        git::{CommitChoice, GitBackend, HistoricalSelection, Seen},
     },
 };
 
@@ -51,6 +51,8 @@ pub(crate) struct RepositoryView {
     pub binding: Option<AgentBinding>,
     pub linked_task: Option<crate::tracker::LinkedTask>,
     pub git_base: Baseline,
+    /// What the comparison read, for the next one.
+    pub seen: Arc<Seen>,
     pub checkpoint: Option<CheckpointView>,
     pub checkpoints: Vec<CheckpointChoice>,
     pub previous_handoff: Option<i64>,
@@ -94,6 +96,7 @@ struct PreviousView {
     comparison: Arc<Comparison>,
     review: Arc<Review>,
     monitor: Option<Arc<Monitor>>,
+    seen: Arc<Seen>,
 }
 
 enum Selection {
@@ -223,6 +226,7 @@ impl RepositoryScan {
                     comparison: Arc::clone(&view.comparison),
                     review: Arc::clone(&view.review),
                     monitor: view.watch.as_ref().map(|watch| Arc::clone(&watch.monitor)),
+                    seen: Arc::clone(&view.seen),
                 }),
         })
     }
@@ -338,32 +342,58 @@ impl RepositoryScan {
                 }
             }
         }
-        let (comparison, checkpoint) = if let Some(selection) = self.historical {
-            if !workspace.is_git() {
-                return Err(io::Error::other(
-                    "Historical revision comparisons currently require Git",
-                ));
-            }
-            (GitBackend.historical(&workspace, &selection, cancel)?, None)
-        } else if let Some(id) = self.checkpoint.or(restored) {
-            let store = store
-                .as_ref()
-                .ok_or_else(|| io::Error::other("No checkpoints saved in this worktree"))?;
-            let observed = store
-                .compare_checkpoint(DEFAULT_SESSION, id, &storage.scope, storage.capture, cancel)
-                .map_err(io::Error::other)?;
-            (
-                observed.comparison,
-                Some(CheckpointView {
-                    id,
-                    metadata: observed.metadata,
-                    coverage: observed.coverage,
-                    unavailable: observed.unavailable,
-                }),
-            )
-        } else {
-            (backend.compare(&workspace, &base, cancel)?, None)
-        };
+        // The workspace answers all of these at the same time.
+        let (compared, around) = std::thread::scope(|scope| {
+            let around = scope.spawn(|| Around::read(&workspace));
+            let compared = (|| -> io::Result<_> {
+                Ok(if let Some(selection) = self.historical {
+                    if !workspace.is_git() {
+                        return Err(io::Error::other(
+                            "Historical revision comparisons currently require Git",
+                        ));
+                    }
+                    (
+                        GitBackend.historical(&workspace, &selection, cancel)?,
+                        None,
+                        Seen::default(),
+                    )
+                } else if let Some(id) = self.checkpoint.or(restored) {
+                    let store = store
+                        .as_ref()
+                        .ok_or_else(|| io::Error::other("No checkpoints saved in this worktree"))?;
+                    let observed = store
+                        .compare_checkpoint(
+                            DEFAULT_SESSION,
+                            id,
+                            &storage.scope,
+                            storage.capture,
+                            cancel,
+                        )
+                        .map_err(io::Error::other)?;
+                    (
+                        observed.comparison,
+                        Some(CheckpointView {
+                            id,
+                            metadata: observed.metadata,
+                            coverage: observed.coverage,
+                            unavailable: observed.unavailable,
+                        }),
+                        Seen::default(),
+                    )
+                } else {
+                    let seen = previous.as_ref().map(|view| view.seen.as_ref());
+                    let (comparison, seen) = if workspace.is_git() {
+                        GitBackend.compare_after(&workspace, &base, seen, cancel)?
+                    } else {
+                        (backend.compare(&workspace, &base, cancel)?, Seen::default())
+                    };
+                    (comparison, None, seen)
+                })
+            })();
+            (compared, around.join())
+        });
+        let around = around.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        let (comparison, checkpoint, seen) = compared?;
         let mut checkpoints = Vec::new();
         let mut previous_handoff = None;
         let mut latest_delivery = None;
@@ -402,37 +432,18 @@ impl RepositoryScan {
                 });
             }
         }
-        let worktrees = backend.workspaces(&workspace)?;
+        let worktrees = around.worktrees?;
         let mut notice = (workspace.id.backend.0 == "jj")
             .then(|| {
                 crate::vcs::jujutsu::JujutsuBackend
                     .checkout_notice(&workspace, comparison.head.as_ref())
             })
             .flatten();
-        let project = match workspace.id.backend.0.as_str() {
-            "git" => GitBackend.common_dir(&workspace).ok(),
-            "jj" => crate::vcs::jujutsu::JujutsuBackend
-                .project_root(&workspace)
-                .ok(),
-            _ => None,
-        };
         let prior = previous
             .as_ref()
             .map(|view| (view.comparison.as_ref(), view.review.as_ref()));
         let review = Review::refresh(&comparison, generation, cancel, prior)?;
-        let refs = match workspace.id.backend.0.as_str() {
-            "git" => GitBackend.completion_refs(&workspace).unwrap_or_default(),
-            "jj" => crate::vcs::jujutsu::JujutsuBackend
-                .completion_revisions(&workspace)
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
-        let commits = if workspace.is_git() {
-            GitBackend.recent_commits(&workspace).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let files = match workspace.source_paths() {
+        let files = match around.files {
             Ok(files) => files.into(),
             Err(error) => {
                 if workspace.script.is_some() {
@@ -477,9 +488,9 @@ impl RepositoryScan {
             comparison: Arc::new(comparison),
             review: Arc::new(review),
             worktrees,
-            project,
-            refs,
-            commits,
+            project: around.project,
+            refs: around.refs,
+            commits: around.commits,
             files,
             watch: Some(WatchRead { monitor, sequence }),
             directives: Some(directives),
@@ -487,6 +498,7 @@ impl RepositoryScan {
             binding,
             linked_task,
             git_base: base,
+            seen: Arc::new(seen),
             checkpoint,
             checkpoints,
             previous_handoff,
@@ -496,4 +508,55 @@ impl RepositoryScan {
             notice,
         }))
     }
+}
+
+/// What a view shows besides the comparison.
+struct Around {
+    worktrees: io::Result<Vec<WorkspaceLocation>>,
+    project: Option<PathBuf>,
+    refs: Vec<String>,
+    commits: Vec<CommitChoice>,
+    files: io::Result<Vec<PathBuf>>,
+}
+
+impl Around {
+    fn read(workspace: &Workspace) -> Self {
+        std::thread::scope(|scope| {
+            let worktrees = scope.spawn(|| workspace.backend().workspaces(workspace));
+            let project = scope.spawn(|| match workspace.id.backend.0.as_str() {
+                "git" => GitBackend.common_dir(workspace).ok(),
+                "jj" => crate::vcs::jujutsu::JujutsuBackend
+                    .project_root(workspace)
+                    .ok(),
+                _ => None,
+            });
+            let refs = scope.spawn(|| match workspace.id.backend.0.as_str() {
+                "git" => GitBackend.completion_refs(workspace).unwrap_or_default(),
+                "jj" => crate::vcs::jujutsu::JujutsuBackend
+                    .completion_revisions(workspace)
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            });
+            let commits = scope.spawn(|| {
+                if workspace.is_git() {
+                    GitBackend.recent_commits(workspace).unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
+            });
+            let files = workspace.source_paths();
+            Self {
+                worktrees: done(worktrees),
+                project: done(project),
+                refs: done(refs),
+                commits: done(commits),
+                files,
+            }
+        })
+    }
+}
+
+fn done<T>(task: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    task.join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
