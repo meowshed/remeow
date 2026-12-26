@@ -136,6 +136,27 @@ pub(crate) struct Monitor {
     signals: Arc<Signals>,
 }
 
+/// A monitor that starts together with the program, while the settings are read.
+/// Nothing can be compared before it watches, so this saves its whole start.
+pub(crate) struct Early(std::thread::JoinHandle<Option<(crate::vcs::WorkspaceId, Monitor)>>);
+
+impl Early {
+    pub(crate) fn start(directory: PathBuf) -> Self {
+        Self(std::thread::spawn(move || {
+            let choice = crate::vcs::BackendChoice::Auto;
+            let workspace = crate::vcs::discover_repository(&directory, choice).ok()??;
+            let monitor = Monitor::start(&workspace);
+            Some((workspace.id, monitor))
+        }))
+    }
+
+    /// The settings may have chosen another workspace.
+    pub(crate) fn take(self, workspace: &Workspace) -> Option<Monitor> {
+        let (id, monitor) = self.0.join().ok()??;
+        (id == workspace.id && monitor.reusable()).then_some(monitor)
+    }
+}
+
 impl Monitor {
     pub(crate) fn start(workspace: &Workspace) -> Self {
         let signals = Arc::new(Signals::default());
