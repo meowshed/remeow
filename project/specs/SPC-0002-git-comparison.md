@@ -40,6 +40,13 @@ nested repositories.
   provenance compares actual bytes and mode with the index. Git attributes
   filters, external diffs and text conversion are outside raw comparison
   semantics.
+- On Unix a comparison does not open a file that cannot differ. The file has the
+  inode, size and both times that Git recorded in the index, both times are older
+  than the index, the size is that of the blob, the mode is the same, and the
+  base, HEAD and index name the same object. Files with a `filter` or
+  `working-tree-encoding` attribute and entries with a special index flag are
+  always read. ReMeow makes this check itself, because Git may run a filter for
+  it.
 - Nonignored new paths are marked untracked. Ignored paths are reported
   separately. Unique byte-identical additions and deletions are paired as
   renames. Conflict stages, sparse paths, symlinks, gitlinks, mode changes and

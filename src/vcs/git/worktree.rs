@@ -19,6 +19,7 @@ mod platform {
         },
         path::{Component, PathBuf},
         sync::Arc,
+        time::{SystemTime, UNIX_EPOCH},
     };
 
     use rustix::{
@@ -27,7 +28,7 @@ mod platform {
     };
 
     use super::*;
-    use crate::vcs::git::{MAX_FILE_BYTES, file_bytes};
+    use crate::vcs::git::{MAX_FILE_BYTES, file_bytes, plumbing::IndexStat};
     use crate::vcs::{
         FileMode,
         snapshot::{OpaqueKind, SnapshotFile},
@@ -119,6 +120,53 @@ mod platform {
                 parent = openat(&parent, name, directory_flags(), Mode::empty())?;
             };
             Ok((parent, name))
+        }
+
+        /// Whether a regular file is still the one that Git compared with the index.
+        /// Any doubt is a no, and the caller reads the file.
+        pub(crate) fn matches(
+            &self,
+            path: &Path,
+            mode: FileMode,
+            index: &IndexStat,
+            blob: u64,
+            index_written: SystemTime,
+            trust_executable_bit: bool,
+        ) -> bool {
+            let Ok((parent, name)) = self.parent(path) else {
+                return false;
+            };
+            let Ok(file) = statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW) else {
+                return false;
+            };
+            let live = stamp(&file);
+            let [
+                _,
+                inode,
+                _,
+                size,
+                modified,
+                modified_nanos,
+                changed,
+                changed_nanos,
+            ] = live;
+            let low = |value: i128| value as u32;
+            let written = index_written
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_nanos() as i128);
+            let executable = i128::from(file.st_mode) & 0o100 != 0;
+            FileType::from_raw_mode(file.st_mode) == FileType::RegularFile
+                && matches!(mode, FileMode::Regular | FileMode::Executable)
+                && (!trust_executable_bit || executable == (mode == FileMode::Executable))
+                // A size that differs from the blob means that Git converted it.
+                && size == i128::from(blob)
+                && index.size == low(size)
+                && index.inode == low(inode)
+                && index.modified == (low(modified), low(modified_nanos))
+                && index.changed == (low(changed), low(changed_nanos))
+                && [(modified, modified_nanos), (changed, changed_nanos)]
+                    .into_iter()
+                    .all(|(seconds, nanos)| seconds * 1_000_000_000 + nanos < written)
         }
 
         #[cfg(any(target_os = "macos", all(test, unix)))]
@@ -318,7 +366,7 @@ use super::worktree_windows as platform;
 #[cfg(not(any(unix, windows)))]
 mod platform {
     use super::*;
-    use crate::vcs::FileMode;
+    use crate::vcs::{FileMode, git::plumbing::IndexStat};
 
     pub(crate) struct WorkingTree;
 
@@ -328,6 +376,19 @@ mod platform {
                 io::ErrorKind::Unsupported,
                 "raw Git worktree access requires Unix",
             ))
+        }
+
+        /// This check needs the file details that Git keeps on Unix.
+        pub(crate) fn matches(
+            &self,
+            _path: &Path,
+            _mode: FileMode,
+            _index: &IndexStat,
+            _blob: u64,
+            _index_written: std::time::SystemTime,
+            _trust_executable_bit: bool,
+        ) -> bool {
+            false
         }
 
         pub(crate) fn read(

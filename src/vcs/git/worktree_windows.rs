@@ -16,7 +16,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
 };
 
-use super::{MAX_FILE_BYTES, file_bytes, worktree::unavailable};
+use super::{MAX_FILE_BYTES, file_bytes, plumbing::IndexStat, worktree::unavailable};
 use crate::vcs::{
     Content, FileMode, FileVersion, Unavailable,
     snapshot::{OpaqueKind, SnapshotFile},
@@ -60,6 +60,19 @@ impl WorkingTree {
         }
         output.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Ok(output)
+    }
+
+    /// This check needs the file details that Git keeps on Unix.
+    pub(crate) fn matches(
+        &self,
+        _path: &Path,
+        _mode: FileMode,
+        _index: &IndexStat,
+        _blob: u64,
+        _index_written: std::time::SystemTime,
+        _trust_executable_bit: bool,
+    ) -> bool {
+        false
     }
 
     pub(crate) fn read(
