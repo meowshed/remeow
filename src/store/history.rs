@@ -408,6 +408,33 @@ fn stats(connection: &Connection) -> Result<StorageStats> {
     })
 }
 
+/// Forget the oldest sent review that its agent has, or that is older than one the
+/// agent has. The last sent review stays for the comparison with it.
+fn forget_received(tx: &Transaction<'_>, keep: Option<i64>) -> Result<Option<i64>> {
+    let oldest: Option<(String, i64)> = tx
+        .query_row(
+            "SELECT p.id, p.snapshot_id FROM outbox_packet p
+             JOIN queued_handoff q ON q.packet_id = p.id
+             JOIN snapshot s ON s.id = p.snapshot_id
+             WHERE s.pinned = 0 AND s.id IS NOT ?1
+               AND EXISTS (SELECT 1 FROM queued_handoff later WHERE later.session_id = q.session_id
+                           AND later.iteration >= q.iteration AND later.acknowledged = 1)
+               AND EXISTS (SELECT 1 FROM queued_handoff later WHERE later.session_id = q.session_id
+                           AND later.iteration > q.iteration)
+               AND NOT EXISTS (SELECT 1 FROM mutation_journal
+                               WHERE before_id = s.id OR after_id = s.id)
+             ORDER BY p.snapshot_id LIMIT 1",
+            [keep],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((packet, snapshot)) = oldest else {
+        return Ok(None);
+    };
+    tx.execute("DELETE FROM outbox_packet WHERE id = ?1", [packet])?;
+    Ok(Some(snapshot))
+}
+
 fn prune(tx: &Transaction<'_>, budget: Retention, keep: Option<i64>) -> Result<Vec<i64>> {
     let mut pruned = Vec::new();
     loop {
@@ -426,7 +453,11 @@ fn prune(tx: &Transaction<'_>, budget: Retention, keep: Option<i64>) -> Result<V
              ORDER BY id LIMIT 1",
             [keep], |row| row.get(0),
         ).optional()?;
-        let oldest = oldest.context("snapshot retention budget is full of protected history")?;
+        let oldest = match oldest {
+            Some(oldest) => oldest,
+            None => forget_received(tx, keep)?
+                .context("snapshot retention budget is full of protected history")?,
+        };
         tx.execute("DELETE FROM snapshot WHERE id = ?1", [oldest])?;
         tx.execute(
             "DELETE FROM blob WHERE NOT EXISTS (SELECT 1 FROM snapshot_file WHERE blob_digest = blob.digest)",
