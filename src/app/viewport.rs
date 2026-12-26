@@ -287,10 +287,10 @@ impl App {
             .min(count.saturating_sub(height))
     }
 
-    pub(super) fn scroll_source_vertical(&mut self, delta: isize) {
+    pub(super) fn scroll_source_vertical(&mut self, pane: Pane, delta: isize) {
         self.reading_view.manual_vertical = true;
         let height = self.review_height();
-        match self.focus {
+        match pane {
             Pane::Main if self.explore.mode == MajorMode::Review => {
                 self.review.scroll(delta, height)
             }

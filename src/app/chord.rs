@@ -8,7 +8,7 @@ use tokio::time::Instant;
 
 use super::{App, Modal, Update};
 use crate::config::{
-    Command,
+    Command, KeySet,
     invocation::{Argument, Invocation},
     keys::Stroke,
 };
@@ -154,7 +154,9 @@ impl App {
         if key.kind == KeyEventKind::Repeat && self.chord.is_some() {
             return Update::Unchanged;
         }
-        if self.modal.is_none()
+        // With Vim keys Leader only waits for the next key. The hints come later.
+        if (self.settings.keymap.keys == KeySet::Classic || self.settings.screen_reader)
+            && self.modal.is_none()
             && self.chord.is_none()
             && let Some((_, node)) = self.settings.keymap.child(0, stroke)
             && self.settings.keymap.leader_node() == Some(node)
@@ -176,7 +178,15 @@ impl App {
                 .keymap
                 .child(chord.node, stroke)
                 .filter(|(_, node)| self.reachable(*node))
+                .map(|(label, node)| (label.to_owned(), node))
         });
+        if advanced.is_none()
+            && prior.as_ref().map(|chord| chord.node) == self.settings.keymap.leader_node()
+            && prior.is_some()
+            && let Some(update) = self.unknown_leader_key(key)
+        {
+            return update;
+        }
         let (key_label, node) = if let Some((key_label, node)) = advanced {
             (
                 format!(
@@ -252,7 +262,15 @@ impl App {
         let Some(chord) = self.chord.as_ref().filter(|chord| chord.visible) else {
             return Vec::new();
         };
-        self.settings
+        // The keys after Leader have the order and the words of the menu.
+        let menu = if self.settings.keymap.leader_node() == Some(chord.node) {
+            self.leader_items()
+        } else {
+            Vec::new()
+        };
+        let place = |label: &str| menu.iter().position(|item| item.key == label);
+        let mut hints: Vec<_> = self
+            .settings
             .keymap
             .children(chord.node)
             .filter_map(|(label, child)| {
@@ -270,7 +288,9 @@ impl App {
                     .children(child)
                     .any(|(_, node)| self.reachable(node));
                 let text = if let Some(action) = action {
-                    if action.argument == Argument::None {
+                    if let Some(item) = place(label) {
+                        menu[item].label.clone()
+                    } else if action.argument == Argument::None {
                         action.command.label().into()
                     } else {
                         action.to_string()
@@ -288,7 +308,9 @@ impl App {
                     if more { None } else { action.cloned() },
                 ))
             })
-            .collect()
+            .collect();
+        hints.sort_by_key(|(label, _, _)| place(label).unwrap_or(usize::MAX));
+        hints
     }
 
     pub(crate) fn input_deadline(&self) -> Option<Instant> {

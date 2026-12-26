@@ -73,9 +73,16 @@ the external editor destination.
 - `Ctrl-w s` opens the drawer with open directives and their locations.
   Enter opens the selected location. An unavailable historical location
   can be inspected through directive history.
-- `Ctrl-w h/j/k/l` or `Ctrl-h/j/k/l` focus the visible sidebar, drawer,
-  main pane and Context pane. `Ctrl-w z` zooms the focused pane.
+- `Ctrl-h/j/k/l` and `Ctrl-w` with `h/j/k/l` or an arrow go to the open pane on
+  that side of the focused one. In a side by side review the base and current
+  columns count as panes. `Ctrl-w w` goes to the next pane and `Ctrl-w z`
+  zooms the focused one.
   `q` or Esc returns from a focused auxiliary pane.
+- The sidebar marks the file of the main pane and follows it. When the sidebar
+  gets the focus, the selection starts there. Leader `e` goes to the open
+  sidebar, and from the sidebar it closes it.
+- The wheel scrolls the pane under the pointer and leaves the focus and the
+  review position alone.
 - `:comparison` with its section **Paths and IDs** shows the exact workspace path, backend,
   baseline revision or checkpoint, and current working-copy revision. The
   detail wraps at the terminal width and scrolls with `j/k`. The comparison

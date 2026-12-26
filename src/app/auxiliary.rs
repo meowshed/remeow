@@ -21,8 +21,31 @@ use crate::{
 pub(crate) struct Auxiliary {
     pub sidebar: usize,
     pub drawer: usize,
+    /// The first rows that the wheel chose.
+    pub sidebar_scroll: Option<ListScroll>,
+    pub drawer_scroll: Option<ListScroll>,
     pub context: Option<ContextSource>,
     pub context_line: usize,
+}
+
+/// It holds until another row is selected.
+#[derive(Clone, Copy)]
+pub(crate) struct ListScroll {
+    selected: usize,
+    top: usize,
+}
+
+/// The first visible row: what the wheel chose, or the selection near the middle.
+pub(crate) fn list_top(
+    scroll: Option<ListScroll>,
+    selected: usize,
+    count: usize,
+    visible: usize,
+) -> usize {
+    scroll
+        .filter(|scroll| scroll.selected == selected)
+        .map_or_else(|| selected.saturating_sub(visible / 2), |scroll| scroll.top)
+        .min(count.saturating_sub(visible))
 }
 
 #[derive(Clone)]
@@ -213,6 +236,66 @@ impl App {
             }
             (command, _) if self.focus != Pane::Main => self.move_auxiliary(*command),
             _ => None,
+        }
+    }
+
+    /// The file that the main pane shows, when it is part of the review.
+    fn current_file(&self) -> Option<usize> {
+        let files = &self.repository.as_ref()?.review.files;
+        if self.explore.mode == MajorMode::Explore {
+            let path = &self.explore.document.as_ref()?.path;
+            return files.iter().position(|file| file.path == *path);
+        }
+        (!files.is_empty()).then(|| self.review.cursor().file.min(files.len() - 1))
+    }
+
+    pub(super) fn select_current_file(&mut self) {
+        if let Some(file) = self.current_file() {
+            self.auxiliary.sidebar = file;
+            self.auxiliary.sidebar_scroll = None;
+        }
+    }
+
+    /// The marked row of the file list: the current file until the list has
+    /// the focus.
+    pub(crate) fn sidebar_row(&self) -> Option<usize> {
+        if self.focus == Pane::Sidebar {
+            let count = self.repository.as_ref()?.review.files.len();
+            Some(self.auxiliary.sidebar.min(count.checked_sub(1)?))
+        } else {
+            self.current_file()
+        }
+    }
+
+    pub(super) fn scroll_list(&mut self, pane: Pane, delta: isize) {
+        let height = usize::from(self.layout().content(pane).height);
+        let (selected, count, visible, scroll) = match pane {
+            Pane::Sidebar => (
+                self.sidebar_row().unwrap_or(0),
+                self.repository
+                    .as_ref()
+                    .map_or(0, |view| view.review.files.len()),
+                height.saturating_sub(1),
+                self.auxiliary.sidebar_scroll,
+            ),
+            Pane::Drawer => (
+                self.auxiliary
+                    .drawer
+                    .min(self.drawer_count().saturating_sub(1)),
+                self.drawer_count(),
+                height.saturating_sub(usize::from(self.search.quickfix.is_some())),
+                self.auxiliary.drawer_scroll,
+            ),
+            _ => return,
+        };
+        let top = list_top(scroll, selected, count, visible)
+            .saturating_add_signed(delta)
+            .min(count.saturating_sub(visible));
+        let scroll = Some(ListScroll { selected, top });
+        if pane == Pane::Sidebar {
+            self.auxiliary.sidebar_scroll = scroll;
+        } else {
+            self.auxiliary.drawer_scroll = scroll;
         }
     }
 

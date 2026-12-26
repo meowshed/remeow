@@ -397,7 +397,7 @@ fn shell_accepts_input_and_resize_then_restores_terminal() -> io::Result<()> {
     terminal.resize(42, 10)?;
     terminal.expect_visible("Esc back")?;
     terminal.expect_visible("Sidebar")?;
-    terminal.send(b"\x17k")?;
+    terminal.send(b"\x0c")?;
     terminal.expect_hidden("Sidebar")?;
     terminal.send(b"?")?;
     terminal.expect_visible("Keys")?;
@@ -7128,7 +7128,7 @@ fn the_first_start_asks_for_keys_once_and_captures_the_mouse() -> io::Result<()>
     let mut terminal = start()?;
     terminal.expect_visible("How do you want to work?")?;
     terminal.send(b"v")?;
-    terminal.expect_visible("Vim keys. Space opens the menu")?;
+    terminal.expect_visible("Vim keys. Space shows the menu")?;
     terminal.expect_visible("KEY_CHOICE")?;
     terminal.send(b" q")?;
     terminal.finish(true)?;

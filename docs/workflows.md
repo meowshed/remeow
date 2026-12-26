@@ -1,7 +1,9 @@
 # Daily workflows
 
 Open a specific worktree with `remeow --workspace PATH`; choose a named view
-with `--view NAME`. Space, the default Leader key, opens the menu.
+with `--view NAME`. Space is the default Leader key. With Vim keys it
+waits for the next key and lists the choices at the bottom after a moment. With
+classic keys it opens the menu.
 Enter lists the actions for a line. The keys below with `g`, `]` or `[` belong
 to the Vim keys, which are the default. `?` or F1 shows actions
 that are available in your current context, including keys you changed.
@@ -103,7 +105,7 @@ revision syntax and capability boundaries.
 Review opens a full-width unified stream. `Space b` toggles side-by-side;
 `:review_file_scope` limits the stream to the current file. Toggle the sidebar
 with `Space e`. Context and the lower drawer use shared separators between
-panes; use Ctrl-h/j/k/l to change focus and `Ctrl-w z` to zoom a pane.
+panes; use Ctrl-h/j/k/l to go to the pane or column on that side and `Ctrl-w z` to zoom a pane.
 `za`, `zm`, and `zR` control folds. Expand hidden source context from the
 omission row, or open the full source in Context. Use `:intraline` to toggle
 changed-token emphasis. The evidence view explains risk and exact moved

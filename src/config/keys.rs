@@ -20,6 +20,10 @@ pub enum Command {
     FocusSidebar,
     FocusContext,
     FocusDrawer,
+    FocusLeft,
+    FocusDown,
+    FocusUp,
+    FocusRight,
     ToggleSidebar,
     ToggleContext,
     ToggleDrawer,
@@ -335,6 +339,14 @@ impl Command {
         (Self::FocusSidebar, "focus_sidebar", "Focus sidebar"),
         (Self::FocusContext, "focus_context", "Focus context pane"),
         (Self::FocusDrawer, "focus_drawer", "Focus drawer"),
+        (Self::FocusLeft, "focus_left", "Go to the pane on the left"),
+        (Self::FocusDown, "focus_down", "Go to the pane below"),
+        (Self::FocusUp, "focus_up", "Go to the pane above"),
+        (
+            Self::FocusRight,
+            "focus_right",
+            "Go to the pane on the right",
+        ),
         (Self::ToggleSidebar, "toggle_sidebar", "Toggle sidebar"),
         (Self::ToggleContext, "toggle_context", "Toggle context pane"),
         (Self::ToggleDrawer, "toggle_drawer", "Toggle drawer"),
@@ -1506,6 +1518,14 @@ pub(crate) const MENU: &[MenuEntry] = &[
     entry("Agent and app", "q", Command::Quit, "Quit"),
 ];
 
+/// Menu entries of the Vim set only.
+const VIM_MENU: &[MenuEntry] = &[entry("Go to", "Space", Command::FlashJump, "Jump")];
+
+/// Every menu entry in display order, whichever key set it belongs to.
+pub(crate) fn menu_entries() -> impl Iterator<Item = &'static MenuEntry> {
+    VIM_MENU.iter().chain(MENU)
+}
+
 const CLASSIC: &[(&str, Command)] = &[
     ("Ctrl-a", Command::SelectAll),
     ("Ctrl-z", Command::Undo),
@@ -1624,10 +1644,20 @@ const VIM: &[(&str, Command)] = &[
     ("z m", Command::ReviewFoldAll),
     ("z R", Command::ReviewUnfoldAll),
     ("z C", Command::HierarchyCollapseAll),
-    ("Ctrl-w h", Command::FocusSidebar),
-    ("Ctrl-w j", Command::FocusDrawer),
-    ("Ctrl-w k", Command::FocusMain),
-    ("Ctrl-w l", Command::FocusContext),
+    ("Ctrl-h", Command::FocusLeft),
+    ("Ctrl-j", Command::FocusDown),
+    ("Ctrl-k", Command::FocusUp),
+    ("Ctrl-l", Command::FocusRight),
+    ("Ctrl-w h", Command::FocusLeft),
+    ("Ctrl-w j", Command::FocusDown),
+    ("Ctrl-w k", Command::FocusUp),
+    ("Ctrl-w l", Command::FocusRight),
+    ("Ctrl-w Left", Command::FocusLeft),
+    ("Ctrl-w Down", Command::FocusDown),
+    ("Ctrl-w Up", Command::FocusUp),
+    ("Ctrl-w Right", Command::FocusRight),
+    ("Ctrl-w w", Command::FocusNext),
+    ("Ctrl-w W", Command::FocusPrevious),
     ("Ctrl-w v", Command::ToggleContext),
     ("Ctrl-w s", Command::ToggleDrawer),
     ("Ctrl-w z", Command::Zoom),
@@ -1663,8 +1693,13 @@ fn defaults(set: KeySet) -> impl Iterator<Item = (String, Command)> {
         list.iter()
             .map(|(keys, command)| ((*keys).to_owned(), *command))
     };
+    let extra = match set {
+        KeySet::Classic => &[],
+        KeySet::Vim => VIM_MENU,
+    };
     plain(COMMON).chain(plain(own)).chain(plain(WINDOWS)).chain(
         MENU.iter()
+            .chain(extra)
             .map(|entry| (format!("<Leader> {}", entry.key), entry.command)),
     )
 }

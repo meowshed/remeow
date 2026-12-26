@@ -550,6 +550,9 @@ impl App {
             Command::FocusNext | Command::FocusPrevious => {
                 return self.focus_step(command == Command::FocusNext);
             }
+            Command::FocusLeft | Command::FocusDown | Command::FocusUp | Command::FocusRight => {
+                return self.focus_side(command);
+            }
             _ => {}
         }
         if let Some(update) = self.help_action(&action) {
@@ -930,11 +933,14 @@ impl App {
             }
             (Command::ReadingRecenter, _) => self.recenter_source(),
             (Command::ReadingScrollUp | Command::ReadingScrollDown, _) => self
-                .scroll_source_vertical(if command == Command::ReadingScrollDown {
-                    1
-                } else {
-                    -1
-                }),
+                .scroll_source_vertical(
+                    self.focus,
+                    if command == Command::ReadingScrollDown {
+                        1
+                    } else {
+                        -1
+                    },
+                ),
             (Command::ReviewPeekSource, _) => {
                 let byte = self.caret_byte(Pane::Main);
                 if let Some((source, line)) = self.initial_context() {
@@ -980,8 +986,7 @@ impl App {
                     _ => Pane::Main,
                 };
                 if focus != self.focus {
-                    self.zoom = false;
-                    self.focus = focus;
+                    return self.focus_pane(focus);
                 }
             }
             (Command::Refresh, _) => return Update::Repository(RepositoryRequest::Refresh),
@@ -1064,6 +1069,12 @@ impl App {
     }
 
     fn toggle(&mut self, pane: Pane) {
+        if pane == Pane::Sidebar && self.focus != pane {
+            // An open list gets the focus first, so one key always leads there.
+            self.sidebar = true;
+            self.focus_pane(pane);
+            return;
+        }
         let open = match pane {
             Pane::Main => return,
             Pane::Sidebar => &mut self.sidebar,
@@ -1072,9 +1083,6 @@ impl App {
         };
         *open = !*open;
         let opened = *open;
-        if opened && pane == Pane::Sidebar {
-            self.auxiliary.sidebar = self.review.cursor().file;
-        }
         if opened
             && pane == Pane::Context
             && let Some((source, line)) = self.initial_context()

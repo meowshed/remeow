@@ -9,6 +9,7 @@ use ratatui::layout::{Position, Rect};
 use super::{
     App, Pane, Update,
     caret::{Address, SourceRow},
+    explore::MajorMode,
 };
 use crate::config::{
     Command,
@@ -259,30 +260,36 @@ impl App {
                 }
             }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-                if matches!(
-                    hit,
-                    Some(
-                        Hit::Review { .. }
-                            | Hit::Source {
-                                row: SourceRow::Review(_),
-                                ..
-                            }
-                            | Hit::Pane(Pane::Main)
-                    )
-                ) =>
+                if self.modal.is_none() && !matches!(hit, Some(Hit::Occluded)) =>
             {
-                let direction = if kind == MouseEventKind::ScrollUp {
-                    -1
+                let layout = self.layout();
+                let point = Position::new(column, row);
+                let Some(pane) = [Pane::Main, Pane::Sidebar, Pane::Context, Pane::Drawer]
+                    .into_iter()
+                    .find(|pane| layout.pane(*pane).contains(point))
+                else {
+                    return Update::Unchanged;
+                };
+                let lines = isize::from(self.settings.mouse.scroll_lines);
+                let delta = if kind == MouseEventKind::ScrollUp {
+                    -lines
                 } else {
-                    1
+                    lines
                 };
                 self.drag = None;
-                self.invoke(Invocation {
-                    command: Command::ReviewScroll,
-                    argument: Argument::Signed(
-                        isize::from(self.settings.mouse.scroll_lines) * direction,
-                    ),
-                })
+                // The wheel scrolls what is under it and leaves the focus.
+                match pane {
+                    Pane::Main if self.explore.mode == MajorMode::Review => {
+                        return self.invoke(Invocation {
+                            command: Command::ReviewScroll,
+                            argument: Argument::Signed(delta),
+                        });
+                    }
+                    Pane::Main | Pane::Context => self.scroll_source_vertical(pane, delta),
+                    Pane::Sidebar | Pane::Drawer => self.scroll_list(pane, delta),
+                }
+                self.hits = HitMap::default();
+                Update::Redraw
             }
             _ => Update::Unchanged,
         }

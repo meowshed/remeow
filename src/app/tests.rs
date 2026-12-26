@@ -133,6 +133,15 @@ fn render(app: &mut App) -> String {
         .collect()
 }
 
+fn rows_of(app: &mut App) -> Vec<String> {
+    let width = usize::from(app.width);
+    render_buffer(app)
+        .content()
+        .chunks(width)
+        .map(|cells| cells.iter().map(|cell| cell.symbol()).collect())
+        .collect()
+}
+
 fn click_dialog_row(app: &mut App, label: &str) -> Update {
     let row = render_buffer(app)
         .content()
@@ -1596,8 +1605,41 @@ fn text_line(app: &mut App) {
 }
 
 #[test]
-fn the_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
+fn leader_waits_like_in_vim_and_shows_its_keys_at_the_bottom() {
     let mut app = review_app();
+    let now = Instant::now();
+    press(&mut app, ' ');
+    assert!(app.modal.is_none() && app.chord_hints().is_empty());
+    // A second Space jumps, before and after the hints are shown.
+    press(&mut app, ' ');
+    assert!(render(&mut app).contains("Flash"));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    input(&mut app, KeyCode::Char(' '), KeyModifiers::NONE, now);
+    app.input_tick(now + Duration::from_millis(300));
+    let screen = render(&mut app);
+    let rows = rows_of(&mut app);
+    let first = rows.iter().position(|row| row.contains("Files…")).unwrap();
+    assert!(first > rows.len() / 2, "{screen}");
+    for text in ["Space  Jump", "q  Quit", "w  Finish review…"] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+    press(&mut app, ' ');
+    assert!(render(&mut app).contains("Flash"));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
+    // A wrong key explains itself and does not comment or accept.
+    for (ch, text) in [('c', "Space c is not assigned."), ('a', "Space a is not")] {
+        press(&mut app, ' ');
+        press(&mut app, ch);
+        assert!(app.modal.is_none() && app.chord_label().is_none());
+        assert!(render(&mut app).contains(text), "{text}");
+    }
+    assert_eq!(app.review.progress().reviewed_hunks, 0);
+}
+
+#[test]
+fn the_classic_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
+    let mut app = review_app();
+    app.settings.keymap = crate::config::Keymap::for_set(crate::config::KeySet::Classic);
     press(&mut app, ' ');
     let screen = render(&mut app);
     for text in ["Go to", "f Files…", "q Quit", "Enter open"] {
@@ -1631,7 +1673,7 @@ fn own_leader_keys_are_in_the_menu() {
             "<Leader> v": None,
         }))"#,
     );
-    press(&mut app, ' ');
+    named(&mut app, "menu");
     let screen = render(&mut app);
     assert!(screen.contains("Your keys"));
     assert!(!screen.contains("Worktrees…"));
@@ -1746,6 +1788,118 @@ fn classic_keys_select_with_shift_and_copy_with_ctrl_c() {
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
     input(&mut app, KeyCode::Char('a'), KeyModifiers::CONTROL, now);
     assert!(app.exact_visual());
+}
+
+#[test]
+fn ctrl_with_hjkl_goes_to_the_pane_on_that_side() {
+    let mut app = review_app();
+    let go = |app: &mut App, keys: &str| {
+        for ch in keys.chars() {
+            input(
+                app,
+                KeyCode::Char(ch),
+                KeyModifiers::CONTROL,
+                Instant::now(),
+            );
+        }
+        app.focus
+    };
+    assert_eq!(go(&mut app, "h"), Pane::Main);
+    assert!(render(&mut app).contains("No pane on the left."));
+    app.sidebar = true;
+    app.context = true;
+    app.drawer = true;
+    assert_eq!(go(&mut app, "h"), Pane::Sidebar);
+    assert_eq!(go(&mut app, "l"), Pane::Main);
+    assert_eq!(go(&mut app, "l"), Pane::Context);
+    assert_eq!(go(&mut app, "h"), Pane::Main, "one step, not two");
+    assert_eq!(go(&mut app, "j"), Pane::Drawer);
+    assert_eq!(go(&mut app, "k"), Pane::Main);
+    assert_eq!(go(&mut app, "w"), Pane::Main);
+    press(&mut app, 'h');
+    assert_eq!(app.focus, Pane::Sidebar, "Ctrl-w h does the same");
+    assert_eq!(go(&mut app, "l"), Pane::Main);
+    // Side by side, the two versions are windows as well.
+    app.context = false;
+    app.sidebar = false;
+    app.handle(Event::Resize(160, 36));
+    text_line(&mut app);
+    named(&mut app, "side_by_side");
+    assert!(app.review.paired());
+    named(&mut app, "review_current_column");
+    app.sidebar = true;
+    assert_eq!(go(&mut app, "h"), Pane::Main);
+    assert_eq!(app.review.column(), crate::review::Side::Base);
+    assert_eq!(go(&mut app, "l"), Pane::Main);
+    assert_eq!(app.review.column(), crate::review::Side::Current);
+    assert_eq!(go(&mut app, "hh"), Pane::Sidebar);
+}
+
+#[test]
+fn the_file_list_follows_the_review_and_scrolls_with_the_wheel() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 14));
+    app.sidebar = true;
+    let marked = |app: &mut App| {
+        let width = usize::from(app.layout().sidebar.width);
+        rows_of(app)
+            .into_iter()
+            .map(|row| row.chars().take(width).collect::<String>())
+            .find(|row| row.starts_with('›'))
+    };
+    assert!(marked(&mut app).unwrap().contains("code-00.rs"));
+    // Moving in the review moves the mark, also past the end of the list.
+    named(&mut app, "review_last");
+    let last = app.review.cursor().file;
+    assert!(last > 10);
+    let name = format!("code-{last:02}.rs");
+    assert!(marked(&mut app).unwrap().contains(&name));
+    // The wheel moves only the list. A click opens the row under the pointer.
+    let cursor = app.review.cursor();
+    for _ in 0..10 {
+        mouse(&mut app, MouseEventKind::ScrollUp, 3, 4);
+        render(&mut app);
+    }
+    assert_eq!((app.focus, app.review.cursor()), (Pane::Main, cursor));
+    let screen = rows_of(&mut app);
+    let left = |text: &str| {
+        screen
+            .iter()
+            .position(|row| row.chars().take(25).collect::<String>().contains(text))
+    };
+    let row = left("code-01.rs").expect("the list is at its start") as u16;
+    assert!(left(&name).is_none(), "{screen:?}");
+    // The keyboard starts at the current file, and Enter opens another one.
+    input(
+        &mut app,
+        KeyCode::Char('h'),
+        KeyModifiers::CONTROL,
+        Instant::now(),
+    );
+    assert_eq!(app.focus, Pane::Sidebar);
+    assert!(marked(&mut app).unwrap().contains(&name));
+    press(&mut app, 'k');
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert_eq!(
+        (app.focus, app.review.cursor().file),
+        (Pane::Main, last - 1)
+    );
+    for _ in 0..10 {
+        mouse(&mut app, MouseEventKind::ScrollUp, 3, 4);
+        render(&mut app);
+    }
+    mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 3, row);
+    assert_eq!(app.review.cursor().file, 1);
+    // From the review, Space e first goes to the open list and then closes it.
+    for (focus, open) in [
+        (Pane::Sidebar, true),
+        (Pane::Main, false),
+        (Pane::Sidebar, true),
+    ] {
+        press(&mut app, ' ');
+        press(&mut app, 'e');
+        assert_eq!((app.focus, app.sidebar), (focus, open));
+    }
 }
 
 #[test]

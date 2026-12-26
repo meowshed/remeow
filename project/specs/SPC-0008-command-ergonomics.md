@@ -56,10 +56,15 @@ defaults to 300 milliseconds and can be set to zero.
   of these also removes the question. Esc uses the Vim set and asks again
   next time. `:use_keys NAME` changes the answer. If it cannot be stored, it
   applies until ReMeow exits and the message says so.
-- Leader opens the menu at once. A key runs its action whether or not the menu
-  is drawn yet. Arrows, Enter and a click work too. Bindings of the user that
-  start with Leader are listed under **Your keys**. Accepting and sending are
-  not in the menu.
+- In the Vim set Leader is a prefix like any other. Nothing opens until
+  `hint_delay_ms` has passed. Then its keys are listed at the bottom of the
+  screen. Leader Space jumps with labels, like `s`. A letter that Leader does
+  not have says so and does not run its own action.
+- In the classic set and in the screen reader mode Leader opens the menu at
+  once. A key runs its action whether or not the menu is drawn yet. Arrows,
+  Enter and a click work too. `:menu` and the **Menu** button open it in both
+  sets. Bindings of the user that start with Leader are listed under
+  **Your keys**. Accepting and sending are not in the menu.
 - Enter on a source line lists the actions for that line and says why one is
   unavailable. On a file or change header it folds, and on hidden lines it
   shows them.
@@ -69,7 +74,8 @@ defaults to 300 milliseconds and can be set to zero.
   a key whose action does not apply says why.
 - Every active incomplete chord can open a continuation popup. This includes
   `g`, `z`, `[`, `]`, `Ctrl-w` and configured sequences at any depth.
-  The popup lists the continuations available in the active pane or modal.
+  The popup is a strip at the bottom of the screen. It lists the continuations
+  available in the active pane or modal in columns.
   Fast chords run before the popup delay. Repeated key events can repeat a
   direct action, while an active chord waits for a new key press. Escape
   cancels the chord. An invalid continuation may still act as an independent
