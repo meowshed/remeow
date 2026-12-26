@@ -1605,7 +1605,7 @@ fn text_line(app: &mut App) {
 }
 
 #[test]
-fn leader_waits_like_in_vim_and_shows_its_keys_at_the_bottom() {
+fn leader_waits_like_in_vim_and_shows_its_keys_after_a_moment() {
     let mut app = review_app();
     let now = Instant::now();
     press(&mut app, ' ');
@@ -1617,9 +1617,6 @@ fn leader_waits_like_in_vim_and_shows_its_keys_at_the_bottom() {
     input(&mut app, KeyCode::Char(' '), KeyModifiers::NONE, now);
     app.input_tick(now + Duration::from_millis(300));
     let screen = render(&mut app);
-    let rows = rows_of(&mut app);
-    let first = rows.iter().position(|row| row.contains("Files…")).unwrap();
-    assert!(first > rows.len() / 2, "{screen}");
     for text in ["Space  Jump", "q  Quit", "w  Finish review…"] {
         assert!(screen.contains(text), "{text}: {screen}");
     }
@@ -2121,4 +2118,22 @@ fn sending_continues_after_an_agent_was_connected_for_it() {
     // The form asks what it would send exactly once.
     assert!(app.handoff_contents().is_some());
     assert!(app.handoff_contents().is_none());
+}
+
+#[test]
+fn key_hints_stand_in_the_lower_right_corner_and_fit_a_low_screen() {
+    for (width, height) in [(110, 30), (80, 18)] {
+        let mut app = review_app();
+        app.handle(Event::Resize(width, height));
+        press(&mut app, ' ');
+        app.input_tick(Instant::now() + Duration::from_millis(400));
+        let rows = rows_of(&mut app);
+        let screen = rows.join("\n");
+        for label in ["Space  Jump", "x  Whole files", "q  Quit"] {
+            assert!(screen.contains(label), "{label}: {screen}");
+        }
+        assert!(rows[3].starts_with(" ▾ @@ -1,3 +1,3 @@"), "{screen}");
+        let last = &rows[usize::from(height) - 3];
+        assert!(last.trim_end().ends_with('╯'), "{screen}");
+    }
 }

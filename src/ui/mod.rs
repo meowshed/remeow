@@ -609,28 +609,31 @@ fn draw_chord(frame: &mut Frame<'_>, app: &App, body: Rect, hits: &mut HitMap) {
     if hints.is_empty() || app.settings.screen_reader || body.height < 3 || body.width < 5 {
         return;
     }
-    // A strip at the bottom in columns, so that the source stays in view.
+    // One column in the lower right corner, where it covers the least source.
+    // A low screen needs more columns.
     let texts: Vec<_> = hints
         .iter()
         .map(|(key, text, _)| format!("{key}  {text}"))
         .collect();
+    let label = app.chord_label().unwrap_or_default();
     let widest = texts.iter().map(|text| Line::raw(text).width()).max();
     let inside = usize::from(body.width - 2);
-    let cell = (widest.unwrap_or(0) + 2).min(inside);
-    let columns = (inside / cell).max(1);
+    // The title shares its row with the close button.
+    let cell = (widest.unwrap_or(0) + 2)
+        .max(Line::raw(label).width() + 4)
+        .min(inside);
+    let columns = texts
+        .len()
+        .div_ceil(usize::from(body.height - 2))
+        .min(inside / cell)
+        .max(1);
     let rows = texts
         .len()
         .div_ceil(columns)
         .min(usize::from(body.height - 2));
-    let height = rows as u16 + 2;
-    let rect = Rect::new(body.x, body.bottom() - height, body.width, height);
-    let inner = popup::frame(
-        frame,
-        app,
-        app.chord_label().unwrap_or_default(),
-        rect,
-        hits,
-    );
+    let (width, height) = ((columns * cell) as u16 + 2, rows as u16 + 2);
+    let rect = Rect::new(body.right() - width, body.bottom() - height, width, height);
+    let inner = popup::frame(frame, app, label, rect, hits);
     for (index, ((_, _, action), text)) in hints
         .into_iter()
         .zip(texts)

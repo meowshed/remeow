@@ -2,7 +2,7 @@
 
 Open a specific worktree with `remeow --workspace PATH`; choose a named view
 with `--view NAME`. Space is the default Leader key. With Vim keys it
-waits for the next key and lists the choices at the bottom after a moment. With
+waits for the next key and lists the choices in the lower right corner after a moment. With
 classic keys it opens the menu.
 Enter lists the actions for a line. The keys below with `g`, `]` or `[` belong
 to the Vim keys, which are the default. `?` or F1 shows actions
