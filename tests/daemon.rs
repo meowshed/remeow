@@ -42,3 +42,19 @@ fn concurrent_starts_share_one_lifecycle_and_stop_removes_the_endpoint() -> io::
     assert!(!daemon(&state, "status")?.status.success());
     Ok(())
 }
+
+#[test]
+fn a_stopped_daemon_can_start_again_at_once() -> io::Result<()> {
+    let area = tempfile::tempdir()?;
+    let state = area.path().join("state");
+    for _ in 0..10 {
+        let start = daemon(&state, "start")?;
+        let stop = daemon(&state, "stop")?;
+        for output in [start, stop] {
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{error}");
+        }
+        assert!(!state.join("remeow/daemon/endpoint.json").exists());
+    }
+    Ok(())
+}
