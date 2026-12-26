@@ -2,7 +2,7 @@
 id: SPC-0026
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-26
 states: [REQ-0013]
 ---
 
@@ -10,13 +10,12 @@ states: [REQ-0013]
 
 ## Scope
 
-On an accepted text hunk, use `Alt-s` or `:stage_accepted`. The
-dialog shows the exact index-to-result patch and whether that file
-already has staged changes. `s` stages the preview. Enter and Esc cancel, so
-Git never changes by accident.
-Accept records a local review decision and hides the hunk. The command then
-takes the hunk that was accepted last. With the accepted changes shown, it takes
-the one at the cursor.
+On an accepted text hunk, use `Alt-s` or `:stage_accepted`. The dialog shows the
+exact index-to-result patch and whether that file already has other staged
+changes. `s` stages the preview. Enter and Esc cancel, so Git never changes by
+accident. Accept records a local review decision and hides the hunk. The command
+then takes the hunk that was accepted last. With the accepted changes shown, it
+takes the one at the cursor.
 
 ## Boundary
 
@@ -39,9 +38,12 @@ reviewed bytes shown in the preview. [Git apply](https://git-scm.com/docs/git-ap
 
 ## Failure paths
 
-Empty or missing index entries, conflicts, sparse entries, symlinks,
-mode differences, transformations such as `core.autocrlf`, and
-overlapping changes with no exact index hunk require a different
-staging path. A changed index, source, HEAD or review decision between
-preview and confirmation requires a new preview. A refusal leaves the
-review decision available. Backends without an index omit staging.
+Empty or missing index entries, conflicts, sparse entries, symlinks, mode
+differences, and overlapping changes with no exact index hunk require a different
+staging path. So do entries marked assume-unchanged, new, deleted and renamed
+files, files over 1 MiB or without UTF-8 text, `core.autocrlf` other than false,
+and a set `text`, `eol`, `filter`, `working-tree-encoding` or `ident` attribute. A
+changed index, source, HEAD or review decision between preview and confirmation
+requires a new preview. A refusal leaves the review decision available, and the
+window says **Not staged** with the reason. Backends without an index omit
+staging. It is unavailable in historical review.

@@ -2,7 +2,7 @@
 id: SPC-0032
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-26
 states: [REQ-0019]
 ---
 
@@ -35,19 +35,21 @@ terminal pane tag distinguishes a recipient from the currently focused pane.
 | Acknowledge a delivery through the CLI | The bound receiver acknowledged that delivery ID    |
 
 Use the [local presets](../../examples/adapters/README.md) to generate an
-observation and configure focus. tmux and Zellij compatibility paste
-requires the selected receiver to advertise its readiness tag. tmux
-also checks the pane's bracketed paste flag at dispatch. The literal
-payload is bounded and retains Unicode, leading dashes and line breaks.
-The compatibility wrappers issue paste only. The receiver separately
-claims and acknowledges queued work through the CLI.
+observation and configure focus. tmux and Zellij compatibility paste requires
+the selected receiver to advertise its readiness tag. tmux also checks the
+pane's bracketed paste flag at dispatch. The literal payload has at most 64 KiB
+and retains Unicode, leading dashes and line breaks. Other control characters
+are rejected. Focus needs exactly one attached client. The compatibility
+wrappers issue paste only. The receiver separately claims and acknowledges
+queued work through the CLI.
 
 The [Claude Code example](../../examples/agents/README.md#claude-code-hooks)
 accepts events for an exact Claude session and worktree. It reports fresh
-activity, including permission notifications, through `remeow agent
-activity`. On prompt submission it exposes a short CLI pickup hint if an
-unacknowledged review or new comment event exists. It preserves the saved
-reader cursor until consumption and does not produce a permission decision.
+activity, including permission notifications, through `remeow agent activity`. A
+report expires after 45 seconds. On prompt submission it exposes a short CLI
+pickup hint if an unacknowledged review or new comment event exists. It
+preserves the saved reader cursor until consumption and does not produce a
+permission decision.
 
 ## Failure paths
 

@@ -2,7 +2,7 @@
 id: SPC-0001
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0001]
 ---
 
@@ -28,28 +28,30 @@ through its typed result interface.
   bottom drawer occupy fixed regions when opened. Narrow terminals collapse the
   side panes and short terminals collapse the drawer. Focus returns to Main
   when the focused region collapses.
-- `?` opens all actions and Leader starts the menu keys. Leader `e` toggles the sidebar. `Ctrl-w v` and `Ctrl-w s`
-  toggle the context pane and drawer. Tab and Shift-Tab walk the open panes. The Vim set also has
-  `Ctrl-w h/j/k/l` to focus a region, `Ctrl-w z` to zoom it and `V` for Visual mode. `:` opens the
-  command prompt and accepts `help`, `quit`, the repository commands in
-  [SPC-0002](SPC-0002-git-comparison.md), and the configuration reload in
-  [SPC-0003](SPC-0003-starlark-configuration.md), and named review commands in
+- `?` opens all actions and Leader starts the menu keys. Leader `e` toggles the
+  sidebar. Tab and Shift-Tab walk the open panes. In the Vim set `Ctrl-w v` and
+  `Ctrl-w s` toggle the context pane and the drawer, `Ctrl-w h/j/k/l` focuses a
+  region, `Ctrl-w z` zooms it and `V` starts Visual mode. `:` opens the command
+  prompt. It accepts `help`, `quit`, the repository commands in
+  [SPC-0002](SPC-0002-git-comparison.md), the configuration reload in
+  [SPC-0003](SPC-0003-starlark-configuration.md) and the review commands in
   [SPC-0006](SPC-0006-unified-review.md). See
   [SPC-0008](SPC-0008-command-ergonomics.md) for chords, completion and mouse input.
-  `Esc` cancels a dialog or
-  leaves Visual mode. `q` closes a focused auxiliary pane or exits from Main.
-  `Ctrl-c` copies a selection. Without a selection, a second `Ctrl-c` within
-  two seconds exits. The reducer distinguishes Tab from an enhanced Ctrl-i.
-- Rendering occurs on invalidation at up to 60 frames per second. Blocking
-  reads run away from the terminal loop. Refresh, search, and config reload each retain one
-  running and one pending job. A replacement cancels the running request
-  cooperatively and replaces pending work. Workspace generation changes
-  invalidate worktree reads, including live status and revision checks.
-  A worktree switch also cancels the previous session's tracker requests.
-  The configuration loader invalidates earlier worktree settings when a
-  switch resolves to a new checkout.
-- Effects run in FIFO order in a bounded lane. Each accepted effect reports an
-  outcome even if the workspace changed in the meantime. Draining cancels reads
+- `Esc` cancels a dialog. Without one it ends a selection, then closes a focused
+  auxiliary pane, then ends the zoom. In the Vim set `q` does the same and exits
+  when nothing is left to close. In the classic set `Ctrl-q` quits at once. `Ctrl-c`
+  copies a selection. Without a selection, a second `Ctrl-c` within two seconds
+  exits. The reducer distinguishes Tab from an enhanced Ctrl-i.
+- Rendering occurs on invalidation at up to 60 frames per second. Blocking reads run
+  away from the terminal loop. Each kind of read, such as a refresh, a search or a
+  configuration reload, keeps one running and one pending job. A replacement cancels
+  the running request cooperatively and replaces pending work. Workspace generation
+  changes invalidate worktree reads, including live status and revision checks. A
+  worktree switch also cancels the previous session's tracker requests. The
+  configuration loader invalidates earlier worktree settings when a switch resolves
+  to a new checkout.
+- Effects run in FIFO order in a lane that holds eight. Each accepted effect reports
+  an outcome even if the workspace changed in the meantime. Draining cancels reads
   and returns the outstanding effect results.
 - The terminal owner restores raw mode, the alternate screen, cursor, bracketed
   paste and the keyboard protocol when it exits. A foreground operation can

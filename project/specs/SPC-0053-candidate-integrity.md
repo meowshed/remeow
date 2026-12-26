@@ -2,7 +2,7 @@
 id: SPC-0053
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states: [REQ-0057]
 ---
 
@@ -39,7 +39,7 @@ runs in either mode when the direct attestation job succeeds and the
 workflow has not been cancelled. In dry-run mode the skipped platform
 signing jobs do not suppress consumer verification. From the trusted
 source checkout, verify a candidate with Python 3.11 or newer and an
-authenticated GitHub CLI.
+authenticated GitHub CLI. Add `--target` to require a particular target triple.
 
 ```sh
 python3 tools/verify-release.py ARCHIVE SBOM ARCHIVE.sha256 \
@@ -88,6 +88,8 @@ The command resolves the existing tag, checks the exact file set, and runs
 consumer verification for each target before creating or completing a draft.
 It downloads the uploaded assets and compares them with the locally verified
 bytes. Staging can resume a partial draft whose existing assets all match.
+The notes are used only when the draft is created. The tag has the form
+`v0.1.0-alpha` or `v0.1.0-alpha.1`.
 Review the draft and its release notes before making it public. Keep other
 draft edits paused during promotion.
 

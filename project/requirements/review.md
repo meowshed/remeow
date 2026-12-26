@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: review
-revised: 2026-12-22
+revised: 2026-12-26
 ---
 
 # Review requirements
@@ -172,7 +172,7 @@ Verification and scope are specified in [#56](https://github.com/meowshed/remeow
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#209](https://github.com/meowshed/remeow/issues/209)
-- tests: [src/app/layout.rs, src/ui/review.rs, tests/shell.rs, tests/pty.rs]
+- tests: [src/app/layout.rs, src/app/tests.rs, src/ui/review.rs, tests/shell.rs, tests/pty.rs]
 
 ReMeow MUST keep requested semantic panes and review actions reachable in
 compact terminals, preserve focused source and draft state on resize, and
@@ -249,7 +249,7 @@ Verification and scope are specified in
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#213](https://github.com/meowshed/remeow/issues/213)
-- tests: [src/review/view.rs, src/ui/review.rs, tests/pty.rs]
+- tests: [src/ui/review.rs, tests/pty.rs]
 
 ReMeow MUST expose omitted unchanged ranges as countable, expandable gap
 rows and allow inspecting complete source at the selected comparison
@@ -268,7 +268,7 @@ Verification and scope are specified in
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#211](https://github.com/meowshed/remeow/issues/211)
-- tests: [src/app/conversations.rs, tests/store.rs, tests/pty.rs]
+- tests: [src/app/tests.rs, tests/store.rs, tests/pty.rs]
 
 ReMeow MUST project open, unread and resolved code threads at their verified
 source ranges and offer traversal, selection, creation and conversation
@@ -326,7 +326,7 @@ preserve the prior usable comparison.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#218](https://github.com/meowshed/remeow/issues/218)
-- tests: [tests/pty.rs, src/store/rounds.rs, src/store/launches.rs]
+- tests: [tests/pty.rs]
 
 ReMeow MUST expose task entry and review-round actions from the workspace
 view, identify the exact comparison and latest delivery, and record a
@@ -360,7 +360,7 @@ historical references.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#221](https://github.com/meowshed/remeow/issues/221)
-- tests: [src/config/theme.rs, src/ui/syntax.rs, tests/config.rs, tests/store.rs, tests/pty.rs]
+- tests: [src/config/theme.rs, src/ui/syntax.rs, src/app/tests.rs, tests/config.rs, tests/store.rs, tests/pty.rs]
 
 ReMeow MUST preserve review meaning, source positions and visible focus
 through terminal color capabilities, monochrome presentation and optional
@@ -407,7 +407,7 @@ configurable. The release archive MUST retain applicable palette notices.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#252](https://github.com/meowshed/remeow/issues/252)
-- tests: [src/review/view.rs, src/ui/review.rs, src/lsp/tests.rs]
+- tests: [src/ui/review.rs, src/lsp/tests.rs]
 
 ReMeow MUST let the reviewer move directly to the next or previous file
 with pending review in the active file order, respecting risk filters and

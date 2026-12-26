@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: explore
-revised: 2026-12-24
+revised: 2026-12-26
 ---
 
 # Explore requirements
@@ -80,7 +80,7 @@ and [#206](https://github.com/meowshed/remeow/issues/206).
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Owner follow-up
-- tests: [src/app/caret.rs, src/ui/review.rs]
+- tests: [src/ui/review.rs, src/app/tests.rs]
 
 ReMeow MUST support character, line and rectangular source selections with
 visible feedback, contextual review actions and exact text copying.
@@ -94,7 +94,7 @@ Verification and scope are specified in [#201](https://github.com/meowshed/remeo
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Owner follow-up
-- tests: [src/app/caret.rs, src/ui/review.rs]
+- tests: [src/ui/review.rs]
 
 ReMeow MUST provide labelled visible-source jumps, including character
 motions, with temporary match highlighting and an unobstructed reading view
@@ -109,7 +109,7 @@ Verification and scope are specified in [#202](https://github.com/meowshed/remeo
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: Owner follow-up
-- tests: [src/ui/icons.rs, src/ui/review.rs, tests/config.rs]
+- tests: [src/ui/icons.rs, src/ui/review.rs, tests/config.rs, tests/pty.rs]
 
 ReMeow MUST provide an opt-in Nerd Fonts glyph set with normal configuration
 precedence, predictable terminal cell widths and usable default labels.
@@ -175,7 +175,7 @@ server refresh requests after indexing or dependency changes. See [#254](https:/
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#250](https://github.com/meowshed/remeow/issues/250)
-- tests: [src/app/caret.rs, src/app/source_search.rs, src/ui/review.rs, tests/pty.rs]
+- tests: [src/app/caret.rs, src/ui/review.rs, tests/pty.rs]
 
 ReMeow MUST provide editable forward and backward source-local search with
 literal/regex and case controls, match highlighting and bounded preview
@@ -222,7 +222,7 @@ verified source navigation, and explicit unavailable or stale source state.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#265](https://github.com/meowshed/remeow/issues/265)
-- tests: [src/lsp/mod.rs, src/store/mod.rs, tests/pty.rs]
+- tests: [tests/pty.rs]
 
 ReMeow MUST offer an eligible language server on first opening a matching
 current source file and remember approval or refusal in private worktree
@@ -253,7 +253,7 @@ destinations through Quickfix.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#256](https://github.com/meowshed/remeow/issues/256)
-- tests: [src/lsp/tests.rs, tests/pty.rs]
+- tests: [src/lsp/tests.rs, src/syntax.rs, tests/pty.rs]
 
 ReMeow MUST provide a focused-document symbol picker supporting hierarchical
 and flat results, qualified names and kinds, with syntax-derived fallback
@@ -283,7 +283,7 @@ preserve the separate source-search query.
 - revised: 2026-12-24
 - verification: behavioural
 - imposed: [#259](https://github.com/meowshed/remeow/issues/259)
-- tests: [src/app/search/provider.rs, tests/pty.rs]
+- tests: [tests/pty.rs]
 
 ReMeow MUST support search over Git-tracked working source, the displayed
 Main and Context sources and configurable TODO-style markers, using verified

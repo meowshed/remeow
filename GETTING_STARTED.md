@@ -89,8 +89,8 @@ in this same worktree, use the agent picker or the
    the included context, then press Enter to send.
 2. With notification enabled, the existing OpenCode session receives a
    pickup request. Otherwise open that session and invoke `/remeow`.
-3. Return to Review with `R`, refresh with `r`, and use `Tab` to
-   view changes since the handoff checkpoint. The edit is available
+3. Return to the review with `Space x`, refresh with `r`, and press `Space d` to
+   view changes since the last sent review. The edit is available
    even if the agent has committed it. Press `Space t` and
    open the comment to read the reply. After inspecting the result, press `d`
    to mark it done.

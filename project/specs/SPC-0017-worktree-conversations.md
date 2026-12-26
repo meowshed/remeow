@@ -2,7 +2,7 @@
 id: SPC-0017
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0029, REQ-0069, REQ-0092]
 ---
 
@@ -10,15 +10,16 @@ states: [REQ-0029, REQ-0069, REQ-0092]
 
 ## Scope
 
-Leader `t`, `:threads` and **Threads** in the top line open one list of comments,
-drafts and conversations. The **Main thread** is always first. Then come threads
-with new messages, drafts, open threads and threads that are done. A row has the
-state in one word, the place and the comment. The row below shows the newest
-message or a reply that was not sent. A comment that was sent also says what
-became of it: **Code changed**, **Answered**, both, or **No change yet**. "Code
-changed" means that the commented lines are no longer there as they were. The
-first line counts **All**, **Needs
-you**, **Open** and **Done**, and Tab goes through them.
+Leader `t`, `:threads` and **Threads** in the top line open one list of
+comments, drafts and conversations. The **Main thread** is always first. Then
+come threads with new messages, drafts, open threads and threads that are done.
+A row has the state in one word, the place and the comment. The words are
+**New**, **Draft**, **Open** and **Done**. A comment that was not sent begins
+with "Not sent". The row below shows the newest message or a reply that was not
+sent. A comment that was sent also says what became of it: **Code changed**,
+**Answered**, both, or **No change yet**. "Code changed" means that the
+commented lines are no longer there as they were. The first line counts **All**,
+**Needs you**, **Open** and **Done**, and Tab goes through them.
 
 | Key   | In the list                                                |
 | ----- | ---------------------------------------------------------- |
@@ -34,8 +35,9 @@ A thread opens with its messages, so scrolling never types. `c` replies, `d` and
 `o` work as in the list, and Tab shows more actions. Esc returns to the same row
 of the list, or to the code when the thread was opened directly with
 `:thread general` or `:thread ID`. Closing a reply that was not sent keeps it.
-Clearing the text discards it, and `u` brings it back. Each worktree has its own
-main thread and review history.
+Clearing the text discards it, and `u` brings it back. The main thread has no
+code and stays open, so `d` and `o` only say so there. A thread shows its latest
+128 messages. Each worktree has its own main thread and review history.
 
 Press `c` in a conversation to compose, Ctrl-j to insert a newline and
 Enter to queue the message. The sender sees the active recipient before
@@ -97,21 +99,24 @@ The focused row has a `>` marker and the action list scrolls to keep it
 visible. Mouse activation and contextual shortcuts use the same commands.
 After sending a message, history receives focus so the new message is visible.
 
-Queue publication, a requested wake and acknowledgement are separate.
-A configured lifecycle `chat_wake_profile` requests a notification after
-publication. The request uses the active binding's saved observation.
-The message stays visible across restart. The receiver can reclaim it by
-reading its thread or replaying a known cursor. `:retry_message chat-ID`
-checks the original receipt and can invoke a configured wake profile.
-Retries reuse the same delivery ID and recipient. A replacement binding
-cannot pick up another instance's queued message.
+Queue publication, a requested wake and acknowledgement are separate. A
+configured lifecycle `chat_wake_profile` requests a notification after
+publication. The request uses the active binding's saved observation. The
+message stays visible across restart. The receiver can reclaim it by reading its
+thread or replaying a known cursor. `:retry_message chat-ID` checks the original
+receipt and can invoke a configured wake profile. In the thread, `r` does the
+same for a message that was not received. Retries reuse the same delivery ID and
+recipient. A replacement binding cannot pick up another instance's queued
+message.
 
 A provider may report `idle`, `working`, `needs_attention`, `offline` or
-`unknown` with `agent activity BINDING --observed TARGET_FILE --state STATE
---sequence N --observed-at UNIX_SECONDS --ttl SECONDS`. Observations are
-scoped to the active instance. Sequences increase with observation time.
-Expired or absent evidence displays `unknown`. File changes appear in the
-filesystem status independently.
+`unknown` with
+`agent activity BINDING --observed TARGET_FILE --state STATE --sequence N --observed-at UNIX_SECONDS --ttl SECONDS`.
+Observations are scoped to the active instance. Sequences increase with
+observation time. The TTL is 1 to 120 seconds, and the optional `--detail` has 1
+to 160 bytes. A report that is late, out of order or in the future is refused.
+The same report can be repeated. Expired or absent evidence displays `unknown`.
+File changes appear in the filesystem status independently.
 
 `:open_agent_terminal`, the conversation and Agent Status provide the **Open agent
 terminal** action. `:open_agent_terminal TARGET_FILE` accepts an explicit

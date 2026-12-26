@@ -2,7 +2,7 @@
 id: SPC-0020
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0033]
 ---
 
@@ -10,10 +10,10 @@ states: [REQ-0033]
 
 ## Scope
 
-Run `:open_editor` from Explore or Review. When an editor
-adapter is configured, the source pane also exposes **Edit**. From
-a historical position, ReMeow opens the current file itself and says that the line is from an older version.
-Without an adapter, ReMeow uses `VISUAL`, `EDITOR` or vi.
+Run `:open_editor` from Explore or Review, or press Enter on a line and choose
+**Open in editor** (`o`). From a historical position, ReMeow opens the current
+file itself and says that the line is from an older version. Without an adapter,
+ReMeow uses `VISUAL`, `EDITOR` or vi.
 
 The [shared multiline composer](SPC-0056-multiline-composer.md) handles human-authored bodies.
 
@@ -25,13 +25,13 @@ a list of allowed editor command profiles. The module exports
 The verified `location` supplies the absolute worktree and file paths,
 the repository-relative path, a one-based line and a one-based byte column.
 
-The recipe returns `mode`, `profile`, `destination`, optional typed
-`args`, an optional `timeout_ms` and an optional `wait_for_editor`.
-The profile has purpose `editor` and target kind `source`.
-It can use whole-argument placeholders `{target.worktree}`,
-`{target.path}` and `{target.line}`. Set a parameter when a host needs a
-formatted argument such as Neovim's `+42`. The usual Starlark trust and
-configuration precedence apply.
+The recipe returns `mode`, `profile`, `destination`, optional typed `args`, an
+optional `timeout_ms` (5000 by default) and an optional `wait_for_editor`. The
+worktree and file paths must be UTF-8. The profile has purpose `editor` and target
+kind `source`. It can use whole-argument placeholders `{target.worktree}`,
+`{target.path}` and `{target.line}`. Set a parameter when a host needs a formatted
+argument such as Neovim's `+42`. The usual Starlark trust and configuration
+precedence apply.
 
 ## Behaviour
 
@@ -55,9 +55,9 @@ the configuration or start with `remeow --config /path/to/rex-config.star`.
 
 ## Failure paths
 
-An unreadable source, missing destination, invalid profile or failed
-launcher reports an error in the current view. An editor plan whose
-worktree was left while preparing cannot suspend the new view. An already
-accepted detached launch remains associated with the source from which it
-was requested. Detached acceptance alone never claims an editor completed
-or assigns observed changes to it.
+An unreadable source, missing destination, invalid profile or failed launcher
+reports an error in the current view. While one launch is being prepared, a second
+one does not start. An editor plan whose worktree was left while preparing cannot
+suspend the new view. An already accepted detached launch remains associated with
+the source from which it was requested. Detached acceptance alone never claims an
+editor completed or assigns observed changes to it.

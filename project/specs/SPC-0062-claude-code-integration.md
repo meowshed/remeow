@@ -2,7 +2,7 @@
 id: SPC-0062
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0091, REQ-0092]
 ---
 
@@ -10,13 +10,13 @@ states: [REQ-0091, REQ-0092]
 
 ## Scope
 
-The [Claude preset](../../examples/adapters/claude-config.star) uses the
-native Claude Code 2.1 agent list, available in 2.1.356. The helper uses
-`claude agents --json --cwd WORKTREE` and selects interactive sessions with
-an exact canonical working directory and session UUID. Sessions opened by
-ReMeow can also be found through their private hook observations and resumed
-when the original native transcript remains available. Discovery returns only
-session identities and labels. It does not expose conversation history.
+The [Claude preset](../../examples/adapters/claude-config.star) uses the native
+Claude Code 2.1 agent list and needs 2.1.356 or a later 2.1 version. The helper
+uses `claude agents --json --cwd WORKTREE` and selects interactive sessions with
+an exact canonical working directory and session UUID. Sessions opened by ReMeow
+can also be found through their private hook observations and resumed when the
+original native transcript remains available. Discovery returns only session
+identities and labels, at most 20. It does not expose conversation history.
 
 ## Behaviour
 
@@ -30,13 +30,14 @@ model IDs are passed as separate CLI arguments. Authentication, tools and
 permission settings remain in Claude's native configuration.
 
 The helper verifies the native configuration home (`CLAUDE_CONFIG_DIR`, or
-`~/.claude`), worktree and UUID. SessionStart records the absolute native
-transcript path under the configuration home's project storage. All scoped
-hook events validate the expected UUID and workspace before updating the
-bound session. The hook reports activity and native permission prompts, and
-supplies pickup instructions on prompt submission when feedback is pending.
-It returns no permission decision. The durable receiver verifies the active
-binding and uses the existing handoff and comments CLI, for example:
+`~/.claude`), worktree and UUID. Each hook event records the absolute native
+transcript path under the configuration home's project storage. All scoped hook
+events validate the expected UUID and workspace before updating the bound
+session. The hook reports activity and native permission prompts, and supplies
+pickup instructions on prompt submission when feedback is pending or the prompt
+is `remeow review`. An activity report expires after 45 seconds. It returns no
+permission decision. The durable receiver verifies the active binding and uses
+the existing handoff and comments CLI, for example:
 
 ```sh
 remeow-claude --workspace "$PWD" receive "$SESSION_ID" list
@@ -65,13 +66,13 @@ command for it, and the delivery stays queued. `wake UUID check` asks this witho
 a delivery. The send form does so when it opens.
 
 Native onboarding, workspace trust or login may delay the first observed
-session. The launch returns a recovery diagnostic with its UUID, and the
-native prompt remains in its terminal. Complete native setup and discover the
-session. No delivery is consumed before binding. Foreign worktrees,
+session. After 5 seconds the launch returns a recovery diagnostic with its UUID,
+and the native prompt remains in its terminal. Complete native setup and
+discover the session. No delivery is consumed before binding. Foreign worktrees,
 configuration homes and replaced bindings fail observation or pickup. If a
 session is changed through native navigation, its scoped hooks stop using the
-previous ReMeow session identity. An unavailable terminal leaves delivery in
-the queue.
+previous ReMeow session identity. An unavailable terminal leaves delivery in the
+queue.
 
 [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)
 [Claude Code hook events](https://code.claude.com/docs/en/hooks)

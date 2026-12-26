@@ -23,17 +23,19 @@ running after the last client leaves. `remeow daemon status` reports its
 process ID, active subscriptions, watched workspaces and language-server
 count. `remeow daemon stop` closes the subscriptions and reaps language
 servers before removing the endpoint. The command returns when that is done, so
-a new service can start at once. An automatically started service
-exits after a short idle period when no subscriptions remain.
+a new service can start at once. It fails when no service runs, and when the
+service is still stopping after 10 seconds. An automatically started service
+exits after five seconds without subscriptions.
 
-The service uses a private application-state directory, an exclusive file
-lock and a random 256-bit capability for a versioned loopback IPC connection.
-The capability stays in the user state directory. On Unix the directory and
-endpoint must be owned by the current user without group or public access.
-The Unix and Windows builds use the same local-only framing. Each frame has a
-size limit, and the daemon bounds concurrent connections and subscriptions.
-The 256-subscription budget allows shared-reader and workspace-watch
-connections alongside the 64 distinct active language servers.
+The service uses a private application-state directory, an exclusive file lock
+and a random 256-bit capability for a versioned loopback IPC connection. The
+capability stays in the user state directory. On Unix the directory and endpoint
+must be owned by the current user without group or public access. The Unix and
+Windows builds use the same local-only framing. A frame has at most 16 MiB, and
+a client has three seconds to identify itself. The daemon accepts 288
+connections and 256 subscriptions. The 256-subscription budget allows
+shared-reader and workspace-watch connections alongside the 64 distinct active
+language servers.
 
 ## Workspace observations
 
@@ -82,9 +84,11 @@ version checks.
 
 ## Failure paths
 
-An unavailable shared watch falls back to local observation. Lost events
-invalidate the affected subscription. A failed shared language server
-reports its error to the attached clients and can be restarted through
-the normal approval preview. Protocol-version or workspace mismatches
-are rejected. Durable review and thread operations remain available when
-the daemon is offline.
+An unavailable shared watch falls back to a watch in the TUI, and to manual
+refresh when that fails too. Language servers have no such fallback: without the
+daemon the launch reports an error. Lost events invalidate the affected
+subscription. A client that does not take a language-server reply in time is
+detached. A failed shared language server reports its error to the attached
+clients and can be restarted through the normal approval preview.
+Protocol-version or workspace mismatches are rejected. Durable review and thread
+operations remain available when the daemon is offline.

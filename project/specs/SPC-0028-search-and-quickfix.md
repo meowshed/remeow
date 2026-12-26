@@ -19,10 +19,11 @@ The window has a text field and the results. Tab goes from one to the other. In
 the field every letter is text, and Up and Down move through the results. The Vim
 keys add Ctrl-`n` and Ctrl-`p`.
 
-In the results, Space marks a row, `a` marks all of them, `p` pins, `v` opens the
-source beside the current one, `l` keeps the results as a list and `/` goes back
-to the field. The Vim keys add `j`, `k`, `g` and `G`. The border shows the buttons
-for the place that has the keys. Enter opens the selected result from both.
+In the results, Space marks a row, `a` marks all of them, `p` pins, `v` opens
+the source beside the current one, `l` keeps the results as a list and `/` goes
+back to the field. The Vim keys add `j`, `k`, `g` and `G`. The border shows the
+buttons for the place that has the keys. Enter opens the selected result from
+both.
 
 The preview stands beside the results from 90 columns. Below that `o` in the
 results switches between them. A text search shows its options under the field as
@@ -34,13 +35,15 @@ when not everything was searched.
 Leader `f` loads a fresh regular-file catalog from the current workspace in
 a background worker. Case-insensitive ranking prefers exact basenames,
 basename prefixes and substrings, then contiguous or fuzzy path matches.
-The picker retains the catalog while the query changes. Ctrl-r refreshes
-it, as does `r` in the results, including newly created paths and excluding deleted or ignored entries.
+The picker retains the catalog while the query changes. In the
+file picker Ctrl-r, or `r` in the results, reads the catalog again. New paths
+appear, and deleted or ignored ones disappear.
 The best 200 results retain stable path identities. Results show review
 marks from the active comparison for changed, accepted and needs-fix files.
 
-Leader `/` searches case-sensitive literal text one line at a time. Every result
-shows its line, also beside a preview. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
+Leader `/` searches case-sensitive literal text one line at a time. A line with
+several matches is one result. Every result shows its line, also beside a
+preview. `Ctrl-s` cycles the search scope. Alt-c toggles case sensitivity and
 Alt-r turns on Unicode regular expressions.
 
 | Scope         | Search input                                                                                                                                                                           |
@@ -54,38 +57,40 @@ Alt-r turns on Unicode regular expressions.
 The query uses the shared [composer](SPC-0056-multiline-composer.md) in
 single-line mode. Left/Right, Home/End, Ctrl-word motions, Shift-selection,
 Delete, Ctrl-u, Ctrl-z and paste work at the query caret. Alt-Up and Alt-Down
-recall recent queries in the same scope during the worktree session.
-Use Up/Down, Ctrl-j/k or mouse selection to choose a result. The preview shows
+recall the last 32 queries in the same scope during the worktree session. A query
+has at most 256 bytes. Use Up/Down, Ctrl-j/k or mouse selection to choose a
+result. Enter before the first result opens it when it arrives. The preview shows
 source context with syntax styling where a parser is available. Enter opens the
 result. `Ctrl-v` opens source in the Context Split where terminal width permits.
 A diff jump unfolds its target without changing the saved acceptance mark. A
 working-tree text result opens only if its observed contents still match. A diff
 result is actionable for its original comparison generation.
 
-Space in the results or Ctrl-x marks or unmarks the selected result; `a` or Alt-a
-toggles all received marks. `p` in the results adds the selected current file or exact source line to the
-pinned sections once its preview is ready, or atomically adds the marked
-current-source subset after validating its source coordinates. Remeow verifies the source catalog and file
-contents before persisting the pin. The pinned excerpt can be included in the
-next handoff. Historical results retain their source side and can be inspected
-in a split or in Review.
+Space in the results or Ctrl-x marks or unmarks the selected result; `a` or
+Alt-a toggles all received marks. `p` in the results adds the selected current
+file or exact source line to the pinned sections once its preview is ready. With
+marks it adds all marked current sources or none of them. Remeow verifies the
+source catalog and file contents before persisting the pin. The pinned excerpt
+can be included in the next handoff. Historical results retain their source side
+and can be inspected in a split or in Review.
 
-`l` in the results or `Ctrl-q` copies the marked subset into Quickfix, or all results currently
-received when no mark is present. `]q` and `[q`
-cycle entries. The drawer also accepts Enter or mouse selection. Further
+`l` in the results or `Ctrl-q` copies the marked subset into Quickfix, or all
+results currently received when no mark is present. `]q` and `[q` cycle entries
+in the Vim set. The drawer also accepts Enter or mouse selection. Further
 searching leaves the saved list intact. `:quickfix_clear` returns the drawer
 to the directive list. Quickfix belongs to the current worktree and clears
 when changing worktrees.
 
-`/` opens forward source-local search in the focused source, context pane or
-Review projection. `g /` opens backward search, preserving `?` for action
-help. The editable query defaults to case-sensitive literal matching. Alt-r
-changes literal/regex mode and Alt-c toggles case. Typing previews highlighted
-matches and a count capped at 10,000 without moving the caret. Enter confirms
-and jumps; Escape restores the previous search. `n` and `N` repeat with
-wraparound, `*` and `#` search the whole word under the caret, and
-`:nohlsearch` clears highlighting while retaining the last query. Character
-find motions have their own history.
+`/`, or Ctrl-f in the classic key set, opens forward source-local search in the
+focused source, context pane or Review projection. `g /` opens backward search
+in the Vim set, preserving `?` for action help. The editable query defaults to
+case-sensitive literal matching. Alt-r changes literal/regex mode and Alt-c
+toggles case. Typing previews highlighted matches and a count capped at 10,000
+without moving the caret. Enter confirms and jumps; Escape restores the previous
+search. `n` and `N`, or F3 and Shift-F3 in the classic set, repeat with
+wraparound. In the Vim set `*` and `#` search the whole word under the caret.
+`:nohlsearch` clears highlighting while retaining the last query. Character find
+motions have their own history.
 
 In Review the search also finds lines in folded files, folded changes and hidden
 unchanged blocks, in the order of the files, and opens the place that it jumps
@@ -103,11 +108,13 @@ displayed snapshot and source identity, including historical source.
 default set is TODO, FIXME, HACK, BUG and NOTE. The top-level Starlark
 `todo_markers` list replaces the defaults. An additional query filters
 marker lines. These scopes are also available in the live-grep cycle.
-Historical comparisons retain historical diff, directives and threads.
+In a comparison of old versions, only the diff, directives and threads can be
+searched. Leader `/` starts there with the diff. Leader `f`, Leader `s`,
+`:search_tracked` and `:search_todos` are unavailable.
 
-`:find_document_symbols` opens the focused source's document symbols through LSP or
-syntax fallback. The same preview, splitting, and current-source pinning
-and Quickfix rules apply to these results.
+`:find_document_symbols` opens the focused source's document symbols through LSP
+or syntax fallback. The same preview, splitting, and current-source pinning and
+Quickfix rules apply to these results.
 
 ### Jump history
 
@@ -120,7 +127,8 @@ reopened from a saved location. Ordinary character and line movement does not
 add history entries.
 
 Use `:mark NAME` to save a location at the current source caret and
-`:jump_mark NAME` to return to it. Reusing the name replaces its address.
+`:jump_mark NAME` to return to it. A name has 1 to 32 bytes.
+Reusing the name replaces its address. A new mark above the limit is refused.
 Up to 32 recent locations and 12 marks are retained per worktree and named
 view. The latest back and forward history is restored with the named view.
 An 8 KiB persistence budget prunes older visits and traversal records; named
@@ -136,12 +144,14 @@ read up to 1 MiB per file without following symlinks. Live grep takes at most
 Search workers stream batches for the active input, preserve selected result
 identity when it survives an edited query, and discard results and previews
 from superseded queries. Leader `s` uses the active [language
-server](SPC-0029-language-server.md) when it supports workspace symbols.
+server](SPC-0029-language-server.md) when it supports workspace symbols. Without
+one it lists [definitions by name](SPC-0029-language-server.md).
 
 ## Failure paths
 
 The picker reports its result cap, scan cap and invalid expressions. It skips
-missing files, non-UTF-8 content, binaries and nonregular files during grep.
+missing files, non-UTF-8 content, binaries and nonregular files during grep, and
+counts the files that are not readable as text.
 When a current result or its catalog membership changes, search again before
 pinning. When a comparison is refreshed or replaced, repeat diff search to
 get results for the new generation.

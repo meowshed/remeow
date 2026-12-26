@@ -14,18 +14,22 @@ Explore, Context and Review highlight source with Tree-sitter grammars. Review
 uses the source revision on each side of the diff. The grammar follows from the
 file name:
 
-| Language               | Files                                                                  |
-| ---------------------- | ---------------------------------------------------------------------- |
-| Rust, Markdown         | `.rs`, `.md`, `.markdown`                                              |
-| Shell, fish            | `.sh`, `.bash`, `.zsh`, `.ksh`, shell profiles, `.fish`                |
-| C, C++                 | `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`               |
-| Go, Java, Kotlin       | `.go`, `.java`, `.kt`, `.kts`                                          |
-| JavaScript, TypeScript | `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.tsx`           |
-| Python, Starlark       | `.py`, `.pyi`, `.star`, `.bzl`, `.bazel`, `BUILD`, `WORKSPACE`         |
-| Lua                    | `.lua`                                                                 |
-| HTML, CSS              | `.html`, `.htm`, `.css`                                                |
-| JSON, TOML, YAML       | `.json`, `.jsonc`, `.json5`, `.toml`, TOML lock files, `.yml`, `.yaml` |
+| Language               | Files                                                               |
+| ---------------------- | ------------------------------------------------------------------- |
+| Rust, Markdown         | `.rs`, `.md`, `.markdown`                                           |
+| Shell, fish            | `.sh`, `.bash`, `.zsh`, `.ksh`, shell profiles, `PKGBUILD`, `.fish` |
+| C, C++                 | `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hh`, `.hpp`, `.hxx`            |
+| Go, Java, Kotlin       | `.go`, `.java`, `.kt`, `.kts`                                       |
+| JavaScript, TypeScript | `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.tsx`        |
+| Python, Starlark       | `.py`, `.pyi`, `.star`, `.bzl`, `.bazel`, `BUILD`, `WORKSPACE`      |
+| Lua                    | `.lua`                                                              |
+| HTML, CSS              | `.html`, `.htm`, `.css`                                             |
+| JSON                   | `.json`, `.jsonc`, `.json5`, `.webmanifest`                         |
+| TOML, YAML             | `.toml`, TOML lock files, `.yml`, `.yaml`                           |
 
+The shell profiles are `.bashrc`, `.bash_profile`, `.profile`, `.zshrc` and
+`.zshenv`. The TOML lock files are `Cargo.lock`, `uv.lock` and `poetry.lock`. A
+`.h` file uses the C++ grammar. The case of an extension does not matter.
 Every extension also accepts the template suffix `.in`. The enclosing definition
 or section in the header, folds and text objects need Rust or Markdown. The
 queries come from the grammar crates. Kotlin has its own query in
@@ -36,9 +40,9 @@ outline and a source-line-preserving display for specifications.
 
 ## Boundary
 
-Workers parse small source documents with Tree-sitter. They cache
-queries and reuse a bounded number of parse results by grammar and
-content identity.
+Workers parse source documents up to 192 KiB with Tree-sitter. One analysis takes
+at most one second and keeps at most 24,000 highlights. Workers cache queries and
+reuse the last 16 parse results by grammar and content identity.
 
 A review keeps colors only for files near the screen. A file appears as plain
 text first. A worker then colors the files on the screen, those one screen below
@@ -48,16 +52,18 @@ screen. A file that had colors before a refresh gets them again before it is
 shown. A new comment and the list of symbols read the syntax that they need.
 
 [Risk evidence](SPC-0030-risk-evidence.md) needs the trees of Rust files. A
-refresh parses new and changed ones on up to eight threads and for at most 1.5
-seconds, and drops the trees afterwards. The next refresh tries the others again.
+refresh parses new and changed ones on half of the processors, at most eight,
+and for at most 1.5 seconds, and drops the trees afterwards. The next refresh
+tries the others again.
 
 The renderer uses byte ranges on raw source and escapes control
 characters for the terminal. It keeps both sides available in Review.
 
 ## Behaviour
 
-Use `za`, `zm` and `zR` in Explore to toggle a definition or section
-fold, fold all definitions or sections, and expand all folds. Movement
+The keys in this section belong to the Vim set. The classic set has the commands
+without keys. Use `za`, `zm` and `zR` in Explore to toggle a definition or
+section fold, fold all definitions or sections, and expand all folds. Movement
 skips the hidden lines. A direct jump can reopen a fold to reveal its
 destination.
 
@@ -80,7 +86,8 @@ scopes across reparses.
 Unsupported or over-budget source remains readable as plain text.
 Parse errors can retain highlights and valid enclosing definitions in
 other parts of the file. Text objects fall back to the current hunk or
-line when syntax cannot supply a range. When exact text and symbol
+line when syntax cannot supply a range. A fold command says that no fold is
+available there. When exact text and symbol
 evidence leave more than one candidate, the thread preserves its
 existing anchor. Directive history shows saved text and current candidate
 context together. Tab cycles candidate previews for manual reattachment.
