@@ -52,6 +52,18 @@ impl Row {
     }
 }
 
+/// Where a row is in its review, also when it is hidden.
+fn order(cursor: Cursor) -> (usize, usize, usize) {
+    let (section, line) = match cursor.row {
+        Row::File | Row::Detail => (0, 0),
+        Row::Gap(gap) => (2 * gap + 1, 0),
+        Row::Context(gap, line) => (2 * gap + 1, line),
+        Row::Hunk(hunk) => (2 * hunk + 2, 0),
+        Row::Line(hunk, line) => (2 * hunk + 2, line),
+    };
+    (cursor.file, section, line)
+}
+
 /// Regex matches resolve to the grapheme positions a source caret can occupy.
 pub(crate) fn search_positions<'a>(
     pattern: &'a regex::Regex,
@@ -438,6 +450,15 @@ impl ReviewView {
         self.projection.position(cursor).map(|row| row + 1)
     }
 
+    /// A hidden line has the row of the block that hides it.
+    fn shows(&self, cursor: Cursor) -> bool {
+        self.projection.position(cursor).is_some_and(|row| {
+            [Side::Current, Side::Base]
+                .into_iter()
+                .any(|side| self.projection.at(row, side) == cursor)
+        })
+    }
+
     pub(crate) fn contains_row(&self, row: usize) -> bool {
         row != 0 && row <= self.projection.len
     }
@@ -625,6 +646,8 @@ impl ReviewView {
         self.fit(height);
     }
 
+    /// Search every line, like a search that opens folds. Accepted changes stay
+    /// hidden, and a filter keeps the search to its rows.
     pub(crate) fn find(
         &mut self,
         review: &Review,
@@ -633,6 +656,126 @@ impl ReviewView {
         backwards: bool,
         height: usize,
     ) -> Option<usize> {
+        let shown = self.find_shown(review, pattern, byte, backwards);
+        let hidden = if shown.is_some_and(|(.., here)| here) {
+            None
+        } else {
+            self.find_hidden(review, pattern, backwards)
+        };
+        let from = order(self.cursor);
+        // The distance in the direction of the search, with one turn at the end.
+        let rank = |cursor: Cursor| {
+            let at = order(cursor);
+            let turned = if backwards { at >= from } else { at <= from };
+            (turned, at)
+        };
+        let hidden_first = match (&shown, &hidden) {
+            (_, None) => false,
+            (None, Some(_)) => true,
+            (Some((shown, ..)), Some((hidden, ..))) => {
+                let (shown, hidden) = (rank(*shown), rank(*hidden));
+                if shown.0 != hidden.0 {
+                    !hidden.0
+                } else if backwards {
+                    hidden.1 > shown.1
+                } else {
+                    hidden.1 < shown.1
+                }
+            }
+        };
+        if hidden_first {
+            let (cursor, side, byte) = hidden?;
+            self.reveal(review, cursor, side, height);
+            return Some(byte);
+        }
+        let (cursor, side, byte, _) = shown?;
+        self.cursor = cursor;
+        self.column = side;
+        self.fit(height);
+        Some(byte)
+    }
+
+    /// The lines without a row on the screen that a search can open.
+    fn hidden_lines<'a>(
+        &'a self,
+        review: &'a Review,
+    ) -> impl Iterator<Item = (Cursor, Side, &'a str)> + 'a {
+        let files = review.files.iter().enumerate();
+        files
+            .filter(|(index, _)| self.risk_filter.is_none() && !self.hides(*index, None))
+            .flat_map(move |(index, file)| {
+                let gaps = (0..=file.hunks.len()).flat_map(move |gap| {
+                    let length = file.gap(gap).map_or(0, |range| range.len());
+                    (0..length).map(move |line| Row::Context(gap, line))
+                });
+                let hunks = file.hunks.iter().enumerate();
+                let lines = hunks
+                    .filter(move |(hunk, _)| !self.hides(index, Some(*hunk)))
+                    .flat_map(|(hunk, item)| {
+                        (0..item.lines.len()).map(move |line| Row::Line(hunk, line))
+                    });
+                gaps.chain(lines).filter_map(move |row| {
+                    let cursor = Cursor { file: index, row };
+                    if self.shows(cursor) {
+                        return None;
+                    }
+                    let line = file.row_line(row)?;
+                    let (side, number) = match line.current {
+                        Some(number) => (Side::Current, number),
+                        None => (Side::Base, line.base?),
+                    };
+                    Some((cursor, side, file.source_line(side, number)?))
+                })
+            })
+    }
+
+    fn find_hidden(
+        &self,
+        review: &Review,
+        pattern: &regex::Regex,
+        backwards: bool,
+    ) -> Option<(Cursor, Side, usize)> {
+        let from = order(self.cursor);
+        let mut best = None;
+        for (cursor, side, text) in self.hidden_lines(review) {
+            let at = order(cursor);
+            // Backwards the rows above the cursor win, and the lowest of them.
+            // Forwards those above it come last.
+            let key = (at < from, at);
+            let better = best
+                .as_ref()
+                .is_none_or(|(known, _): &(_, (Cursor, Side, usize))| {
+                    if backwards {
+                        key > *known
+                    } else {
+                        key < *known
+                    }
+                });
+            if !better {
+                continue;
+            }
+            let mut positions = search_positions(pattern, text);
+            let byte = if backwards {
+                positions.last()
+            } else {
+                positions.next()
+            };
+            if let Some(byte) = byte {
+                best = Some((key, (cursor, side, byte)));
+            }
+        }
+        best.map(|(_, hit)| hit)
+    }
+
+    /// The next match in the rows that are shown, and whether it is in the line of
+    /// the cursor.
+    fn find_shown(
+        &self,
+        review: &Review,
+        pattern: &regex::Regex,
+        byte: usize,
+        backwards: bool,
+    ) -> Option<(Cursor, Side, usize, bool)> {
         let start = self.position()?;
         let len = self.projection.len;
         for offset in 0..=len {
@@ -677,10 +820,8 @@ impl ReviewView {
                     positions.find(eligible)
                 };
                 if let Some(byte) = found {
-                    self.cursor = cursor;
-                    self.column = side;
-                    self.fit(height);
-                    return Some(byte);
+                    let here = offset == 0 && cursor == self.cursor;
+                    return Some((cursor, side, byte, here));
                 }
             }
         }
@@ -720,6 +861,15 @@ impl ReviewView {
                     }
                 }
             }
+        }
+        for (.., text) in self.hidden_lines(review) {
+            if count >= limit {
+                break;
+            }
+            count += pattern
+                .find_iter(text)
+                .take(limit.saturating_sub(count))
+                .count();
         }
         count
     }

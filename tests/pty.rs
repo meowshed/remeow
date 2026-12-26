@@ -3131,9 +3131,7 @@ fn explicit_folder_reviews_checkpoints_and_restores_pins_across_switches() -> io
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("Directory")?;
     terminal.send(b":base HEAD\r")?;
-    terminal.expect_visible("Command unavailable here")?;
-    terminal.send(b"\x1b")?;
-    thread::sleep(Duration::from_millis(60));
+    terminal.expect_visible(":base: This folder is not in Git.")?;
     terminal.send(b":open pin.txt\r")?;
     terminal.expect_visible("DIRECTORY_PIN")?;
     terminal.send(b"p")?;
@@ -7330,7 +7328,7 @@ fn a_comment_draft_waits_on_its_line_and_asks_to_revert() -> io::Result<()> {
     terminal.send(b"]cx")?;
     terminal.expect_visible("Revert this change.")?;
     terminal.expect_visible("Comment · a.txt:1–3")?;
-    terminal.expect_visible("[Enter Save] [Ctrl-j New line] [Esc Keep draft]")?;
+    terminal.expect_visible("[Enter Save] [Tab Type] [Ctrl-j New line] [Esc Keep draft]")?;
     terminal.send(b" FIRST\nSECOND\t\x1b[C")?;
     terminal.expect_visible("(•) Question")?;
     terminal.send(b"\x1b")?;

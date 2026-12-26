@@ -73,6 +73,7 @@ pub(super) fn draw(
         rect,
         &[
             ("Enter", "Save", KeyCode::Enter, KeyModifiers::NONE),
+            ("Tab", "Type", KeyCode::Tab, KeyModifiers::NONE),
             (
                 "Ctrl-j",
                 "New line",

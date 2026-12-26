@@ -448,8 +448,11 @@ fn pointer_dispatches_shared_actions_and_invalidates_old_geometry() {
 fn named_and_pointer_worktree_actions_use_the_same_availability() {
     let mut app = review_app();
     assert_eq!(named(&mut app, "worktree 3"), Update::Redraw);
-    assert!(prompt(&app).error.is_some());
-    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert!(app.modal.is_none());
+    assert_eq!(
+        app.key_notice.as_deref(),
+        Some(":worktree: Not possible here.")
+    );
     named(&mut app, "worktrees");
     assert_eq!(
         click_dialog_row(&mut app, "folder missing"),
@@ -1600,6 +1603,35 @@ fn clicking_outside_a_popup_closes_it_but_not_a_draft() {
     mouse(&mut app, MouseEventKind::Down(MouseButton::Left), 0, 0);
     assert!(app.modal.is_none());
     assert!(app.language.remember.is_none());
+}
+
+#[test]
+fn typing_at_the_type_of_a_comment_goes_on_with_its_text() {
+    let mut app = review_app();
+    text_line(&mut app);
+    named(&mut app, "comment");
+    app.handle(Event::Paste("one".into()));
+    let now = Instant::now();
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, now);
+    assert!(render(&mut app).contains("[Tab Type]"));
+    input(&mut app, KeyCode::Char('T'), KeyModifiers::SHIFT, now);
+    press(&mut app, 'w');
+    assert!(render(&mut app).contains("oneTw"));
+}
+
+#[test]
+fn a_command_that_does_not_apply_closes_the_prompt_and_says_why() {
+    let mut app = review_app();
+    app.explore.mode = super::explore::MajorMode::Explore;
+    named(&mut app, "review_gap_all");
+    assert!(app.modal.is_none());
+    assert_eq!(
+        app.key_notice.as_deref(),
+        Some(":review_gap_all: Only in the review.")
+    );
+    // A wrong command stays, so that it can be corrected.
+    named(&mut app, "review_gap_al");
+    assert!(prompt(&app).error.is_some());
 }
 
 fn text_line(app: &mut App) {
