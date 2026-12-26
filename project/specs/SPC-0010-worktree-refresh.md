@@ -2,7 +2,7 @@
 id: SPC-0010
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0011]
 ---
 
@@ -39,6 +39,11 @@ the current review line budget.
   spent scanning; hints may request an earlier bounded scan. This avoids
   treating older queued events as new edits and avoids traversing ignored
   build outputs. A reported loss of events still invalidates the watch.
+- The first read of a Git worktree shows the list of changed files before it reads
+  their contents, with the number of files and whether each one is new, deleted
+  or changed. A few of them may turn out to be unchanged. A file that is chosen
+  in the file list opens when the review is there. Nothing in this list can be
+  accepted or sent.
 - `r` or `:refresh` rereads the worktree against its pinned base. The
   existing view stays visible while the read runs. The latest request
   publishes its result for the selected worktree. The review viewport

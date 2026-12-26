@@ -137,19 +137,24 @@ impl VcsBackend for GitBackend {
         base: &Baseline,
         cancel: &CancellationToken,
     ) -> io::Result<Comparison> {
-        self.compare_after(workspace, base, None, cancel)
+        self.compare_after(workspace, base, None, None, cancel)
             .map(|(comparison, _)| comparison)
     }
 }
 
+/// Takes the list of files before they are read.
+pub(crate) type Report<'a> = &'a (dyn Fn(Vec<(PathBuf, ChangeKind)>) + Send + Sync);
+
 impl GitBackend {
     /// Compare, and take what cannot have changed since an earlier comparison from
-    /// there instead of reading it again.
+    /// there instead of reading it again. `found` gets the files that will be read,
+    /// before the first one is. A few of them may turn out to be unchanged.
     pub(crate) fn compare_after(
         &self,
         workspace: &Workspace,
         base: &Baseline,
         seen: Option<&Seen>,
+        found: Option<Report<'_>>,
         cancel: &CancellationToken,
     ) -> io::Result<(Comparison, Seen)> {
         let started = std::time::SystemTime::now();
@@ -247,6 +252,25 @@ impl GitBackend {
             .into_iter()
             .filter(|path| !unchanged.contains(path))
             .collect();
+        if let Some(found) = found {
+            let kind = |path: &PathBuf| {
+                if index.get(path).is_some_and(|entry| entry.conflicted) {
+                    ChangeKind::Conflict
+                } else if !base_tree.contains_key(path) {
+                    ChangeKind::Added
+                } else if root.join(path).symlink_metadata().is_err() {
+                    ChangeKind::Deleted
+                } else {
+                    ChangeKind::Modified
+                }
+            };
+            found(
+                paths
+                    .iter()
+                    .map(|path| ((*path).clone(), kind(path)))
+                    .collect(),
+            );
+        }
         let reading = Reading {
             root,
             base: &base_tree,

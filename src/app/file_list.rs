@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     App, Pane, Update,
     explore::{MajorMode, Navigation, Request},
-    repository::RepositoryRequest,
+    repository::{Found, RepositoryRequest},
 };
 use crate::{
     config::Command,
@@ -349,10 +349,15 @@ impl App {
     }
 
     pub(crate) fn file_rows(&self) -> Arc<[FileRow]> {
-        let Some(view) = &self.repository else {
-            return Arc::default();
-        };
         let list = &self.auxiliary.files;
+        let Some(view) = &self.repository else {
+            let changed = self.found.iter().flat_map(|found| &found.files);
+            let changed = changed
+                .map(|(path, kind)| (path.as_path(), Some(Mark::Other(*kind))))
+                .collect();
+            let open = |folder: &Path| !list.closed.contains(folder);
+            return file_rows(changed, None, list.flat, &open).into();
+        };
         let current = self.current_path();
         let key = Key {
             review: Arc::as_ptr(&view.review).addr(),
@@ -468,6 +473,16 @@ impl App {
         rows
     }
 
+    /// The changed files are known, and their contents are not. A view that is
+    /// already on the screen is better than this list.
+    pub(crate) fn found(&mut self, found: Found) -> bool {
+        let first = self.repository.is_none() && found.version == self.repository_version;
+        if first {
+            self.found = Some(found);
+        }
+        first
+    }
+
     /// The marked row: the current file until the list has the focus. A file in
     /// a closed folder is represented by that folder.
     pub(crate) fn sidebar_row(&self) -> Option<usize> {
@@ -518,6 +533,15 @@ impl App {
                 && row.mark != Some(Mark::Other(ChangeKind::Deleted));
             self.auxiliary.files.target = Some(Target { root, path, whole });
             return Some(Update::Repository(RepositoryRequest::Worktree(index + 1)));
+        }
+        if let Some(found) = self.found.as_ref().filter(|_| self.repository.is_none()) {
+            self.auxiliary.files.target = Some(Target {
+                root: found.root.clone(),
+                path: row.path,
+                whole: false,
+            });
+            self.key_notice = Some("This file opens as soon as it is read.".into());
+            return Some(Update::Redraw);
         }
         match row.mark {
             Some(Mark::Review(file)) => self.open_review_file(file),
@@ -678,6 +702,42 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_can_be_chosen_before_anything_is_read() {
+        let mut app = App::new("/demo", 100, 14);
+        let found = |generation| Found {
+            version: crate::domain::WorkspaceVersion {
+                generation,
+                ..Default::default()
+            },
+            root: PathBuf::from("/demo"),
+            files: vec![
+                (PathBuf::from("src/new.rs"), ChangeKind::Added),
+                (PathBuf::from("src/old.rs"), ChangeKind::Deleted),
+            ],
+        };
+        // The list of another read comes too late.
+        assert!(!app.found(found(app.repository_version.generation + 1)));
+        assert!(app.found(found(app.repository_version.generation)));
+        assert_eq!(app.file_rows().len(), 3);
+        app.choose_file_row(0).unwrap();
+        assert_eq!(app.file_rows().len(), 1);
+        app.choose_file_row(0).unwrap();
+        app.choose_file_row(2).unwrap();
+        let target = app.auxiliary.files.target.as_ref().unwrap();
+        assert_eq!(target.path, PathBuf::from("src/old.rs"));
+        assert!(!app.command_available(Command::ReviewAcceptHunk));
+        assert!(!app.command_available(Command::Send));
+        app.scan(RepositoryRequest::Refresh).unwrap();
+        assert_eq!(
+            app.action_reason(Command::Send),
+            Some("The files are still being read")
+        );
+        // A failure takes the list away.
+        app.scanned(Err(io::ErrorKind::Other.into()));
+        assert!(app.file_rows().is_empty());
+    }
 
     #[test]
     fn folders_come_first_and_single_folders_share_a_row() {

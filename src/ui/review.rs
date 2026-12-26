@@ -110,9 +110,33 @@ pub(super) fn title(app: &App, width: u16) -> (String, String) {
     (title, description)
 }
 
+/// The first review takes a moment. Until then its files are here.
+fn found(app: &App, height: usize) -> Vec<Line<'static>> {
+    let Some(found) = &app.found else {
+        return Vec::new();
+    };
+    let count = found.files.len();
+    let files = if count == 1 { "file" } else { "files" };
+    let color = |role: ThemeRole| app.settings.theme.color(role).resolve(app.truecolor);
+    let icons = super::icons::Icons::new(app);
+    let rows = found.files.iter().map(|(path, kind)| {
+        let (mark, role) = match kind {
+            ChangeKind::Added => ('+', ThemeRole::DiffAdded),
+            ChangeKind::Deleted => ('-', ThemeRole::DiffRemoved),
+            _ => ('~', ThemeRole::DiffChanged),
+        };
+        let style = Style::new().fg(color(role));
+        Line::styled(format!("{mark} {}", icons.path(path)), style)
+    });
+    std::iter::once(Line::from(format!("Reading {count} changed {files}…")))
+        .chain(rows)
+        .take(height)
+        .collect()
+}
+
 pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> {
     let Some(repository) = &app.repository else {
-        return Vec::new();
+        return found(app, height);
     };
     let review = &repository.review;
     let mut lines = Vec::new();
@@ -1326,12 +1350,29 @@ mod tests {
         );
         keys(&mut app, "]cjjjjj");
         assert_eq!(selected(&app), Some("New.\n"));
-        // A worker reads one side after the other.
-        app.repository.as_ref().unwrap().review.files[0]
-            .read_syntax(Side::Current, &CancellationToken::new());
+        // No worker has read any side yet.
         named(&mut app, "accept_section");
         let screen = render(&app, 100, 30);
         assert!(screen.contains("Accepts 1 change"), "{screen}");
+    }
+
+    #[test]
+    fn the_changed_files_are_there_before_the_first_review() {
+        let mut app = App::new("/demo", 60, 14);
+        let files = vec![
+            (PathBuf::from("src/new.rs"), ChangeKind::Added),
+            (PathBuf::from("src/old.rs"), ChangeKind::Modified),
+        ];
+        app.found(crate::app::repository::Found {
+            version: WorkspaceVersion::default(),
+            root: PathBuf::from("/demo"),
+            files,
+        });
+        let screen = render(&app, 60, 14);
+        assert!(screen.contains("Reading 2 changed files…"), "{screen}");
+        assert!(screen.contains("+ src/new.rs") && screen.contains("~ src/old.rs"));
+        load(&mut app, sample());
+        assert!(!render(&app, 60, 14).contains("Reading 2"));
     }
 
     #[test]

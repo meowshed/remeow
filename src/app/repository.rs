@@ -8,6 +8,7 @@ use std::{
     sync::Arc,
 };
 
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -16,7 +17,8 @@ use crate::{
     review::{Review, protection},
     store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
     vcs::{
-        BackendChoice, Baseline, Comparison, VcsBackend, Workspace, WorkspaceId, WorkspaceLocation,
+        BackendChoice, Baseline, ChangeKind, Comparison, VcsBackend, Workspace, WorkspaceId,
+        WorkspaceLocation,
         checkpoint::Coverage,
         directory::DirectoryBackend,
         git::{CommitChoice, GitBackend, HistoricalSelection, Seen},
@@ -90,6 +92,15 @@ pub(crate) struct RepositoryScan {
     directory_mode: bool,
     backend_choice: BackendChoice,
     retained: Vec<super::worktree_navigation::Bookmark>,
+    found: Option<UnboundedSender<Found>>,
+}
+
+/// The changed files before anything is read from them. Nobody can accept or send
+/// one, because it is only a list.
+pub(crate) struct Found {
+    pub version: WorkspaceVersion,
+    pub root: PathBuf,
+    pub files: Vec<(PathBuf, ChangeKind)>,
 }
 
 struct PreviousView {
@@ -163,6 +174,7 @@ impl RepositoryScan {
                     directory_mode: false,
                     backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
+                    found: None,
                 });
             }
             RepositoryRequest::OpenWorktree(path) => {
@@ -177,6 +189,7 @@ impl RepositoryScan {
                     directory_mode: false,
                     backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
+                    found: None,
                 });
             }
             RepositoryRequest::OpenFolder(path) => {
@@ -191,6 +204,7 @@ impl RepositoryScan {
                     directory_mode: true,
                     backend_choice: BackendChoice::Auto,
                     retained: Vec::new(),
+                    found: None,
                 });
             }
             RepositoryRequest::Worktree(number) => {
@@ -220,6 +234,7 @@ impl RepositoryScan {
             directory_mode,
             backend_choice: BackendChoice::Auto,
             retained: Vec::new(),
+            found: None,
             previous: view
                 .filter(|view| view.comparison.workspace.root == directory)
                 .map(|view| PreviousView {
@@ -229,6 +244,11 @@ impl RepositoryScan {
                     seen: Arc::clone(&view.seen),
                 }),
         })
+    }
+
+    /// Say what changed as soon as it is known.
+    pub(super) fn report(&mut self, found: UnboundedSender<Found>) {
+        self.found = Some(found);
     }
 
     pub(super) fn choose_backend(&mut self, choice: BackendChoice) {
@@ -382,8 +402,18 @@ impl RepositoryScan {
                     )
                 } else {
                     let seen = previous.as_ref().map(|view| view.seen.as_ref());
+                    let report = |files| {
+                        if let Some(found) = &self.found {
+                            // Without a receiver the program is about to end.
+                            let _ = found.send(Found {
+                                version: generation,
+                                root: workspace.root.clone(),
+                                files,
+                            });
+                        }
+                    };
                     let (comparison, seen) = if workspace.is_git() {
-                        GitBackend.compare_after(&workspace, &base, seen, cancel)?
+                        GitBackend.compare_after(&workspace, &base, seen, Some(&report), cancel)?
                     } else {
                         (backend.compare(&workspace, &base, cancel)?, Seen::default())
                     };

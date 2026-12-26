@@ -305,7 +305,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let compare = |seen: Option<&Seen>| {
             GitBackend
-                .compare_after(&workspace, &base, seen, &cancel)
+                .compare_after(&workspace, &base, seen, None, &cancel)
                 .unwrap()
         };
         let known = |seen: &Seen, name: &str| seen.files[Path::new(name)].stamp.is_some();
