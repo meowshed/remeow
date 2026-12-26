@@ -276,7 +276,6 @@ pub enum Command {
     RiskBlast,
     RiskFoldNoise,
     MarkdownOutline,
-    MarkdownToggle,
     MarkdownPin,
     MarkdownAccept,
     MarkdownPrevious,
@@ -1172,11 +1171,6 @@ impl Command {
         (Self::RiskNext, "risk_next", "Next finding"),
         (Self::RiskPrevious, "risk_previous", "Previous finding"),
         (Self::MarkdownOutline, "outline", "Open Markdown outline"),
-        (
-            Self::MarkdownToggle,
-            "markdown_raw",
-            "Toggle raw Markdown source",
-        ),
         (Self::MarkdownPin, "pin_section", "Pin the Markdown section"),
         (
             Self::MarkdownAccept,

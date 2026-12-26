@@ -117,11 +117,10 @@ omission row, or open the full source in Context. Use `:intraline` to toggle
 changed-token emphasis. The evidence view explains risk and exact moved
 blocks, with counts of incomplete analysis.
 
-Use `:markdown_raw` to toggle raw Markdown display, `:outline` to inspect
+Markdown is shown as written, with colored markup. Use `:outline` to inspect
 headings, and `gd` or `gD` on a link to navigate. Select text or sections and
 leave a comment with `c`. Pin agreed design context with `p`; open it
-alongside the implementation with `:context_file`. The raw source address
-stays stable across presentation changes. The
+alongside the implementation with `:context_file`. The
 [Markdown workflow](../project/specs/SPC-0031-markdown-review.md) describes
 section acceptance and link handling.
 

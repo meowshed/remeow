@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Markdown navigation and display metadata. Every rendered row retains the
-//! source row used by review, pins, directives and external editing.
+//! Markdown headings and links for navigation, pins and section acceptance.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -16,7 +15,6 @@ use crate::syntax::nodes;
 
 const MAX_INLINE_REGIONS: usize = 1024;
 const MAX_LINKS: usize = 512;
-const MAX_DISPLAY_EDITS: usize = 4096;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Heading {
@@ -39,17 +37,9 @@ pub(crate) struct Link {
 }
 
 #[derive(Debug)]
-struct Edit {
-    bytes: Range<usize>,
-    glyph: char,
-    repeat: bool,
-}
-
-#[derive(Debug)]
 pub(crate) struct Metadata {
     pub headings: Vec<Heading>,
     links: Vec<Link>,
-    edits: Vec<Edit>,
 }
 
 impl Metadata {
@@ -62,7 +52,6 @@ impl Metadata {
         let mut sections = Vec::<usize>::new();
         let mut fragments = BTreeMap::<String, usize>::new();
         let mut used = BTreeSet::new();
-        let mut edits = Vec::new();
         let mut regions = Vec::new();
         for node in nodes(root) {
             if interrupted() {
@@ -112,49 +101,6 @@ impl Metadata {
             let kind = node.kind();
             if matches!(kind, "inline" | "pipe_table_cell") && regions.len() < MAX_INLINE_REGIONS {
                 regions.push(node.byte_range());
-            }
-            if edits.len() >= MAX_DISPLAY_EDITS {
-                continue;
-            }
-            let (glyph, repeat) = match kind {
-                "task_list_marker_checked" => ('✓', false),
-                "task_list_marker_unchecked" => ('□', false),
-                "fenced_code_block_delimiter" => ('─', true),
-                "|" if node.parent().is_some_and(|parent| {
-                    matches!(
-                        parent.kind(),
-                        "pipe_table_header" | "pipe_table_row" | "pipe_table_delimiter_row"
-                    )
-                }) =>
-                {
-                    ('│', true)
-                }
-                "setext_h1_underline" | "setext_h2_underline" => ('─', true),
-                "atx_h1_marker" | "atx_h2_marker" | "atx_h3_marker" | "atx_h4_marker"
-                | "atx_h5_marker" | "atx_h6_marker" => ('▏', true),
-                _ => continue,
-            };
-            let mut range = node.byte_range();
-            if source
-                .get(range.clone())
-                .is_some_and(|text| text.ends_with('\n'))
-            {
-                range.end -= 1;
-                if source.as_bytes().get(range.end.saturating_sub(1)) == Some(&b'\r') {
-                    range.end -= 1;
-                }
-            }
-            if !range.is_empty()
-                && source.get(range.clone()).is_some_and(|text| {
-                    text.bytes()
-                        .all(|byte| byte.is_ascii_graphic() || byte == b' ')
-                })
-            {
-                edits.push(Edit {
-                    bytes: range,
-                    glyph,
-                    repeat,
-                });
             }
         }
         let mut links = Vec::new();
@@ -212,20 +158,7 @@ impl Metadata {
                 });
             }
         }
-        edits.sort_unstable_by_key(|edit| edit.bytes.start);
-        let mut previous_end = 0;
-        edits.retain(|edit| {
-            if edit.bytes.start < previous_end {
-                return false;
-            }
-            previous_end = edit.bytes.end;
-            true
-        });
-        Some(Self {
-            headings,
-            links,
-            edits,
-        })
+        Some(Self { headings, links })
     }
 
     pub(crate) fn at(&self, byte: usize) -> Option<&Heading> {
@@ -248,46 +181,6 @@ impl Metadata {
         self.links
             .iter()
             .filter(move |link| link.lines.contains(&line))
-    }
-
-    /// One replacement cell for a single source ASCII byte. Decorations are
-    /// limited to ranges with one source byte per displayed cell, so existing
-    /// caret, selection, wrapping and pointer geometry remains exact.
-    pub(crate) fn display_cell(&self, offset: usize, cluster: &str) -> Option<char> {
-        if cluster.len() != 1 || !cluster.is_ascii() {
-            return None;
-        }
-        let index = self.edits.partition_point(|edit| edit.bytes.end <= offset);
-        let edit = self.edits.get(index)?;
-        edit.bytes
-            .contains(&offset)
-            .then_some(if edit.repeat || offset == edit.bytes.start {
-                edit.glyph
-            } else {
-                ' '
-            })
-    }
-
-    pub(crate) fn render(&self, text: &str, start: usize) -> Option<String> {
-        let end = start + text.len();
-        let first = self.edits.partition_point(|edit| edit.bytes.end <= start);
-        if self
-            .edits
-            .get(first)
-            .is_none_or(|edit| edit.bytes.start >= end)
-        {
-            return None;
-        }
-        let mut output = String::new();
-        use unicode_segmentation::UnicodeSegmentation;
-        for (byte, cluster) in text.grapheme_indices(true) {
-            if let Some(glyph) = self.display_cell(start + byte, cluster) {
-                output.push(glyph);
-            } else {
-                output.push_str(cluster);
-            }
-        }
-        Some(output)
     }
 }
 
@@ -516,25 +409,6 @@ mod tests {
             meta.links(12).next().unwrap().destination,
             "../src/engine.rs:12"
         );
-        let mut start = 0;
-        let rendered = text
-            .split_inclusive('\n')
-            .map(|line| {
-                let result = meta.render(line, start).unwrap_or_else(|| line.to_owned());
-                start += line.len();
-                result
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(rendered.len(), text.lines().count());
-        assert_eq!(rendered[0], "▏ Design\n");
-        for (raw, rendered) in text.split_inclusive('\n').zip(&rendered) {
-            assert_eq!(
-                unicode_width::UnicodeWidthStr::width(raw),
-                unicode_width::UnicodeWidthStr::width(rendered.as_str())
-            );
-        }
-        assert!(rendered[4].contains('✓'));
-        assert_eq!(rendered[7], "# Inside fence\n");
     }
 
     #[test]

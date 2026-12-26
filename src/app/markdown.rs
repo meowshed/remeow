@@ -169,10 +169,9 @@ impl App {
             return None;
         }
         match command {
-            Command::MarkdownOutline
-            | Command::MarkdownToggle
-            | Command::MarkdownPrevious
-            | Command::MarkdownNext => Some(self.markdown_source().is_some()),
+            Command::MarkdownOutline | Command::MarkdownPrevious | Command::MarkdownNext => {
+                Some(self.markdown_source().is_some())
+            }
             Command::MarkdownAccept => Some(
                 self.focus == Pane::Main
                     && self.explore.mode == MajorMode::Review
@@ -222,10 +221,6 @@ impl App {
         let metadata = source.metadata()?;
         let origin = source.origin(self.repository_version)?;
         let update = match command {
-            Command::MarkdownToggle => {
-                self.markdown_raw = !self.markdown_raw;
-                Update::Redraw
-            }
             Command::MarkdownOutline => {
                 self.modal = Some(Modal::Markdown(Picker {
                     origin,
