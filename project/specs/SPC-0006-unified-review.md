@@ -2,7 +2,7 @@
 id: SPC-0006
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0006, REQ-0067, REQ-0068]
 ---
 
@@ -100,6 +100,8 @@ summary that can be unfolded. [Review decisions](SPC-0011-review-directives.md)
 are persisted per worktree and comparison base.
 Acceptance leaves the disk and index alone. An incomplete entry cannot be
 accepted. Accepted changes are hidden until Leader `a` shows them.
+A jump to one shows it until the next jump. A change that is accepted goes at
+once, also when a jump had opened its file.
 A changed or ambiguously matched hunk returns to unreviewed.
 
 Refresh restores the exact source position when its side and document are
