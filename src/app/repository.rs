@@ -15,7 +15,7 @@ use crate::{
     config::Settings,
     domain::WorkspaceVersion,
     review::{Review, protection},
-    store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store},
+    store::{AgentBinding, CheckpointMetadata, DEFAULT_SESSION, Store, last_listing, save_listing},
     vcs::{
         BackendChoice, Baseline, ChangeKind, Comparison, VcsBackend, Workspace, WorkspaceId,
         WorkspaceLocation,
@@ -100,6 +100,8 @@ pub(crate) struct RepositoryScan {
 pub(crate) struct Found {
     pub version: WorkspaceVersion,
     pub root: PathBuf,
+    /// Otherwise it is the list of the last run.
+    pub checked: bool,
     pub files: Vec<(PathBuf, ChangeKind)>,
 }
 
@@ -301,6 +303,26 @@ impl RepositoryScan {
                 "created worktree identity changed before it could be opened",
             ));
         }
+        let report = |checked, files| {
+            if let Some(found) = &self.found {
+                // Without a receiver the program is about to end.
+                let _ = found.send(Found {
+                    version: generation,
+                    root: workspace.root.clone(),
+                    checked,
+                    files,
+                });
+            }
+        };
+        // Only a comparison of the working tree is the same the next time.
+        let lists = workspace.is_git() && self.historical.is_none() && self.checkpoint.is_none();
+        if lists
+            && self.found.is_some()
+            && let Some(files) = last_listing(&workspace)
+            && !files.is_empty()
+        {
+            report(false, files);
+        }
         let mut saved_checkpoint = None;
         if let Some(saved) = std::mem::take(&mut self.retained)
             .into_iter()
@@ -402,16 +424,7 @@ impl RepositoryScan {
                     )
                 } else {
                     let seen = previous.as_ref().map(|view| view.seen.as_ref());
-                    let report = |files| {
-                        if let Some(found) = &self.found {
-                            // Without a receiver the program is about to end.
-                            let _ = found.send(Found {
-                                version: generation,
-                                root: workspace.root.clone(),
-                                files,
-                            });
-                        }
-                    };
+                    let report = |files| report(true, files);
                     let (comparison, seen) = if workspace.is_git() {
                         GitBackend.compare_after(&workspace, &base, seen, Some(&report), cancel)?
                     } else {
@@ -514,6 +527,22 @@ impl RepositoryScan {
                 None
             }
         };
+        if lists && checkpoint.is_none() {
+            let listing = |comparison: &Comparison| -> Vec<_> {
+                let changes = comparison.changes.iter();
+                changes
+                    .map(|change| (change.path.clone(), change.kind))
+                    .collect()
+            };
+            let files = listing(&comparison);
+            if previous
+                .as_ref()
+                .is_none_or(|view| listing(&view.comparison) != files)
+            {
+                // The next start is only slower without it.
+                let _ = save_listing(&workspace, &files);
+            }
+        }
         Ok(Some(RepositoryView {
             comparison: Arc::new(comparison),
             review: Arc::new(review),
