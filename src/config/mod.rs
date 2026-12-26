@@ -60,8 +60,8 @@ pub struct Options {
     pub no_mouse: bool,
 }
 
-/// What the terminal said about its background color. It is asked only when
-/// the configuration has a dark and a light scheme.
+/// What the terminal said about its background color. It is asked once, when
+/// the configuration has a dark and a light scheme or true color can be shown.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Background {
     #[default]
@@ -209,8 +209,8 @@ impl std::fmt::Display for TrustReview {
 }
 
 impl Sources {
-    pub(crate) fn needs_background(&self, settings: &Settings) -> bool {
-        self.background == Background::NotAsked && settings.theme.pair.is_some()
+    pub(crate) fn needs_background(&self, settings: &Settings, truecolor: bool) -> bool {
+        self.background == Background::NotAsked && (settings.theme.pair.is_some() || truecolor)
     }
 
     pub fn session_workspace(
@@ -1016,6 +1016,7 @@ impl Builder {
         })?;
         self.settings.check_profiles()?;
         self.settings.keymap.context_hints = self.context_hints;
+        self.settings.theme.set_terminal(self.background);
         Ok(self.settings)
     }
 }
@@ -1299,7 +1300,7 @@ mod tests {
             r##"theme = theme(dark = "catppuccin-mocha", light = "catppuccin-latte", colors = {"accent": "#ff00ff"})"##,
         );
         let settings = load(&sources, area.path());
-        assert!(sources.needs_background(&settings));
+        assert!(sources.needs_background(&settings, false));
         assert_eq!(settings.theme.preset, ThemePreset::Adaptive);
         for (background, scheme) in [
             (Background::Dark, Some("catppuccin-mocha")),
@@ -1308,7 +1309,7 @@ mod tests {
         ] {
             sources.background = background;
             let settings = load(&sources, area.path());
-            assert!(!sources.needs_background(&settings));
+            assert!(!sources.needs_background(&settings, true));
             assert_eq!(settings.theme.scheme.as_deref(), scheme);
             assert_eq!(
                 settings.theme.color(ThemeRole::Accent).color,

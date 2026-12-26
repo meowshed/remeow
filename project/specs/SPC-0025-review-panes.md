@@ -25,7 +25,12 @@ represents current disk content.
 ## Intra-line and structural evidence
 
 Paired changed lines with sufficient shared meaningful tokens have their
-changed original byte ranges underlined and emphasized in both projections.
+changed original byte ranges on a stronger background in both projections, or
+underlined where the terminal cannot show it. Added and removed lines have a
+quiet background over the whole row and keep the colors of their syntax. The
+sign and the line numbers have the color of the change. Without true color, or
+when the terminal does not report its background to the terminal color theme,
+the text without syntax has the color of the change instead.
 Use `:intraline` to toggle this overlay, or configure
 `reading = {"intraline": False}`. The source text, line signs, line numbering,
 caret, Flash, Visual selection, directives, patches and review marks retain

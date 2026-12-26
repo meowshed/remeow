@@ -353,29 +353,24 @@ fn row_line(
         }
         Row::Line(_, _) | Row::Context(_, _) => {
             let line = file.row_line(cursor.row).expect("projected source line");
-            let marker = match (line.base, line.current) {
-                (_, None) => {
-                    style = style.fg(theme.color(ThemeRole::DiffRemoved).resolve(app.truecolor));
-                    '-'
-                }
-                (None, _) => {
-                    style = style.fg(theme.color(ThemeRole::DiffAdded).resolve(app.truecolor));
-                    '+'
-                }
-                _ => ' ',
-            };
+            let mut colors = change_colors(app, line);
             if !app.exact_visual() && app.review.in_selection(cursor, file) {
-                style = style.add_modifier(Modifier::REVERSED);
+                colors = colors.reversed();
             }
-            return Line::from(code_spans(
+            let spans = code_spans(
                 app,
                 file,
                 (line, app.review.line_side(line), selected),
-                code_prefix(app, cursor.file, pointer, marker, line, width),
-                style,
+                code_prefix(app, cursor.file, pointer, colors.marker, line, width),
+                colors,
                 width,
                 visual,
-            ));
+            );
+            return Line::from(if colors.filled {
+                super::syntax::fit(spans, width, colors.text)
+            } else {
+                spans
+            });
         }
     };
     if !tags.is_empty() {
@@ -419,31 +414,28 @@ fn paired_line(
         }
         .expect("a paired cell has a source line");
         let active = selected && current == cursor && app.review.line_side(row) == side;
-        let (marker, style) = match (row.base, row.current) {
-            (_, None) => (
-                '-',
-                Style::new().fg(theme.color(ThemeRole::DiffRemoved).resolve(app.truecolor)),
-            ),
-            (None, _) => (
-                '+',
-                Style::new().fg(theme.color(ThemeRole::DiffAdded).resolve(app.truecolor)),
-            ),
-            _ => (' ', Style::new()),
-        };
-        let style = if !app.exact_visual() && app.review.selected_in_column(cursor, file, side) {
-            style.add_modifier(Modifier::REVERSED)
-        } else {
-            style
-        };
+        let mut colors = change_colors(app, row);
+        if !app.exact_visual() && app.review.selected_in_column(cursor, file, side) {
+            colors = colors.reversed();
+        }
+        let marker = colors.marker;
         let pointer = if active { '›' } else { ' ' };
         let prefix = format!(
             "{pointer}{marker} {:>4} ",
             app.review_number(current.file, side, number)
         );
         super::syntax::fit(
-            code_spans(app, file, (row, side, active), prefix, style, width, visual),
+            code_spans(
+                app,
+                file,
+                (row, side, active),
+                prefix,
+                colors,
+                width,
+                visual,
+            ),
             width,
-            style,
+            colors.text,
         )
     };
     let mut spans = cell(Side::Base, left);
@@ -453,6 +445,74 @@ fn paired_line(
     ));
     spans.extend(cell(Side::Current, width.saturating_sub(left + 1)));
     Line::from(spans)
+}
+
+/// The look of a base or current line. The background shows the change and the
+/// text keeps the colors of its syntax. Where no background can be shown, the
+/// text without syntax has the color of the change.
+#[derive(Clone, Copy)]
+struct ChangeColors {
+    marker: char,
+    sign: Style,
+    text: Style,
+    word: Style,
+    filled: bool,
+}
+
+impl ChangeColors {
+    fn reversed(self) -> Self {
+        let reverse = |style: Style| style.add_modifier(Modifier::REVERSED);
+        Self {
+            sign: reverse(self.sign),
+            text: reverse(self.text),
+            ..self
+        }
+    }
+}
+
+fn change_colors(app: &App, line: ReviewLine) -> ChangeColors {
+    let (marker, sign, row, word) = match (line.base, line.current) {
+        (_, None) => (
+            '-',
+            ThemeRole::DiffRemoved,
+            ThemeRole::DiffRemovedLine,
+            ThemeRole::DiffRemovedWord,
+        ),
+        (None, _) => (
+            '+',
+            ThemeRole::DiffAdded,
+            ThemeRole::DiffAddedLine,
+            ThemeRole::DiffAddedWord,
+        ),
+        _ => {
+            return ChangeColors {
+                marker: ' ',
+                sign: Style::new(),
+                text: Style::new(),
+                word: Style::new(),
+                filled: false,
+            };
+        }
+    };
+    let theme = &app.settings.theme;
+    let sign = Style::new().fg(theme.color(sign).resolve(app.truecolor));
+    let row = theme.look(row).style(app.truecolor);
+    if row.bg.is_none() || !app.colors_enabled {
+        return ChangeColors {
+            marker,
+            sign,
+            text: sign,
+            word: Style::new().add_modifier(Modifier::UNDERLINED | Modifier::BOLD),
+            filled: false,
+        };
+    }
+    ChangeColors {
+        marker,
+        sign: row.patch(sign),
+        text: row,
+        word: theme.look(word).style(app.truecolor),
+        filled: true,
+    }
 }
 
 fn header(hunk: &Hunk) -> String {
@@ -499,7 +559,7 @@ fn code_spans(
     file: &File,
     source: (ReviewLine, Side, bool),
     mut prefix: String,
-    style: Style,
+    colors: ChangeColors,
     width: u16,
     visual: &crate::app::viewport::VisualRow<VisualReviewRow>,
 ) -> Vec<Span<'static>> {
@@ -549,21 +609,23 @@ fn code_spans(
         prefix.push(marker);
     }
     let marker_style = match marker {
-        Some('●' | '*') => style
+        Some('●' | '*') => colors
+            .sign
             .fg(app
                 .settings
                 .theme
                 .color(ThemeRole::Info)
                 .resolve(app.truecolor))
             .add_modifier(Modifier::BOLD),
-        Some('!') => style
+        Some('!') => colors
+            .sign
             .fg(app
                 .settings
                 .theme
                 .color(ThemeRole::Warning)
                 .resolve(app.truecolor))
             .add_modifier(Modifier::BOLD),
-        _ => style,
+        _ => colors.sign,
     };
     let mut spans = vec![Span::styled(prefix, marker_style)];
     spans.extend(super::syntax::caret_spans(
@@ -571,7 +633,7 @@ fn code_spans(
         text,
         start,
         file.syntax(side),
-        style,
+        colors.text,
         super::syntax::SourceViewport {
             identity: file.source_identity(side),
             intraline: if app.settings.reading.intraline {
@@ -585,6 +647,7 @@ fn code_spans(
             } else {
                 &[]
             },
+            changed: colors.word,
             width: code_width,
             left,
             start_byte: app.settings.reading.wrap.then_some(segment.byte),
@@ -607,7 +670,7 @@ fn code_spans(
             || visual.segment + 1 == visual.source.starts[side.index()].len())
         && (app.settings.reading.wrap || text.char_indices().nth(usize::from(width) * 2).is_none())
     {
-        spans.push(Span::styled(" [no newline]", style));
+        spans.push(Span::styled(" [no newline]", colors.sign));
     }
     spans
 }
@@ -1202,6 +1265,60 @@ mod tests {
         assert_eq!(app.review.cursor(), cursor);
         app.settings.theme.nerd_fonts = false;
         assert!(!render(&app, 20, 10).contains('󱘗'));
+    }
+
+    #[test]
+    fn changed_rows_have_a_background_and_keep_their_syntax_colors() {
+        use crate::config::{ThemePreset, ThemeRole};
+        let mut app = App::new("/demo", 100, 14);
+        load(
+            &mut app,
+            vec![change(
+                "code.rs",
+                "let value = old_name;\n",
+                "let value = new_name;\n",
+            )],
+        );
+        let mut settings = app.settings.clone();
+        settings.theme.apply_preset(ThemePreset::Dark);
+        app.configure(settings, true);
+        for paired in [false, true] {
+            if paired {
+                named(&mut app, "side_by_side");
+            }
+            let mut terminal = Terminal::new(TestBackend::new(100, 14)).unwrap();
+            terminal.draw(|frame| crate::ui::draw(frame, &app)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let color = |role| app.settings.theme.color(role).resolve(true);
+            for (name, row, word) in [
+                (
+                    "old_name",
+                    ThemeRole::DiffRemovedLine,
+                    ThemeRole::DiffRemovedWord,
+                ),
+                (
+                    "new_name",
+                    ThemeRole::DiffAddedLine,
+                    ThemeRole::DiffAddedWord,
+                ),
+            ] {
+                let find = |text: &str| {
+                    (0..14).find_map(|y| {
+                        let line: Vec<_> = (0..100).map(|x| buffer[(x, y)].symbol()).collect();
+                        let start = (0..100).find(|x| line[*x..].concat().starts_with(text))?;
+                        Some((start as u16, y))
+                    })
+                };
+                let (x, y) = find(name).unwrap();
+                assert_eq!(buffer[(x, y)].bg, color(word), "{name}");
+                assert_eq!(buffer[(x + 9, y)].bg, color(row), "{name}: to the edge");
+                // "let value = " comes before the name.
+                let keyword = &buffer[(x - 12, y)];
+                assert_eq!(keyword.symbol(), "l");
+                assert_eq!(keyword.fg, color(ThemeRole::SyntaxKeyword));
+                assert_eq!(keyword.bg, color(row));
+            }
+        }
     }
 
     #[test]
