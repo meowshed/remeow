@@ -179,7 +179,7 @@ impl Grammar {
             ),
             Self::Markdown => (
                 tree_sitter_md::LANGUAGE.into(),
-                &[tree_sitter_md::HIGHLIGHT_QUERY_BLOCK],
+                &[tree_sitter_md::HIGHLIGHT_QUERY_BLOCK, MARKDOWN_MARKUP],
             ),
             Self::Bash => (
                 tree_sitter_bash::LANGUAGE.into(),
@@ -505,6 +505,18 @@ pub(crate) fn trimmed(text: &str, bytes: Range<usize>) -> Option<Range<usize>> {
     let end = bytes.start + slice.trim_end().len();
     (start < end).then_some(start..end)
 }
+
+/// The bundled query gives markup no color of its own.
+const MARKDOWN_MARKUP: &str = r#"
+[(atx_h1_marker) (atx_h2_marker) (atx_h3_marker) (atx_h4_marker) (atx_h5_marker) (atx_h6_marker)
+ (setext_h1_underline) (setext_h2_underline)] @text.title
+[(list_marker_plus) (list_marker_minus) (list_marker_star) (list_marker_dot)
+ (list_marker_parenthesis) (task_list_marker_checked) (task_list_marker_unchecked)
+ (block_quote_marker) (thematic_break) (fenced_code_block_delimiter)
+ (pipe_table_delimiter_row)] @operator
+(pipe_table_header "|" @operator)
+(pipe_table_row "|" @operator)
+"#;
 
 fn role(capture: &str) -> Option<Role> {
     // JSON and YAML keys are strings by their grammar.
@@ -868,6 +880,31 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn markdown_markup_has_a_color() {
+        let text = "## Use\n\n- [x] done\n\n> quote\n\n| A | B |\n|---|---|\n| x | y |\n\n```sh\nls\n```\n";
+        let cancel = CancellationToken::new();
+        let syntax = Syntax::analyse(Path::new("markup.md"), text, &cancel).unwrap();
+        for (part, role) in [
+            ("##", Role::Heading),
+            ("Use", Role::Heading),
+            ("- ", Role::Operator),
+            ("[x]", Role::Operator),
+            ("> ", Role::Operator),
+            ("| A", Role::Operator),
+            ("|---", Role::Operator),
+            ("| y", Role::Operator),
+            ("```sh", Role::Operator),
+        ] {
+            let at = text.find(part).unwrap();
+            let found = syntax
+                .highlights(at..at + 1)
+                .first()
+                .map(|found| found.role);
+            assert_eq!(found, Some(role), "{part}");
+        }
     }
 
     #[test]

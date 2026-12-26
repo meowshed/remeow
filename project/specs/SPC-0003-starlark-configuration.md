@@ -106,8 +106,8 @@ typed arguments as described in [SPC-0007](SPC-0007-delivery-adapters.md).
   `always` or `never` explicitly override detection. `color_depth = "auto"`
   selects truecolor or 256 colors from terminal capability, with an ANSI-16
   fallback. Explicit depths are `ansi16`, `ansi256` and `truecolor`.
-  `ascii_glyphs = True` selects ASCII source markers and pane separators,
-  disables Nerd Font icons and keeps raw Markdown source visible. Popup
+  `ascii_glyphs = True` selects ASCII source markers and pane separators
+  and disables Nerd Font icons. Popup
   borders remain controlled by `border_style`.
 - `theme(border_style = "rounded")` sets popup frame glyphs for dialogs
   and pickers. Main workbench separators are independent of this setting. The default is rounded, matching lazygit. Named alternatives
