@@ -29,7 +29,7 @@ for source you have actually inspected.
 ## Language server or daemon is unavailable
 
 Check server executable, workspace opt-in and filetype, then run `:lsp_start`
-from supported source. Review the launch preview and error output. Plain
+from supported source, or `:lsp_restart` when the server hangs. Review the launch preview and error output. Plain
 source reading, grep and whole-word occurrence navigation work without LSP.
 Document symbol search uses Rust or Markdown syntax when available, and
 workspace symbol search falls back to literal repository search. Use
