@@ -621,3 +621,89 @@ fn historical_commit_ranges_use_immutable_endpoints_and_leave_disk_and_index_int
         b"working\n"
     );
 }
+
+#[test]
+fn unchanged_files_are_skipped_only_when_nothing_can_differ() {
+    let repo = Repo::new("sha1");
+    repo.write(".gitattributes", "*.rot filter=rot\n*.crlf text eol=crlf\n");
+    repo.git(&["config", "filter.rot.clean", "tr a-z b-za"]);
+    for name in [
+        "plain",
+        "touched",
+        "same-size",
+        "mode",
+        "assumed",
+        "old-time",
+    ] {
+        repo.write(name, "base\n");
+    }
+    repo.write("secret.rot", "base\n");
+    repo.write("lines.crlf", "base\r\n");
+    repo.commit_all("base");
+    // Later than every file, so that the times in the index can be trusted.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.git(&["update-index", "--refresh", "--really-refresh"]);
+    repo.git(&["update-index", "--assume-unchanged", "assumed"]);
+
+    let time = fs::metadata(repo.root().join("old-time"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    repo.write("touched", "base\n");
+    repo.write("same-size", "edit\n");
+    repo.write("assumed", "edit\n");
+    repo.write("old-time", "edit\n");
+    // The size and the modification time say nothing here.
+    let file = fs::File::options()
+        .write(true)
+        .open(repo.root().join("old-time"))
+        .unwrap();
+    file.set_modified(time).unwrap();
+    fs::set_permissions(repo.root().join("mode"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    let comparison = repo.compare();
+    let names: Vec<_> = comparison
+        .changes
+        .iter()
+        .map(|file| file.path.to_str().unwrap())
+        .collect();
+    // A converted file differs in its raw bytes although Git calls it clean.
+    assert_eq!(
+        names,
+        [
+            "assumed",
+            "lines.crlf",
+            "mode",
+            "old-time",
+            "same-size",
+            "secret.rot"
+        ]
+    );
+}
+
+#[test]
+fn an_unchanged_file_is_not_read() {
+    let repo = Repo::new("sha1");
+    let noise: Vec<u8> = (0_u32..4000)
+        .map(|n| b'a' + (blake3::hash(&n.to_le_bytes()).as_bytes()[0] % 26))
+        .collect();
+    repo.write("same", &noise);
+    repo.commit_all("base");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    repo.write("other", "new\n");
+    repo.git(&["add", "other"]);
+    // Git still knows the size of the object, but nobody can read all of it.
+    let id = repo.git(&["rev-parse", "HEAD:same"]);
+    let id = id.trim();
+    let object = repo
+        .root()
+        .join(".git/objects")
+        .join(&id[..2])
+        .join(&id[2..]);
+    let bytes = fs::read(&object).unwrap();
+    fs::remove_file(&object).unwrap();
+    fs::write(&object, &bytes[..bytes.len() / 2]).unwrap();
+    let comparison = repo.compare();
+    assert_eq!(comparison.changes.len(), 1);
+    assert_eq!(comparison.changes[0].path, Path::new("other"));
+}
