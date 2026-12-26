@@ -2,7 +2,7 @@
 id: SPC-0031
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0037, REQ-0074]
 ---
 
@@ -18,15 +18,9 @@ checkpoints use the original source.
 ## Boundary
 
 The outline follows ATX and Setext headings at document level. A section
-extends to the next heading at the same or a higher level. Display edits
-cover heading markers, task boxes, table separators and code fences.
-Raw and formatted views preserve line breaks, source numbering and cell
-columns. Supported ASCII markup tokens have width-preserving decorations: a
-heading marker becomes a vertical rule, a task box becomes a glyph with the
-remaining source cells retained, and table delimiters and fences use rules.
-The same projection is used with a caret, selection, Flash labels, wrapping,
-scrolling and either comparison side. Unsupported tokens remain readable raw
-source.
+extends to the next heading at the same or a higher level. Every
+character is shown as it is in the file. Heading markers, list markers, task
+boxes, quotes, tables and code fences get a theme color and are never replaced.
 
 ## Behaviour
 
@@ -34,7 +28,6 @@ source.
 | ----------------------------------------------------------- | ---------------------------------------- |
 | Open the outline                                            | `:outline`                               |
 | Visit the previous or next heading                          | `[m` or `]m`                             |
-| Toggle raw Markdown                                         | `:markdown_raw`                          |
 | Fold the section under the cursor in Explore                | `za`                                     |
 | Pin the entire current section in Explore or live Context   | `:pin_section`                           |
 | Preview acceptance of changes in the current Review section | `:accept_section`                        |

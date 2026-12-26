@@ -20,50 +20,11 @@ pub(super) fn source_spans(
     style: Style,
     width: u16,
 ) -> Vec<Span<'static>> {
-    highlighted_spans(app, text, offset, syntax, style, width, true)
-}
-
-fn highlighted_spans(
-    app: &App,
-    text: &str,
-    offset: usize,
-    syntax: Option<&Syntax>,
-    style: Style,
-    width: u16,
-    markdown_rendered: bool,
-) -> Vec<Span<'static>> {
     let end = text
         .char_indices()
         .nth(usize::from(width) * 2)
         .map_or(text.len(), |(offset, _)| offset);
     let slice = &text[..end];
-    if markdown_rendered
-        && !app.markdown_raw
-        && !app.settings.theme.ascii_glyphs
-        && let Some(markdown) = syntax.and_then(|tree| tree.markdown.as_ref())
-        && let Some(pretty) = markdown.render(slice, offset)
-    {
-        let heading = markdown
-            .headings
-            .iter()
-            .any(|heading| heading.bytes.start < offset + end && offset < heading.bytes.end);
-        let style = if heading {
-            style
-                .fg(app
-                    .settings
-                    .theme
-                    .color(ThemeRole::Accent)
-                    .resolve(app.truecolor))
-                .add_modifier(Modifier::BOLD)
-        } else {
-            style
-        };
-        let mut spans = vec![escaped(&pretty, style, width)];
-        if end < text.len() {
-            spans.push(Span::styled("…", style));
-        }
-        return spans;
-    }
     let highlights = syntax.map_or(&[][..], |tree| tree.highlights(offset..offset + end));
     let mut spans = Vec::new();
     let mut start = 0;
@@ -101,7 +62,7 @@ pub(super) struct SourceViewport<'a> {
 }
 
 /// Render a horizontally scrolled source line. The selected source cell
-/// keeps its exact byte coordinate in both raw and formatted projections.
+/// keeps its exact byte coordinate.
 pub(super) fn caret_spans(
     app: &App,
     text: &str,
@@ -124,25 +85,6 @@ pub(super) fn caret_spans(
     use unicode_segmentation::UnicodeSegmentation;
 
     let text = line_text(text);
-    let markdown = (!app.markdown_raw && !app.settings.theme.ascii_glyphs)
-        .then(|| syntax.and_then(|tree| tree.markdown.as_ref()))
-        .flatten();
-    let style = if markdown.is_some_and(|metadata| {
-        metadata
-            .headings
-            .iter()
-            .any(|heading| heading.bytes.start < offset + text.len() && offset < heading.bytes.end)
-    }) {
-        style
-            .fg(app
-                .settings
-                .theme
-                .color(ThemeRole::Accent)
-                .resolve(app.truecolor))
-            .add_modifier(Modifier::BOLD)
-    } else {
-        style
-    };
     let paint = app.visual_paint(&key, text);
     let search_matches = app.source_search_matches(key.pane, text);
     let semantic = if key.side == crate::review::Side::Current {
@@ -164,8 +106,7 @@ pub(super) fn caret_spans(
                 (next <= limit).then_some(next)
             })
             .is_some();
-    if markdown.is_none()
-        && search_matches.is_empty()
+    if search_matches.is_empty()
         && semantic.is_empty()
         && occurrences.is_empty()
         && intraline.is_empty()
@@ -320,13 +261,7 @@ pub(super) fn caret_spans(
             cell_style = cell_style.add_modifier(Modifier::REVERSED);
         }
         let mut symbol = String::new();
-        if let Some(glyph) =
-            markdown.and_then(|metadata| metadata.display_cell(offset + byte, cluster))
-        {
-            symbol.push(glyph);
-        } else {
-            super::review::append_source(&mut symbol, cluster, size.max(1) as u16);
-        }
+        super::review::append_source(&mut symbol, cluster, size.max(1) as u16);
         if symbol.is_empty() {
             symbol.push(' ');
         }
@@ -504,10 +439,7 @@ pub(super) fn fit(spans: Vec<Span<'static>>, width: u16, padding: Style) -> Vec<
 mod tests {
     use super::*;
     use crate::{
-        app::{
-            Pane,
-            caret::{LineKey, cell_width},
-        },
+        app::{Pane, caret::LineKey},
         review::Side,
     };
     use unicode_segmentation::UnicodeSegmentation;
@@ -608,7 +540,7 @@ mod tests {
     }
 
     #[test]
-    fn formatted_markdown_cells_remain_stable_with_caret_wrap_and_raw_toggle() {
+    fn markdown_is_drawn_as_written_with_caret_and_wrap() {
         let source = "## Heading 界\n\n- [x] 界 [first](a.rs) [second](b.rs)\n\n| A | B |\n|---|---|\n| x | y |\n\n````md\nhello\n````\n";
         let syntax = Syntax::analyse(
             std::path::Path::new("spec.md"),
@@ -647,17 +579,10 @@ mod tests {
                 .map(|span| span.content.into_owned())
                 .collect::<String>()
             };
-            let formatted = render(&app, None, 100, 0, None);
+            assert_eq!(render(&app, None, 100, 0, None), raw);
             for (byte, _) in raw.grapheme_indices(true) {
-                assert_eq!(render(&app, Some(byte), 100, 0, None), formatted);
+                assert_eq!(render(&app, Some(byte), 100, 0, None), raw);
             }
-            assert_eq!(
-                formatted.graphemes(true).map(cell_width).sum::<usize>(),
-                raw.graphemes(true).map(cell_width).sum::<usize>()
-            );
-            app.markdown_raw = true;
-            assert_eq!(render(&app, Some(0), 100, 0, None).trim_end(), raw);
-            app.markdown_raw = false;
             app.settings.reading.wrap = true;
             if raw.is_empty() {
                 assert_eq!(render(&app, Some(0), 45, 0, Some(0)), " ");

@@ -3521,7 +3521,7 @@ fn no_color_keeps_the_source_caret_visible_in_a_real_terminal() -> io::Result<()
 }
 
 #[test]
-fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Result<()> {
+fn markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Result<()> {
     let area = tempfile::tempdir()?;
     let root = area.path().canonicalize()?.join("repo");
     fs::create_dir(&root)?;
@@ -3543,7 +3543,7 @@ fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Re
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect_visible("No changed files")?;
     terminal.send(b":open spec.md\r")?;
-    terminal.expect_visible("✓  ")?;
+    terminal.expect_visible("- [x] 界")?;
     terminal.expect_visible("[second](./b.rs)")?;
     let click_second = |terminal: &mut Pty| -> io::Result<()> {
         let mut parser = vt100::Parser::new(PTY_ROWS, PTY_COLUMNS, 0);
@@ -3566,8 +3566,6 @@ fn formatted_markdown_pointer_selects_the_exact_link_after_wide_text() -> io::Re
     terminal.expect_visible("SECOND_DESTINATION")?;
     terminal.send(b"\x0f")?;
     terminal.expect_visible("[second](./b.rs)")?;
-    terminal.expect_visible("✓  ")?;
-    terminal.send(b":markdown_raw\r")?;
     terminal.expect_visible("- [x] 界")?;
     click_second(&mut terminal)?;
     terminal.expect_visible("SECOND_DESTINATION")?;
@@ -3687,7 +3685,7 @@ fn markdown_spec_round_trip_preserves_source_ranges_and_discussion() -> io::Resu
     let after = terminal.output.len();
     terminal.send(b"G0wgd")?;
     terminal.expect(b"VISU", after)?;
-    terminal.send(b":markdown_raw\rcSPEC_KEEP_CONTRACT\r")?;
+    terminal.send(b"cSPEC_KEEP_CONTRACT\r")?;
     let deadline = Instant::now() + WAIT;
     let id = loop {
         let session = store.session("default").map_err(io::Error::other)?.unwrap();
