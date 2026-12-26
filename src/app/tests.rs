@@ -2182,7 +2182,7 @@ fn whole_files_open_at_the_review_line_and_show_what_changed() {
     // The file list keeps the view.
     named(&mut app, "toggle_sidebar");
     app.focus = Pane::Sidebar;
-    app.auxiliary.sidebar = 5;
+    app.auxiliary.files.selected = "code-05.rs".into();
     let choose = Invocation::plain(Command::Choose);
     assert_eq!(
         request(app.invoke(choose)),
@@ -2266,4 +2266,78 @@ fn dividers_move_with_the_mouse_and_with_keys() {
     keys(&mut app, '>');
     keys(&mut app, '>');
     assert_eq!(app.layout().sidebar.width, width - 4);
+}
+
+#[test]
+fn the_file_list_shows_changed_or_all_files_as_a_tree_or_a_list() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 24));
+    let view = app.repository.as_mut().unwrap();
+    let mut files: Vec<PathBuf> = view
+        .review
+        .files
+        .iter()
+        .map(|file| file.path.clone())
+        .collect();
+    files.extend(["docs/guide/a.md", "docs/guide/b.md", "lib/deep/x.rs"].map(PathBuf::from));
+    view.files = files.into();
+    let list = |app: &mut App| {
+        let width = usize::from(app.layout().sidebar.width) - 1;
+        rows_of(app)[2..]
+            .iter()
+            .map(|row| {
+                row.chars()
+                    .take(width)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    let key = |app: &mut App, code| input(app, code, KeyModifiers::NONE, Instant::now());
+    named(&mut app, "all_files");
+    assert_eq!(app.focus, Pane::Sidebar);
+    // Folders come first and are closed. A changed file has a mark.
+    press(&mut app, 'g');
+    press(&mut app, 'g');
+    let rows = list(&mut app);
+    assert_eq!(
+        rows[..3],
+        ["›  ▸ docs/guide/", "   ▸ lib/deep/", " ~   code-00.rs"]
+    );
+    // l opens a folder and goes into it, and h goes back and closes it.
+    press(&mut app, 'l');
+    assert_eq!(list(&mut app)[..2], ["›  ▾ docs/guide/", "       a.md"]);
+    press(&mut app, 'l');
+    assert_eq!(list(&mut app)[1], "›      a.md");
+    key(&mut app, KeyCode::Left);
+    assert!(list(&mut app)[0].starts_with('›'));
+    press(&mut app, 'h');
+    assert_eq!(list(&mut app)[..2], ["›  ▸ docs/guide/", "   ▸ lib/deep/"]);
+    // An unchanged file opens as a whole.
+    press(&mut app, 'l');
+    press(&mut app, 'j');
+    let update = key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&update, Update::Explore(explore::Request::Open(request)) if request.path == Path::new("docs/guide/a.md")),
+        "{update:?}"
+    );
+    named(&mut app, "file_tree");
+    press(&mut app, 'G');
+    assert!(list(&mut app).contains(&"›  lib/deep/x.rs".to_owned()));
+    // Back to the changed files, and a click opens one in the review.
+    named(&mut app, "all_files");
+    let rows = list(&mut app);
+    assert!(!rows.concat().contains("lib/deep"), "{rows:#?}");
+    let row = rows
+        .iter()
+        .position(|row| row.contains("code-07.rs"))
+        .unwrap();
+    mouse(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        5,
+        row as u16 + 2,
+    );
+    assert_eq!((app.focus, app.review.cursor().file), (Pane::Main, 7));
 }

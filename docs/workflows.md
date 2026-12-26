@@ -107,7 +107,8 @@ revision syntax and capability boundaries.
 
 Review opens a full-width unified stream. `Space b` toggles side-by-side;
 `:review_file_scope` limits the stream to the current file. Toggle the sidebar
-with `Space e`. Context and the lower drawer use shared separators between
+with `Space e`. `Space E` changes between changed and all files, and `Space T`
+between a tree and a list. `l` and `h` open and close folders. Context and the lower drawer use shared separators between
 panes; use Ctrl-h/j/k/l to go to the pane or column on that side and `Ctrl-w z` to zoom a pane.
 Drag a divider to resize panes and columns, or use `Ctrl-w >`, `Ctrl-w <` and
 `Ctrl-w =`.

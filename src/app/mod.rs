@@ -16,6 +16,7 @@ pub(crate) mod dashboard;
 pub(crate) mod directives;
 mod discard;
 pub(crate) mod explore;
+mod file_list;
 pub(crate) mod handoff;
 pub(crate) mod help;
 pub(crate) mod hierarchy;

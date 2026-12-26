@@ -266,6 +266,19 @@ fn draw_pane(
             .title(Line::raw(format!("{about}{button}")).right_aligned());
     } else {
         block = block.title(icons::Icons::new(app).pane(pane));
+        if pane == Pane::Sidebar && content.width >= 20 {
+            let about = if app.auxiliary.files.all {
+                "all files"
+            } else {
+                "changed"
+            };
+            let width = about.len() as u16;
+            hits.insert(
+                Rect::new(content.right() - width, area.y, width, 1),
+                Hit::Action(Invocation::plain(Command::AllFiles)),
+            );
+            block = block.title(Line::raw(about).right_aligned());
+        }
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         if app.repository.as_ref().is_some_and(|view| {
