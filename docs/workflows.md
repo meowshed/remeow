@@ -13,7 +13,8 @@ actions stand with their keys in the bottom border. Escape returns to where the 
 
 ## Semantic navigation and search
 
-With an eligible language server, `gd` jumps to a definition, `gD` opens
+`gd` and `gr` (F12 and Shift-F12 in the classic set) also work without a language
+server: they go by the name at the cursor. With an eligible language server, `gd` jumps to a definition, `gD` opens
 it in Context, `:lsp_declaration` jumps to a declaration, and `:lsp_type_definition` follows a
 type definition. Multiple targets open Quickfix. `]w` / `[w` visit semantic
 occurrences of the symbol under the caret. ReMeow highlights text, read and
