@@ -358,13 +358,6 @@ impl Setup {
             .iter()
             .map(|asset| (asset.path.clone(), hash(&asset.bytes)))
             .collect::<Inventory>();
-        if let Some(pending) = &manifest.pending {
-            ensure!(
-                pending.operation == operation
-                    && (operation == Operation::Uninstall || pending.after == desired),
-                "an interrupted setup needs the original preset and settings; rerun that operation"
-            );
-        }
         let mut after = BTreeMap::new();
         let mut steps = Vec::new();
         let mut conflict = false;
@@ -376,24 +369,24 @@ impl Setup {
                 .pending
                 .as_ref()
                 .and_then(|item| item.after.get(&path));
-            let action = match (operation, &current, owned, next) {
-                (Operation::Install, Some(now), _, Some(want))
-                    if Some(now) == pending || owned == Some(now) && now == want =>
-                {
+            // An interrupted setup leaves some files as before and some as planned.
+            let ours =
+                current.is_some() && (current.as_ref() == owned || current.as_ref() == pending);
+            let known = owned.or(pending);
+            let action = match (operation, &current, next) {
+                (Operation::Install, Some(now), Some(want)) if ours && now == want => {
                     StepAction::Unchanged
                 }
-                (Operation::Install, None, _, Some(_)) => StepAction::Create,
-                (Operation::Install, Some(now), Some(old), Some(_)) if now == old => {
-                    StepAction::Update
-                }
-                (Operation::Install, _, _, Some(_)) => StepAction::Conflict,
-                (Operation::Uninstall, Some(now), Some(old), _) if now == old => StepAction::Remove,
-                (Operation::Uninstall, Some(_), Some(_), _) => StepAction::Conflict,
+                (Operation::Install, None, Some(_)) => StepAction::Create,
+                (Operation::Install, Some(_), Some(_)) if ours => StepAction::Update,
+                (Operation::Install, _, Some(_)) => StepAction::Conflict,
+                (Operation::Uninstall, Some(_), _) if ours => StepAction::Remove,
+                (Operation::Uninstall, Some(_), _) if known.is_some() => StepAction::Conflict,
                 _ => continue,
             };
             conflict |= action == StepAction::Conflict;
             if let Some(keep) = if action == StepAction::Conflict {
-                owned
+                known
             } else {
                 next
             } {
@@ -442,6 +435,14 @@ impl Setup {
         let mut plan = self.plan(&manifest, assets, operation)?;
         if !dry_run && !absent && !(operation == Operation::Install && plan.conflict) {
             let path = self.root.join(MANIFEST);
+            // The files that are ours now, also those of an interrupted setup.
+            for step in &plan.steps {
+                if step.action != StepAction::Conflict
+                    && let Some(now) = &step.expected
+                {
+                    manifest.files.insert(step.path.clone(), now.clone());
+                }
+            }
             manifest.pending = Some(Pending {
                 after: plan.after.clone(),
                 operation,

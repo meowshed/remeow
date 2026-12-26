@@ -175,6 +175,54 @@ fn opencode_setup_previews_recovers_upgrades_and_preserves_a_user_edit() {
 }
 
 #[test]
+fn an_interrupted_setup_can_go_on_with_other_files_or_be_removed() {
+    let base = ["opencode", "--scope", "user"];
+    let with = |first: &str, rest: &[&'static str]| {
+        let mut all = vec![first.to_owned()];
+        all.extend(base.iter().chain(rest).map(|part| (*part).to_owned()));
+        all
+    };
+    for removes in [false, true] {
+        let fixture = Fixture::new();
+        fixture.provider("opencode", "opencode v2.5.1");
+        let run = |arguments: Vec<String>, success| {
+            fixture.run(
+                &arguments.iter().map(String::as_str).collect::<Vec<_>>(),
+                success,
+            )
+        };
+        run(with("install", &[]), true);
+        // The first installation stopped after some files.
+        let root = fixture.config.join("opencode");
+        let manifest = root.join(".remeow-installation.json");
+        let mut saved: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+        let after = std::mem::take(&mut saved["files"]);
+        saved["files"] = json!({});
+        saved["pending"] = json!({"operation":"install","after":after});
+        fs::write(&manifest, serde_json::to_vec(&saved).unwrap()).unwrap();
+        fs::remove_file(root.join("plugins/remeow/pickup.js")).unwrap();
+        let launcher = root.join("plugins/remeow/index.js");
+        if removes {
+            // A file that somebody else changed since then is not ours to remove.
+            fs::write(&launcher, "// mine\n").unwrap();
+            assert_eq!(run(with("uninstall", &[]), false)["result"], "conflict");
+            assert_eq!(fs::read_to_string(&launcher).unwrap(), "// mine\n");
+            assert!(!root.join("remeow/remeow-opencode").exists());
+        } else {
+            // Another version has other files. The setting stands for them.
+            run(
+                with("install", &["--server", "http://127.0.0.1:4097"]),
+                true,
+            );
+            let text = fs::read_to_string(&launcher).unwrap();
+            assert!(text.contains("http://127.0.0.1:4097"), "{text}");
+            run(with("uninstall", &[]), true);
+            assert!(!launcher.exists());
+        }
+    }
+}
+
+#[test]
 fn codex_setup_owns_only_its_declared_scope_and_reports_existing_hooks() {
     let fixture = Fixture::new();
     fixture.provider("codex", "codex-cli 0.174.0");
