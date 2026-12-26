@@ -2137,3 +2137,66 @@ fn key_hints_stand_in_the_lower_right_corner_and_fit_a_low_screen() {
         assert!(last.trim_end().ends_with('╯'), "{screen}");
     }
 }
+
+#[test]
+fn whole_files_open_at_the_review_line_and_show_what_changed() {
+    use crate::{app::explore::MajorMode, config::invocation::Invocation};
+    let mut app = review_app();
+    let ready = |app: &mut App, name: &str| {
+        let text = "shared\n東京\ncontext\n";
+        let document = super::explore::Document::from_bytes(
+            name.into(),
+            text.as_bytes(),
+            None,
+            &CancellationToken::new(),
+        );
+        app.explore.document = Some(Box::new(document.unwrap()));
+        app.explore.mode = MajorMode::Explore;
+    };
+    let request = |update| match update {
+        Update::Explore(explore::Request::Open(request)) => (request.path, request.line),
+        other => panic!("{other:?}"),
+    };
+    // The change header leads to the changed line, and a removed line to the next.
+    press(&mut app, 'j');
+    let switch = Invocation::plain(Command::SwitchMode);
+    let expected = (PathBuf::from("code-00.rs"), 1);
+    assert_eq!(request(app.invoke(switch.clone())), expected);
+    press(&mut app, 'j');
+    press(&mut app, 'j');
+    assert_eq!(request(app.invoke(switch.clone())), expected);
+
+    ready(&mut app, "code-00.rs");
+    app.explore.set_line(0, 10);
+    let rows = rows_of(&mut app);
+    let screen = rows.join("\n");
+    assert!(screen.contains("change 0 of 1"), "{screen}");
+    assert!(!screen.contains("old"), "{screen}");
+    assert!(rows.iter().any(|row| row.contains("2~│ 東")), "{screen}");
+
+    let next = Invocation::plain(Command::ReviewNextHunk);
+    app.invoke(next.clone());
+    assert_eq!(app.explore.line, 1);
+    assert_eq!(request(app.invoke(next)), (PathBuf::from("code-01.rs"), 1));
+
+    // The file list keeps the view.
+    named(&mut app, "toggle_sidebar");
+    app.focus = Pane::Sidebar;
+    app.auxiliary.sidebar = 5;
+    let choose = Invocation::plain(Command::Choose);
+    assert_eq!(
+        request(app.invoke(choose)),
+        (PathBuf::from("code-05.rs"), 1)
+    );
+    app.focus = Pane::Main;
+
+    // Back in the review the cursor is on the line that was read.
+    ready(&mut app, "code-03.rs");
+    app.explore.set_line(1, 10);
+    app.invoke(switch);
+    assert_eq!(app.explore.mode, MajorMode::Review);
+    let cursor = app.review.cursor();
+    let file = &app.repository.as_ref().unwrap().review.files[cursor.file];
+    assert_eq!(file.path, PathBuf::from("code-03.rs"));
+    assert_eq!(file.row_line(cursor.row).unwrap().current, Some(1));
+}

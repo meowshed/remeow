@@ -9,6 +9,7 @@ use ratatui::{
 
 use crate::{
     app::{App, Hit, HitMap, Pane},
+    review::{LineChange, Side},
     vcs::display_path,
 };
 
@@ -37,21 +38,37 @@ pub(super) fn title(app: &App, width: u16) -> (String, String) {
         .map_or_else(String::new, |label| {
             format!(" · {}", crate::vcs::display_text(label))
         });
-    let changed = app.repository.as_ref().is_some_and(|view| {
-        view.review
-            .files
-            .iter()
-            .any(|file| file.path == document.path)
-    });
-    let state = if changed { "changed" } else { "not changed" };
+    let state = match app.changes_in_document() {
+        Some((_, file)) => {
+            let changes = file.current_changes();
+            let at = changes
+                .iter()
+                .filter(|change| change.anchor(document.len()) <= source.line)
+                .count();
+            match changes.len() {
+                0 => "changed".into(),
+                count => format!("change {at} of {count}"),
+            }
+        }
+        None if app.repository.as_ref().is_some_and(|view| {
+            view.review
+                .files
+                .iter()
+                .any(|file| file.path == document.path)
+        }) =>
+        {
+            "changed".into()
+        }
+        None => "not changed".to_owned(),
+    };
     let path = super::icons::Icons::new(app).path(&document.path);
     let cells = |text: &str| u16::try_from(Line::raw(text).width()).unwrap_or(u16::MAX);
-    let free = width.saturating_sub(cells(state) + 2);
+    let free = width.saturating_sub(cells(&state) + 2);
     let title = format!("{path}{scope}");
     if cells(&title) <= free {
-        (title, state.into())
+        (title, state)
     } else if cells(&path) <= free {
-        (path, state.into())
+        (path, state)
     } else {
         (super::suffix(&path, width), String::new())
     }
@@ -85,6 +102,8 @@ pub(super) fn lines(
         return lines;
     };
     let mut lines = Vec::new();
+    let changed = app.changes_in_document();
+    let changes = changed.map_or_else(Vec::new, |(_, file)| file.current_changes());
     let rows = height;
     let range = source.selection_range();
     let number_width = document.len().to_string().len();
@@ -159,7 +178,12 @@ pub(super) fn lines(
         } else {
             app.source_number(index, source.line)
         };
-        let row = format!("{marker}{number:>number_width$} {separator} ");
+        let change = changes
+            .iter()
+            .find_map(|change| change.at(index, document.len()));
+        let look = Look::new(app, change);
+        let sign = if visual.segment == 0 { look.sign } else { ' ' };
+        let row = format!("{marker}{number:>number_width$}{sign}{separator} ");
         let text = document
             .line(index)
             .strip_suffix('\n')
@@ -167,9 +191,9 @@ pub(super) fn lines(
         let style = if !app.exact_visual()
             && range.is_some_and(|(first, last)| (first..=last).contains(&index))
         {
-            Style::new().add_modifier(Modifier::REVERSED)
+            look.row.add_modifier(Modifier::REVERSED)
         } else {
-            Style::new()
+            look.row
         };
         let marker_style = match separator {
             '●' | '*' => style
@@ -186,7 +210,7 @@ pub(super) fn lines(
                     .color(ThemeRole::Warning)
                     .resolve(app.truecolor))
                 .add_modifier(Modifier::BOLD),
-            _ => style,
+            _ => style.patch(look.gutter),
         };
         let mut spans = vec![Span::styled(row, marker_style)];
         spans.extend(super::syntax::caret_spans(
@@ -197,8 +221,20 @@ pub(super) fn lines(
             style,
             super::syntax::SourceViewport {
                 identity: Some(document.identity()),
-                intraline: &[],
-                changed: Style::new(),
+                intraline: match changed {
+                    Some((file, _))
+                        if change == Some(LineChange::Changed)
+                            && app.settings.reading.intraline =>
+                    {
+                        app.repository.as_ref().map_or(&[][..], |view| {
+                            view.review
+                                .evidence
+                                .spans(file, Side::Current, index as u32)
+                        })
+                    }
+                    _ => &[],
+                },
+                changed: look.word,
                 width: code_width,
                 left,
                 start_byte: segment.map(|segment| segment.byte),
@@ -217,7 +253,73 @@ pub(super) fn lines(
         {
             spans.push(Span::styled(format!(" · {count} lines folded"), style));
         }
-        lines.push(Line::from(spans));
+        let mut line = Line::from(spans);
+        let free = usize::from(width).saturating_sub(line.width());
+        if style.bg.is_some() && free > 0 {
+            line.push_span(Span::styled(" ".repeat(free), look.row));
+        }
+        lines.push(line);
     }
     lines
+}
+
+/// How a line of the open file shows what the review changed in it.
+struct Look {
+    sign: char,
+    gutter: Style,
+    row: Style,
+    word: Style,
+}
+
+impl Look {
+    fn new(app: &App, change: Option<LineChange>) -> Self {
+        let (sign, color, looks) = match change {
+            None => {
+                return Self {
+                    sign: ' ',
+                    gutter: Style::new(),
+                    row: Style::new(),
+                    word: Style::new(),
+                };
+            }
+            Some(LineChange::Added) => (
+                '+',
+                ThemeRole::DiffAdded,
+                Some((ThemeRole::DiffAddedLine, ThemeRole::DiffAddedWord)),
+            ),
+            Some(LineChange::Changed) => (
+                '~',
+                ThemeRole::DiffChanged,
+                Some((ThemeRole::DiffChangedLine, ThemeRole::DiffChangedWord)),
+            ),
+            Some(LineChange::Removed) => ('-', ThemeRole::DiffRemoved, None),
+        };
+        let theme = &app.settings.theme;
+        let gutter = Style::new().fg(theme.color(color).resolve(app.truecolor));
+        // Without a background the sign alone shows the change, so that the
+        // text keeps the colors of its syntax.
+        let (row, word) = looks
+            .filter(|_| app.colors_enabled)
+            .map(|(row, word)| {
+                (
+                    theme.look(row).style(app.truecolor),
+                    theme.look(word).style(app.truecolor),
+                )
+            })
+            .filter(|(row, _)| row.bg.is_some())
+            .unwrap_or_else(|| {
+                let word = if looks.is_some() {
+                    Style::new().add_modifier(Modifier::UNDERLINED | Modifier::BOLD)
+                } else {
+                    Style::new()
+                };
+                (Style::new(), word)
+            });
+        Self {
+            sign,
+            gutter,
+            row,
+            word,
+        }
+    }
 }

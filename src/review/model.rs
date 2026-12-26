@@ -72,6 +72,43 @@ pub(crate) struct Hunk {
     pub(super) paired: Arc<PairedLines>,
 }
 
+/// One change as the current file shows it. The range is empty where lines were
+/// only removed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CurrentChange {
+    pub lines: Range<u32>,
+    pub removed: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LineChange {
+    Added,
+    Changed,
+    /// Lines before this one were removed.
+    Removed,
+}
+
+impl CurrentChange {
+    /// The line that shows this change. Lines removed at the end of a file have
+    /// no line after them.
+    pub(crate) fn anchor(&self, count: usize) -> usize {
+        (self.lines.start as usize).min(count.saturating_sub(1))
+    }
+
+    pub(crate) fn at(&self, line: usize, count: usize) -> Option<LineChange> {
+        let index = line as u32;
+        if self.lines.is_empty() {
+            (self.anchor(count) == line).then_some(LineChange::Removed)
+        } else if !self.lines.contains(&index) {
+            None
+        } else if index - self.lines.start < self.removed {
+            Some(LineChange::Changed)
+        } else {
+            Some(LineChange::Added)
+        }
+    }
+}
+
 /// Omitted unchanged source between immutable diff hunks. These ranges are
 /// presentation data and never participate in a patch or mark identity.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -179,6 +216,10 @@ impl Side {
 }
 
 impl ReviewLine {
+    fn unchanged(self) -> bool {
+        self.base.is_some() && self.current.is_some()
+    }
+
     pub(super) fn location(self) -> (Side, u32) {
         if let Some(line) = self.current {
             (Side::Current, line)
@@ -551,6 +592,25 @@ impl File {
         (!base.is_empty() && base.len() == current.len()).then_some(ContextGap { base, current })
     }
 
+    /// The changes in the lines of the current file, from top to bottom.
+    pub(crate) fn current_changes(&self) -> Vec<CurrentChange> {
+        let mut changes = Vec::new();
+        for hunk in &self.hunks {
+            let mut next = hunk.current.start;
+            for block in hunk.lines.chunk_by(|a, b| a.unchanged() == b.unchanged()) {
+                let start = next;
+                next += block.iter().filter(|line| line.current.is_some()).count() as u32;
+                if !block[0].unchanged() {
+                    changes.push(CurrentChange {
+                        removed: block.iter().filter(|line| line.base.is_some()).count() as u32,
+                        lines: start..next,
+                    });
+                }
+            }
+        }
+        changes
+    }
+
     pub(crate) fn text(&self, line: ReviewLine) -> &str {
         let (side, index) = line.location();
         self.source_line(side, index)
@@ -806,21 +866,47 @@ fn summary_identity(change: &Change) -> Digest {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_file_without_time_for_its_syntax_is_analysed_again() {
+    fn change(base: &str, current: &str) -> Change {
         let version = |text: &str| FileVersion {
             mode: Some(FileMode::Regular),
             content: Content::Text(Arc::from(text.as_bytes())),
         };
-        let change = Change {
+        Change {
             path: "a.rs".into(),
             renamed_from: None,
             kind: ChangeKind::Modified,
-            base: Some(version("fn late() {}\n")),
+            base: Some(version(base)),
             index: None,
-            working: Some(version("fn later() {}\n")),
+            working: Some(version(current)),
             provenance: Provenance::default(),
+        }
+    }
+
+    #[test]
+    fn current_lines_are_added_changed_or_follow_removed_ones() {
+        let looks = |base, current: &str| {
+            let changes = File::build(&change(base, current), 100).current_changes();
+            let count = current.lines().count();
+            (0..count)
+                .map(
+                    |line| match changes.iter().find_map(|change| change.at(line, count)) {
+                        None => ' ',
+                        Some(LineChange::Added) => '+',
+                        Some(LineChange::Changed) => '~',
+                        Some(LineChange::Removed) => '-',
+                    },
+                )
+                .collect::<String>()
         };
+        assert_eq!(looks("a\nb\nc\n", "a\nB\nnew\nc\n"), " ~+ ");
+        assert_eq!(looks("a\nb\nc\n", "a\nc\n"), " -");
+        assert_eq!(looks("a\nb\nc\n", "a\nb\n"), " -");
+        assert_eq!(looks("", "a\nb\n"), "++");
+    }
+
+    #[test]
+    fn a_file_without_time_for_its_syntax_is_analysed_again() {
+        let change = change("fn late() {}\n", "fn later() {}\n");
         let cancel = CancellationToken::new();
         let mut file = File::build(&change, 100);
         let mut budget = crate::syntax::MAX_BYTES;
