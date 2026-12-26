@@ -2,7 +2,7 @@
 id: SPC-0030
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0018]
 ---
 
@@ -43,7 +43,8 @@ Findings and open directives keep priority over noise hints.
 - Leader `i` or `:risk_summary` opens **Findings**. Enter or a click selects
   the exact changed line where a finding has one. `:risk_details` or
   `:risk_details` shows evidence for the current file or hunk. `]r` and `[r`
-  visit findings in the active file scope.
+  visit findings in the active file scope. The list begins with the findings and
+  ends with the two choices of what the review shows.
 - `:risk_filter` shows risks and open directives. The comparison header
   reports shown and hidden hunk counts. Directives on unchanged files stay
   accessible in the summary and directive checklist. `:review_all` returns

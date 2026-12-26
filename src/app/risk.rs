@@ -430,16 +430,11 @@ impl App {
         let cursor = self.review.cursor();
         let mut coverage = BTreeMap::<&str, usize>::new();
         let mut report = Vec::new();
-        let mut modules = BTreeMap::<PathBuf, (usize, usize, usize)>::new();
         for (index, file) in view.review.files.iter().enumerate() {
             if details && cursor.file != index {
                 continue;
             }
             *coverage.entry(file.risk.coverage.label()).or_default() += 1;
-            let module = file.path.parent().unwrap_or(&file.path).to_owned();
-            let files = modules.entry(module).or_insert((index, 0, 0));
-            files.1 += 1;
-            files.2 += file.hunks.len();
             for item in evidence(file, &self.settings.risk) {
                 if details
                     && cursor.row.hunk().is_some()
@@ -453,20 +448,7 @@ impl App {
         }
         report.sort_by_key(|(rule, index, item)| (*rule, *index, item.row.hunk()));
         let count = report.len();
-        let mut rows = if details {
-            Vec::new()
-        } else {
-            vec![
-                PanelRow {
-                    label: "Show only findings and open comments".into(),
-                    target: Target::Filter,
-                },
-                PanelRow {
-                    label: "Show all changes".into(),
-                    target: Target::Full,
-                },
-            ]
-        };
+        let mut rows = Vec::new();
         for (rule, index, proof) in report
             .into_iter()
             .take(SUMMARY_LIMIT.saturating_sub(rows.len()))
@@ -592,46 +574,8 @@ impl App {
                     target: Target::Directive(directive.id.clone()),
                 });
             }
-            for (path, (index, files, hunks)) in modules
-                .into_iter()
-                .take(SUMMARY_LIMIT.saturating_sub(rows.len()))
-            {
-                let name = if path.as_os_str().is_empty() {
-                    ".".into()
-                } else {
-                    display_path(&path)
-                };
-                rows.push(PanelRow {
-                    label: format!("Folder            {name} · {files} files · {hunks} changes"),
-                    target: Target::Source {
-                        cursor: Cursor {
-                            file: index,
-                            row: Row::File,
-                        },
-                        side: Side::Current,
-                    },
-                });
-            }
         }
         let structural = &view.review.evidence;
-        let (aligned, skipped, whitespace) = if details {
-            let stats = structural.files.get(cursor.file);
-            stats.map_or((0, 0, 0), |stats| {
-                (stats.aligned, stats.skipped, stats.whitespace)
-            })
-        } else {
-            structural.files.iter().fold((0, 0, 0), |(a, s, w), stats| {
-                (a + stats.aligned, s + stats.skipped, w + stats.whitespace)
-            })
-        };
-        if aligned + skipped > 0 && rows.len() < SUMMARY_LIMIT {
-            rows.push(PanelRow {
-                label: format!(
-                    "Changed lines     {aligned} compared by word, {skipped} not, {whitespace} only in spaces"
-                ),
-                target: Target::Full,
-            });
-        }
         for movement in structural
             .moves
             .iter()
@@ -666,17 +610,18 @@ impl App {
                 },
             });
         }
-        if !details
-            && structural.ambiguous_moves + structural.skipped_moves > 0
-            && rows.len() < SUMMARY_LIMIT
-        {
-            rows.push(PanelRow {
-                label: format!(
-                    "Moved code        {} unclear, {} not checked",
-                    structural.ambiguous_moves, structural.skipped_moves
-                ),
-                target: Target::Full,
-            });
+        if !details {
+            // What the view shows comes after what was found.
+            rows.truncate(SUMMARY_LIMIT - 2);
+            for (label, target) in [
+                ("Show only findings and open comments", Target::Filter),
+                ("Show all changes", Target::Full),
+            ] {
+                rows.push(PanelRow {
+                    label: label.into(),
+                    target,
+                });
+            }
         }
         let coverage = coverage
             .into_iter()

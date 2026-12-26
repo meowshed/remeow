@@ -11,7 +11,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     store::{DEFAULT_SESSION, Store},
-    vcs::{Baseline, Workspace, checkpoint, display_text},
+    vcs::{Baseline, Workspace, checkpoint, counted, display_text},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -189,12 +189,15 @@ impl App {
         rows.push((
             "Reviewed",
             format!(
-                "{} of {} files · {} of {} changes",
-                progress.reviewed_files, progress.files, progress.reviewed_hunks, progress.hunks
+                "{} of {} · {} of {}",
+                progress.reviewed_files,
+                counted(progress.files, "file"),
+                progress.reviewed_hunks,
+                counted(progress.hunks, "change")
             ),
         ));
         if progress.unavailable_files > 0 {
-            rows.push(("Not read", format!("{} files", progress.unavailable_files)));
+            rows.push(("Not read", counted(progress.unavailable_files, "file")));
         }
         rows
     }

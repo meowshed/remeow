@@ -28,6 +28,17 @@ pub enum Rule {
 }
 
 impl Rule {
+    /// The label for narrow lists.
+    pub(crate) fn short(label: &str) -> &'static str {
+        match label {
+            "Weaker test" => "test",
+            "Ignored error" => "error",
+            "Public interface" => "API",
+            "Dependency" => "deps",
+            _ => "new",
+        }
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::TestWeakened => "Weaker test",
