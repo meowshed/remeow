@@ -465,6 +465,15 @@ fn escaped(text: &str, style: Style, width: u16) -> Span<'static> {
     Span::styled(escaped, style)
 }
 
+/// Add the highlight of the cursor line to a row.
+pub(super) fn cursor_line(app: &App, row: Style) -> Style {
+    if app.settings.reading.cursor_line && app.colors_enabled {
+        app.settings.theme.cursor_line(row, app.truecolor)
+    } else {
+        row
+    }
+}
+
 pub(super) fn fit(spans: Vec<Span<'static>>, width: u16, padding: Style) -> Vec<Span<'static>> {
     let mut remaining = usize::from(width);
     let mut fitted = Vec::new();

@@ -196,7 +196,11 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
             let line = format!("{pointer}{number:>4}{marker}");
             let text = text.strip_suffix('\n').unwrap_or(text);
             let (syntax, start) = source.syntax_site(index);
-            let style = Style::new();
+            let style = if selected == index {
+                super::syntax::cursor_line(app, Style::new())
+            } else {
+                Style::new()
+            };
             let marker_style = match marker {
                 '●' | '*' => style
                     .fg(app
@@ -238,6 +242,9 @@ fn context(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                     },
                 },
             ));
+            if style != Style::new() {
+                spans = super::syntax::fit(spans, area.width, style);
+            }
             lines.push(Line::from(spans));
         }
     }

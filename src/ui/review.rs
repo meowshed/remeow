@@ -354,6 +354,10 @@ fn row_line(
         Row::Line(_, _) | Row::Context(_, _) => {
             let line = file.row_line(cursor.row).expect("projected source line");
             let mut colors = change_colors(app, line);
+            // With wrapping it covers every part of the line.
+            if cursor == app.review.cursor() {
+                colors = colors.under_cursor(app);
+            }
             if !app.exact_visual() && app.review.in_selection(cursor, file) {
                 colors = colors.reversed();
             }
@@ -401,12 +405,19 @@ fn paired_line(
 ) -> Line<'static> {
     let theme = &app.settings.theme;
     let left = width.saturating_sub(1) / 2;
+    // The highlight goes through both columns, also where one has no line.
+    let highlighted = cursors.contains(&Some(app.review.cursor()));
+    let empty = if highlighted {
+        super::syntax::cursor_line(app, Style::new())
+    } else {
+        Style::new()
+    };
     let cell = |side: Side, width: u16| {
         let Some(cursor) = cursors[side.index()] else {
-            return vec![Span::raw(" ".repeat(usize::from(width)))];
+            return vec![Span::styled(" ".repeat(usize::from(width)), empty)];
         };
         let Some(row) = file.row_line(cursor.row) else {
-            return vec![Span::raw(" ".repeat(usize::from(width)))];
+            return vec![Span::styled(" ".repeat(usize::from(width)), empty)];
         };
         let number = match side {
             Side::Base => row.base,
@@ -415,6 +426,9 @@ fn paired_line(
         .expect("a paired cell has a source line");
         let active = selected && current == cursor && app.review.line_side(row) == side;
         let mut colors = change_colors(app, row);
+        if highlighted {
+            colors = colors.under_cursor(app);
+        }
         if !app.exact_visual() && app.review.selected_in_column(cursor, file, side) {
             colors = colors.reversed();
         }
@@ -441,7 +455,7 @@ fn paired_line(
     let mut spans = cell(Side::Base, left);
     spans.push(Span::styled(
         "│",
-        Style::new().fg(theme.color(ThemeRole::Border).resolve(app.truecolor)),
+        empty.fg(theme.color(ThemeRole::Border).resolve(app.truecolor)),
     ));
     spans.extend(cell(Side::Current, width.saturating_sub(left + 1)));
     Line::from(spans)
@@ -460,6 +474,16 @@ struct ChangeColors {
 }
 
 impl ChangeColors {
+    fn under_cursor(self, app: &App) -> Self {
+        let text = super::syntax::cursor_line(app, self.text);
+        Self {
+            sign: super::syntax::cursor_line(app, self.sign),
+            text,
+            filled: self.filled || text != self.text,
+            ..self
+        }
+    }
+
     fn reversed(self) -> Self {
         let reverse = |style: Style| style.add_modifier(Modifier::REVERSED);
         Self {
@@ -1291,6 +1315,50 @@ mod tests {
             assert_eq!(file.path, PathBuf::from(format!("f{index:02}.rs")));
             assert!(file.syntax(Side::Base).is_some() && file.syntax(Side::Current).is_some());
         }
+    }
+
+    #[test]
+    fn the_cursor_line_is_highlighted_in_both_columns_until_it_is_turned_off() {
+        let mut app = App::new("/demo", 100, 14);
+        let mut settings = app.settings.clone();
+        settings
+            .theme
+            .apply_preset(crate::config::ThemePreset::Dark);
+        app.configure(settings, true);
+        load(
+            &mut app,
+            vec![change("a.rs", "same\ngone\nend\n", "same\nend\nnew\n")],
+        );
+        let mut terminal = Terminal::new(TestBackend::new(100, 14)).unwrap();
+        let mut backgrounds = |app: &App, text: &str| {
+            terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+            let buffer = terminal.backend().buffer();
+            let row = (0..14)
+                .find(|&y| {
+                    (0..100)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                        .contains(text)
+                })
+                .unwrap();
+            [20, 90].map(|x| buffer[(x, row)].bg)
+        };
+        named(&mut app, "side_by_side");
+        let plain = backgrounds(&app, "same");
+        let removed = backgrounds(&app, "gone");
+        keys(&mut app, "jj");
+        let cursor = backgrounds(&app, "same");
+        assert_ne!(cursor, plain);
+        assert_eq!(cursor[0], cursor[1]);
+        // The removed line has nothing beside it, and stays recognizable.
+        keys(&mut app, "j");
+        let changed = backgrounds(&app, "gone");
+        assert_ne!(changed[0], removed[0]);
+        assert_ne!(changed[0], cursor[0]);
+        assert_eq!(changed[1], cursor[1]);
+        assert_eq!(backgrounds(&app, "same"), plain);
+        named(&mut app, "cursor_line");
+        assert_eq!(backgrounds(&app, "gone"), removed);
     }
 
     #[test]

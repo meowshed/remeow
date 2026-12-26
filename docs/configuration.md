@@ -263,7 +263,7 @@ settings = config(todo_markers = ["TODO", "FIXME", "REVISIT"])
 ### Reading, appearance and storage fields
 
 The `reading` dictionary accepts `wrap` (false), `intraline` (true),
-`semantic_tokens` (true),
+`cursor_line` (true), `semantic_tokens` (true),
 `relative_numbers` (false), `position` (true), `scrolloff` (2) and
 `sidescrolloff` (4). Both scroll margins accept integers 0–100.
 `mouse_capture` and `mouse_scroll_lines` are fields of `config`. The mouse is
