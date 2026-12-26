@@ -179,9 +179,6 @@ impl App {
         {
             return Some("Configure a language server for semantic navigation");
         }
-        if command == Command::OpenEditor && self.settings.editor.is_none() {
-            return Some("Configure an external editor");
-        }
         if self.command_available(command) {
             return None;
         }

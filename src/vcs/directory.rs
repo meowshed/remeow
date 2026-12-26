@@ -120,9 +120,14 @@ impl DirectoryBackend {
             .require_git(false)
             .git_exclude(false)
             .git_global(false)
+            .hidden(false)
             .follow_links(false)
             .max_depth(Some(64))
-            .filter_entry(|entry| entry.file_name() != ".git")
+            .filter_entry(|entry| {
+                ![".git", ".jj", ".sl", ".hg", ".svn"]
+                    .iter()
+                    .any(|control| entry.file_name() == *control)
+            })
             .build();
         for entry in walker.take(MAX_PATHS).filter_map(Result::ok) {
             if entry.file_type().is_some_and(|kind| kind.is_file())
@@ -133,5 +138,28 @@ impl DirectoryBackend {
         }
         files.sort_unstable();
         Ok(files)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_files_belong_to_a_plain_folder_and_control_folders_do_not() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        for path in [".hidden", ".github/check.yml", ".hg/store", "plain"] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "text\n").unwrap();
+        }
+        let workspace = DirectoryBackend.discover(&root).unwrap().unwrap();
+        let mut paths = DirectoryBackend.source_paths(&workspace).unwrap();
+        paths.sort();
+        assert_eq!(
+            paths,
+            [".github/check.yml", ".hidden", "plain"].map(PathBuf::from)
+        );
     }
 }

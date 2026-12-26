@@ -133,7 +133,8 @@ focused source. Historical snapshots use their inspected syntax. Leader `s`
 searches workspace symbols. An unavailable provider switches to the definitions
 in the code of the project and keeps the query. It finds the names that contain
 the text, in any case, and lists nothing for an empty query. This lookup and the
-one for a definition read only files up to 192 KiB.
+one for a definition read only files up to 192 KiB. The search window says how many
+files it did not read.
 
 When the source caret rests for 150 ms, an idle language client requests
 `textDocument/documentHighlight`. Current text, read and write locations receive

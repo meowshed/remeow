@@ -26,7 +26,7 @@ project overlay for a directory is keyed by its canonical path.
 The filesystem scanner uses the bounded checkpoint traversal and scope rules. It
 records symlinks as links and keeps their targets outside the scan. Control paths
 and nested Git metadata are excluded. The file picker lists regular files without
-following symlinks. It leaves out hidden files and files that `.gitignore` or
+following symlinks. It leaves out the folders of version control systems and files that `.gitignore` or
 `.ignore` excludes, and it reads at most 64 levels and 100,000 entries.
 
 ## Behaviour

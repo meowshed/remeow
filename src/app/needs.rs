@@ -21,6 +21,8 @@ const LIMIT: usize = 40;
 /// What a worktree waits for, the most urgent first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Need {
+    /// The saved state cannot be read, so nothing else is known.
+    Unreadable,
     Failed,
     Replied,
     Asks,
@@ -33,6 +35,7 @@ pub(crate) enum Need {
 impl Need {
     pub(crate) const fn label(self) -> &'static str {
         match self {
+            Self::Unreadable => "Not readable",
             Self::Failed => "Failed",
             Self::Replied => "Replied",
             Self::Asks => "Asks you",
@@ -52,10 +55,14 @@ impl Need {
 pub(crate) struct Worktree {
     pub(crate) workspace: Workspace,
     pub(crate) overview: WorktreeOverview,
+    pub(crate) unreadable: bool,
 }
 
 impl Worktree {
     pub(crate) fn need(&self) -> Need {
+        if self.unreadable {
+            return Need::Unreadable;
+        }
         let inbox = &self.overview.inbox;
         if inbox.failed > 0 {
             return Need::Failed;
@@ -91,14 +98,16 @@ pub(super) fn read(roots: Vec<PathBuf>, active: &Workspace, known: &[Worktree]) 
                 .find(|workspace| workspace.root == root)
                 .cloned()
                 .or_else(|| active.backend().discover(&root).ok().flatten())?;
-            let store = Store::existing(&workspace).ok()?;
-            let overview = match store {
-                Some(store) => store.worktree_overview(DEFAULT_SESSION).ok()?,
-                None => WorktreeOverview::default(),
-            };
+            let overview = Store::existing(&workspace).and_then(|store| {
+                store.map_or_else(
+                    || Ok(WorktreeOverview::default()),
+                    |store| store.worktree_overview(DEFAULT_SESSION),
+                )
+            });
             Some(Worktree {
                 workspace,
-                overview,
+                unreadable: overview.is_err(),
+                overview: overview.unwrap_or_default(),
             })
         })
         .collect()

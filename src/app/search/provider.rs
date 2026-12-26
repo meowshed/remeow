@@ -723,6 +723,10 @@ impl Query {
             if !pattern.is_match(text) {
                 continue;
             }
+            if text.len() > crate::syntax::MAX_BYTES {
+                output.skipped += 1;
+                continue;
+            }
             let named = |name: &str| {
                 if self.options.part_of_name {
                     pattern.is_match(name)
@@ -1038,6 +1042,26 @@ mod tests {
             _ => panic!("wrong query generation"),
         });
         (rows, status)
+    }
+
+    #[test]
+    fn a_file_that_is_too_large_for_the_definitions_is_counted() {
+        let (temp, mut query, _) = fixture();
+        fs::write(temp.path().join("source.rs"), "fn needle() {}\n").unwrap();
+        fs::write(temp.path().join("deleted.rs"), "").unwrap();
+        let filler = "// filler\n".repeat(crate::syntax::MAX_BYTES / 10 + 1);
+        fs::write(
+            temp.path().join("large.rs"),
+            format!("fn needle() {{}}\n{filler}"),
+        )
+        .unwrap();
+        query.scope = Scope::Definitions;
+        let (rows, status) = collect(query);
+        assert_eq!(rows.len(), 1);
+        assert!(
+            matches!(status, Status::Ready { skipped: 1, .. }),
+            "{status:?}"
+        );
     }
 
     #[test]

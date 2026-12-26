@@ -82,6 +82,21 @@ fn records(log: &Path) -> Vec<Value> {
 }
 
 #[test]
+fn a_changed_project_configuration_does_not_start_a_server() {
+    let (_area, _log, mut plan) = mock_plan("utf-8");
+    let root = plan.workspace.root.clone();
+    fs::create_dir(root.join(".remeow")).unwrap();
+    let config = root.join(".remeow/config.star");
+    fs::write(&config, "settings = config()\n").unwrap();
+    plan.declaration.origin.guard = Some(crate::config::trust::Guard::current(&root));
+    let cancel = CancellationToken::new();
+    assert!(plan.command(&cancel).is_ok());
+    fs::write(&config, "settings = config() # other\n").unwrap();
+    let error = plan.command(&cancel).unwrap_err().to_string();
+    assert!(error.contains("changed after it was trusted"), "{error}");
+}
+
+#[test]
 fn an_approval_covers_the_names_of_the_environment_and_not_their_values() {
     let (_area, _log, mut plan) = mock_plan("utf-8");
     plan.environment.insert("TAB".into(), Some("one".into()));
