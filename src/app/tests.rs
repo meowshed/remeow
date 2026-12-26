@@ -2264,6 +2264,152 @@ fn accepted_changes_leave_the_screen_and_everything_can_be_accepted() {
 }
 
 #[test]
+fn protected_regions_are_listed_compared_and_released() {
+    use super::directives::Request;
+    use crate::{
+        packet::{LineRange, ProtectedRegion},
+        review::protection::{Entry, Span, Status},
+        store::{DirectiveEvidence, StoredProtection},
+    };
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    assert!(app.protection_summary().is_none());
+    // A header has no text to protect.
+    named(&mut app, "review_first");
+    named(&mut app, "protect");
+    assert!(app.directives.notice.take().is_some());
+    named(&mut app, "review_next_change");
+    let Update::Directive(Request::Protect(capture)) = named(&mut app, "protect") else {
+        panic!("{}", render(&mut app))
+    };
+    let location = capture.location.clone();
+    assert_eq!(location.range, Some(LineRange { start: 2, end: 2 }));
+    assert_eq!(location.excerpt.as_deref(), Some("東京\n"));
+
+    let entry = |id: &str, status| Entry {
+        saved: StoredProtection {
+            region: ProtectedRegion {
+                id: id.into(),
+                location: location.clone(),
+            },
+            evidence: DirectiveEvidence {
+                document: String::new(),
+                before: String::new(),
+                after: String::new(),
+                syntax_key: None,
+            },
+        },
+        status,
+    };
+    app.repository.as_mut().unwrap().protections = vec![
+        entry(
+            "p-1",
+            Status::Changed(Some(Span {
+                bytes: 7..11,
+                line: 2,
+                observed: "OTHER_TEXT\n".into(),
+            })),
+        ),
+        entry("p-2", Status::Verified(location.clone())),
+        entry("p-3", Status::Removed),
+    ];
+    assert!(app.protection_summary().is_some());
+    named(&mut app, "protections");
+    let screen = render(&mut app);
+    assert!(screen.contains("code-00.rs"), "{screen}");
+    // The comparison has the protected text and what is there now.
+    input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    let screen = render(&mut app);
+    assert!(screen.contains("OTHER_TEXT"), "{screen}");
+    for _ in 0..40 {
+        press(&mut app, 'j');
+    }
+    for _ in 0..40 {
+        press(&mut app, 'k');
+    }
+    assert!(render(&mut app).contains("OTHER_TEXT"));
+    assert!(matches!(press(&mut app, 'r'), Update::Reject(_)));
+    app.modal = None;
+    app.reject_ticket = None;
+
+    named(&mut app, "protections");
+    press(&mut app, 'j');
+    assert_eq!(
+        press(&mut app, 'x'),
+        Update::Directive(Request::Unprotect("p-2".into()))
+    );
+    assert!(app.modal.is_none());
+    assert_eq!(
+        named(&mut app, "unprotect p-3"),
+        Update::Directive(Request::Unprotect("p-3".into()))
+    );
+    named(&mut app, "protections");
+    assert!(matches!(press(&mut app, 'o'), Update::Explore(_)));
+    assert!(app.modal.is_none());
+
+    // The command line completes the names.
+    press(&mut app, ':');
+    app.handle(Event::Paste("unprotect p-".into()));
+    input(&mut app, KeyCode::Tab, KeyModifiers::NONE, Instant::now());
+    assert!(render(&mut app).contains("unprotect p-1"));
+    input(
+        &mut app,
+        KeyCode::BackTab,
+        KeyModifiers::NONE,
+        Instant::now(),
+    );
+    assert!(render(&mut app).contains("unprotect p-3"));
+}
+
+#[test]
+fn a_jump_by_label_goes_to_text_on_the_screen() {
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    text_line(&mut app);
+    render(&mut app);
+    let start = app.review.cursor();
+    let line = |app: &App| {
+        app.source_line_in(Pane::Main)
+            .map(|text| text.trim_end().to_owned())
+    };
+
+    // What is not there leaves the cursor, and so does Escape.
+    for ch in "szzz".chars() {
+        press(&mut app, ch);
+    }
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    assert_eq!(app.review.cursor(), start);
+
+    for ch in "sconx".chars() {
+        press(&mut app, ch);
+    }
+    input(
+        &mut app,
+        KeyCode::Backspace,
+        KeyModifiers::NONE,
+        Instant::now(),
+    );
+    render(&mut app);
+    // The labels begin with `a` and `s`.
+    press(&mut app, 's');
+    assert_eq!(line(&app).as_deref(), Some("context"));
+    assert_eq!(app.review.cursor().file, 1);
+
+    // A character in the line, the next one and back.
+    press(&mut app, '0');
+    for (key, byte) in [('f', 0), ('t', 3), (';', 6), (',', 3)] {
+        press(&mut app, key);
+        if key == 'f' {
+            continue;
+        }
+        assert_eq!(app.caret_byte(Pane::Main), byte, "{key}");
+    }
+    assert_eq!(line(&app).as_deref(), Some("context"));
+}
+
+#[test]
 fn the_line_menu_opens_an_editor_without_an_adapter() {
     let mut app = review_app();
     app.handle(Event::Resize(120, 40));
