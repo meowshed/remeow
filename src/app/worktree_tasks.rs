@@ -1,11 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ReMeow contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{
-    io,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{io, path::PathBuf};
 
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -41,23 +37,22 @@ pub struct Form {
 impl Form {
     fn new(app: &App, workspace: &Workspace, with_task: bool, branch: Option<&str>) -> Self {
         let defaults = &app.settings.agent_defaults;
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let branch = branch.map(str::to_owned).unwrap_or_else(|| {
-            format!(
-                "{}{stamp}",
-                defaults.worktree_prefix.as_deref().unwrap_or("task-")
-            )
-        });
-        let name = branch.replace('/', "-");
         let parent = defaults
             .worktree_directory
             .as_deref()
             .or_else(|| workspace.root.parent())
             .unwrap_or(&workspace.root);
-        let path = parent.join(name);
+        let place = |branch: &str| parent.join(branch.replace('/', "-"));
+        let refs = app.repository.as_ref().map_or(&[][..], |view| &view.refs);
+        let branch = branch.map(str::to_owned).unwrap_or_else(|| {
+            let prefix = defaults.worktree_prefix.as_deref().unwrap_or("task-");
+            // The first number that neither a branch nor a folder has.
+            (1..)
+                .map(|number| format!("{prefix}{number}"))
+                .find(|name| !refs.contains(name) && place(name).symlink_metadata().is_err())
+                .expect("there is always a next number")
+        });
+        let path = place(&branch);
         let base = defaults
             .worktree_base
             .as_deref()

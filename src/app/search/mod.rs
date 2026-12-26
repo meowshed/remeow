@@ -599,12 +599,13 @@ impl App {
         picker.scope = if picker.scope == Scope::DocumentSymbols {
             Scope::SyntaxSymbols
         } else {
-            Scope::Repo
+            Scope::Definitions
         };
         picker.options.literal = true;
+        picker.options.part_of_name = true;
         let update = self.restart_picker();
         if let Some(picker) = self.search.picker.as_mut() {
-            picker.notice = Some("Language server unavailable · searching local source");
+            picker.notice = Some("No language server. The names are found in the code itself");
         }
         update
     }

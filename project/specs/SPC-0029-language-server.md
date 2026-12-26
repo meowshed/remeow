@@ -2,7 +2,7 @@
 id: SPC-0029
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-0017, REQ-0081, REQ-0086, REQ-0087, REQ-0088, REQ-0089]
 ---
 
@@ -105,7 +105,8 @@ shows symbol kinds and exact selection coordinates. If the provider is
 unavailable, the same picker searches the Rust or Markdown syntax scopes
 for the focused source. Historical snapshots use their inspected syntax.
 Leader `s` searches workspace symbols. An unavailable
-provider switches to local literal text search while retaining the query.
+provider switches to the definitions in the code of the project and keeps the
+query. It finds the names that contain the text, in any case.
 
 On a settled source caret, an idle language client requests
 `textDocument/documentHighlight`. Current text, read and write locations

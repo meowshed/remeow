@@ -142,7 +142,9 @@ impl Entry {
         }
         if let Some(files) = &self.files {
             match files.status {
-                watch::Status::Changed(count) => badges.push(format!("+{count} files")),
+                watch::Status::Changed(count) => {
+                    badges.push(format!("+{}", crate::vcs::counted(count, "file")))
+                }
                 watch::Status::Unknown => badges.push("files changed".into()),
                 watch::Status::Manual => badges.push("Files not watched".into()),
                 watch::Status::Clean => {}
