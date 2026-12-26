@@ -135,29 +135,101 @@ impl<'a> SourceLines<'a> {
     /// Locate the bytes between two unique boundaries without assuming that
     /// replacing a range preserves its line count.
     pub(crate) fn bracket(&self, evidence: &DirectiveEvidence) -> Option<(u32, Range<usize>)> {
-        let last = self.starts.len() - 1;
-        let before = blake3::Hash::from_hex(&evidence.before).ok()?;
-        let after = blake3::Hash::from_hex(&evidence.after).ok()?;
-        let mut starts = (0..=last).filter(|&line| {
-            let context = self.lines(line.saturating_sub(CONTEXT_LINES)..line);
-            blake3::hash(context.unwrap_or_default().as_bytes()) == before
-        });
-        let start = starts.next()?;
-        if starts.next().is_some() {
-            return None;
-        }
-        let mut ends = (0..=last).filter(|&line| {
-            let context = self.lines(line..(line + CONTEXT_LINES).min(last));
-            blake3::hash(context.unwrap_or_default().as_bytes()) == after
-        });
-        let end = ends.next()?;
-        if ends.next().is_some() || end < start {
+        let (start, end) = self.edges(evidence);
+        let (start, end) = (start?, end?);
+        if end < start {
             return None;
         }
         Some((
             u32::try_from(start + 1).ok()?,
             self.starts[start]..self.starts[end],
         ))
+    }
+
+    /// Where the lines before the range end, and where those after it start.
+    /// Only one place in the text may have them.
+    fn edges(&self, evidence: &DirectiveEvidence) -> (Option<usize>, Option<usize>) {
+        let last = self.starts.len() - 1;
+        let only = |saved: &str, lines: &dyn Fn(usize) -> Range<usize>| {
+            let saved = blake3::Hash::from_hex(saved).ok()?;
+            let mut found = (0..=last).filter(|&line| {
+                let context = self.lines(lines(line)).unwrap_or_default();
+                blake3::hash(context.as_bytes()) == saved
+            });
+            let line = found.next()?;
+            found.next().is_none().then_some(line)
+        };
+        (
+            only(&evidence.before, &|line| {
+                line.saturating_sub(CONTEXT_LINES)..line
+            }),
+            only(&evidence.after, &|line| {
+                line..(line + CONTEXT_LINES).min(last)
+            }),
+        )
+    }
+
+    /// The place of lines that were rewritten or removed. The surest sign wins:
+    /// the lines around it, what is left of the text, the symbol it was in, and
+    /// at last the old line number. Only an empty text has no place.
+    pub(crate) fn nearest(
+        &self,
+        original: LineRange,
+        excerpt: &str,
+        evidence: Option<&DirectiveEvidence>,
+        symbol: Option<Range<usize>>,
+    ) -> Option<LineRange> {
+        let last = self.starts.len() - 1;
+        let old = as_indices(original)?;
+        // At least one line, and inside of the text.
+        let place = |start: usize, end: usize| {
+            let start = start.min(last.checked_sub(1)?);
+            as_range(start..end.clamp(start + 1, last))
+        };
+        let (before, after) = evidence.map_or((None, None), |evidence| self.edges(evidence));
+        match (before, after) {
+            (Some(start), Some(end)) if start < end => return place(start, end),
+            // The lines are gone. The line before them stands for them.
+            (Some(start), Some(end)) if start == end => {
+                let line = start.saturating_sub(1);
+                return place(line, line + 1);
+            }
+            (Some(start), None) => return place(start, start + old.len()),
+            (None, Some(end)) => return place(end.saturating_sub(old.len()), end),
+            _ => {}
+        }
+        if !excerpt.trim().is_empty()
+            && let Some(range) = self
+                .matching(excerpt)
+                .min_by_key(|range| range.start.abs_diff(old.start))
+        {
+            return as_range(range);
+        }
+        let mut left: Vec<_> = excerpt
+            .lines()
+            .map(str::trim)
+            .enumerate()
+            .filter(|(_, line)| line.chars().any(char::is_alphanumeric))
+            .collect();
+        left.sort_by_key(|(_, line)| std::cmp::Reverse(line.len()));
+        for (offset, line) in left.into_iter().take(16) {
+            let mut found = self
+                .text
+                .lines()
+                .enumerate()
+                .filter(|(_, text)| text.trim() == line);
+            if let (Some((index, _)), None) = (found.next(), found.next()) {
+                let start = index.saturating_sub(offset);
+                return place(start, (start + old.len()).max(index + 1));
+            }
+        }
+        if let Some(symbol) = symbol.and_then(|bytes| self.line_range(bytes))
+            && !(symbol.start..=symbol.end).contains(&original.start)
+        {
+            let start = symbol.start as usize - 1;
+            return place(start, start + 1);
+        }
+        place(old.start, old.end)
     }
 
     pub(crate) fn shares_context(&self, range: LineRange, evidence: &DirectiveEvidence) -> bool {
@@ -244,6 +316,41 @@ mod tests {
         assert_eq!(
             rewritten.locate(line(3), "chosen\n", Some(&evidence)),
             Attachment::Unbound
+        );
+    }
+
+    #[test]
+    fn rewritten_lines_keep_their_place() {
+        let old = "one\ntwo\nchosen line\nother line\nfive\nsix\nseven\n";
+        let range = LineRange { start: 3, end: 4 };
+        let excerpt = "chosen line\nother line\n";
+        let evidence = SourceLines::new(old).capture(range).unwrap();
+        let find = |text: &str| {
+            let found = SourceLines::new(text).nearest(range, excerpt, Some(&evidence), None);
+            found.map(|range| (range.start, range.end))
+        };
+        // The lines around are the same: all of the new text between them.
+        assert_eq!(
+            find("zero\none\ntwo\na\nb\nc\nfive\nsix\nseven\n"),
+            Some((4, 6))
+        );
+        // The lines were removed.
+        assert_eq!(find("zero\none\ntwo\nfive\nsix\nseven\n"), Some((3, 3)));
+        // Only one side is left.
+        assert_eq!(find("zero\none\ntwo\na\nb\nc\n"), Some((4, 5)));
+        assert_eq!(find("a\nb\nc\nd\nfive\nsix\n"), Some((3, 4)));
+        // Only a part of the text is left.
+        assert_eq!(find("a\nb\nc\nd\n  other line\ne\n"), Some((4, 5)));
+        // Nothing is left: the old line number, inside of the text.
+        assert_eq!(find("a\nb\nc\nd\ne\n"), Some((3, 4)));
+        assert_eq!(find("a\n"), Some((1, 1)));
+        assert_eq!(find(""), None);
+        // The symbol is somewhere else now.
+        let text = "a\nb\nc\nd\nfn it() {\n}\n";
+        let symbol = text.find("fn").unwrap()..text.len();
+        assert_eq!(
+            SourceLines::new(text).nearest(range, excerpt, Some(&evidence), Some(symbol)),
+            Some(line(5))
         );
     }
 

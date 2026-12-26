@@ -45,6 +45,8 @@ pub struct DirectiveSummary {
     pub id: String,
     pub status: DirectiveStatus,
     pub attached: bool,
+    /// The code at the anchor is not the one of the comment any more.
+    pub rewritten: bool,
     pub anchor: Location,
     pub instruction: String,
 }
@@ -105,6 +107,7 @@ pub fn summarize(
             id: entry.saved.directive.id.clone(),
             status: entry.saved.status,
             attached: entry.attached.is_some(),
+            rewritten: entry.rewritten,
             anchor: entry.location().clone(),
             instruction: entry.saved.directive.instruction.clone(),
         })

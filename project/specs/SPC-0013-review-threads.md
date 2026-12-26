@@ -36,10 +36,12 @@ history while a separate process writes.
   messages and available source evidence. Escape returns to the
   existing source cursor.
 - General retains its history across session and comparison changes.
-  A code thread follows an unambiguous exact match using the same source
-  evidence as directives. If matching finds several candidates, the
-  history shows possible locations. Use the existing directive
-  reattachment action to confirm a new anchor.
+  A code thread follows its text when the lines move. When the text was
+  rewritten or removed, the thread stays at the nearest place in the file.
+  The surest sign wins: the lines around it, what is left of the text, the
+  symbol it was in, and at last the old line number. The thread then says
+  that the code changed and shows the earlier text. The places with the same
+  text are offered, and moving the thread confirms a new anchor.
 - An agent reads only messages published to its verified binding.
   It can post a General message or reply to a published thread, subject
   to the active binding and worktree check. A reply is published for the
@@ -48,7 +50,7 @@ history while a separate process writes.
 
 ## Failure paths
 
-If a document is rewritten or missing, the thread stays readable and keeps
+If a document is missing or empty, the thread has no place. It stays readable and keeps
 its messages, previous locations and review status. Reattachment changes
 the confirmed anchor and retains the original. A writer that exits before
 commit leaves the visible history unchanged. Migration creates a thread

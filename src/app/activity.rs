@@ -254,7 +254,7 @@ impl App {
                 .count();
             let stale = self
                 .directive_entries(None)
-                .filter(|entry| entry.actionable() && entry.attached.is_none())
+                .filter(|entry| entry.actionable() && (entry.rewritten || entry.attached.is_none()))
                 .count();
             items.push(Item::new(
                 "Comparison",

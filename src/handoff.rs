@@ -58,6 +58,10 @@ pub struct Preview {
     session_version: i64,
 }
 
+/// The excerpt of a comment is the text that the reviewer saw.
+const REWRITTEN: &str =
+    "\n\n(The code at this place changed after this comment. The excerpt is the earlier text.)";
+
 pub fn preview(
     workspace: &Workspace,
     session_id: &str,
@@ -174,6 +178,10 @@ fn prepare(
             let mut directive = entry.saved.directive;
             if let Some(location) = entry.attached {
                 directive.location = location;
+                let instruction = directive.instruction.len() + REWRITTEN.len();
+                if entry.rewritten && instruction <= crate::packet::MAX_INSTRUCTION_BYTES {
+                    directive.instruction.push_str(REWRITTEN);
+                }
                 session_directives.push(directive);
             } else if directive.location.side == Side::PreviousSnapshot
                 && directive

@@ -319,7 +319,7 @@ pub(crate) fn run(args: StateArgs, options: Options) -> Result<()> {
                     "Comment {} ({:?}){}",
                     comment.id,
                     comment.status,
-                    if comment.attached {
+                    if comment.attached && !comment.rewritten {
                         ""
                     } else {
                         " [code changed]"

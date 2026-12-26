@@ -1487,6 +1487,7 @@ mod tests {
                 delivery_version: 0,
             },
             attached: Some(location),
+            rewritten: false,
         });
         keys(&mut app, "]cjj");
         named(&mut app, "side_by_side");

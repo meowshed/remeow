@@ -319,8 +319,8 @@ fn drawer(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
                 .next()
                 .unwrap_or_default(),
         );
-        let stale = if entry.attached.is_none() {
-            " · stale"
+        let stale = if entry.rewritten || entry.attached.is_none() {
+            " · code changed"
         } else {
             ""
         };

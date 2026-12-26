@@ -87,8 +87,11 @@ source defers that retirement.
 
 ## Failure paths
 
-If the target changed or matches ambiguously, the checklist marks it
-Stale and shows its prior source evidence for explicit reattachment.
+If the target was rewritten, the comment stays at the nearest place in its
+file, as in [SPC-0013](SPC-0013-review-threads.md). It says that the code
+changed, keeps the earlier text and can be moved. A delivery has the new
+place, the earlier text and a note about it. A comment without a place,
+because its file is gone, is left out of a delivery and stays in the list.
 The reviewer controls resolution. A conflicting concurrent edit keeps
 the durable revision, retains the draft and reports that the directive
 needs refreshing.
