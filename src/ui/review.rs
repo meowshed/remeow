@@ -128,6 +128,16 @@ pub(super) fn lines(app: &App, width: u16, height: usize) -> Vec<Line<'static>> 
         }
         return lines;
     }
+    if app.review.all_accepted() {
+        lines.push(Line::from("Everything is accepted."));
+        lines.extend(
+            app.starter_actions()
+                .into_iter()
+                .take(height.saturating_sub(lines.len()))
+                .map(|(_, label)| Line::raw(label)),
+        );
+        return lines;
+    }
     if app.review.is_empty() && app.review.risk_filter().is_some() {
         lines.push(Line::from(
             "No findings or open comments here · :review_all",
@@ -997,6 +1007,7 @@ mod tests {
             .replace("line 020", "changed 020")
             .replace("line 080", "changed 080");
         load(&mut app, vec![change("long.rs", &original, &current)]);
+        named(&mut app, "show_accepted");
         let view = app.repository.as_ref().unwrap();
         let file = std::sync::Arc::clone(&view.review.files[0]);
         let ids = file.mark_ids().collect::<Vec<_>>();
@@ -1765,6 +1776,9 @@ mod tests {
         load(&mut app, sample());
         keys(&mut app, "]ca]u");
         assert_eq!(app.review.cursor().file, 1);
+        keys(&mut app, "gg");
+        assert!(!render(&app, 72, 12).contains("[accepted]"));
+        named(&mut app, "show_accepted");
         keys(&mut app, "gg");
         assert!(render(&app, 72, 12).contains("[accepted]"));
         keys(&mut app, "A");

@@ -127,6 +127,9 @@ impl App {
                     let review = Arc::clone(&view.review);
                     self.install_directives(state, &review);
                 }
+                if std::mem::take(&mut self.finish_after_accept) && self.modal.is_none() {
+                    self.open_round();
+                }
             }
             Ok(Response::History(history)) => {
                 if matches!(&self.modal, Some(Modal::DirectiveHistoryLoading(id)) if history.thread.directive_id.as_ref() == Some(id))
@@ -157,6 +160,7 @@ impl App {
 
     pub(crate) fn directive_write_failed(&mut self, error: io::Error, draft: Option<Box<Draft>>) {
         self.undo.failed();
+        self.finish_after_accept = false;
         self.directives.notice = Some(error.to_string());
         if let Some(view) = &self.repository {
             self.review.restore_review_marks(
@@ -291,6 +295,11 @@ impl App {
                 Some(!self.directives.entries.is_empty())
             }
             Command::DirectiveKindNext => Some(false),
+            Command::AcceptAll | Command::ShowAccepted => Some(
+                self.repository
+                    .as_ref()
+                    .is_some_and(|view| !view.review.files.is_empty()),
+            ),
             Command::ReviewReopen => Some(
                 self.explore.mode == MajorMode::Review
                     && self.focus == Pane::Main
@@ -776,44 +785,18 @@ impl App {
                 Update::Redraw
             }
             Command::ReviewAcceptHunk | Command::ReviewAcceptFile => {
-                if self.explore.mode != MajorMode::Review || self.focus != Pane::Main {
+                if self.focus != Pane::Main {
                     return None;
                 }
+                self.accept_here(command == Command::ReviewAcceptFile)?
+            }
+            Command::AcceptAll => self.ask_accept_all(),
+            Command::ShowAccepted => {
+                let height = self.review_height();
                 let view = self.repository.as_ref()?;
-                let index = self.review.cursor().file;
-                let whole_file = command == Command::ReviewAcceptFile || self.review.at_file();
-                if whole_file && self.file_needs_fix(index) {
-                    self.directives.notice = Some("Resolve the open Fix on this file first".into());
-                    return Some(Update::Redraw);
-                }
-                let targets: HashSet<_> = self
-                    .review
-                    .mark_targets(&view.review, whole_file)
-                    .into_iter()
-                    .collect();
-                let summary = view.review.files.get(index)?.hunks.is_empty();
-                let (blocked, ids): (Vec<_>, Vec<_>) = view
-                    .review
-                    .mark_ids(index)
-                    .enumerate()
-                    .filter(|(_, id)| targets.contains(id))
-                    .partition(|(hunk, _)| {
-                        self.needs_fix(Cursor {
-                            file: index,
-                            row: if summary { Row::File } else { Row::Hunk(*hunk) },
-                        })
-                    });
-                if ids.is_empty() {
-                    self.directives.notice = Some("An open Fix comment blocks this change.".into());
-                    return Some(Update::Redraw);
-                }
-                let selecting = self.mode == super::Mode::Visual;
-                if selecting {
-                    self.clear_exact_selection();
-                }
-                let at_cursor = !whole_file && !selecting;
-                let ids = ids.into_iter().map(|(_, id)| id).collect();
-                self.accept(ids, blocked.len(), at_cursor)
+                self.review.toggle_accepted(&view.review, height);
+                self.explore.mode = MajorMode::Review;
+                Update::Redraw
             }
             Command::ReviewReopen => {
                 if self.explore.mode != MajorMode::Review || self.focus != Pane::Main {
@@ -833,8 +816,164 @@ impl App {
         Some(update)
     }
 
+    /// Accept the change at the cursor or in the selection, or the whole file.
+    /// Whole files have the same changes at their current lines.
+    fn accept_here(&mut self, file: bool) -> Option<Update> {
+        let reading = self.explore.mode == MajorMode::Explore;
+        let view = self.repository.as_ref()?;
+        let index = if reading {
+            self.changes_in_document()?.0
+        } else {
+            self.review.cursor().file
+        };
+        let whole_file = file || !reading && self.review.at_file();
+        if whole_file && self.file_needs_fix(index) {
+            self.directives.notice = Some("Resolve the open Fix on this file first".into());
+            return Some(Update::Redraw);
+        }
+        let targets: HashSet<_> = if reading && !whole_file {
+            let (first, last) = self
+                .exact_line_selection()
+                .unwrap_or((self.explore.line, self.explore.line));
+            let hunks = &view.review.files[index].hunks;
+            view.review
+                .mark_ids(index)
+                .zip(hunks)
+                .filter(|(_, hunk)| {
+                    let end = hunk.current.end.max(hunk.current.start + 1) as usize;
+                    hunk.current.start as usize <= last && first < end
+                })
+                .map(|(id, _)| id)
+                .collect()
+        } else if reading {
+            view.review.mark_ids(index).collect()
+        } else {
+            self.review
+                .mark_targets(&view.review, whole_file)
+                .into_iter()
+                .collect()
+        };
+        if targets.is_empty() {
+            self.directives.notice = Some("There is no change on this line.".into());
+            return Some(Update::Redraw);
+        }
+        let (ids, blocked) = self.acceptable(index, |id| targets.contains(id));
+        if ids.is_empty() {
+            self.directives.notice = Some("An open Fix comment blocks this change.".into());
+            return Some(Update::Redraw);
+        }
+        let selecting = self.mode == super::Mode::Visual;
+        if selecting {
+            self.clear_exact_selection();
+        }
+        let at_cursor = !reading && !whole_file && !selecting;
+        Some(self.accept(ids, blocked, at_cursor))
+    }
+
+    /// The changes of a file that no open Fix comment blocks, and how many it does.
+    fn acceptable(&self, index: usize, wanted: impl Fn(&str) -> bool) -> (Vec<String>, usize) {
+        let Some(view) = &self.repository else {
+            return (Vec::new(), 0);
+        };
+        let summary = view.review.files[index].hunks.is_empty();
+        let (blocked, ids): (Vec<_>, Vec<_>) = view
+            .review
+            .mark_ids(index)
+            .enumerate()
+            .filter(|(_, id)| wanted(id))
+            .partition(|(hunk, _)| {
+                self.needs_fix(Cursor {
+                    file: index,
+                    row: if summary { Row::File } else { Row::Hunk(*hunk) },
+                })
+            });
+        (ids.into_iter().map(|(_, id)| id).collect(), blocked.len())
+    }
+
+    /// Every change that is left and can be accepted, by file.
+    fn acceptable_everywhere(&self) -> (Vec<(usize, Vec<String>)>, usize) {
+        let Some(view) = &self.repository else {
+            return (Vec::new(), 0);
+        };
+        let known: HashSet<_> = self
+            .directives
+            .marks
+            .iter()
+            .filter(|mark| mark.state == ReviewState::Accepted)
+            .map(|mark| mark.hunk_id.as_str())
+            .collect();
+        let mut files = Vec::new();
+        let mut skipped = 0;
+        for (index, file) in view.review.files.iter().enumerate() {
+            let (ids, blocked) = self.acceptable(index, |id| !known.contains(id));
+            if file.provenance.incomplete || self.file_needs_fix(index) {
+                skipped += ids.len() + blocked;
+                continue;
+            }
+            skipped += blocked;
+            if !ids.is_empty() {
+                files.push((index, ids));
+            }
+        }
+        (files, skipped)
+    }
+
+    fn ask_accept_all(&mut self) -> Update {
+        let (files, skipped) = self.acceptable_everywhere();
+        let Some(view) = &self.repository else {
+            return Update::Unchanged;
+        };
+        if files.is_empty() {
+            self.directives.notice = Some(match skipped {
+                0 => "Everything is accepted.".into(),
+                _ => "Open Fix comments block what is left.".into(),
+            });
+            return Update::Redraw;
+        }
+        let rows = files
+            .iter()
+            .map(|(index, ids)| {
+                let path = crate::vcs::display_path(&view.review.files[*index].path);
+                match ids.len() {
+                    1 => format!("{path} · 1 change"),
+                    count => format!("{path} · {count} changes"),
+                }
+            })
+            .collect();
+        self.modal = Some(Modal::AcceptSection {
+            ids: files.into_iter().flat_map(|(_, ids)| ids).collect(),
+            skipped,
+            generation: self.repository_version,
+            path: std::path::PathBuf::new(),
+            section: super::markdown::Acceptance {
+                title: String::new(),
+                hunks: rows,
+                offset: 0,
+                mixed: 0,
+            },
+        });
+        Update::Redraw
+    }
+
+    /// Accept what is left from the window that ends a review. The window comes
+    /// back with the result.
+    pub(super) fn accept_all_and_finish(&mut self) -> Update {
+        let (files, skipped) = self.acceptable_everywhere();
+        let ids: Vec<_> = files.into_iter().flat_map(|(_, ids)| ids).collect();
+        if ids.is_empty() {
+            self.round_notice = Some(match skipped {
+                0 => "Everything is accepted.".into(),
+                _ => "Open Fix comments block what is left.".into(),
+            });
+            return Update::Redraw;
+        }
+        self.modal = None;
+        self.finish_after_accept = true;
+        self.accept(ids, skipped, false)
+    }
+
     /// Show the marks at once. The answer of the store replaces them. The hunk
-    /// at the cursor folds alone, so that the cursor stays on it.
+    /// at the cursor goes alone, and the cursor moves on to the next one.
     fn accept(&mut self, ids: Vec<String>, skipped: usize, at_cursor: bool) -> Update {
         let known: HashSet<_> = self
             .directives
@@ -853,6 +992,7 @@ impl App {
             return Update::Redraw;
         }
         let height = self.review_height();
+        let file = self.review.cursor().file;
         if at_cursor && let Some(view) = &self.repository {
             self.review.apply(&view.review, Motion::AcceptHunk, height);
         } else if let Some(view) = &self.repository {
@@ -867,7 +1007,7 @@ impl App {
                 |cursor| blocks_acceptance(&self.directives.entries, &view.review, cursor),
                 height,
             );
-            self.review.fold_accepted_file(&view.review, height);
+            self.review.fold_accepted_file(&view.review, file, height);
         }
         self.undo.push(super::undo::Step::Accept(new));
         Update::Directive(Request::Mark {

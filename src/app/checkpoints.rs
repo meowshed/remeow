@@ -160,6 +160,14 @@ impl App {
         let label = display_text(&view.comparison.base.label);
         let from = match &view.checkpoint {
             Some(checkpoint) if Some(checkpoint.id) == view.previous_handoff => LAST_REVIEW.into(),
+            Some(checkpoint)
+                if checkpoint
+                    .metadata
+                    .as_ref()
+                    .is_some_and(|saved| saved.label == super::rounds::FINISHED_REVIEW) =>
+            {
+                super::rounds::FINISHED_REVIEW.into()
+            }
             Some(_) => format!("Checkpoint {label}"),
             None => match base_name(&view.comparison.base.label) {
                 "Last commit" => "Last commit".into(),

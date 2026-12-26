@@ -152,14 +152,17 @@ section acceptance and link handling.
    and use the thread's reattach action. Agent messages never close your
    review decision automatically.
 6. Use `:finish_review` to record **Approve** or **Ask for changes** for
-   the exact comparison. `:messages` shows open changes, open threads,
+   the exact comparison. After **Approve** the review starts from the approved
+   files. `:messages` shows open changes, open threads,
    freshness and delivery evidence. `:checks` shows the exact checked
    revision or checkpoint. View related files or attachments from their
    thread; use the configured external viewer when necessary.
 
 ## Review decisions and direct changes
 
-`a` marks a change reviewed and folds it; `A` marks a file. `u` takes back the
+`a` accepts a change and hides it; `A` accepts a file. `Space a` shows accepted
+changes, and `Space A` accepts everything that is left. Both `a` and `A` also work
+in Whole files. `u` takes back the
 last accept, resolved comment, removed pin or discarded draft. Accepted content
 that changes requires fresh inspection. Stage an exact accepted tracked Git
 change using `Alt-s` or `:stage_accepted`; confirm the displayed index patch.

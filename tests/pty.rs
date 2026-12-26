@@ -563,8 +563,9 @@ fn review_hidden_context_can_be_expanded_and_collapsed_without_mutating_the_patc
     terminal.send(b"q")?;
     terminal.expect_visible("NORMAL  Main")?;
     terminal.send(b"]ca")?;
+    terminal.send(b":show_accepted\r")?;
     terminal.expect_visible("[accepted]")?;
-    terminal.send(b"jzo")?;
+    terminal.send(b"gg]cjzo")?;
     terminal.expect_visible("33 unchanged lines hidden")?;
     terminal.send(b"zc")?;
     terminal.expect_visible("53 unchanged lines hidden")?;
@@ -696,7 +697,7 @@ fn terminal_can_choose_a_git_base_and_switch_existing_worktrees() -> io::Result<
 
     let after = terminal.output.len();
     terminal.send(b"]ca")?;
-    terminal.expect(b"[accepted]", after)?;
+    terminal.expect(b"Everything is accepted.", after)?;
     std::fs::write(&changed, "replacement diff content\n")?;
     let after = terminal.output.len();
     terminal.send(b"r")?;
@@ -1217,9 +1218,10 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
     terminal.expect_hidden("Finish review")?;
     terminal.send(b"r")?;
     terminal.expect_visible("THIRD_ROUND")?;
-    terminal.send(b"]ca")?;
-    terminal.expect_visible("Accepted. Your files are not changed.")?;
+    // Accept what is left from the window itself.
     terminal.send(b":finish_review\r")?;
+    terminal.expect_visible("(*) Ask for changes")?;
+    terminal.send(b"\x01")?;
     terminal.expect_visible("(*) Approve")?;
     terminal.send(b"VERIFIED_ROUND\r")?;
     terminal.expect_visible(" is finished.")?;
@@ -1232,6 +1234,12 @@ fn review_round_records_exact_outcomes_and_rejects_stale_comparisons() -> io::Re
     assert_eq!(record.checkpoint, Some(checkpoint));
     assert_eq!(record.reviewed_hunks, 1);
     assert_eq!(record.accepted.len(), 1);
+    // The approved files are the base now.
+    terminal.expect_visible("No changed files")?;
+    fs::write(&file, "THIRD_ROUND\nAFTER_THE_REVIEW\n")?;
+    terminal.expect_visible("changed on disk")?;
+    terminal.send(b"r")?;
+    terminal.expect_visible("+         2 │ AFTER_THE_REVIEW")?;
     assert_eq!(
         fixture_git(&root, &["status", "--porcelain=v1"])?,
         "M round.rs"
@@ -1550,7 +1558,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.expect_visible("Comment saved, not sent.")?;
     let after = terminal.output.len();
     terminal.send(b" x]ca")?;
-    terminal.expect(b"[accepted]", after)?;
+    terminal.expect(b"Everything is accepted.", after)?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
     terminal.restored()?;
@@ -1576,7 +1584,7 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
 
     fs::write(&specification, "REWRITTEN_SECTION\n")?;
     let mut terminal = Pty::spawn(&mut command, false)?;
-    terminal.expect(b"[accepted]", 0)?;
+    terminal.expect_visible("1 of 2 files")?;
     terminal.send(b":comments\r")?;
     terminal.expect_visible("Code changed: Not sent: CHECK_DIRECTIVE")?;
     terminal.send(format!("q:comment_history {id}\r").as_bytes())?;
@@ -3343,7 +3351,7 @@ fn explicit_protection_survives_commit_and_restores_only_the_selected_text() -> 
     let mut terminal = Pty::spawn(&mut command, false)?;
     terminal.expect(b"ACCEPTED_IMPLEMENTATION", 0)?;
     terminal.send(b"]ca")?;
-    terminal.expect(b"[accepted]", 0)?;
+    terminal.expect_visible("Accepted. Your files are not changed.")?;
     terminal.send(b":open spec.md\r")?;
     terminal.expect(b"KEEP_THIS_REQUIREMENT", 0)?;
     terminal.send(b"jj:protect\r")?;
@@ -7209,7 +7217,7 @@ fn a_comment_on_a_file_follows_a_rename_and_blocks_only_the_file() -> io::Result
     terminal.send(b"A")?;
     terminal.expect_visible("Resolve the open Fix on this file first")?;
     terminal.send(b"]ca")?;
-    terminal.expect_visible("[accepted]")?;
+    terminal.expect_visible("Accepted. Your files are not changed.")?;
     terminal.send(b"\x03\x03")?;
     terminal.finish(true)?;
 

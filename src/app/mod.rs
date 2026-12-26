@@ -273,6 +273,8 @@ pub struct App {
     pub(crate) checkpoint_ticket: Option<Ticket>,
     pub(crate) round_ticket: Option<Ticket>,
     pub(crate) round_notice: Option<String>,
+    /// Open the end of the review again when everything is accepted.
+    finish_after_accept: bool,
     pub(crate) checkpoint_notice: Option<String>,
     pub(crate) reject_ticket: Option<Ticket>,
     pub(crate) reject_preview: Option<std::sync::Arc<crate::review::reject::Plan>>,
@@ -374,6 +376,7 @@ impl App {
             checkpoint_ticket: None,
             round_ticket: None,
             round_notice: None,
+            finish_after_accept: false,
             checkpoint_notice: None,
             reject_ticket: None,
             reject_preview: None,

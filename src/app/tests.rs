@@ -1628,12 +1628,20 @@ fn leader_waits_like_in_vim_and_shows_its_keys_after_a_moment() {
     assert!(render(&mut app).contains("Flash"));
     input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
     // A wrong key explains itself and does not comment or accept.
-    for (ch, text) in [('c', "Space c is not assigned."), ('a', "Space a is not")] {
+    for (ch, text) in [('c', "Space c is not assigned."), ('z', "Space z is not")] {
         press(&mut app, ' ');
         press(&mut app, ch);
         assert!(app.modal.is_none() && app.chord_label().is_none());
         assert!(render(&mut app).contains(text), "{text}");
     }
+    // Space a only shows and hides, and Space A asks.
+    press(&mut app, ' ');
+    press(&mut app, 'a');
+    assert!(app.review.shows_accepted());
+    press(&mut app, ' ');
+    press(&mut app, 'A');
+    assert!(render(&mut app).contains("Accept all changes?"));
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, now);
     assert_eq!(app.review.progress().reviewed_hunks, 0);
 }
 
@@ -1667,6 +1675,7 @@ fn the_classic_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
 #[test]
 fn own_leader_keys_are_in_the_menu() {
     let mut app = review_app();
+    app.handle(Event::Resize(100, 30));
     user_config(
         &mut app,
         r#"settings = config(keymap = keymap(bindings = {
@@ -2122,6 +2131,66 @@ fn sending_continues_after_an_agent_was_connected_for_it() {
     // The form asks what it would send exactly once.
     assert!(app.handoff_contents().is_some());
     assert!(app.handoff_contents().is_none());
+}
+
+#[test]
+fn accepted_changes_leave_the_screen_and_everything_can_be_accepted() {
+    use super::directives::Request;
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    named(&mut app, "toggle_sidebar");
+    let accepted = |app: &mut App, update| {
+        let Update::Directive(Request::Mark {
+            ids, accept: true, ..
+        }) = update
+        else {
+            panic!("{update:?}")
+        };
+        app.directives
+            .marks
+            .extend(ids.iter().map(|id| crate::store::ReviewMark {
+                hunk_id: id.clone(),
+                state: crate::store::ReviewState::Accepted,
+            }));
+        ids.len()
+    };
+    app.focus = Pane::Main;
+    named(&mut app, "review_next_change");
+    let update = press(&mut app, 'a');
+    assert_eq!(accepted(&mut app, update), 1);
+    // The cursor goes on, and neither the review nor the list has the file.
+    assert_eq!(app.review.cursor().file, 1);
+    assert!(!render(&mut app).contains("code-00.rs"));
+    named(&mut app, "show_accepted");
+    assert!(render(&mut app).contains("code-00.rs"));
+    named(&mut app, "show_accepted");
+    assert!(!render(&mut app).contains("code-00.rs"));
+
+    // Whole files have the same changes.
+    let document = explore::Document::from_bytes(
+        "code-01.rs".into(),
+        "shared\n東京\ncontext\n".as_bytes(),
+        None,
+        &CancellationToken::new(),
+    );
+    app.explore.document = Some(Box::new(document.unwrap()));
+    app.explore.mode = explore::MajorMode::Explore;
+    app.explore.line = 1;
+    assert!(render(&mut app).contains("[a Accept]"));
+    let update = press(&mut app, 'a');
+    assert_eq!(accepted(&mut app, update), 1);
+    app.explore.mode = explore::MajorMode::Review;
+
+    assert_eq!(named(&mut app, "accept_all"), Update::Redraw);
+    let screen = render(&mut app);
+    assert!(screen.contains("Accepts 18 changes"), "{screen}");
+    let update = input(&mut app, KeyCode::Enter, KeyModifiers::NONE, Instant::now());
+    assert_eq!(accepted(&mut app, update), 18);
+    let screen = render(&mut app);
+    assert!(screen.contains("Everything is accepted."), "{screen}");
+    assert!(screen.contains("Finish review"), "{screen}");
+    named(&mut app, "show_accepted");
+    assert!(render(&mut app).contains("code-00.rs"));
 }
 
 #[test]

@@ -110,7 +110,11 @@ fn sidebar(app: &App, area: Rect, hits: &mut HitMap) -> Vec<Line<'static>> {
         lines.push(Line::raw(format!("{pointer}{status} {indent}{name}{tag}")).style(style));
     }
     if visible != 0 && lines.is_empty() {
-        lines.push(Line::raw("No changed files"));
+        lines.push(Line::raw(if app.review.all_accepted() {
+            "Everything is accepted"
+        } else {
+            "No changed files"
+        }));
     }
     row_hit(hits, area, lines.len(), Command::Basket, Argument::None);
     lines.push(Line::raw("[Pinned sections]"));

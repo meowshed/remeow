@@ -526,6 +526,9 @@ impl App {
                         .and_then(|number| view.review.files[file].source_line(side, number as u32))
                         .unwrap_or_default();
                     self.carets.review.set_byte(text, saved.byte);
+                    // The place may have been accepted.
+                    let height = self.review_height();
+                    self.review.hide_accepted(&view.review, height);
                 }
             }
             Place::Review(None) => {}

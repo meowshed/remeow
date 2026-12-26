@@ -97,6 +97,12 @@ pub(super) fn draw_round(
         &[
             ("Enter", "Finish", KeyCode::Enter, PLAIN),
             ("Tab", "Change answer", KeyCode::Tab, PLAIN),
+            (
+                "Ctrl-a",
+                "Accept all",
+                KeyCode::Char('a'),
+                KeyModifiers::CONTROL,
+            ),
             CANCEL,
         ],
         area,
@@ -158,15 +164,19 @@ pub(super) fn draw_section(
         1 => "1 change".to_owned(),
         _ => format!("{count} changes"),
     };
-    let mut rows = vec![
-        Line::raw(fit(&display_path(path), columns)),
-        Line::raw(fit(&display_text(&section.title), columns)),
-        Line::raw(format!("Accepts {}", changes(ids.len()))),
-    ];
+    // Without a path it is about all files.
+    let all = path.as_os_str().is_empty();
+    let mut rows = Vec::new();
+    if !all {
+        rows.push(Line::raw(fit(&display_path(path), columns)));
+        rows.push(Line::raw(fit(&display_text(&section.title), columns)));
+    }
+    rows.push(Line::raw(format!("Accepts {}", changes(ids.len()))));
     if *skipped > 0 {
         rows.push(Line::raw(format!(
-            "Leaves out {} with an open Fix comment",
-            changes(*skipped)
+            "Leaves out {} with an open Fix comment{}",
+            changes(*skipped),
+            if all { " or unreadable text" } else { "" }
         )));
     }
     if section.mixed > 0 {
@@ -189,7 +199,11 @@ pub(super) fn draw_section(
     window(
         frame,
         app,
-        "Accept this section?",
+        if all {
+            "Accept all changes?"
+        } else {
+            "Accept this section?"
+        },
         (popup::SMALL, rows),
         &[("Enter", "Accept", KeyCode::Enter, PLAIN), CANCEL],
         area,

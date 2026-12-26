@@ -282,8 +282,9 @@ fn draw_pane(
     }
     if pane == Pane::Main && app.explore.mode == MajorMode::Review {
         if app.repository.as_ref().is_some_and(|view| {
-            view.review.files.is_empty()
-                && (!view.comparison.workspace.is_directory() || view.checkpoint.is_some())
+            app.review.all_accepted()
+                || view.review.files.is_empty()
+                    && (!view.comparison.workspace.is_directory() || view.checkpoint.is_some())
         }) {
             for (offset, (action, _)) in app
                 .starter_actions()

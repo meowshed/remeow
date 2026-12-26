@@ -14,7 +14,9 @@ On an accepted text hunk, use `Alt-s` or `:stage_accepted`. The
 dialog shows the exact index-to-result patch and whether that file
 already has staged changes. `s` stages the preview. Enter and Esc cancel, so
 Git never changes by accident.
-Accept records a local review decision and folds the hunk.
+Accept records a local review decision and hides the hunk. The command then
+takes the hunk that was accepted last. With the accepted changes shown, it takes
+the one at the cursor.
 
 ## Boundary
 

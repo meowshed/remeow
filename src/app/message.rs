@@ -115,11 +115,9 @@ impl App {
         if let Some(mut message) = result {
             // An agent at work changes files all the time, so this joins the
             // result instead of replacing it.
-            if message.button.is_none()
-                && let Some((Attention::Files, files)) = self.attention()
-            {
+            if let Some((Attention::Files, files)) = self.attention() {
                 message.text = format!("{} · {}", message.text, files.text);
-                message.button = files.button;
+                message.button = message.button.or(files.button);
             }
             return Some(message);
         }
@@ -366,6 +364,12 @@ impl App {
                     (Command::VisualYank, "Copy"),
                     (Command::Cancel, "Clear"),
                 ],
+                Pane::Main if source && self.changes_in_document().is_some() => &[
+                    (Command::Directive, "Comment"),
+                    (Command::ReviewAcceptHunk, "Accept"),
+                    (Command::SwitchMode, "Back to review"),
+                    (Command::FindFiles, "Files"),
+                ],
                 Pane::Main if source && self.explore.document.is_some() => &[
                     (Command::Directive, "Comment"),
                     (Command::SwitchMode, "Back to review"),
@@ -375,6 +379,11 @@ impl App {
                     (Command::Directive, "Comment"),
                     (Command::ReviewAcceptHunk, "Accept"),
                     (Command::AskRevert, "Ask to revert"),
+                    (Command::FindFiles, "Files"),
+                ],
+                Pane::Main if !source && self.review.all_accepted() => &[
+                    (Command::ReviewRound, "Finish review"),
+                    (Command::ShowAccepted, "Show accepted"),
                     (Command::FindFiles, "Files"),
                 ],
                 Pane::Main => &[(Command::FindFiles, "Files")],
