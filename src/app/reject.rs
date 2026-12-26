@@ -14,7 +14,7 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     domain::Ticket,
-    review::{File, Row, protection, reject, stage},
+    review::{Cursor, File, Row, protection, reject, stage},
     store::{DEFAULT_SESSION, Mutation, Store, StoredProtection},
     vcs::{Baseline, Workspace},
 };
@@ -196,12 +196,33 @@ impl App {
                     && self.repository.as_ref().is_some_and(|view| {
                         view.comparison.workspace.is_git()
                             && view.review.generation == self.repository_version
-                            && self.review.cursor().row.hunk().is_some()
-                            && self.review.accepted(self.review.cursor())
+                            && (self.undo.accepted().is_some()
+                                || self.review.cursor().row.hunk().is_some()
+                                    && self.review.accepted(self.review.cursor()))
                     }),
             ),
             _ => None,
         }
+    }
+
+    /// The accepted change at the cursor, or the one that was accepted last and
+    /// left the screen.
+    fn stage_target(&self) -> Cursor {
+        let cursor = self.review.cursor();
+        if cursor.row.hunk().is_some() && self.review.accepted(cursor) {
+            return cursor;
+        }
+        let last = self.undo.accepted().zip(self.repository.as_ref());
+        last.and_then(|(id, view)| {
+            (0..view.review.files.len()).find_map(|file| {
+                let hunk = view.review.mark_ids(file).position(|mark| mark == id)?;
+                Some(Cursor {
+                    file,
+                    row: Row::Hunk(hunk),
+                })
+            })
+        })
+        .unwrap_or(cursor)
     }
 
     /// Git changes only after its own key. Enter stands on Cancel.
@@ -233,7 +254,11 @@ impl App {
                 if !matches!(self.modal, Some(Modal::Basket { .. })) =>
             {
                 self.reject_preview = None;
-                let cursor = self.review.cursor();
+                let cursor = if action.command == Command::StageAccepted {
+                    self.stage_target()
+                } else {
+                    self.review.cursor()
+                };
                 let file = view.review.files.get(cursor.file);
                 let index = match cursor.row {
                     Row::Hunk(index) | Row::Line(index, _) => Some(index),

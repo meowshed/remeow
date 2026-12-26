@@ -103,7 +103,19 @@ pub(super) fn lines(
     };
     let mut lines = Vec::new();
     let changed = app.changes_in_document();
-    let changes = changed.map_or_else(Vec::new, |(_, file)| file.current_changes());
+    let changes = changed.map_or_else(Vec::new, |(file, changed)| {
+        let mut changes = changed.current_changes();
+        // An accepted change is as good as any other code.
+        changes.retain(|change| {
+            let at = change.lines.start;
+            let hunk = changed
+                .hunks
+                .iter()
+                .position(|hunk| hunk.current.start <= at && at <= hunk.current.end);
+            !hunk.is_some_and(|hunk| app.review.hides(file, Some(hunk)))
+        });
+        changes
+    });
     let rows = height;
     let range = source.selection_range();
     let number_width = document.len().to_string().len();

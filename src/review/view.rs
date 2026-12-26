@@ -245,6 +245,11 @@ pub(crate) struct ReviewView {
     risk_filter: Option<RiskFilter>,
     risk_fallback: Option<(Cursor, Cursor)>,
     expanded_gaps: HashMap<(usize, usize), GapExpansion>,
+    show_accepted: bool,
+    /// An accepted change that a jump shows although the others are hidden.
+    revealed: Option<Cursor>,
+    /// Changes whenever other rows may be visible.
+    version: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -269,6 +274,7 @@ impl ReviewView {
         let previous_selection = self.selection.take();
         self.risk_filter = None;
         self.risk_fallback = None;
+        self.revealed = None;
         let old_gaps = std::mem::take(&mut self.expanded_gaps);
         let object = self.object.take();
         let mut mapped_range = None;
@@ -587,6 +593,7 @@ impl ReviewView {
         }
         self.clear_selection();
         self.cursor = cursor;
+        self.revealed = Some(cursor);
         self.column = side;
         self.fallback = None;
         self.rebuild(review);
@@ -745,6 +752,7 @@ impl ReviewView {
                 self.risk_fallback = None;
             }
             self.cursor = next;
+            self.revealed = Some(next);
             self.clear_selection();
             self.fallback = None;
             self.rebuild(review);
@@ -763,6 +771,98 @@ impl ReviewView {
                 self.projection.at(row, self.column)
             };
             (cursor, current)
+        })
+    }
+
+    /// Whether an accepted file or change is left out.
+    pub(crate) fn hides(&self, file: usize, hunk: Option<usize>) -> bool {
+        if self.show_accepted {
+            return false;
+        }
+        let Some(marks) = self.marks.get(file) else {
+            return false;
+        };
+        let revealed = self.revealed.filter(|cursor| cursor.file == file);
+        match hunk {
+            None => marks.accepted() && revealed.is_none(),
+            Some(hunk) => {
+                marks.hunks.get(hunk).is_some_and(|mark| mark.accepted)
+                    && !revealed.is_some_and(|cursor| {
+                        cursor.row.hunk().is_none_or(|revealed| revealed == hunk)
+                    })
+            }
+        }
+    }
+
+    pub(crate) fn shows_accepted(&self) -> bool {
+        self.show_accepted
+    }
+
+    pub(crate) fn version(&self) -> usize {
+        self.version
+    }
+
+    /// Nothing is left on the screen because all of it was accepted.
+    pub(crate) fn all_accepted(&self) -> bool {
+        !self.marks.is_empty()
+            && (0..self.marks.len()).all(|file| self.marks[file].accepted())
+            && self.is_empty()
+    }
+
+    pub(crate) fn toggle_accepted(&mut self, review: &Review, height: usize) {
+        self.show_accepted = !self.show_accepted;
+        self.hide_accepted(review, height);
+    }
+
+    /// Hide what a jump has shown.
+    pub(crate) fn hide_accepted(&mut self, review: &Review, height: usize) {
+        self.revealed = None;
+        self.clear_selection();
+        self.rebuild(review);
+        self.fit(height);
+    }
+
+    /// The nearest change that is still there when the one at the cursor went.
+    fn next_shown(&self, order: &[usize]) -> Option<Cursor> {
+        let gone = self.hides(self.cursor.file, None)
+            || self
+                .cursor
+                .row
+                .hunk()
+                .is_some_and(|hunk| self.hides(self.cursor.file, Some(hunk)));
+        if !gone {
+            return None;
+        }
+        let shown = |file: usize| {
+            let hunks = self.marks[file].hunks.len();
+            let rows: Vec<_> = if hunks == 0 {
+                vec![Row::File]
+            } else {
+                (0..hunks).map(Row::Hunk).collect()
+            };
+            rows.into_iter()
+                .filter(move |row| !self.hides(file, None) && !self.hides(file, row.hunk()))
+                .map(move |row| Cursor { file, row })
+                .filter(|cursor| {
+                    self.risk_filter
+                        .as_ref()
+                        .is_none_or(|filter| filter.contains(*cursor))
+                })
+        };
+        let at = order.iter().position(|file| *file == self.cursor.file);
+        let (before, after) = order.split_at(at.unwrap_or(0));
+        let hunk = self.cursor.row.hunk().unwrap_or(0);
+        let mut next = after.iter().flat_map(|&file| shown(file)).filter(|cursor| {
+            cursor.file != self.cursor.file || cursor.row.hunk().is_none_or(|row| row >= hunk)
+        });
+        next.next().or_else(|| {
+            let here = shown(self.cursor.file)
+                .filter(|cursor| cursor.row.hunk().is_some_and(|row| row < hunk));
+            before
+                .iter()
+                .flat_map(|&file| shown(file))
+                .chain(here)
+                .last()
         })
     }
 
@@ -969,8 +1069,10 @@ impl ReviewView {
         self.fit(height);
     }
 
-    pub(crate) fn fold_accepted_file(&mut self, review: &Review, height: usize) {
-        let marks = &mut self.marks[self.cursor.file];
+    pub(crate) fn fold_accepted_file(&mut self, review: &Review, file: usize, height: usize) {
+        let Some(marks) = self.marks.get_mut(file) else {
+            return;
+        };
         marks.file.folded = marks.accepted();
         for mark in &mut marks.hunks {
             mark.folded |= mark.accepted;
@@ -1226,6 +1328,7 @@ impl ReviewView {
                 if !self.can_accept(review, action) {
                     return;
                 }
+                self.revealed = None;
                 let selected = &mut self.marks[self.cursor.file];
                 let accepted = Mark {
                     folded: true,
@@ -1282,7 +1385,8 @@ impl ReviewView {
                 && self
                     .risk_filter
                     .as_ref()
-                    .is_none_or(|filter| filter.rows.contains_key(&index));
+                    .is_none_or(|filter| filter.rows.contains_key(&index))
+                && !self.hides(index, None);
             if !included {
                 progress.hidden_files += 1;
                 progress.hidden_hunks += file.hunks.len();
@@ -1294,6 +1398,15 @@ impl ReviewView {
     }
 
     fn rebuild(&mut self, review: &Review) {
+        self.version += 1;
+        let order: Vec<_> = self
+            .risk_filter
+            .as_ref()
+            .and_then(|filter| filter.order.clone())
+            .unwrap_or_else(|| (0..self.marks.len()).collect());
+        if let Some(next) = self.next_shown(&order) {
+            self.cursor = next;
+        }
         self.rebuild_progress(review);
         let order = self
             .risk_filter
@@ -1308,14 +1421,16 @@ impl ReviewView {
             0..review.files.len()
         };
         let files = order.into_iter().flatten().copied().chain(range);
-        self.projection = Projection::build(
+        let projection = Projection::build(
             review,
             &self.marks,
             files,
             self.paired,
             self.risk_filter.as_ref(),
             &self.expanded_gaps,
+            &|file, hunk| self.hides(file, hunk),
         );
+        self.projection = projection;
     }
 
     pub(crate) fn risk_filter(&self) -> Option<&RiskFilter> {
@@ -1480,9 +1595,13 @@ impl Projection {
         paired: bool,
         filter: Option<&RiskFilter>,
         expanded: &HashMap<(usize, usize), GapExpansion>,
+        hidden: &dyn Fn(usize, Option<usize>) -> bool,
     ) -> Self {
         let mut projection = Self::default();
         for index in files {
+            if hidden(index, None) {
+                continue;
+            }
             let included = filter.and_then(|filter| filter.rows.get(&index));
             if filter.is_some() && included.is_none() {
                 continue;
@@ -1512,11 +1631,19 @@ impl Projection {
                     },
                 ));
             } else {
+                // Unchanged lines stay beside the changes that are shown.
+                let gap_shown = |gap: usize| {
+                    filter.is_none()
+                        && (gap > 0 && !hidden(index, Some(gap - 1))
+                            || gap < file.hunks.len() && !hidden(index, Some(gap)))
+                };
                 for (hunk, item) in file.hunks.iter().enumerate() {
-                    if filter.is_none() {
+                    if gap_shown(hunk) {
                         projection.push_gap(file, &mut projected, hunk, expanded);
                     }
-                    if included.is_some_and(|hunks| !hunks.contains(&hunk)) {
+                    if included.is_some_and(|hunks| !hunks.contains(&hunk))
+                        || hidden(index, Some(hunk))
+                    {
                         continue;
                     }
                     let start = projection.len;
@@ -1544,7 +1671,7 @@ impl Projection {
                     });
                     projection.len += 1 + lines;
                 }
-                if filter.is_none() {
+                if gap_shown(file.hunks.len()) {
                     projection.push_gap(file, &mut projected, file.hunks.len(), expanded);
                 }
             }

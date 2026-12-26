@@ -25,6 +25,7 @@ impl App {
                 command,
                 Command::ReviewAcceptHunk
                     | Command::ReviewAcceptFile
+                    | Command::AcceptAll
                     | Command::ReviewReopen
                     | Command::MarkdownAccept
                     | Command::StageAccepted

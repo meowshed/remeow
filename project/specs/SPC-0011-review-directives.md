@@ -82,7 +82,16 @@ source defers that retirement.
   resolved directive returns to its earlier status. The steps end with the
   program or a change of worktree. Sending and discarded replies in threads
   cannot be taken back.
-  Accepted items fold. Use `Alt-a` or `:review_reopen` to reopen a
+  Accepted changes leave the review and the list of changed files, and the
+  cursor goes on to the next change. Leader `a` or `:show_accepted` shows them
+  folded and hides them again. A jump shows the accepted change that it leads
+  to. A change with a comment stays until it is accepted.
+- Leader `A` or `:accept_all` accepts all changes that are left, after a question
+  that lists them by file. Changes with an open Fix and files that cannot be
+  read are left out. When everything is accepted, the review says so and offers
+  to finish it.
+- `a` and `A` work in Whole files too, on the changed lines at the cursor or in
+  the selection. An accepted change has no mark there. Use `Alt-a` or `:review_reopen` to reopen a
   selected review decision. Acceptance writes only local review state.
 
 ## Failure paths

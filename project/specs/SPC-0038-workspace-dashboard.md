@@ -119,6 +119,12 @@ requires refresh and another explicit decision. Recording does not publish an
 agent message, stage, commit or resolve a thread. Continue feedback through the
 existing Send workflow.
 
+Ctrl-a in the window accepts everything that is left and comes back with the
+result. **Approve** also saves the approved files as the checkpoint `Finished
+review` and compares with it from then on, so the review only has what changes
+later. The last commit and other bases stay available in **Compare with**. **Ask
+for changes** keeps the comparison: what was not accepted stays on the screen.
+
 ## Failure paths
 
 An invalid widget result is displayed in its own widget. An unavailable
