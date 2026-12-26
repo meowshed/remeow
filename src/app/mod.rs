@@ -16,7 +16,7 @@ pub(crate) mod dashboard;
 pub(crate) mod directives;
 mod discard;
 pub(crate) mod explore;
-mod file_list;
+pub(crate) mod file_list;
 pub(crate) mod handoff;
 pub(crate) mod help;
 pub(crate) mod hierarchy;
@@ -561,7 +561,14 @@ impl App {
                     self.pending_jump = None;
                     self.carets = caret::State::default();
                     self.zoom = false;
+                    let files = std::mem::take(&mut self.auxiliary.files);
                     self.auxiliary = auxiliary::Auxiliary::default();
+                    self.auxiliary.files = files.moved(
+                        self.repository
+                            .as_ref()
+                            .map_or(&self.workspace, |old| &old.comparison.workspace.root),
+                        &view.comparison.workspace.root,
+                    );
                     self.search.quickfix = None;
                     self.directives = directives::State::default();
                     self.reattach_directive = None;

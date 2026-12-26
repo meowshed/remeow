@@ -392,7 +392,16 @@ impl App {
                     "All files"
                 };
                 let shape = if list.flat { "Tree" } else { "List" };
-                buttons.extend([(Command::AllFiles, files), (Command::FileTree, shape)]);
+                let worktrees = if list.worktrees {
+                    "This worktree"
+                } else {
+                    "All worktrees"
+                };
+                buttons.extend([
+                    (Command::AllFiles, files),
+                    (Command::FileTree, shape),
+                    (Command::AllWorktrees, worktrees),
+                ]);
             }
         }
         buttons
