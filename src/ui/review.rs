@@ -1316,6 +1316,25 @@ mod tests {
     }
 
     #[test]
+    fn a_section_is_accepted_before_both_sides_have_colors() {
+        let text = |rule: &str| format!("# Spec\n\n## Contract\n\n{rule}\n\nEnd.\n");
+        let mut app = App::new("/demo", 100, 30);
+        app.use_keys(crate::config::KeySet::Vim);
+        load(
+            &mut app,
+            vec![change("design.md", &text("Old."), &text("New."))],
+        );
+        keys(&mut app, "]cjjjjj");
+        assert_eq!(selected(&app), Some("New.\n"));
+        // A worker reads one side after the other.
+        app.repository.as_ref().unwrap().review.files[0]
+            .read_syntax(Side::Current, &CancellationToken::new());
+        named(&mut app, "accept_section");
+        let screen = render(&app, 100, 30);
+        assert!(screen.contains("Accepts 1 change"), "{screen}");
+    }
+
+    #[test]
     fn only_files_near_the_screen_have_colors() {
         let body = |name: &str| format!("fn {name}() {{ let value = \"text\"; }}\n").repeat(60);
         let files = 40;

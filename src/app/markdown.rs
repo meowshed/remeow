@@ -6,6 +6,8 @@ use std::{
     sync::Arc,
 };
 
+use tokio_util::sync::CancellationToken;
+
 use super::{
     App, HitMap, Modal, Pane, Update,
     auxiliary::ContextSource,
@@ -430,7 +432,8 @@ impl App {
                 .count()
                 == 1
         });
-        let opposite = file.syntax(other);
+        // Without the other side changes of this section would look foreign.
+        let opposite = file.read_syntax(other, &CancellationToken::new());
         let alternate = opposite
             .as_ref()
             .filter(|_| unique)

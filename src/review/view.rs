@@ -7,6 +7,8 @@ use std::{
     sync::Arc,
 };
 
+use tokio_util::sync::CancellationToken;
+
 use super::model::{File, Hunk, HunkId, PairedLines, Review, ReviewLine, Side};
 use crate::{
     packet::LineRange,
@@ -1193,7 +1195,7 @@ impl ReviewView {
             let line = selection.start.saturating_sub(1);
             let start = file.source_offsets(side, &(line..line + 1))?.start + byte;
             if let Some(scope) = file
-                .syntax(side)
+                .read_syntax(side, &CancellationToken::new())
                 .as_ref()
                 .and_then(|syntax| syntax.scope(start, true))
                 && let Some(bytes) = crate::syntax::trimmed(
