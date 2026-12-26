@@ -1087,6 +1087,7 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
                 reply: None,
             },
             attached: Some(location),
+            rewritten: false,
             path: Some(source.path.clone()),
             identity: Some(identity),
         }
@@ -1224,7 +1225,7 @@ fn source_thread_markers_are_side_specific_and_traversal_reveals_folded_source()
 }
 
 #[test]
-fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment() {
+fn ambiguous_source_thread_stays_near_its_line_and_offers_candidates() {
     use super::{
         conversations::{Reading, Status},
         directives::{project_threads, thread_candidates},
@@ -1270,7 +1271,10 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
         &[],
         &cancellation,
     );
-    assert!(projected[0].attached.is_none());
+    // The nearest of both lines is only a guess, and the choice stays open.
+    let place = projected[0].attached.as_ref().unwrap();
+    assert_eq!(place.range, Some(LineRange { start: 2, end: 2 }));
+    assert!(projected[0].rewritten);
     let candidates = thread_candidates(comparison, &preview.thread, &cancellation);
     assert_eq!(candidates.len(), 2);
     app.chat.source_threads = projected;
@@ -1299,11 +1303,6 @@ fn ambiguous_source_thread_retains_candidates_and_requires_explicit_reattachment
         Update::Explore(_)
     ));
     assert!(app.modal.is_none());
-    assert!(matches!(named(&mut app, "thread_source 8"), Update::Redraw));
-    assert_eq!(
-        app.chat.notice.as_deref(),
-        Some("The code of this thread changed. Choose its new place first.")
-    );
 }
 
 #[test]

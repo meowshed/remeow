@@ -137,6 +137,8 @@ impl Capture {
 pub(crate) struct Entry {
     pub saved: StoredDirective,
     pub attached: Option<Location>,
+    /// The text at this place is not the one of the comment any more.
+    pub rewritten: bool,
 }
 
 impl Entry {
@@ -200,7 +202,7 @@ impl Kept {
                 false,
                 cancel,
             );
-            if let Some(AnchorProjection::Exact(location)) = place {
+            if let Some((location, _)) = place.and_then(AnchorProjection::place) {
                 draft.reference = Some(location);
                 kept.extend(Self::of(&draft));
             } else {
@@ -248,8 +250,13 @@ impl State {
             if cancel.is_cancelled() {
                 return Self::default();
             }
-            let attached = attach(comparison, &saved, &mut sources, cancel);
-            entries.push(Entry { saved, attached });
+            let place = attach(comparison, &saved, &mut sources, cancel);
+            let rewritten = place.as_ref().is_some_and(|(_, rewritten)| *rewritten);
+            entries.push(Entry {
+                saved,
+                attached: place.map(|(location, _)| location),
+                rewritten,
+            });
         }
         Self {
             version: Some(session.version),
@@ -309,8 +316,8 @@ fn attach(
     saved: &StoredDirective,
     sources: &mut SourceCache,
     cancel: &CancellationToken,
-) -> Option<Location> {
-    let AnchorProjection::Exact(location) = project_anchor(
+) -> Option<(Location, bool)> {
+    project_anchor(
         comparison,
         &saved.directive.location,
         saved.evidence.as_ref(),
@@ -318,16 +325,15 @@ fn attach(
         false,
         cancel,
     )?
-    else {
-        return None;
-    };
-    Some(location)
+    .place()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ProjectedThread {
     pub preview: crate::store::ConversationPreview,
     pub attached: Option<Location>,
+    /// The text at this place is not the one of the thread any more.
+    pub rewritten: bool,
     pub path: Option<PathBuf>,
     pub identity: Option<blake3::Hash>,
 }
@@ -359,8 +365,8 @@ pub(crate) fn project_threads(
             output.push(projected);
             continue;
         }
-        let attached = preview.thread.confirmed_anchor.as_ref().and_then(|anchor| {
-            let AnchorProjection::Exact(location) = project_anchor(
+        let place = preview.thread.confirmed_anchor.as_ref().and_then(|anchor| {
+            project_anchor(
                 comparison,
                 &anchor.location,
                 anchor.evidence.as_ref(),
@@ -368,11 +374,10 @@ pub(crate) fn project_threads(
                 false,
                 cancel,
             )?
-            else {
-                return None;
-            };
-            Some(location)
+            .place()
         });
+        let rewritten = place.as_ref().is_some_and(|(_, rewritten)| *rewritten);
+        let attached = place.map(|(location, _)| location);
         let path = attached
             .as_ref()
             .and_then(|location| location.path.to_native().ok());
@@ -383,6 +388,7 @@ pub(crate) fn project_threads(
         output.push(ProjectedThread {
             preview: preview.clone(),
             attached,
+            rewritten,
             path,
             identity,
         });
@@ -429,7 +435,20 @@ fn find_candidates(
 
 enum AnchorProjection {
     Exact(Location),
+    /// The nearest place of text that was rewritten.
+    Near(Location),
     Unbound(Vec<Candidate>),
+}
+
+impl AnchorProjection {
+    /// The place, and whether its text was rewritten.
+    fn place(self) -> Option<(Location, bool)> {
+        match self {
+            Self::Exact(location) => Some((location, false)),
+            Self::Near(location) => Some((location, true)),
+            Self::Unbound(_) => None,
+        }
+    }
 }
 
 fn project_anchor(
@@ -536,8 +555,8 @@ fn project_anchor(
         _ => ordinary,
     };
     let Attachment::Exact(range) = attached else {
+        let identity = blake3::hash(bytes);
         let candidates = if include_candidates {
-            let identity = blake3::hash(bytes);
             candidate_ranges(&source, excerpt, evidence, syntax.as_deref(), cancel)
                 .into_iter()
                 .map(|(range, reason)| Candidate {
@@ -555,6 +574,19 @@ fn project_anchor(
                 })
                 .collect()
         } else {
+            let symbol = key
+                .zip(syntax.as_deref())
+                .and_then(|(key, syntax)| syntax.unique_scope(key))
+                .map(|scope| scope.outer.clone());
+            // The old text stays with the place, to compare it.
+            if let Some(range) = source.nearest(original, excerpt, evidence, symbol) {
+                return Some(AnchorProjection::Near(Location {
+                    path: repo_path,
+                    range: Some(range),
+                    source_generation: format!("{revision}:{}", identity.to_hex()),
+                    ..location.clone()
+                }));
+            }
             Vec::new()
         };
         return Some(AnchorProjection::Unbound(candidates));

@@ -402,14 +402,17 @@ pub(super) fn draw_history(
     let mut window = Window::new(app, area, "Comment history", popup::MEDIUM);
     let columns = window.columns;
     let id = history.thread.directive_id.as_deref().unwrap_or_default();
-    let place = app
+    let entry = app
         .directives
         .entries
         .iter()
-        .find(|entry| entry.saved.directive.id == id)
-        .and_then(|entry| entry.attached.as_ref());
+        .find(|entry| entry.saved.directive.id == id);
+    let place = entry.and_then(|entry| entry.attached.as_ref());
     if let Some(place) = place {
         window.row(&display_text(&place.place()));
+    }
+    if place.is_some() && entry.is_none_or(|entry| !entry.rewritten) {
+        // The text is the one of the comment.
     } else if let Some(anchor) = &history.thread.confirmed_anchor {
         window.prose(&format!(
             "The code changed. The comment was at {}.",
