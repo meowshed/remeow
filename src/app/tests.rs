@@ -72,6 +72,7 @@ fn review_app() -> App {
     };
     app.scanned(Ok(Some(RepositoryView {
         git_base: comparison.base.clone(),
+        seen: std::sync::Arc::default(),
         notice: None,
         checkpoint: None,
         checkpoints: Vec::new(),

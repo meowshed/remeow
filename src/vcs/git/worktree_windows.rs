@@ -16,7 +16,11 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
 };
 
-use super::{MAX_FILE_BYTES, file_bytes, plumbing::IndexStat, worktree::unavailable};
+use super::{
+    MAX_FILE_BYTES, file_bytes,
+    plumbing::IndexStat,
+    worktree::{FileStamp, unavailable},
+};
 use crate::vcs::{
     Content, FileMode, FileVersion, Unavailable,
     snapshot::{OpaqueKind, SnapshotFile},
@@ -73,6 +77,11 @@ impl WorkingTree {
         _trust_executable_bit: bool,
     ) -> bool {
         false
+    }
+
+    /// Without a cheap way to know a file again it is always read.
+    pub(crate) fn stamp(&self, _path: &Path) -> Option<FileStamp> {
+        None
     }
 
     pub(crate) fn read(

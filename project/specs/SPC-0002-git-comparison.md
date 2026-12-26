@@ -47,6 +47,13 @@ nested repositories.
   `working-tree-encoding` attribute and entries with a special index flag are
   always read. ReMeow makes this check itself, because Git may run a filter for
   it.
+- A refresh takes the contents of a changed file from the comparison before it
+  when the base and index name the same objects and the file has the same inode,
+  mode, size and times. Both times must be at least two seconds older than the
+  comparison that read it, so that a coarse clock cannot hide a write. This check
+  does not depend on the watcher. Other files are read by up to four readers at
+  once. Worktrees, references, recent commits and the list of files are read at
+  the same time as the comparison.
 - Nonignored new paths are marked untracked. Ignored paths are reported
   separately. Unique byte-identical additions and deletions are paired as
   renames. Conflict stages, sparse paths, symlinks, gitlinks, mode changes and
