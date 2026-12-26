@@ -78,8 +78,19 @@ a source cell. A drag across one column selects a range on that side.
 The selected source side is used for directive capture, context and
 the external editor destination.
 
-- Leader `e` opens the file sidebar in review order. It shows review status
-  and available risk information, with a shortcut to the pinned sections.
+- Leader `e` opens the file sidebar. It shows review status and available risk
+  information, with a shortcut to the pinned sections. It has the changed files
+  or all files of the workspace, and Leader `E` or a click on its title changes
+  that. Leader `T` changes between a tree and a list of full paths. The list of
+  changed files has the order of the review.
+- In a tree folders come first, and folders with nothing but one folder share a
+  row. The tree of changed files starts open. The tree of all files starts
+  closed, except for the way to the current file. `l`, Right, Enter or a click
+  opens a folder, `h` or Left closes it or goes to the folder around it, `za`
+  toggles it, and `zR` and `zm` open and close all.
+- `+`, `~` and `-` mark added, changed and deleted files, and `!` and `✓` those
+  that need a fix or are accepted. Among all files, folders with changes have the
+  color of a change. An unchanged file opens in Whole files.
 - `Ctrl-w v` opens the current source location in the Context pane.
   `:context_file PATH` opens another file there without moving the main
   cursor. The pane retains the source as observed when it opened.

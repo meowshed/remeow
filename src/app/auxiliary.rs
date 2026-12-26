@@ -20,7 +20,7 @@ use crate::{
 
 #[derive(Default)]
 pub(crate) struct Auxiliary {
-    pub sidebar: usize,
+    pub files: super::file_list::FileList,
     pub drawer: usize,
     /// The first rows that the wheel chose.
     pub sidebar_scroll: Option<ListScroll>,
@@ -199,7 +199,20 @@ impl App {
             Command::OpenContext => Some(self.repository.is_some()),
             Command::SidebarFile => Some(has_files && self.pane_visible(Pane::Sidebar)),
             Command::DrawerItem => Some(self.pane_visible(Pane::Drawer) && self.drawer_count() > 0),
-            Command::Choose if self.focus == Pane::Sidebar => Some(has_files),
+            Command::FileListRow => {
+                Some(self.pane_visible(Pane::Sidebar) && !self.file_rows().is_empty())
+            }
+            Command::AllFiles | Command::FileTree => Some(self.repository.is_some()),
+            Command::Choose
+            | Command::CaretLeft
+            | Command::CaretRight
+            | Command::ReviewToggleFold
+            | Command::ReviewFoldAll
+            | Command::ReviewUnfoldAll
+                if self.focus == Pane::Sidebar =>
+            {
+                Some(!self.file_rows().is_empty())
+            }
             Command::Choose if self.focus == Pane::Drawer => Some(self.drawer_count() > 0),
             Command::ReviewUp
             | Command::ReviewDown
@@ -230,8 +243,21 @@ impl App {
                 self.open_drawer_item(number.checked_sub(1)?)
             }
             (Command::Choose, _) if self.focus == Pane::Sidebar => {
-                self.open_review_file(self.auxiliary.sidebar)
+                self.choose_file_row(self.sidebar_row()?)
             }
+            (Command::FileListRow, Argument::Number(number)) => {
+                self.choose_file_row(number.checked_sub(1)?)
+            }
+            (
+                Command::AllFiles
+                | Command::FileTree
+                | Command::CaretLeft
+                | Command::CaretRight
+                | Command::ReviewToggleFold
+                | Command::ReviewFoldAll
+                | Command::ReviewUnfoldAll,
+                _,
+            ) => self.file_list_command(action.command),
             (Command::Choose, _) if self.focus == Pane::Drawer => {
                 self.open_drawer_item(self.auxiliary.drawer)
             }
@@ -240,42 +266,12 @@ impl App {
         }
     }
 
-    /// The file that the main pane shows, when it is part of the review.
-    fn current_file(&self) -> Option<usize> {
-        let files = &self.repository.as_ref()?.review.files;
-        if self.explore.mode == MajorMode::Explore {
-            let path = &self.explore.document.as_ref()?.path;
-            return files.iter().position(|file| file.path == *path);
-        }
-        (!files.is_empty()).then(|| self.review.cursor().file.min(files.len() - 1))
-    }
-
-    pub(super) fn select_current_file(&mut self) {
-        if let Some(file) = self.current_file() {
-            self.auxiliary.sidebar = file;
-            self.auxiliary.sidebar_scroll = None;
-        }
-    }
-
-    /// The marked row of the file list: the current file until the list has
-    /// the focus.
-    pub(crate) fn sidebar_row(&self) -> Option<usize> {
-        if self.focus == Pane::Sidebar {
-            let count = self.repository.as_ref()?.review.files.len();
-            Some(self.auxiliary.sidebar.min(count.checked_sub(1)?))
-        } else {
-            self.current_file()
-        }
-    }
-
     pub(super) fn scroll_list(&mut self, pane: Pane, delta: isize) {
         let height = usize::from(self.layout().content(pane).height);
         let (selected, count, visible, scroll) = match pane {
             Pane::Sidebar => (
                 self.sidebar_row().unwrap_or(0),
-                self.repository
-                    .as_ref()
-                    .map_or(0, |view| view.review.files.len()),
+                self.file_rows().len(),
                 height.saturating_sub(1),
                 self.auxiliary.sidebar_scroll,
             ),
@@ -300,14 +296,14 @@ impl App {
         }
     }
 
-    fn open_review_file(&mut self, index: usize) -> Option<Update> {
+    pub(super) fn open_review_file(&mut self, index: usize) -> Option<Update> {
         let view = self.repository.as_ref()?;
         let file = view.review.files.get(index)?;
         // The list does not change how files are read. A deleted file has
         // only a diff.
         let source = (self.explore.mode == MajorMode::Explore && file.kind != ChangeKind::Deleted)
             .then(|| (file.path.clone(), file.current_line(Row::File) as usize));
-        self.auxiliary.sidebar = index;
+        self.auxiliary.files.selected.clone_from(&file.path);
         if let Some((path, line)) = source {
             return Some(self.open_source(path, line, Navigation::New));
         }
@@ -375,10 +371,7 @@ impl App {
 
     fn move_auxiliary(&mut self, command: Command) -> Option<Update> {
         let count = match self.focus {
-            Pane::Sidebar => self
-                .repository
-                .as_ref()
-                .map_or(0, |view| view.review.files.len()),
+            Pane::Sidebar => self.file_rows().len(),
             Pane::Context => self
                 .auxiliary
                 .context
@@ -393,8 +386,9 @@ impl App {
             usize::from(self.height / 2)
         }
         .max(1) as isize;
+        let mut row = self.sidebar_row().unwrap_or(0);
         let selected = match self.focus {
-            Pane::Sidebar => &mut self.auxiliary.sidebar,
+            Pane::Sidebar => &mut row,
             Pane::Drawer => &mut self.auxiliary.drawer,
             Pane::Context => &mut self.auxiliary.context_line,
             Pane::Main => unreachable!("auxiliary pane is focused"),
@@ -409,6 +403,9 @@ impl App {
             _ => return None,
         };
         *selected = next.min(count.saturating_sub(1));
+        if self.focus == Pane::Sidebar {
+            self.select_file_row(row);
+        }
         Some(Update::Redraw)
     }
 }

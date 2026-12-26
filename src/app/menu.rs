@@ -239,6 +239,8 @@ impl App {
                 "Back to review".into()
             }
             Command::ReviewProjection if self.paired_requested => "One column".into(),
+            Command::AllFiles if self.auxiliary.files.all => "Changed files".into(),
+            Command::FileTree if !self.auxiliary.files.flat => "Files as a list".into(),
             _ => label.into(),
         }
     }
