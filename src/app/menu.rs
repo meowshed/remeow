@@ -284,6 +284,7 @@ impl App {
             (Command::Pin, "p", "Pin"),
             (Command::SourceThreads, "t", "Threads here…"),
             (Command::LanguageDefinition, "d", "Go to definition"),
+            (Command::LanguageReferences, "f", "Find references"),
             (Command::OpenEditor, "o", "Open in editor"),
         ] {
             let skip = match command {
@@ -291,7 +292,6 @@ impl App {
                 Command::AskRevert | Command::Reject => !review,
                 Command::Visual | Command::CopyLine => selecting,
                 Command::VisualYank => !self.exact_visual(),
-                Command::LanguageDefinition => self.settings.language_servers.is_empty(),
                 _ => false,
             };
             if skip {

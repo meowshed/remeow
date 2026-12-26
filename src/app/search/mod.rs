@@ -60,6 +60,8 @@ pub(crate) struct Picker {
     pub preview_ticket: Option<Ticket>,
     pub notice: Option<&'static str>,
     open_when_ready: Option<bool>,
+    /// Go to the only definition at once, in the main view or in Context.
+    jump: Option<bool>,
     cancel: CancellationToken,
     catalog: Arc<provider::FileCatalog>,
 }
@@ -540,6 +542,7 @@ impl App {
         picker.preview_ticket = None;
         picker.notice = None;
         picker.open_when_ready = None;
+        picker.jump = None;
         self.hits = HitMap::default();
         Update::Search(Work::Query)
     }
@@ -565,6 +568,7 @@ impl App {
             preview_ticket: None,
             notice: None,
             open_when_ready: None,
+            jump: None,
             cancel: CancellationToken::new(),
             catalog: Arc::new(provider::FileCatalog::default()),
         });
@@ -600,6 +604,22 @@ impl App {
         let update = self.restart_picker();
         if let Some(picker) = self.search.picker.as_mut() {
             picker.notice = Some("Language server unavailable · searching local source");
+        }
+        update
+    }
+
+    /// Look for a name in the text of the project. `context` opens the result
+    /// beside the main view.
+    pub(super) fn find_by_name(&mut self, name: String, definition: bool, context: bool) -> Update {
+        self.modal = Some(Modal::Picker);
+        let scope = if definition {
+            Scope::Definitions
+        } else {
+            Scope::Uses
+        };
+        let update = self.start_picker(scope, name);
+        if let Some(picker) = self.search.picker.as_mut() {
+            picker.jump = definition.then_some(context);
         }
         update
     }
@@ -669,7 +689,7 @@ impl App {
                 }
                 sources
             }
-            Scope::SyntaxSymbols => {
+            Scope::SyntaxSymbols | Scope::Definitions => {
                 if self.focus == Pane::Context {
                     self.auxiliary.context.clone().into_iter().collect()
                 } else {
@@ -747,7 +767,26 @@ impl App {
                         .any(|row| row.location.identity() == *marked)
                 });
                 picker.open_when_ready = None;
-                Update::Redraw
+                let jump = picker.jump.take();
+                let done = matches!(
+                    picker.status,
+                    Status::Ready {
+                        scan_limit: false,
+                        ..
+                    }
+                );
+                match jump {
+                    Some(context) if done && picker.rows.len() == 1 => self.pick_location(context),
+                    Some(_) if picker.rows.is_empty() => {
+                        picker.scope = Scope::Uses;
+                        let update = self.restart_picker();
+                        if let Some(picker) = self.search.picker.as_mut() {
+                            picker.notice = Some("No definition found · these are the uses");
+                        }
+                        update
+                    }
+                    _ => Update::Redraw,
+                }
             }
             _ => Update::Unchanged,
         }

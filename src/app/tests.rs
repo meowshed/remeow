@@ -1648,6 +1648,7 @@ fn leader_waits_like_in_vim_and_shows_its_keys_after_a_moment() {
 #[test]
 fn the_classic_menu_opens_at_once_and_runs_by_key_arrows_and_mouse() {
     let mut app = review_app();
+    app.handle(Event::Resize(80, 24));
     app.settings.keymap = crate::config::Keymap::for_set(crate::config::KeySet::Classic);
     press(&mut app, ' ');
     let screen = render(&mut app);
@@ -2194,6 +2195,75 @@ fn accepted_changes_leave_the_screen_and_everything_can_be_accepted() {
 }
 
 #[test]
+fn code_questions_are_in_the_menu_and_go_by_name_without_a_server() {
+    use super::search::{Batch, Scope, Status};
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 50));
+    named(&mut app, "menu");
+    let screen = render(&mut app);
+    for text in [
+        "Code",
+        "D Definition",
+        "R References…",
+        "I Implementations…",
+    ] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
+    app.modal = None;
+    app.focus = Pane::Main;
+    text_line(&mut app);
+    let done = || Status::Ready {
+        result_limit: false,
+        scan_limit: false,
+        skipped: 0,
+    };
+    let picker = |app: &App| {
+        let picker = app.search.picker.as_ref().unwrap();
+        (picker.id, picker.scope, picker.query.clone())
+    };
+    press(&mut app, 'g');
+    press(&mut app, 'd');
+    let (id, scope, name) = picker(&app);
+    assert_eq!(scope, Scope::Definitions);
+    assert!(!name.is_empty());
+    // Without a definition the uses are the next best answer, and it says so.
+    app.picker_batch(Batch::Done(id, done()));
+    let (_, scope, uses) = picker(&app);
+    assert_eq!((scope, uses), (Scope::Uses, name.clone()));
+    let screen = render(&mut app);
+    assert!(screen.contains("No definition found"), "{screen}");
+    assert!(screen.contains("no language server"), "{screen}");
+    input(&mut app, KeyCode::Esc, KeyModifiers::NONE, Instant::now());
+    app.modal = None;
+
+    app.settings.keymap = crate::config::Keymap::for_set(crate::config::KeySet::Classic);
+    input(
+        &mut app,
+        KeyCode::F(12),
+        KeyModifiers::SHIFT,
+        Instant::now(),
+    );
+    assert_eq!(picker(&app).1, Scope::Uses);
+    app.modal = None;
+    input(&mut app, KeyCode::F(12), KeyModifiers::NONE, Instant::now());
+    assert_eq!(picker(&app).1, Scope::Definitions);
+    // One definition opens at once.
+    let (id, ..) = picker(&app);
+    let hit = super::search::Hit {
+        location: super::search::Location::Live {
+            path: "code-01.rs".into(),
+            line: Some(1),
+            byte: 0,
+            identity: None,
+        },
+        snippet: String::new(),
+    };
+    app.picker_batch(Batch::Hits(id, vec![hit]));
+    app.picker_batch(Batch::Done(id, done()));
+    assert!(app.search.picker.is_none() && app.modal.is_none());
+}
+
+#[test]
 fn the_file_list_shows_the_files_of_every_worktree() {
     use super::{file_list::FileRow, repository::RepositoryRequest};
 
@@ -2294,7 +2364,7 @@ fn key_hints_stand_in_the_lower_right_corner_and_fit_a_low_screen() {
         for label in ["Space  Jump", "x  Whole files", "q  Quit"] {
             assert!(screen.contains(label), "{label}: {screen}");
         }
-        assert!(rows[3].starts_with(" ▾ @@ -1,3 +1,3 @@"), "{screen}");
+        assert!(rows[1].starts_with("code-00.rs"), "{screen}");
         let last = &rows[usize::from(height) - 3];
         assert!(last.trim_end().ends_with('╯'), "{screen}");
     }

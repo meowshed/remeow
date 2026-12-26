@@ -375,6 +375,23 @@ impl App {
             }
             _ => return None,
         };
+        let served = self.language_ready();
+        if !served
+            && !self.historical()
+            && matches!(
+                action,
+                Action::Definition | Action::ContextDefinition | Action::References
+            )
+        {
+            let Some(name) = self.name_at_caret() else {
+                return Some(self.language_notice("Put the cursor on a name first."));
+            };
+            return Some(self.find_by_name(
+                name,
+                action != Action::References,
+                action == Action::ContextDefinition,
+            ));
+        }
         let site = match self.language_site() {
             Ok(site) => site,
             Err(message) => return Some(self.language_notice(message)),
@@ -391,6 +408,28 @@ impl App {
         }
         let byte = site.byte;
         Some(self.language_query(action, byte, String::new(), None, None))
+    }
+
+    fn name_at_caret(&self) -> Option<String> {
+        let text = self.source_line_in(self.focus)?;
+        let byte = self.caret_byte(self.focus).min(text.len());
+        let part = |ch: char| ch.is_alphanumeric() || ch == '_';
+        let start = text.get(..byte)?.trim_end_matches(part).len();
+        let end = byte
+            + text[byte..]
+                .find(|ch| !part(ch))
+                .unwrap_or(text.len() - byte);
+        let name = &text[start..end];
+        name.chars()
+            .next()
+            .is_some_and(|first| !first.is_numeric())
+            .then(|| name.to_owned())
+    }
+
+    /// Whether a server answers questions about the code at the cursor.
+    pub(crate) fn language_ready(&self) -> bool {
+        self.language_site()
+            .is_ok_and(|site| self.language_client(site.path).is_some())
     }
 
     fn language_notice(&mut self, message: impl Into<String>) -> Update {

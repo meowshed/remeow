@@ -67,6 +67,21 @@ requests to edit the workspace or execute a command.
 | `]d` / `[d` | Jump to the next or previous diagnostic in the active source, with wraparound.              |
 | `:lsp_stop` | Stop the active connections and clear their diagnostics.                                    |
 
+The menu has a **Code** section with Leader `D`, `R`, `I` and `K` for the
+definition, references, implementations and hover text. The classic key set has
+F12, Shift-F12, Ctrl-F12 and Alt-F12 for them. The key bar offers **Definition**
+when a server is ready for the file, and the line menu has the definition and the
+references.
+
+Without a ready server, the definition and the references go by the name at the
+caret, also on removed lines. The definition is looked up in the syntax trees of
+all source files with a known grammar, the current file first. A single result
+opens at once, several open in the picker, and without any the picker lists the
+uses. References list every line with the whole word. The title of the picker
+says that the result goes by name. This lookup knows nothing about scopes and
+types, so different things with one name are all listed. Implementations and
+hover text need a server.
+
 The request uses the exact byte position under the focused source caret,
 converted to the negotiated encoding. Definitions and symbol results reuse
 source navigation and its jump
