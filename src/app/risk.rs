@@ -91,6 +91,7 @@ impl App {
             Command::RiskSummary
             | Command::RiskDetails
             | Command::InlineDiff
+            | Command::CursorLine
             | Command::RiskFilter
             | Command::RiskFull
             | Command::RiskResort
@@ -148,6 +149,18 @@ impl App {
                         "Intra-line emphasis enabled"
                     } else {
                         "Intra-line emphasis disabled"
+                    }
+                    .into(),
+                );
+            }
+            Command::CursorLine => {
+                let reading = &mut self.settings.reading;
+                reading.cursor_line = !reading.cursor_line;
+                self.explore.notice = Some(
+                    if reading.cursor_line {
+                        "The line of the cursor is highlighted."
+                    } else {
+                        "The line of the cursor is not highlighted."
                     }
                     .into(),
                 );

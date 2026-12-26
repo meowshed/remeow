@@ -258,6 +258,7 @@ pub enum Command {
     RiskSummary,
     RiskDetails,
     InlineDiff,
+    CursorLine,
     JumpHistory,
     SetJumpMark,
     JumpMark,
@@ -383,6 +384,11 @@ impl Command {
         (Self::JumpHistory, "jumps", "Search jump history and marks"),
         (Self::SetJumpMark, "mark", "Save named source mark"),
         (Self::JumpMark, "jump_mark", "Open named source mark"),
+        (
+            Self::CursorLine,
+            "cursor_line",
+            "Highlight the line of the cursor or not",
+        ),
         (
             Self::InlineDiff,
             "intraline",

@@ -66,7 +66,7 @@ roles! {
     CommentQuestion "comment_question" Foreground Choice::Link(Info);
     CommentDesign "comment_design" Foreground Choice::Link(Accent);
     CommentRule "comment_rule" Foreground Choice::Link(Warning);
-    CursorLine "cursor_line" Background mix(Text, 8, Modifier::REVERSED);
+    CursorLine "cursor_line" Background mix(Text, 8, Modifier::empty());
     Selection "selection" Background mix(Accent, 25, Modifier::REVERSED);
     Visual "visual" Background mix(Text, 20, Modifier::REVERSED);
     Match "match" Background over(Warning, Modifier::empty());
@@ -753,7 +753,12 @@ impl Theme {
             ThemeRole::DiffRemovedWord,
             ThemeRole::DiffChangedWord,
         ];
-        for (role, tint) in roles.into_iter().zip(tints) {
+        let cursor = match self.terminal {
+            Background::Light => 0xECEEF1,
+            _ => 0x2A2D33,
+        };
+        let tints = roles.into_iter().zip(tints);
+        for (role, tint) in tints.chain([(ThemeRole::CursorLine, cursor)]) {
             let look = &mut self.looks[role as usize];
             if !self.choices.contains_key(&role)
                 && look
@@ -763,6 +768,21 @@ impl Theme {
                 look.background = Some(ThemeColor::new(Color::from_u32(tint), None));
             }
         }
+    }
+
+    /// The look of a row with the cursor. A row that already has a background
+    /// keeps its meaning and gets a stronger one.
+    pub(crate) fn cursor_line(&self, row: Style, rgb: bool) -> Style {
+        let Some(base @ Color::Rgb(r, g, b)) = row.bg else {
+            return row.patch(self.look(ThemeRole::CursorLine).style(rgb));
+        };
+        let with = if relative_luminance([r, g, b]) < 0.18 {
+            Color::Rgb(255, 255, 255)
+        } else {
+            Color::Rgb(0, 0, 0)
+        };
+        let text = self.color(ThemeRole::Text).color;
+        row.bg(readable_mix(base, with, 12, Some(text)))
     }
 
     /// Follow links and calculate mixes from the merged choices.

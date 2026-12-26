@@ -31,6 +31,14 @@ quiet background over the whole row and keep the colors of their syntax. The
 sign and the line numbers have the color of the change. Without true color, or
 when the terminal does not report its background to the terminal color theme,
 the text without syntax has the color of the change instead.
+
+The line of the cursor has a background over the whole row in Review, Whole
+files and Context. Side by side it goes through both columns, also where one
+has no line. A changed line keeps its color and gets a stronger one. `:cursor_line`
+toggles the highlight, and `reading = {"cursor_line": False}` turns it off. A
+terminal without a known background shows only the `›` mark, unless the
+configuration sets the role `cursor_line`.
+
 Use `:intraline` to toggle this overlay, or configure
 `reading = {"intraline": False}`. The source text, line signs, line numbering,
 caret, Flash, Visual selection, directives, patches and review marks retain
