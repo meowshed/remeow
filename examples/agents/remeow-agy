@@ -304,7 +304,8 @@ def main():
         observed = observation(root, args.identity)
         verified_binding(root, args.review_session, observed)
         # A plain hook cannot start an idle turn, so only report a wake that was picked up.
-        remeow_wake.signal(wake_target(root, args.identity), args.delivery, consumed_within=3)
+        remeow_wake.signal(wake_target(root, args.identity), args.delivery,
+                           ["remeow-agy", "--workspace", root, "open", args.identity], consumed_within=3)
     elif args.operation == "wait":
         observation(root, args.identity)
         if deliveries := remeow_wake.wait(wake_target(root, args.identity)):

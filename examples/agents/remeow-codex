@@ -30,6 +30,7 @@ VERSION = re.compile(r"codex-cli 0\.174\.[0-9]+")
 THREAD = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 MODEL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:/-]{0,127}")
 DELIVERY = re.compile(r"handoff-[0-9a-f]{64}|chat-[1-9][0-9]{0,18}")
+CHECK = "check"  # Asks whether the session can be told and tells it nothing.
 MAX_MESSAGE = 512 * 1024
 EVENTS = {
     "SessionStart": "idle",
@@ -255,9 +256,11 @@ class Codex:
 
     def wake(self, observation, delivery):
         """Queue a pickup message through Codex itself; never type into its terminal."""
-        require(DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
+        require(delivery == CHECK or DELIVERY.fullmatch(delivery), "provide an exact ReMeow delivery ID")
         identity = observation["instance"]
         with self.binding(observation):
+            if delivery == CHECK:
+                return
             message = (f"ReMeow delivery {delivery} is waiting for you. Pick it up now and act on it. "
                        + self.pickup(identity))
             env = dict(self.env, CODEX_HOME=observation["target"]["fields"]["home"])

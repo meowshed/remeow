@@ -382,6 +382,17 @@ fn opencode_wake_retries_readiness_without_repeating_an_uncertain_submission() {
     assert!(!wake(&other).status.success());
     fs::write(&fault, "working").unwrap();
     assert!(!wake(&primary).status.success());
+    let check = || {
+        fixture
+            .receiver(&fixture.primary, &["wake", "ses_primary", "check"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(!check());
+    fs::remove_file(&fault).unwrap();
+    assert!(check());
     assert!(!calls.exists());
 
     fs::write(&fault, "uncertain").unwrap();

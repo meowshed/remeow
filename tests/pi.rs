@@ -129,24 +129,29 @@ else:
         invoke(&full, input)
     };
     let wake = ["--workspace", workspace, "wake", id, delivery];
+    let check = ["--workspace", workspace, "wake", id, "check"];
     execute(&root, &helper, &wake, None, false);
+    execute(&root, &helper, &check, None, false);
     let pid = std::process::id().to_string();
     let spool = invoke(&["listen", id, &pid], None)["spool"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(
+    let succeeds = |args: [&str; 5]| {
         Command::new(&helper)
             .current_dir(&root)
             .env("XDG_STATE_HOME", base.join("state"))
             .env("PI_CODING_AGENT_DIR", &agent)
             .env("PI_CODING_AGENT_SESSION_DIR", &sessions)
             .env("REMEOW_BINARY", remeow)
-            .args(wake)
+            .args(args)
             .status()
             .unwrap()
             .success()
-    );
+    };
+    assert!(succeeds(check));
+    assert_eq!(fs::read_dir(&spool).unwrap().count(), 1);
+    assert!(succeeds(wake));
     assert!(Path::new(&spool).join(delivery).is_file());
     receive(&["claim", delivery], None);
     let message = json!({"id":"pi-fixture-reply","target":{"kind":"general"},"body":"Verified","delivery_id":delivery}).to_string();

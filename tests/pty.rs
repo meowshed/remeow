@@ -1895,7 +1895,7 @@ fn publishing_wakes_the_bound_native_agent_without_an_observation_file() -> io::
     fs::write(root.join("source"), "NATIVE_WAKE_SOURCE\n")?;
     fs::write(
         &wake,
-        "#!/bin/sh\nset -eu\n[ ! -e \"$3.fault\" ] || { echo 'WAKE_FAULT' >&2; exit 3; }\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$3\"\n",
+        "#!/bin/sh\nset -eu\n[ ! -e \"$3.fault\" ] || { echo 'WAKE_FAULT' >&2; exit 3; }\n[ \"$2\" != check ] || exit 0\nprintf '%s %s\\n' \"$1\" \"$2\" >> \"$3\"\n",
     )?;
     fs::set_permissions(&wake, fs::Permissions::from_mode(0o700))?;
     fs::write(area.path().join("native.star"), "api_version = 1\n")?;
@@ -1949,10 +1949,15 @@ settings = config(
     fs::write(&fault, "")?;
     terminal.send(b"SSecond review")?;
     terminal.expect_visible("Second review")?;
+    // The form says it before, and sending stays possible.
+    terminal.expect_visible("The agent will not notice this.")?;
+    terminal.expect_visible("WAKE_FAULT")?;
     terminal.expect_visible("[Enter Send now]")?;
     terminal.send(b"\r")?;
-    terminal.expect_visible("Review not delivered")?;
-    terminal.send(b" h")?;
+    // The details of what did not arrive open by themselves.
+    terminal.expect_visible("Failed: ")?;
+    terminal.expect_visible("[r Retry]")?;
+    terminal.send(b"\x1b")?;
     terminal.expect_visible("› Review 2   Not delivered  NATIVE_WAKE_AGENT  Second review")?;
     terminal
         .expect_visible("Review 1   Waiting        NATIVE_WAKE_AGENT  Wake the native agent")?;
@@ -1974,7 +1979,7 @@ settings = config(
     terminal.expect_hidden("Read a target file")?;
     terminal.send(b" d")?;
     terminal.expect_visible("› Last commit")?;
-    terminal.expect_visible("My last review                                checkpoint")?;
+    terminal.expect_visible("My last review                                checkpoint 2")?;
     terminal.send(b"j\r")?;
     terminal.expect_visible("Checkpoint #2")?;
     terminal.send(b":comparison\r")?;

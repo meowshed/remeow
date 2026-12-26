@@ -199,7 +199,8 @@ class Pi:
 
     def wake(self, observation, delivery):
         self.verified_binding(observation)
-        remeow_wake.signal(observation, delivery)
+        remeow_wake.signal(observation, delivery, ["remeow-pi", "--workspace", observation["workspace"],
+                                                   "open", observation["instance"]])
 
     def receive(self, observation, action):
         require(action and action[0] in ("list", "claim", "ack", "comments", "activity"),
