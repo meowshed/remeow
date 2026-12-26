@@ -550,6 +550,13 @@ impl App {
             Command::FocusNext | Command::FocusPrevious => {
                 return self.focus_step(command == Command::FocusNext);
             }
+            Command::PaneWider
+            | Command::PaneNarrower
+            | Command::PaneTaller
+            | Command::PaneShorter
+            | Command::PanesReset => {
+                return self.resize_pane(action.command);
+            }
             Command::FocusLeft | Command::FocusDown | Command::FocusUp | Command::FocusRight => {
                 return self.focus_side(command);
             }

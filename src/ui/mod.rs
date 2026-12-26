@@ -298,7 +298,8 @@ fn draw_pane(
                 let width = content.width;
                 if let Some(columns) = app.review.paired_cursors(cursor) {
                     use crate::review::Side;
-                    let left = width.saturating_sub(1) / 2;
+                    let left = app.left_column(width);
+                    hits.insert(Rect::new(x + left, y, 1, 1), Hit::Columns(content));
                     for (rect, side) in [
                         (Rect::new(x, y, left, 1), Side::Base),
                         (

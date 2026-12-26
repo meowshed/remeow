@@ -21,6 +21,8 @@ use crate::review::Side;
 pub(crate) enum Hit {
     Pane(Pane),
     Divider(Pane, Rect),
+    /// Between the columns of a side by side review in this area.
+    Columns(Rect),
     Review {
         row: usize,
         is_code: bool,
@@ -113,6 +115,7 @@ pub(super) enum Drag {
     Source(usize, Option<Side>),
     Text(Address),
     Divider(Pane, Rect),
+    Columns(Rect),
 }
 
 impl App {
@@ -188,6 +191,10 @@ impl App {
                         argument: Argument::Number(usize::from(size.max(1))),
                     })
                 }
+                Some(Drag::Columns(area)) => {
+                    let left = column.saturating_sub(area.x);
+                    self.set_left_column(left, area.width)
+                }
                 None => Update::Unchanged,
             },
             MouseEventKind::Down(MouseButton::Left) => {
@@ -202,6 +209,10 @@ impl App {
                     })),
                     Some(Hit::Divider(pane, area)) => {
                         self.drag = Some(Drag::Divider(pane, area));
+                        Update::Unchanged
+                    }
+                    Some(Hit::Columns(area)) => {
+                        self.drag = Some(Drag::Columns(area));
                         Update::Unchanged
                     }
                     Some(Hit::Source {
