@@ -14,7 +14,8 @@ use crate::{
         invocation::{Argument, Invocation},
     },
     packet,
-    review::{File, Side},
+    review::{File, Row, Side},
+    vcs::ChangeKind,
 };
 
 #[derive(Default)]
@@ -301,8 +302,15 @@ impl App {
 
     fn open_review_file(&mut self, index: usize) -> Option<Update> {
         let view = self.repository.as_ref()?;
-        view.review.files.get(index)?;
+        let file = view.review.files.get(index)?;
+        // The list does not change how files are read. A deleted file has
+        // only a diff.
+        let source = (self.explore.mode == MajorMode::Explore && file.kind != ChangeKind::Deleted)
+            .then(|| (file.path.clone(), file.current_line(Row::File) as usize));
         self.auxiliary.sidebar = index;
+        if let Some((path, line)) = source {
+            return Some(self.open_source(path, line, Navigation::New));
+        }
         self.explore.mode = MajorMode::Review;
         self.mode = Mode::Normal;
         self.focus = Pane::Main;

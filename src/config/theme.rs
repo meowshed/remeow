@@ -81,10 +81,13 @@ roles! {
     BarBackground "bar_background" Background Choice::Link(Background);
     DiffAdded "diff_added" Foreground Choice::Link(Success);
     DiffRemoved "diff_removed" Foreground Choice::Link(Error);
+    DiffChanged "diff_changed" Foreground Choice::Link(Info);
     DiffAddedLine "diff_added_line" Background mix(DiffAdded, 12, Modifier::empty());
     DiffRemovedLine "diff_removed_line" Background mix(DiffRemoved, 12, Modifier::empty());
+    DiffChangedLine "diff_changed_line" Background mix(DiffChanged, 12, Modifier::empty());
     DiffAddedWord "diff_added_word" Background mix(DiffAdded, 25, Modifier::UNDERLINED);
     DiffRemovedWord "diff_removed_word" Background mix(DiffRemoved, 25, Modifier::UNDERLINED);
+    DiffChangedWord "diff_changed_word" Background mix(DiffChanged, 25, Modifier::UNDERLINED);
     Caret "caret" Background over(Text, Modifier::empty());
     JumpLabel "jump_label" Background over(Warning, Modifier::empty());
     SyntaxKeyword "syntax_keyword" Foreground Choice::Link(Accent);
@@ -738,15 +741,17 @@ impl Theme {
             return;
         }
         let tints = match self.terminal {
-            Background::Dark => [0x12301F, 0x3D1B20, 0x1E5634, 0x6A2932],
-            Background::Light => [0xDDF4E4, 0xFBE2E4, 0xB0E5C0, 0xF4BCC2],
+            Background::Dark => [0x12301F, 0x3D1B20, 0x142C47, 0x1E5634, 0x6A2932, 0x1F4A78],
+            Background::Light => [0xDDF4E4, 0xFBE2E4, 0xDCEBFA, 0xB0E5C0, 0xF4BCC2, 0xB4D4F4],
             Background::NotAsked | Background::Unknown => return,
         };
         let roles = [
             ThemeRole::DiffAddedLine,
             ThemeRole::DiffRemovedLine,
+            ThemeRole::DiffChangedLine,
             ThemeRole::DiffAddedWord,
             ThemeRole::DiffRemovedWord,
+            ThemeRole::DiffChangedWord,
         ];
         for (role, tint) in roles.into_iter().zip(tints) {
             let look = &mut self.looks[role as usize];
@@ -927,8 +932,10 @@ mod tests {
             for role in [
                 ThemeRole::DiffAddedLine,
                 ThemeRole::DiffRemovedLine,
+                ThemeRole::DiffChangedLine,
                 ThemeRole::DiffAddedWord,
                 ThemeRole::DiffRemovedWord,
+                ThemeRole::DiffChangedWord,
             ] {
                 let color = theme.color(role);
                 assert!(contrast(text, color.color).unwrap() >= TEXT_CONTRAST);

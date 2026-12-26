@@ -104,7 +104,7 @@ settings = config(theme = theme(
 | Meaning  | `info`, `disabled`, `line_number`, `comment_fix`, `comment_question`, `comment_design`, `comment_rule`                                                                   |
 | Rows     | `cursor_line`, `selection`, `visual`, `match`, `match_current`                                                                                                           |
 | Surfaces | `float_text`, `float_background`, `float_border`, `float_title`, `border`, `border_active`, `bar_text`, `bar_background`                                                 |
-| Changes  | `diff_added`, `diff_removed`, `diff_added_line`, `diff_removed_line`, `diff_added_word`, `diff_removed_word`                                                             |
+| Changes  | `diff_added`, `diff_removed`, `diff_changed`, and each with `_line` or `_word`, such as `diff_added_line`                                                                |
 | Cursor   | `caret`, `jump_label`                                                                                                                                                    |
 | Code     | `syntax_` followed by `keyword`, `string`, `comment`, `constant`, `type`, `function`, `heading`, `variable`, `parameter`, `property`, `namespace`, `operator` or `macro` |
 
