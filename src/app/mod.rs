@@ -314,6 +314,8 @@ pub struct App {
     sidebar_size: Option<u16>,
     context_size: Option<u16>,
     drawer_size: Option<u16>,
+    /// The part of the base column side by side, in 1/10000.
+    column_share: Option<u32>,
     pub(crate) settings: Settings,
     pub(crate) truecolor: bool,
     pub(crate) colors_enabled: bool,
@@ -403,6 +405,7 @@ impl App {
             sidebar_size: None,
             context_size: None,
             drawer_size: None,
+            column_share: None,
             settings: Settings::default(),
             truecolor: false,
             colors_enabled: true,

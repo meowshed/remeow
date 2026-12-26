@@ -143,7 +143,7 @@ impl App {
                 width.saturating_sub(digits as u16 + 4)
             }
             Pane::Main if self.review.paired() => {
-                let left = width.saturating_sub(1) / 2;
+                let left = self.left_column(width);
                 let width = if side == Side::Base {
                     left
                 } else {

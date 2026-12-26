@@ -192,7 +192,7 @@ pub(super) fn visual_rows(
         let mut count = 1;
         let mut active = 0;
         let columns = app.review.paired_cursors(cursor);
-        let halves = width.saturating_sub(1) / 2;
+        let halves = app.left_column(width);
         for side in [Side::Base, Side::Current] {
             let (source, code_width) = if let Some(columns) = columns {
                 let Some(source) = columns[side.index()] else {
@@ -404,7 +404,7 @@ fn paired_line(
     visual: &crate::app::viewport::VisualRow<VisualReviewRow>,
 ) -> Line<'static> {
     let theme = &app.settings.theme;
-    let left = width.saturating_sub(1) / 2;
+    let left = app.left_column(width);
     // The highlight goes through both columns, also where one has no line.
     let highlighted = cursors.contains(&Some(app.review.cursor()));
     let empty = if highlighted {
