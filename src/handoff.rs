@@ -59,7 +59,7 @@ pub struct Preview {
 }
 
 /// The excerpt of a comment is the text that the reviewer saw.
-const REWRITTEN: &str =
+pub(crate) const REWRITTEN: &str =
     "\n\n(The code at this place changed after this comment. The excerpt is the earlier text.)";
 
 pub fn preview(

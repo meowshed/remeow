@@ -619,6 +619,67 @@ fn handoff_cli_queues_once_and_acknowledges_original_binding_out_of_order() {
 }
 
 #[test]
+fn old_received_reviews_make_room_and_unreceived_ones_stay() {
+    let fixture = Fixture::new();
+    fixture.write("review.txt", b"text\n");
+    fixture.commit_all();
+    let mut store = Store::open_in(
+        &fixture.area.path().join("cli-state/remeow"),
+        &fixture.workspace,
+        Retention::default(),
+    )
+    .unwrap();
+    store.open_session("review", &fixture.baseline()).unwrap();
+    let agent = observation(&fixture.root, "receiver");
+    let binding = store.connect_agent("review", &agent).unwrap();
+    let config = fixture.area.path().join("two.star");
+    fs::write(
+        &config,
+        "settings = config(storage = storage(retained_snapshots = 2))",
+    )
+    .unwrap();
+    let handoff = |arguments: &[&str]| {
+        let mut all = vec!["--config", config.to_str().unwrap()];
+        all.extend(["handoff", "--session", "review", "--json"]);
+        all.extend(arguments);
+        fixture.cli(&all)
+    };
+    let send = |goal: &str| {
+        let plan = json_response(handoff(&["preview", "--goal", goal]));
+        let approval = plan["approval"].as_str().unwrap();
+        handoff(&["send", "--goal", goal, "--approve", approval])
+    };
+    let sent = |store: &Store| {
+        let queue = store.queued_handoffs("review").unwrap();
+        let mut iterations: Vec<_> = queue.iter().map(|review| review.iteration).collect();
+        iterations.sort_unstable();
+        iterations
+    };
+    json_response(send("one"));
+    let second = json_response(send("two"));
+    // Neither has arrived, so neither may go.
+    let refused = send("three");
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr).into_owned()
+        + &String::from_utf8_lossy(&refused.stdout);
+    assert!(message.contains("full of protected history"), "{message}");
+    assert_eq!(sent(&store), [1, 2]);
+
+    let packet = second["receipt"]["packet_id"].as_str().unwrap();
+    store
+        .claim_handoff("review", binding.id, &agent, packet, "runner")
+        .unwrap();
+    store
+        .acknowledge_handoff("review", binding.id, &agent, packet, "runner")
+        .unwrap();
+    // The first one is older than what the agent has.
+    json_response(send("three"));
+    assert_eq!(sent(&store), [2, 3]);
+    json_response(send("four"));
+    assert_eq!(sent(&store), [3, 4]);
+}
+
+#[test]
 fn cli_lists_and_compares_a_snapshot_without_recorded_scope() {
     let fixture = Fixture::new();
     fixture.write("spec.md", b"original\n");

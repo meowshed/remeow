@@ -211,7 +211,11 @@ pub(super) fn record_queue_publication(
             .context("previewed directive disappeared")?;
         ensure!(
             stored.status != DirectiveStatus::Resolved
-                && stored.directive.instruction == directive.instruction,
+                && (stored.directive.instruction == directive.instruction
+                    || directive
+                        .instruction
+                        .strip_suffix(crate::handoff::REWRITTEN)
+                        .is_some_and(|text| stored.directive.instruction == text)),
             "previewed directive changed"
         );
         stored.status = DirectiveStatus::Sent;

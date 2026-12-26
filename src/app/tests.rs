@@ -2263,6 +2263,34 @@ fn accepted_changes_leave_the_screen_and_everything_can_be_accepted() {
 }
 
 #[test]
+fn a_step_of_undo_stays_when_it_could_not_be_saved() {
+    use super::directives::Request;
+    let mut app = review_app();
+    app.handle(Event::Resize(120, 40));
+    app.focus = Pane::Main;
+    let accept = |app: &mut App| {
+        named(app, "review_next_change");
+        let Update::Directive(Request::Mark { ids, .. }) = press(app, 'a') else {
+            panic!("nothing was accepted")
+        };
+        ids
+    };
+    let older = accept(&mut app);
+    let newer = accept(&mut app);
+    let undo = |app: &mut App| {
+        let Update::Directive(Request::Mark { ids, accept, .. }) = press(app, 'u') else {
+            panic!("nothing was taken back")
+        };
+        assert!(!accept);
+        ids
+    };
+    assert_eq!(undo(&mut app), newer);
+    app.directive_write_failed(std::io::Error::other("disk full"), None);
+    assert_eq!(undo(&mut app), newer);
+    assert_eq!(undo(&mut app), older);
+}
+
+#[test]
 fn code_questions_are_in_the_menu_and_go_by_name_without_a_server() {
     use super::search::{Batch, Scope, Status};
     let mut app = review_app();

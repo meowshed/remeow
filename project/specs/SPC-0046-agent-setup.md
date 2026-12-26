@@ -71,6 +71,8 @@ above 512 KiB is an error. For an existing Codex hooks document use the manual
 merge steps in [the Codex setup](SPC-0035-codex-integration.md). Uninstall
 preserves edited managed files, and removes unchanged owned material. With an
 edited file the result is a conflict with exit status 1. After interruption,
-repeat the same operation with the same scope, preset and settings. Doctor
+`install` goes on, also with other settings or after an upgrade, and `uninstall`
+removes what was written. A file is recognized by its hash from before or from the
+interrupted plan. Doctor
 reports missing binaries and unsupported versions without launching a model
 turn.

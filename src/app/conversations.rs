@@ -1185,6 +1185,7 @@ impl App {
         }
         match result {
             Ok(response) => {
+                self.undo.saved();
                 if response.sent
                     && let Some(Modal::Conversation(Dialog::Thread {
                         draft,
