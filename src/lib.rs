@@ -1484,7 +1484,8 @@ fn request_conversation(app: &mut App, runtime: &mut Runtime<ReadResult>) {
                         .as_ref()
                         .and_then(|threads| {
                             threads.iter().find(|thread| {
-                                thread.preview.thread.id == id && thread.attached.is_none()
+                                thread.preview.thread.id == id
+                                    && (thread.attached.is_none() || thread.rewritten)
                             })
                         })
                         .map_or_else(Vec::new, |thread| {

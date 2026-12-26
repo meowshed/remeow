@@ -433,6 +433,7 @@ fn thread(app: &App, view: &View<'_>, width: u16, rows: usize) -> Content {
     }
     if let Some(room) = view.room {
         let mut history = history(app, room, width);
+        history.splice(0..0, earlier_code(app, &room.thread, width));
         let end = history
             .len()
             .saturating_sub(view.offset.min(history.len().saturating_sub(1)));
@@ -621,7 +622,37 @@ fn with_arg(command: Command, value: String) -> Invocation {
     }
 }
 
-/// Whether the code of a thread cannot be found any more.
+/// What the reviewer saw when the code of the thread is another one now.
+fn earlier_code(
+    app: &App,
+    thread: &Thread,
+    width: u16,
+) -> Vec<(Line<'static>, Option<Invocation>)> {
+    let excerpt = thread
+        .confirmed_anchor
+        .as_ref()
+        .filter(|_| moved(app, thread))
+        .and_then(|anchor| anchor.location.excerpt.as_deref());
+    let Some(excerpt) = excerpt else {
+        return Vec::new();
+    };
+    let count = excerpt.lines().count();
+    let mut lines = vec![Line::raw("The code changed. It was:")];
+    lines.extend(excerpt.lines().take(5).map(|line| {
+        let line = display_text(line);
+        Line::raw(format!(
+            "  {}",
+            fit(&line, usize::from(width.saturating_sub(2)))
+        ))
+    }));
+    if count > 5 {
+        lines.push(Line::raw(format!("  … {} more lines", count - 5)));
+    }
+    lines.push(Line::raw(""));
+    lines.into_iter().map(|line| (line, None)).collect()
+}
+
+/// Whether the code of a thread was rewritten or is gone.
 fn moved(app: &App, thread: &Thread) -> bool {
     if thread.id == GENERAL_THREAD {
         return false;
@@ -631,8 +662,11 @@ fn moved(app: &App, thread: &Thread) -> bool {
         .iter()
         .find(|entry| entry.preview.thread.id == thread.id)
         .map_or_else(
-            || comment(app, thread).is_some_and(|entry| entry.attached.is_none()),
-            |entry| entry.attached.is_none(),
+            || {
+                comment(app, thread)
+                    .is_some_and(|entry| entry.rewritten || entry.attached.is_none())
+            },
+            |entry| entry.rewritten || entry.attached.is_none(),
         )
 }
 

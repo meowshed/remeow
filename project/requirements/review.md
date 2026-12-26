@@ -38,12 +38,12 @@ Verification and scope are specified in [#6](https://github.com/meowshed/remeow/
 
 - class: functional
 - status: approved
-- revised: 2026-12-21
+- revised: 2026-12-26
 - verification: behavioural
 - imposed: Product brief and owner follow-up
 - tests: [src/review/anchor.rs, src/ui/review.rs, tests/pty.rs]
 
-Remeow MUST surface an unresolved directive with a changed or ambiguous target for human reattachment.
+Remeow MUST keep an unresolved directive at the nearest place in its file when its target was rewritten, mark that the code changed, keep the earlier text, and let the reviewer move the directive.
 
 Verification and scope are specified in [#12](https://github.com/meowshed/remeow/issues/12).
 

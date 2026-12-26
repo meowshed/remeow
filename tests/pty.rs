@@ -1581,8 +1581,15 @@ fn review_saves_directives_and_marks_and_reanchors_an_edited_document() -> io::R
     terminal.expect_visible("Code changed: Not sent: CHECK_DIRECTIVE")?;
     terminal.send(format!("q:comment_history {id}\r").as_bytes())?;
     terminal.expect_visible("Comment history")?;
+    // The comment stays at the place of the new text and shows the old one.
     terminal.send(b"q:comments\r")?;
     terminal.expect_visible("CHECK_DIRECTIVE")?;
+    terminal.expect_visible("○REWRITTEN_SECTION")?;
+    terminal.send(b"q:thread 2\r")?;
+    terminal.expect_visible("The code changed. It was:")?;
+    terminal.expect_visible("  ORIGINAL_SECTION")?;
+    terminal.send(b"q:comments\r")?;
+    terminal.expect_visible("Code changed: Not sent: CHECK_DIRECTIVE")?;
     terminal.send(b"jd")?;
     terminal.expect_visible("Done   design.md")?;
     terminal.send(b"q:open design.md\r")?;

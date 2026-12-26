@@ -20,9 +20,9 @@ An unavailable status signal leaves state unknown.
 
 ## Source reference is stale
 
-A refresh or rewrite can invalidate an exact source identity. Open the
-thread list and inspect the saved original excerpt. Use the reattach action
-and choose the correct range. If a picker or jump reports stale content,
+A thread stays near its code when the agent rewrites the lines, and shows the
+earlier text. If the place is wrong, select the right lines and use
+`:thread_move`. If a picker or jump reports stale content,
 search again or explicitly create a new mark. Preserve review decisions only
 for source you have actually inspected.
 
