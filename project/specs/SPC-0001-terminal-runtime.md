@@ -2,7 +2,7 @@
 id: SPC-0001
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states: [REQ-0001]
 ---
 
@@ -42,6 +42,8 @@ through its typed result interface.
   when nothing is left to close. In the classic set `Ctrl-q` quits at once. `Ctrl-c`
   copies a selection. Without a selection, a second `Ctrl-c` within two seconds
   exits. The reducer distinguishes Tab from an enhanced Ctrl-i.
+- Each frame goes to the terminal in one write as a synchronized update. The cursor
+  is hidden until the frame is complete, so it does not follow the changed cells.
 - Rendering occurs on invalidation at up to 60 frames per second. Blocking reads run
   away from the terminal loop. Each kind of read, such as a refresh, a search or a
   configuration reload, keeps one running and one pending job. A replacement cancels
