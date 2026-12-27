@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-    cell::Cell,
-    io::{self, IsTerminal, stdout},
+    cell::{Cell, RefCell},
+    io::{self, IsTerminal, Write, stdout},
     marker::PhantomData,
     panic,
     rc::Rc,
@@ -21,13 +21,13 @@ use crossterm::event::{
 use crossterm::{
     cursor::{Hide, Show},
     event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
-    execute,
+    execute, queue,
     terminal::{
-        Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode,
-        enable_raw_mode,
+        BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate, EnterAlternateScreen,
+        LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
     },
 };
-use ratatui::{DefaultTerminal, Frame, Terminal, backend::CrosstermBackend, layout::Size};
+use ratatui::{Frame, Terminal, backend::CrosstermBackend, layout::Size};
 
 static SESSION: AtomicBool = AtomicBool::new(false);
 static MODES: AtomicBool = AtomicBool::new(false);
@@ -59,9 +59,42 @@ pub(crate) fn input_disconnected() -> bool {
     false
 }
 
+/// Collects the output of one frame. Ratatui flushes in the middle of a frame,
+/// so a flush sends nothing; `send` does.
+#[derive(Clone, Default)]
+struct FrameOutput(Rc<RefCell<Vec<u8>>>);
+
+impl Write for FrameOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl FrameOutput {
+    /// Start a frame. The terminal shows it only when it is complete, and the
+    /// hidden cursor does not follow the changed cells in a terminal without
+    /// synchronized updates.
+    fn begin(&mut self) -> io::Result<()> {
+        self.0.borrow_mut().clear();
+        queue!(self, BeginSynchronizedUpdate, Hide)
+    }
+
+    fn send(&mut self, target: &mut impl Write) -> io::Result<()> {
+        queue!(self, EndSynchronizedUpdate)?;
+        target.write_all(&self.0.borrow())?;
+        target.flush()
+    }
+}
+
 /// Exclusive owner of the application's terminal modes.
 pub struct TerminalSession {
-    terminal: DefaultTerminal,
+    terminal: Terminal<CrosstermBackend<FrameOutput>>,
+    output: FrameOutput,
     // Drop and panic restoration belong to the thread that entered raw mode.
     owner: PhantomData<Rc<()>>,
 }
@@ -84,10 +117,13 @@ impl TerminalSession {
                 previous(info);
             }));
         });
-        let terminal = enter_modes().and_then(|()| Terminal::new(CrosstermBackend::new(stdout())));
+        let output = FrameOutput::default();
+        let terminal =
+            enter_modes().and_then(|()| Terminal::new(CrosstermBackend::new(output.clone())));
         match terminal {
             Ok(terminal) => Ok(Self {
                 terminal,
+                output,
                 owner: PhantomData,
             }),
             Err(error) => {
@@ -104,7 +140,9 @@ impl TerminalSession {
     }
 
     pub fn draw(&mut self, render: impl FnOnce(&mut Frame<'_>)) -> io::Result<()> {
-        self.terminal.draw(render).map(|_| ())
+        self.output.begin()?;
+        self.terminal.draw(render)?;
+        self.output.send(&mut stdout().lock())
     }
 
     pub fn mouse_capture(&mut self, enabled: bool) -> io::Result<()> {
@@ -139,7 +177,7 @@ impl TerminalSession {
         // A fresh fullscreen buffer redraws the surface without asking the
         // terminal to report a cursor position during input handoff.
         execute!(stdout(), Clear(ClearType::All))?;
-        self.terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
+        self.terminal = Terminal::new(CrosstermBackend::new(self.output.clone()))?;
         result
     }
 }
@@ -322,4 +360,56 @@ fn leave_modes() -> io::Result<()> {
     let screen = execute!(stdout(), DisableBracketedPaste, Show, LeaveAlternateScreen);
     let raw = disable_raw_mode();
     keyboard.and(mouse).and(screen).and(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{Viewport, layout::Rect, widgets::Paragraph};
+
+    #[derive(Default)]
+    struct Writes(Vec<Vec<u8>>);
+
+    impl Write for Writes {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.push(bytes.to_vec());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_frame_is_one_write_with_the_cursor_hidden_until_its_end() {
+        let mut output = FrameOutput::default();
+        let mut terminal = Terminal::with_options(
+            CrosstermBackend::new(output.clone()),
+            ratatui::TerminalOptions {
+                viewport: Viewport::Fixed(Rect::new(0, 0, 200, 50)),
+            },
+        )
+        .unwrap();
+        let mut writes = Writes::default();
+        for text in ["a", "b"] {
+            output.begin().unwrap();
+            terminal
+                .draw(|frame| {
+                    let page = vec![text.repeat(200); 50].join("\n");
+                    frame.render_widget(Paragraph::new(page), frame.area());
+                    frame.set_cursor_position((3, 4));
+                })
+                .unwrap();
+            output.send(&mut writes).unwrap();
+        }
+        assert_eq!(writes.0.len(), 2);
+        for (frame, text) in writes.0.iter().zip(["a", "b"]) {
+            let frame = std::str::from_utf8(frame).unwrap();
+            assert!(frame.starts_with("\x1b[?2026h\x1b[?25l"));
+            assert!(frame.ends_with("\x1b[?25h\x1b[5;4H\x1b[?2026l"));
+            assert_eq!(frame.matches("\x1b[?25h").count(), 1);
+            assert_eq!(frame.matches(text).count(), 200 * 50);
+        }
+    }
 }
